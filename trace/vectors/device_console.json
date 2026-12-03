@@ -1,0 +1,193 @@
+{
+  "schema_version": "1.0",
+  "spec": "OASIS VIRTIO 1.4 §5.3 Console Device (Device ID 3)",
+  "vectors": [
+    {
+      "id": "con_cfg_pci_multiport_all_features",
+      "command": "DEVICE_CONSOLE_CONFIG|pci|0|1|2|0x100000007|0x100000007|80|25|0x41",
+      "expected": "RES|3|6|12|1|1|1|500019000200000041000000|1|1|41",
+      "lean_decls": [
+        "LeanVirtio.Device.consoleProfile",
+        "LeanVirtio.Device.consoleOfferedFeaturesCheck",
+        "LeanVirtio.Device.encodeConsoleConfig",
+        "LeanVirtio.Device.decodeConsoleConfig?"
+      ]
+    },
+    {
+      "id": "con_cfg_pci_singleport_min_features",
+      "command": "DEVICE_CONSOLE_CONFIG|pci|0|0|1|0x100000000|0x100000000|132|43|0x1234005A",
+      "expected": "RES|3|2|12|1|1|1|84002b00010000005a003412|1|0|5a",
+      "lean_decls": [
+        "LeanVirtio.Device.consoleNumQueues",
+        "LeanVirtio.Device.consoleEmergWriteAllowed",
+        "LeanVirtio.Device.consoleEmergWrByte"
+      ]
+    },
+    {
+      "id": "con_cfg_mmio_all_features",
+      "command": "DEVICE_CONSOLE_CONFIG|mmio|0|1|4|0x100000007|0x100000003|80|24|0x7f",
+      "expected": "RES|3|10|12|1|1|1|50001800040000007f000000|1|1|7f",
+      "lean_decls": [
+        "LeanVirtio.Device.consoleOfferedFeaturesCheck",
+        "LeanVirtio.Device.consoleAcceptedFeaturesCheck"
+      ]
+    },
+    {
+      "id": "con_cfg_reject_undef_bit3",
+      "command": "DEVICE_CONSOLE_CONFIG|pci|0|0|1|0x100000008|0x100000000|80|25|0",
+      "expected": "RES|3|2|12|0|1|0|500019000100000000000000|1|0|00",
+      "lean_decls": [
+        "LeanVirtio.Device.T_console_only_defined_device_features"
+      ]
+    },
+    {
+      "id": "con_cfg_reject_mmio_sriov",
+      "command": "DEVICE_CONSOLE_CONFIG|mmio|0|0|1|0x2100000007|0x100000000|80|25|0",
+      "expected": "RES|3|2|12|0|1|0|500019000100000000000000|1|1|00",
+      "lean_decls": [
+        "LeanVirtio.Device.T_console_mmio_forbids_pci_only_features"
+      ]
+    },
+    {
+      "id": "con_cfg_reject_missing_version1",
+      "command": "DEVICE_CONSOLE_CONFIG|pci|0|0|1|0x7|0x7|80|25|0",
+      "expected": "RES|3|2|12|0|0|0|500019000100000000000000|1|1|00",
+      "lean_decls": [
+        "LeanVirtio.Device.consoleOfferedFeaturesCheck_iff"
+      ]
+    },
+    {
+      "id": "con_ctrl_full_multiport_lifecycle",
+      "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:0;DADD:1;GPORT:0:1;DCON:0:1;DRES:0:120:40;DNAME:0:74747930;DOPEN:0:1;GOPEN:0:1;DREM:1",
+      "expected": "RES|1|0|-|7|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK",
+      "lean_decls": [
+        "LeanVirtio.Device.emitConsoleDeviceControl",
+        "LeanVirtio.Device.applyConsoleDriverControl",
+        "LeanVirtio.Device.T_console_emit_preserves_portLifecycleInv"
+      ]
+    },
+    {
+      "id": "con_ctrl_reject_dup_add_oob_and_missing_rem",
+      "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:0;DADD:0;DADD:2;DREM:1;DREM:0;DREM:0",
+      "expected": "RES|1|-|-|2|OK,OK,ERR,ERR,ERR,OK,ERR",
+      "lean_decls": [
+        "LeanVirtio.Device.T_console_device_add_rejects_duplicate_and_oob",
+        "LeanVirtio.Device.T_console_device_remove_rejects_missing"
+      ]
+    },
+    {
+      "id": "con_ctrl_console_port_pending_open_requires_1",
+      "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:1;GPORT:1:1;DCON:1:1;GOPEN:1:0;GOPEN:1:1",
+      "expected": "RES|1|1|-|2|OK,OK,OK,OK,OK,OK",
+      "lean_decls": [
+        "LeanVirtio.Device.T_console_console_port_requires_port_open_1"
+      ]
+    },
+    {
+      "id": "con_ctrl_wire_roundtrip_and_nul_reject",
+      "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:0;GPORT:0:1;DNAME:0:610062;WIRE:0000000000000100;WIRE:010000000500000050001900;WIRE:0000000007000000610062;WIRE:0000000008000000;WIRE:00000000",
+      "expected": "RES|1|0|-|1|OK,OK,OK,ERR,W:OK,W:OK,W:BAD,W:BAD,W:BAD",
+      "lean_decls": [
+        "LeanVirtio.Device.T_console_control_msg_roundtrip",
+        "LeanVirtio.Device.T_console_port_name_nul_rejected"
+      ]
+    },
+    {
+      "id": "con_ctrl_reject_add_before_device_ready",
+      "command": "DEVICE_CONSOLE_CONTROL|2|DADD:0;DREM:0;GPORT:0:1;GOPEN:0:1",
+      "expected": "RES|0|-|-|0|ERR,ERR,ERR,ERR",
+      "lean_decls": [
+        "LeanVirtio.Device.T_console_device_add_requires_device_ready"
+      ]
+    },
+    {
+      "id": "con_ctrl_reject_port_options_before_port_ready",
+      "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:0;DNAME:0:74747930;DCON:0:1;DRES:0:80:25;DOPEN:0:1;GOPEN:0:1",
+      "expected": "RES|1|0|-|1|OK,OK,ERR,ERR,ERR,ERR,ERR",
+      "lean_decls": [
+        "LeanVirtio.Device.T_console_per_port_options_require_port_ready"
+      ]
+    },
+    {
+      "id": "con_ctrl_reject_resize_non_console_port",
+      "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:0;GPORT:0:1;DRES:0:80:25;DCON:0:1;DRES:0:80:25",
+      "expected": "RES|1|0|0|3|OK,OK,OK,ERR,OK,OK",
+      "lean_decls": [
+        "LeanVirtio.Device.T_console_resize_requires_console_port"
+      ]
+    },
+    {
+      "id": "con_trace_pci_emerg_and_single_port_rx_tx",
+      "command": "DEVICE_CONSOLE_TRACE|pci|0|1|0x100000005|16|0,0x1000000|EMERG:8:4:0x41;WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:0;WC:0x0C:4:5;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x16:2:0;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x16:2:1;WC:0x18:2:8;WC:0x20:4:0x5000;WC:0x28:4:0x6000;WC:0x30:4:0x7000;WC:0x1C:2:1;WC:0x14:1:15;RXIN:0:6869;ESERVE_S:0:1:0:0x20000:8:2:0:0;ESERVE_S:1:1:0:0x21000:4:0:0:0",
+      "expected": "RES|15|0x100000005|1|1|1|2|4|41|EMERG_OK:41,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,RXIN_OK,D_SERVE_S:0:2:1,D_SERVE_S:0:0:1",
+      "lean_decls": [
+        "LeanVirtio.Device.stepConsolePci",
+        "LeanVirtio.Device.stepConsolePciEmergWrite"
+      ]
+    },
+    {
+      "id": "con_trace_mmio_emerg_rejected_without_feature",
+      "command": "DEVICE_CONSOLE_TRACE|mmio|0|1|0x100000000|16|0,0x1000000|EMERG:8:4:0x41;R:0x08:4",
+      "expected": "RES|0|0x0|0|0|0|0|0|-|EMERG_NOFEAT,R:3",
+      "lean_decls": [
+        "LeanVirtio.Device.stepConsoleMmioEmergWrite",
+        "LeanVirtio.Device.T_console_mmio_emergWrite_pre_init_sound"
+      ]
+    },
+    {
+      "id": "con_trace_mmio_directional_fault_receiveq_readable",
+      "command": "DEVICE_CONSOLE_TRACE|mmio|0|1|0x100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:1;W:0x70:4:11;W:0x30:4:0;W:0x38:4:8;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x3000;W:0x44:4:1;W:0x70:4:15;ESERVE_S:0:1:0:0x20000:8:0:0:0",
+      "expected": "RES|79|0x100000000|1|1|2|0|0|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_DFAULT:READABLE_FORBIDDEN:C1",
+      "lean_decls": [
+        "LeanVirtio.Device.T_console_receiveq_rejects_readable_strict"
+      ]
+    },
+    {
+      "id": "con_trace_pci_directional_fault_transmitq_writable",
+      "command": "DEVICE_CONSOLE_TRACE|pci|0|1|0x100000000|16|0,0x1000000|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x16:2:1;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;ESERVE_S:1:1:0:0x20000:8:2:0:0",
+      "expected": "RES|79|0x100000000|1|1|2|0|0|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_DFAULT:WRITABLE_FORBIDDEN:C1",
+      "lean_decls": [
+        "LeanVirtio.Device.T_console_transmitq_rejects_writable_strict"
+      ]
+    },
+    {
+      "id": "con_trace_mmio_multiport_add_before_device_ready_rejected",
+      "command": "DEVICE_CONSOLE_TRACE|mmio|1|2|0x100000002|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:0;W:0x20:4:2;W:0x24:4:1;W:0x20:4:1;W:0x70:4:11;W:0x70:4:15;DADD:0",
+      "expected": "RES|15|0x100000002|1|1|0|0|0|-|OK,OK,OK,OK,OK,OK,OK,OK,CTRL_ERR",
+      "lean_decls": [
+        "LeanVirtio.Device.stepConsoleMmio",
+        "LeanVirtio.Device.T_console_device_add_requires_device_ready"
+      ]
+    },
+    {
+      "id": "con_trace_pci_single_port_driver_on_multiport_device",
+      "command": "DEVICE_CONSOLE_TRACE|pci|1|2|0x100000007|16|0,0x1000000|WDC:8:4:0x41;WDC:0:2:120;WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:0;WC:0x0C:4:5;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WDC:8:1:0x42;WC:0x16:2:0;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x16:2:1;WC:0x18:2:8;WC:0x20:4:0x5000;WC:0x28:4:0x6000;WC:0x30:4:0x7000;WC:0x1C:2:1;WC:0x16:2:2;WC:0x18:2:8;WC:0x20:4:0x9000;WC:0x28:4:0xA000;WC:0x30:4:0xB000;WC:0x1C:2:1;WC:0x14:1:15;RXIN:0:6869;ESERVE_S:0:1:0:0x20000:8:2:0:0;ESERVE_S:1:1:0:0x21000:4:0:0:0;ESERVE_S:2:1:0:0x22000:8:2:0:0",
+      "expected": "RES|15|0x100000005|1|1|1|2|4|4142|OK,E:READ_ONLY,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,E:QCFG_DISALLOWED,E:QCFG_DISALLOWED,E:QCFG_DISALLOWED,E:QCFG_DISALLOWED,E:QCFG_DISALLOWED,OK,RXIN_OK,D_SERVE_S:0:2:1,D_SERVE_S:0:0:1,D_BLOCKED_DISABLED",
+      "lean_decls": [
+        "LeanVirtio.Device.configureConsoleFeatures",
+        "LeanVirtio.Device.disableNonPort0Queues",
+        "LeanVirtio.Device.stepConsolePci",
+        "LeanVirtio.Device.T_console_configureFeatures_sound",
+        "LeanVirtio.Device.T_console_pci_config_ro_emerg_and_reset"
+      ]
+    },
+    {
+      "id": "con_trace_mmio_integrated_emerg_ro_and_reset",
+      "command": "DEVICE_CONSOLE_TRACE|mmio|0|1|0x100000005|16|0,0x1000000|W:0x108:4:0x43;W:0x104:4:9;UC:0:6400;R:0x100:2;W:0x70:4:0;R:0x100:2",
+      "expected": "RES|0|0x0|0|0|0|0|0|-|OK,E:WRITE_READ_ONLY,OK,R:100,OK,R:80",
+      "lean_decls": [
+        "LeanVirtio.Device.stepConsoleMmio",
+        "LeanVirtio.Device.T_console_mmio_config_ro_emerg_and_reset"
+      ]
+    },
+    {
+      "id": "con_trace_pci_suspend_drain_resume",
+      "command": "DEVICE_CONSOLE_TRACE|pci|0|1|0x80100000005|16|0,0x1000000|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:0;WC:0x0C:4:5;WC:0x08:4:1;WC:0x0C:4:0x801;WC:0x14:1:11;WC:0x16:2:0;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;RXIN:0:6869;EPOP_S:0:1:0:0x20000:8:2;WC:0x14:1:31;CS:1;ECOMP_S:0:0;ENOTIFY_S:0:0:0;CS:1;WDC:8:4:0x44;ESERVE_S:0:2:0:0x20000:8:2:0:0;WC:0x14:1:31;CR:1;RXIN:0:6f6b;ESERVE_S:0:2:0:0x20000:8:2:0:0",
+      "expected": "RES|15|0x80100000005|1|1|1|4|0|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,RXIN_OK,D_POP_S:0:8,OK,E:SUSPEND_DRAIN_INCOMPLETE,D_COMP_S:0:2,D_NOTIFY:1:1,OK,E:CFG_DISALLOWED,D_BLOCKED_NOT_LIVE,OK,OK,RXIN_OK,D_SERVE_S:0:2:1",
+      "lean_decls": [
+        "LeanVirtio.Device.stepConsolePci",
+        "LeanVirtio.Device.T_console_pci_config_ro_emerg_and_reset"
+      ]
+    }
+  ]
+}

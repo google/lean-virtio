@@ -1,0 +1,75 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: LeanVirtio CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Cache Elan toolchain and Lake build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.elan
+            .lake
+          key: ${{ runner.os }}-lean-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-lean-
+
+      - name: Install Elan
+        run: |
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build specification, theorems, oracle, and tooling
+        run: |
+          lake build
+
+      - name: Self-test oracle executable
+        run: |
+          lake exe lean_virtio_oracle --help
+          lake exe lean_virtio_oracle --self-test
+
+      - name: Verify OASIS traceability (R1-R13), kernel hygiene, and test suites
+        run: |
+          lake exe trace_export --out trace/build/export.json
+          python3 -B trace/tools/oasis_tex.py --write
+          python3 -B trace/tools/oasis_tex.py --check
+          python3 -B trace/tools/check_trace.py
+          python3 -B trace/tools/spec_structural_audit.py
+          python3 -B -m unittest discover -s tests -v
+
+      - name: Spec viewer tests and build
+        run: |
+          python3 -B -m unittest discover -s viewer -v
+          python3 -B viewer/build_site.py

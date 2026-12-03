@@ -1,0 +1,14 @@
+{
+  "suite": "packed_cursor_advance",
+  "command": "PACKED_CURSOR_ADVANCE",
+  "spec_section": "OASIS VIRTIO 1.4 §2.8.1",
+  "lean_decl": "LeanVirtio.PackedIndex.advanceClosed",
+  "vectors": [
+    { "cur_idx": 0, "cur_wrap": true, "add_val": 1, "size": 256, "expected_idx": 1, "expected_wrap": true, "note": "Single-slot advance within ring" },
+    { "cur_idx": 255, "cur_wrap": true, "add_val": 1, "size": 256, "expected_idx": 0, "expected_wrap": false, "note": "Wrap at ring boundary toggles wrap counter" },
+    { "cur_idx": 250, "cur_wrap": true, "add_val": 10, "size": 256, "expected_idx": 4, "expected_wrap": false, "note": "Multi-slot advance wrapping past boundary" },
+    { "cur_idx": 100, "cur_wrap": false, "add_val": 200, "size": 256, "expected_idx": 44, "expected_wrap": true, "note": "Wrap from false to true" },
+    { "cur_idx": 290, "cur_wrap": true, "add_val": 25, "size": 300, "expected_idx": 15, "expected_wrap": false, "note": "Non-power-of-two ring wrap (size=300)" },
+    { "cur_idx": 30000, "cur_wrap": true, "add_val": 10000, "size": 32768, "expected_idx": 7232, "expected_wrap": false, "note": "Maximum OASIS Packed ring size (32768) wrap" }
+  ]
+}

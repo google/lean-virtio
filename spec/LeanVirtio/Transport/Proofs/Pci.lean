@@ -1,0 +1,1662 @@
+/-
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+/-
+# VirtIO 1.4 PCI Transport Proofs (§4.1, §3.4)
+
+Proves all Phase 2 target theorems for the VirtIO PCI transport:
+1. **Lifecycle monotonicity and complete reset** (`T_pci_reset_complete`, `T_pci_isr_read_clears`)
+2. **Split-write and activation soundness** (`T_pci_split_write_order_independent`,
+   `T_pci_enable_implies_phase1a_layoutWF`, `T_pci_trace_preserves_inv`)
+3. **Post-enable immutability and resize safety** (`T_pci_post_enable_immutable`,
+   `T_pci_queue_enable_zero_rejected`, `T_pci_resize_safety_bounds`,
+   `T_pci_queue_reset_requires_feature`)
+-/
+
+module
+
+public import LeanVirtio.Transport.Proofs.Lifecycle
+import LeanVirtio.Virtqueue.Split.Proofs.Layout
+import LeanVirtio.Virtqueue.Packed.Proofs.Layout
+public meta import LeanVirtio.Core.Attr
+import all LeanVirtio.Core.Attr
+
+public section
+
+namespace LeanVirtio.Transport
+
+/-! ## 1. Inductive Safety & Conformance Invariant (`PciInv`) -/
+
+/-- Full inductive invariant for the VirtIO PCI transport state machine (§4.1):
+    1. Regular queue count remains fixed at `cfg.queueMaxSizes.length` and admin queue count at `cfg.adminQueueNum`.
+    2. `FEATURES_OK` implies `featuresLocked = true` and valid modern PCI features.
+    3. Every enabled regular OR administration virtqueue satisfies `q.sizeValueValid st.driverFeatures q.size = true`
+       and Phase 1a `VqConfig.layoutWF (q.toVqConfig st.driverFeatures) cfg.ram = true`
+       (hence `splitWF` or `packedWF` per `VIRTIO_F_RING_PACKED`). -/
+@[expose] def PciInv (cfg : PciDeviceConfig) (st : PciState) : Prop :=
+  st.queues.length = cfg.queueMaxSizes.length ∧
+  (statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true → st.featuresLocked = true) ∧
+  (st.featuresLocked = true →
+    deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap = true ∧
+    driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap = true) ∧
+  (∀ (i : Nat) (q : QueueSlotConfig), st.queues[i]? = some q → q.enabled = true →
+    st.featuresLocked = true ∧
+    q.sizeValueValid st.driverFeatures q.size = true ∧
+    (q.toVqConfig st.driverFeatures).layoutWF cfg.ram = true) ∧
+  st.adminQueues.length = cfg.adminQueueNum ∧
+  (∀ (j : Nat) (q : QueueSlotConfig), st.adminQueues[j]? = some q → q.enabled = true →
+    st.featuresLocked = true ∧
+    q.sizeValueValid st.driverFeatures q.size = true ∧
+    (q.toVqConfig st.driverFeatures).layoutWF cfg.ram = true)
+
+theorem initPciState_inv (cfg : PciDeviceConfig) :
+    PciInv cfg (initPciState cfg) := by
+  refine ⟨initQueueSlots_length .pci cfg.queueMaxSizes, ?_, ?_, ?_, ?_, ?_⟩
+  · intro h; simp [initPciState, statusHasBit, VIRTIO_STATUS_FEATURES_OK] at h
+  · intro h; simp [initPciState] at h
+  · intro i q hq hEn
+    have hDis := (initQueueSlots_all_disabled .pci cfg.queueMaxSizes i hq).1
+    simp [hDis] at hEn
+  · simp [initPciState]
+  · intro j q hq hEn
+    have hMem : q ∈ (initPciState cfg).adminQueues := List.mem_of_getElem? hq
+    simp only [initPciState, List.mem_map] at hMem
+    rcases hMem with ⟨k, _, rfl⟩
+    simp [QueueSlotConfig.initFor] at hEn
+
+theorem resetPciState_inv (cfg : PciDeviceConfig) (cs : ConfigSpaceState) :
+    PciInv cfg (resetPciState cfg cs) := by
+  simpa [resetPciState, PciInv] using initPciState_inv cfg
+
+theorem lookupPciQueue?_of_queues (cfg : PciDeviceConfig) (st : PciState)
+    {qIdx : Nat} {q : QueueSlotConfig} (hq : st.queues[qIdx]? = some q) :
+    lookupPciQueue? cfg st qIdx = some q := by
+  simp [lookupPciQueue?, hq]
+
+theorem lookupPciQueue?_of_admin (cfg : PciDeviceConfig) (st : PciState)
+    {qIdx : Nat} {q : QueueSlotConfig}
+    (hge : ¬ (qIdx < st.queues.length))
+    (hAdm : (pciAdminVqActive cfg st &&
+      decide (cfg.adminQueueIndex ≤ qIdx) &&
+      decide (qIdx < cfg.adminQueueIndex + cfg.adminQueueNum)) = true)
+    (hq : st.adminQueues[qIdx - cfg.adminQueueIndex]? = some q) :
+    lookupPciQueue? cfg st qIdx = some q := by
+  unfold lookupPciQueue?
+  have hNone : st.queues[qIdx]? = none := List.getElem?_eq_none (Nat.le_of_not_lt hge)
+  simp [hNone, hAdm, hq]
+
+theorem updatePciQueue_of_queues (cfg : PciDeviceConfig) (st : PciState)
+    {qIdx : Nat} {q : QueueSlotConfig} (hq : st.queues[qIdx]? = some q)
+    (upd : QueueSlotConfig → QueueSlotConfig) :
+    updatePciQueue cfg st qIdx upd = { st with queues := updateListAt st.queues qIdx upd } := by
+  have hlt : qIdx < st.queues.length :=
+    Nat.lt_of_not_le fun hle => by rw [List.getElem?_eq_none hle] at hq; cases hq
+  simp [updatePciQueue, hlt]
+
+theorem updatePciQueue_queues_length (cfg : PciDeviceConfig) (st : PciState)
+    (qIdx : Nat) (upd : QueueSlotConfig → QueueSlotConfig) :
+    (updatePciQueue cfg st qIdx upd).queues.length = st.queues.length := by
+  unfold updatePciQueue
+  split
+  · exact updateListAt_length st.queues qIdx upd
+  · split <;> rfl
+
+theorem updatePciQueue_adminQueues_length (cfg : PciDeviceConfig) (st : PciState)
+    (qIdx : Nat) (upd : QueueSlotConfig → QueueSlotConfig) :
+    (updatePciQueue cfg st qIdx upd).adminQueues.length = st.adminQueues.length := by
+  unfold updatePciQueue
+  split
+  · rfl
+  · split
+    · exact updateListAt_length st.adminQueues (qIdx - cfg.adminQueueIndex) upd
+    · rfl
+
+theorem updatePciQueue_queues_getElem? (cfg : PciDeviceConfig) (st : PciState)
+    (qIdx i : Nat) (upd : QueueSlotConfig → QueueSlotConfig) {q : QueueSlotConfig}
+    (hqi : (updatePciQueue cfg st qIdx upd).queues[i]? = some q) :
+    (i = qIdx ∧ ∃ qPrev, st.queues[qIdx]? = some qPrev ∧ q = upd qPrev) ∨
+    (i ≠ qIdx ∧ st.queues[i]? = some q) := by
+  unfold updatePciQueue at hqi
+  split at hqi
+  · exact updateListAt_getElem?_cases st.queues qIdx i upd hqi
+  · rename_i hge
+    have hOld : st.queues[i]? = some q := by
+      split at hqi <;> exact hqi
+    have hlt : i < st.queues.length :=
+      Nat.lt_of_not_le fun hle => by rw [List.getElem?_eq_none hle] at hOld; cases hOld
+    exact Or.inr ⟨by omega, hOld⟩
+
+theorem updatePciQueue_adminQueues_getElem? (cfg : PciDeviceConfig) (st : PciState)
+    (qIdx j : Nat) (upd : QueueSlotConfig → QueueSlotConfig) {q : QueueSlotConfig}
+    (hqj : (updatePciQueue cfg st qIdx upd).adminQueues[j]? = some q) :
+    (¬ qIdx < st.queues.length ∧
+      (pciAdminVqActive cfg st &&
+        decide (cfg.adminQueueIndex ≤ qIdx) &&
+        decide (qIdx < cfg.adminQueueIndex + cfg.adminQueueNum)) = true ∧
+      j = qIdx - cfg.adminQueueIndex ∧
+      ∃ qPrev, st.adminQueues[qIdx - cfg.adminQueueIndex]? = some qPrev ∧ q = upd qPrev) ∨
+    st.adminQueues[j]? = some q := by
+  unfold updatePciQueue at hqj
+  split at hqj
+  · exact Or.inr hqj
+  · rename_i hge
+    split at hqj
+    · rename_i hAdm
+      rcases updateListAt_getElem?_cases st.adminQueues (qIdx - cfg.adminQueueIndex) j upd hqj with
+        ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨_, hOld⟩
+      · exact Or.inl ⟨hge, hAdm, rfl, qPrev, hPrev, rfl⟩
+      · exact Or.inr hOld
+    · exact Or.inr hqj
+
+theorem updatePciQueue_lookup_ne (cfg : PciDeviceConfig) (st : PciState)
+    (qIdx i : Nat) (upd : QueueSlotConfig → QueueSlotConfig) (hne : i ≠ qIdx) :
+    lookupPciQueue? cfg (updatePciQueue cfg st qIdx upd) i = lookupPciQueue? cfg st i := by
+  unfold updatePciQueue
+  split
+  · rename_i hlt
+    unfold lookupPciQueue?
+    rw [updateListAt_getElem?_ne st.queues qIdx i upd hne]
+    simp [pciAdminVqActive, updateListAt_length]
+  · split
+    · rename_i hge hAdm
+      unfold lookupPciQueue?
+      cases hqi : st.queues[i]? with
+      | some q => simp
+      | none =>
+        simp only [pciAdminVqActive]
+        by_cases hAdmI : (pciAdminVqActive cfg st &&
+            decide (cfg.adminQueueIndex ≤ i) &&
+            decide (i < cfg.adminQueueIndex + cfg.adminQueueNum)) = true
+        · have hAdmI' : ((hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked &&
+              pciAdminVqConfigValid true st.queues.length cfg.adminQueueIndex cfg.adminQueueNum) &&
+              decide (cfg.adminQueueIndex ≤ i) &&
+              decide (i < cfg.adminQueueIndex + cfg.adminQueueNum)) = true := hAdmI
+          simp only [hAdmI', ↓reduceIte]
+          have hDiff : i - cfg.adminQueueIndex ≠ qIdx - cfg.adminQueueIndex := by
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hAdm hAdmI
+            omega
+          exact updateListAt_getElem?_ne st.adminQueues (qIdx - cfg.adminQueueIndex) (i - cfg.adminQueueIndex) upd hDiff
+        · have hAdmI' : ((hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked &&
+              pciAdminVqConfigValid true st.queues.length cfg.adminQueueIndex cfg.adminQueueNum) &&
+              decide (cfg.adminQueueIndex ≤ i) &&
+              decide (i < cfg.adminQueueIndex + cfg.adminQueueNum)) = false := Bool.eq_false_iff.mpr hAdmI
+          simp [hAdmI']
+    · rfl
+
+theorem updatePciQueue_queues_ne (cfg : PciDeviceConfig) (st : PciState)
+    (qIdx i : Nat) (upd : QueueSlotConfig → QueueSlotConfig) (hne : i ≠ qIdx) :
+    (updatePciQueue cfg st qIdx upd).queues[i]? = st.queues[i]? := by
+  unfold updatePciQueue
+  split
+  · exact updateListAt_getElem?_ne st.queues qIdx i upd hne
+  · split <;> rfl
+
+theorem updatePciQueue_queues_eq_of_ge (cfg : PciDeviceConfig) (st : PciState)
+    (qIdx : Nat) (upd : QueueSlotConfig → QueueSlotConfig) (hge : ¬ qIdx < st.queues.length) :
+    (updatePciQueue cfg st qIdx upd).queues = st.queues := by
+  unfold updatePciQueue
+  simp only [hge, ↓reduceIte]
+  split <;> rfl
+
+theorem updatePciQueue_lookup_eq (cfg : PciDeviceConfig) (st : PciState)
+    {qIdx : Nat} {q : QueueSlotConfig} (hq : lookupPciQueue? cfg st qIdx = some q)
+    (upd : QueueSlotConfig → QueueSlotConfig) :
+    lookupPciQueue? cfg (updatePciQueue cfg st qIdx upd) qIdx = some (upd q) := by
+  unfold lookupPciQueue? at hq
+  cases hq0 : st.queues[qIdx]? with
+  | some q0 =>
+    rw [hq0] at hq; cases hq
+    rw [updatePciQueue_of_queues cfg st hq0 upd]
+    unfold lookupPciQueue?
+    rw [updateListAt_getElem?_eq, hq0]; rfl
+  | none =>
+    rw [hq0] at hq
+    dsimp only at hq
+    have hge : ¬ (qIdx < st.queues.length) := by
+      intro hlt; exact absurd (List.getElem?_eq_getElem hlt) (by simp [hq0])
+    by_cases hAdm : (pciAdminVqActive cfg st &&
+        decide (cfg.adminQueueIndex ≤ qIdx) &&
+        decide (qIdx < cfg.adminQueueIndex + cfg.adminQueueNum)) = true
+    · simp only [hAdm, ↓reduceIte] at hq
+      have hUpd : updatePciQueue cfg st qIdx upd =
+          { st with adminQueues := updateListAt st.adminQueues (qIdx - cfg.adminQueueIndex) upd } := by
+        unfold updatePciQueue
+        simp only [hge, hAdm, ↓reduceIte]
+      rw [hUpd]
+      unfold lookupPciQueue?
+      simp only [hq0]
+      have hAdm' : (pciAdminVqActive cfg
+            { st with adminQueues := updateListAt st.adminQueues (qIdx - cfg.adminQueueIndex) upd } &&
+            decide (cfg.adminQueueIndex ≤ qIdx) &&
+            decide (qIdx < cfg.adminQueueIndex + cfg.adminQueueNum)) = true := by
+        simpa [pciAdminVqActive] using hAdm
+      simp only [hAdm', ↓reduceIte]
+      rw [updateListAt_getElem?_eq, hq]; rfl
+    · simp only [hAdm] at hq; cases hq
+
+theorem updatePciQueue_driverFeatures (cfg : PciDeviceConfig) (st : PciState)
+    (qIdx : Nat) (upd : QueueSlotConfig → QueueSlotConfig) :
+    (updatePciQueue cfg st qIdx upd).driverFeatures = st.driverFeatures := by
+  unfold updatePciQueue; split
+  · rfl
+  · split <;> rfl
+
+theorem updatePciQueue_featuresLocked (cfg : PciDeviceConfig) (st : PciState)
+    (qIdx : Nat) (upd : QueueSlotConfig → QueueSlotConfig) :
+    (updatePciQueue cfg st qIdx upd).featuresLocked = st.featuresLocked := by
+  unfold updatePciQueue; split
+  · rfl
+  · split <;> rfl
+
+theorem updatePciQueue_status (cfg : PciDeviceConfig) (st : PciState)
+    (qIdx : Nat) (upd : QueueSlotConfig → QueueSlotConfig) :
+    (updatePciQueue cfg st qIdx upd).status = st.status := by
+  unfold updatePciQueue; split
+  · rfl
+  · split <;> rfl
+
+/-! ## 2. Target Theorem 1: Complete Reset & ISR Clear -/
+
+/-- **Target Theorem 1 (PCI Complete Reset, §2.4, §4.1.4.3.1, §4.1.5.1.2)**:
+    Writing `0` to `device_status` (`0x14`, width 1) from ANY PCI state restores status,
+    feature negotiation, `isrStatus`, `configMsixVector`, all queue `enabled`/`resetting`/
+    ring addresses/`msixVector` mappings, and `activated` to clean initial defaults. -/
+theorem T_pci_reset_complete (cfg : PciDeviceConfig) (st : PciState) :
+    let out := stepPci cfg st (.writeCommon PCI_COMMON_STATUS 1 0)
+    out = .ok (resetPciState cfg st.configSpace) ∧
+    out.state.status = 0 ∧
+    out.state.driverFeatures = 0 ∧
+    out.state.featuresLocked = false ∧
+    out.state.isrStatus = 0 ∧
+    out.state.configMsixVector = VIRTIO_MSI_NO_VECTOR ∧
+    out.state.activated = false ∧
+    (∀ (i : Nat) (q : QueueSlotConfig), out.state.queues[i]? = some q →
+      q.enabled = false ∧ q.resetting = false ∧
+      q.descAddr = 0 ∧ q.driverAreaAddr = 0 ∧ q.deviceAreaAddr = 0 ∧
+      q.msixVector = VIRTIO_MSI_NO_VECTOR) ∧
+    (∀ (j : Nat) (q : QueueSlotConfig), out.state.adminQueues[j]? = some q →
+      q.enabled = false ∧ q.resetting = false ∧
+      q.descAddr = 0 ∧ q.driverAreaAddr = 0 ∧ q.deviceAreaAddr = 0 ∧
+      q.msixVector = VIRTIO_MSI_NO_VECTOR) := by
+  have hStep : stepPci cfg st (.writeCommon PCI_COMMON_STATUS 1 0) =
+      .ok (resetPciState cfg st.configSpace) := by
+    simp [stepPci, stepPciWriteCommon, PCI_COMMON_STATUS, validateStatusWrite_zero_always_resets]
+  refine ⟨hStep, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [hStep, PciStepOutcome.state, resetPciState, initPciState]
+  · simp [hStep, PciStepOutcome.state, resetPciState, initPciState]
+  · simp [hStep, PciStepOutcome.state, resetPciState, initPciState]
+  · simp [hStep, PciStepOutcome.state, resetPciState, initPciState]
+  · simp [hStep, PciStepOutcome.state, resetPciState, initPciState]
+  · simp [hStep, PciStepOutcome.state, resetPciState, initPciState]
+  · intro i q hq
+    simp only [hStep, PciStepOutcome.state, resetPciState, initPciState] at hq
+    have h := initQueueSlots_all_disabled .pci cfg.queueMaxSizes i hq
+    refine ⟨h.1, h.2.1, ?_, ?_, ?_, h.2.2.2.2.2.2.2.2⟩
+    · simp [QueueSlotConfig.descAddr, assembleAddr64, h.2.2.1, h.2.2.2.1]
+    · simp [QueueSlotConfig.driverAreaAddr, assembleAddr64, h.2.2.2.2.1, h.2.2.2.2.2.1]
+    · simp [QueueSlotConfig.deviceAreaAddr, assembleAddr64, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1]
+  · intro j q hq
+    have hMem : q ∈ (stepPci cfg st (.writeCommon PCI_COMMON_STATUS 1 0)).state.adminQueues :=
+      List.mem_of_getElem? hq
+    simp only [hStep, PciStepOutcome.state, resetPciState, initPciState, List.mem_map] at hMem
+    rcases hMem with ⟨k, _, rfl⟩
+    simp [QueueSlotConfig.initFor, QueueSlotConfig.descAddr, QueueSlotConfig.driverAreaAddr,
+      QueueSlotConfig.deviceAreaAddr, assembleAddr64]
+
+/-- Reading PCI ISR status returns the latched bits and atomically clears it to `0` (§4.1.4.5.1). -/
+theorem T_pci_isr_read_clears (cfg : PciDeviceConfig) (st : PciState) :
+    stepPci cfg st .readIsr = .readOk st.isrStatus { st with isrStatus := 0 } := rfl
+
+/-! ## 3. Target Theorem 2: Split-Write Order Independence & Activation Soundness -/
+
+/-- **Target Theorem 2a (PCI Split-Write Order Independence, §4.1.3.1)**:
+    Writing the low and high 32-bit halves of `queue_desc` in either order (Lo then Hi,
+    or Hi then Lo) succeeds on any selected regular OR administration virtqueue without premature
+    validation of intermediate partial addresses and yields the exact same 64-bit physical
+    address `assembleAddr64 lo hi`. -/
+theorem T_pci_split_write_order_independent
+    (cfg : PciDeviceConfig) (st : PciState) {q : QueueSlotConfig} (lo hi : Nat)
+    (hq : lookupPciQueue? cfg st st.queueSelect = some q)
+    (hMut : q.canMutateConfig st.status st.driverFeatures = true) :
+    let r1 := runPciTrace cfg st
+      [.writeCommon PCI_COMMON_Q_DESCLO 4 lo, .writeCommon PCI_COMMON_Q_DESCHI 4 hi]
+    let r2 := runPciTrace cfg st
+      [.writeCommon PCI_COMMON_Q_DESCHI 4 hi, .writeCommon PCI_COMMON_Q_DESCLO 4 lo]
+    r1.1 = r2.1 ∧
+    ∃ q', lookupPciQueue? cfg r1.1 st.queueSelect = some q' ∧ q'.descAddr = assembleAddr64 lo hi := by
+  have hNotEn : q.enabled = false := by
+    unfold QueueSlotConfig.canMutateConfig at hMut
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hMut
+    exact hMut.1.1.1.1.1.1.2
+  have hMutLo : ({ q with descLo := lo % U32_MOD, enabled := false }).canMutateConfig st.status st.driverFeatures = true := by
+    simpa [QueueSlotConfig.canMutateConfig, hNotEn] using hMut
+  have hMutHi : ({ q with descHi := hi % U32_MOD, enabled := false }).canMutateConfig st.status st.driverFeatures = true := by
+    simpa [QueueSlotConfig.canMutateConfig, hNotEn] using hMut
+  have hListComm : ∀ (xs : List QueueSlotConfig) (idx : Nat),
+      updateListAt (updateListAt xs idx (fun s => { s with descLo := lo % U32_MOD })) idx
+        (fun s => { s with descHi := hi % U32_MOD }) =
+      updateListAt (updateListAt xs idx (fun s => { s with descHi := hi % U32_MOD })) idx
+        (fun s => { s with descLo := lo % U32_MOD }) := by
+    intro xs idx
+    induction xs generalizing idx with
+    | nil => simp [updateListAt]
+    | cons x rest ih =>
+      cases idx with
+      | zero => simp [updateListAt]
+      | succ n => simp [updateListAt, ih]
+  have hSel : ∀ upd, (updatePciQueue cfg st st.queueSelect upd).queueSelect = st.queueSelect := by
+    intro upd; unfold updatePciQueue; split
+    · rfl
+    · split <;> rfl
+  have hLkp1 : lookupPciQueue? cfg
+      (updatePciQueue cfg st st.queueSelect (fun slot => { slot with descLo := lo % U32_MOD }))
+      st.queueSelect = some { q with descLo := lo % U32_MOD } :=
+    updatePciQueue_lookup_eq cfg st hq _
+  have hLkp2 : lookupPciQueue? cfg
+      (updatePciQueue cfg st st.queueSelect (fun slot => { slot with descHi := hi % U32_MOD }))
+      st.queueSelect = some { q with descHi := hi % U32_MOD } :=
+    updatePciQueue_lookup_eq cfg st hq _
+  have hLkp12 : lookupPciQueue? cfg
+      (updatePciQueue cfg
+        (updatePciQueue cfg st st.queueSelect (fun slot => { slot with descLo := lo % U32_MOD }))
+        st.queueSelect (fun slot => { slot with descHi := hi % U32_MOD }))
+      st.queueSelect = some { q with descLo := lo % U32_MOD, descHi := hi % U32_MOD } :=
+    updatePciQueue_lookup_eq cfg _ hLkp1 _
+  have hUpdComm :
+      updatePciQueue cfg
+        (updatePciQueue cfg st st.queueSelect (fun slot => { slot with descLo := lo % U32_MOD }))
+        st.queueSelect (fun slot => { slot with descHi := hi % U32_MOD }) =
+      updatePciQueue cfg
+        (updatePciQueue cfg st st.queueSelect (fun slot => { slot with descHi := hi % U32_MOD }))
+        st.queueSelect (fun slot => { slot with descLo := lo % U32_MOD }) := by
+    unfold updatePciQueue
+    by_cases hlt : st.queueSelect < st.queues.length
+    · simp only [hlt, updateListAt_length, ↓reduceIte]
+      congr 1
+      exact hListComm st.queues st.queueSelect
+    · simp only [hlt, ↓reduceIte]
+      by_cases hAdm : (pciAdminVqActive cfg st &&
+          decide (cfg.adminQueueIndex ≤ st.queueSelect) &&
+          decide (st.queueSelect < cfg.adminQueueIndex + cfg.adminQueueNum)) = true
+      · have hAdm' : ∀ xs, (pciAdminVqActive cfg { st with adminQueues := xs } &&
+            decide (cfg.adminQueueIndex ≤ st.queueSelect) &&
+            decide (st.queueSelect < cfg.adminQueueIndex + cfg.adminQueueNum)) = true := by
+          intro xs; simpa [pciAdminVqActive] using hAdm
+        simp only [hAdm, hAdm', hlt, ↓reduceIte]
+        congr 1
+        exact hListComm st.adminQueues (st.queueSelect - cfg.adminQueueIndex)
+      · simp only [hAdm, hlt, Bool.false_eq_true, ↓reduceIte]
+  dsimp only [runPciTrace, List.foldl]
+  simp only [stepPci, stepPciWriteCommon, writePciQueueAddrHalf, PCI_COMMON_Q_DESCLO,
+    PCI_COMMON_Q_DESCHI, PciStepOutcome.state, hq, hNotEn, hMut, hSel,
+    updatePciQueue_status, updatePciQueue_driverFeatures,
+    hLkp1, hLkp2, hMutLo, hMutHi, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
+  refine ⟨hUpdComm, { q with descLo := lo % U32_MOD, descHi := hi % U32_MOD }, hLkp12, ?_⟩
+  simp [QueueSlotConfig.descAddr, assembleAddr64]
+
+/-- **Target Theorem 2b (PCI Activation Soundness → Phase 1a `layoutWF`, `splitWF`, `packedWF`)**:
+    Any successful `queue_enable = 1` write guarantees that the enabled queue satisfies
+    Phase 1a `VqConfig.layoutWF` (dispatching directly to `SplitQueueLayoutOk` via `splitWF`
+    when `VIRTIO_F_RING_PACKED` is unset, or `PackedQueueLayoutOk` via `packedWF` when set),
+    plus `0 < q.size ≤ q.maxSize ≤ MAX_QUEUE_SIZE`. -/
+theorem T_pci_enable_implies_phase1a_layoutWF
+    (cfg : PciDeviceConfig) (st st' : PciState)
+    (hOk : stepPci cfg st (.writeCommon PCI_COMMON_Q_ENABLE 2 1) = .ok st') :
+    ∃ q,
+      lookupPciQueue? cfg st' st.queueSelect = some q ∧
+      q.enabled = true ∧
+      0 < q.size ∧ q.size ≤ q.maxSize ∧ q.maxSize ≤ MAX_QUEUE_SIZE ∧
+      (q.toVqConfig st'.driverFeatures).layoutWF cfg.ram = true ∧
+      (if hasFeatureBit st'.driverFeatures VIRTIO_F_RING_PACKED then
+        (q.toVqConfig st'.driverFeatures).packedWF cfg.ram = true
+      else
+        (q.toVqConfig st'.driverFeatures).splitWF cfg.ram = true) := by
+  simp only [stepPci, stepPciWriteCommon, PCI_COMMON_Q_ENABLE] at hOk
+  cases hq : lookupPciQueue? cfg st st.queueSelect with
+  | none => simp [hq] at hOk
+  | some q0 =>
+    simp only [hq] at hOk
+    by_cases hEn : q0.enabled = true
+    · simp [hEn] at hOk
+    · by_cases hMut : q0.canMutateConfig st.status st.driverFeatures = true
+      · by_cases hCan : q0.canEnable st.driverFeatures cfg.ram = true
+        · simp only [hEn, hMut, hCan, Bool.false_eq_true, Bool.not_true, ↓reduceIte] at hOk
+          cases hOk
+          have hSz : q0.sizeValueValid st.driverFeatures q0.size = true := by
+            unfold QueueSlotConfig.canEnable at hCan
+            exact (Bool.and_eq_true _ _ |>.mp hCan).1
+          have hLay : (q0.toVqConfig st.driverFeatures).layoutWF cfg.ram = true := by
+            unfold QueueSlotConfig.canEnable at hCan
+            exact (Bool.and_eq_true _ _ |>.mp hCan).2
+          have hCfgEq :
+              ({ q0 with enabled := true, resetting := false }).toVqConfig st.driverFeatures =
+                q0.toVqConfig st.driverFeatures := rfl
+          unfold QueueSlotConfig.sizeValueValid at hSz
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hSz
+          refine ⟨{ q0 with enabled := true, resetting := false }, ?_, rfl,
+            hSz.1.1.1, hSz.1.1.2, hSz.1.2, ?_, ?_⟩
+          · exact updatePciQueue_lookup_eq cfg st hq _
+          · rw [updatePciQueue_driverFeatures, hCfgEq]; exact hLay
+          · rw [updatePciQueue_driverFeatures, hCfgEq]
+            unfold VqConfig.layoutWF at hLay
+            cases hP : hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED <;>
+              simpa [QueueSlotConfig.toVqConfig, toVqFeatures, hP] using hLay
+        · simp [hEn, hMut, hCan] at hOk
+      · simp [hEn, hMut] at hOk
+
+/-- **Declarative Phase 1a Bridge Corollary (PCI)**:
+    Any successful PCI `queue_enable = 1` directly yields the Phase 1a declarative
+    `PackedQueueLayoutOk` (when `VIRTIO_F_RING_PACKED` is set) or `SplitQueueLayoutOk`
+    (when unset) on `q.toVqConfig st'.driverFeatures`. -/
+theorem T_pci_enable_implies_declarative_layout
+    (cfg : PciDeviceConfig) (st st' : PciState)
+    (hOk : stepPci cfg st (.writeCommon PCI_COMMON_Q_ENABLE 2 1) = .ok st') :
+    ∃ q,
+      lookupPciQueue? cfg st' st.queueSelect = some q ∧
+      q.enabled = true ∧
+      if hasFeatureBit st'.driverFeatures VIRTIO_F_RING_PACKED then
+        PackedQueueLayoutOk (q.toVqConfig st'.driverFeatures) cfg.ram
+      else
+        SplitQueueLayoutOk (q.toVqConfig st'.driverFeatures) cfg.ram := by
+  rcases T_pci_enable_implies_phase1a_layoutWF cfg st st' hOk with
+    ⟨q, hq, hEn, _, _, _, _, hMode⟩
+  refine ⟨q, hq, hEn, ?_⟩
+  cases hP : hasFeatureBit st'.driverFeatures VIRTIO_F_RING_PACKED
+  · simp only [hP, Bool.false_eq_true, ↓reduceIte] at hMode ⊢
+    exact (splitWF_iff_layoutOk _ _).mp hMode
+  · simp only [hP, ↓reduceIte] at hMode ⊢
+    exact (packedWF_iff_layoutOk _ _).mp hMode
+
+/-! ## 4. Target Theorem 3: Post-Enable Immutability & Resize Safety -/
+
+/-- Helper predicate identifying PCI common-config queue layout registers (`queue_size`,
+    `queue_desc*`, `queue_driver*`, `queue_device*`). -/
+def isPciQueueLayoutReg (offset width : Nat) : Prop :=
+  (offset = PCI_COMMON_Q_SIZE ∧ width = 2) ∨
+  (offset = PCI_COMMON_Q_DESCLO ∧ width = 4) ∨
+  (offset = PCI_COMMON_Q_DESCHI ∧ width = 4) ∨
+  (offset = PCI_COMMON_Q_DRIVERLO ∧ width = 4) ∨
+  (offset = PCI_COMMON_Q_DRIVERHI ∧ width = 4) ∨
+  (offset = PCI_COMMON_Q_DEVICELO ∧ width = 4) ∨
+  (offset = PCI_COMMON_Q_DEVICEHI ∧ width = 4)
+
+/-- **Target Theorem 3a (PCI Post-Enable Immutability, §4.1.4.3.2)**:
+    Once the selected PCI queue (regular or administration) is enabled (`q.enabled = true`), any
+    attempt to resize it (`queue_size`) or rewrite any 32-bit half of `queue_desc` / `queue_driver` /
+    `queue_device` is rejected with `.queueAlreadyEnabled` and leaves the state unchanged. -/
+theorem T_pci_post_enable_immutable
+    (cfg : PciDeviceConfig) (st : PciState) {q : QueueSlotConfig}
+    (hq : lookupPciQueue? cfg st st.queueSelect = some q)
+    (hEn : q.enabled = true)
+    {offset width val : Nat} (hReg : isPciQueueLayoutReg offset width) :
+    stepPci cfg st (.writeCommon offset width val) =
+      .rejected (.queueAlreadyEnabled st.queueSelect) st := by
+  rcases hReg with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
+                   ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    simp [stepPci, stepPciWriteCommon, writePciQueueAddrHalf,
+      PCI_COMMON_Q_SIZE, PCI_COMMON_Q_DESCLO, PCI_COMMON_Q_DESCHI,
+      PCI_COMMON_Q_DRIVERLO, PCI_COMMON_Q_DRIVERHI, PCI_COMMON_Q_DEVICELO,
+      PCI_COMMON_Q_DEVICEHI, hq, hEn]
+
+/-- **Target Theorem 3b (PCI `queue_enable = 0` Prohibition, §4.1.4.3.2)**:
+    Writing `0` to `queue_enable` is ALWAYS rejected from any state. -/
+theorem T_pci_queue_enable_zero_rejected (cfg : PciDeviceConfig) (st : PciState) :
+    stepPci cfg st (.writeCommon PCI_COMMON_Q_ENABLE 2 0) =
+      .rejected (.queueEnableZeroForbidden st.queueSelect) st := by
+  simp [stepPci, stepPciWriteCommon, PCI_COMMON_Q_ENABLE]
+
+/-! ## 5. Trace-Level Inductive Preservation (`PciInv`) & Resize Bounds -/
+
+private theorem writePciQueueAddrHalf_preserves_inv
+    (cfg : PciDeviceConfig) {st : PciState} (hInv : PciInv cfg st)
+    (upd : QueueSlotConfig → QueueSlotConfig)
+    (hPresEn : ∀ q, (upd q).enabled = q.enabled) :
+    PciInv cfg (writePciQueueAddrHalf cfg st upd).state := by
+  rcases hInv with ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+  unfold writePciQueueAddrHalf
+  cases hq0 : lookupPciQueue? cfg st st.queueSelect with
+  | none => exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+  | some q0 =>
+    by_cases hEn0 : q0.enabled = true
+    · simp only [hEn0, ↓reduceIte, PciStepOutcome.state]
+      exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+    · by_cases hMut : q0.canMutateConfig st.status st.driverFeatures = true
+      · simp only [hEn0, hMut, Bool.false_eq_true, Bool.not_true, ↓reduceIte, PciStepOutcome.state]
+        refine ⟨by rw [updatePciQueue_queues_length]; exact hLen,
+          by rw [updatePciQueue_status, updatePciQueue_featuresLocked]; exact hFL,
+          by rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]; exact hFV, ?_,
+          by rw [updatePciQueue_adminQueues_length]; exact hAdmLen, ?_⟩
+        · intro i q hqi hEn
+          rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+          rcases updatePciQueue_queues_getElem? cfg st st.queueSelect i upd hqi with
+            ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨hne, hOld⟩
+          · have hEq := lookupPciQueue?_of_queues cfg st hPrev
+            rw [hq0] at hEq; cases hEq
+            rw [hPresEn] at hEn
+            exact absurd hEn hEn0
+          · exact hQ i q hOld hEn
+        · intro j q hqj hEn
+          rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+          rcases updatePciQueue_adminQueues_getElem? cfg st st.queueSelect j upd hqj with
+            ⟨hge, hAdm, rfl, qPrev, hPrev, rfl⟩ | hOld
+          · have hEq := lookupPciQueue?_of_admin cfg st hge hAdm hPrev
+            rw [hq0] at hEq; cases hEq
+            rw [hPresEn] at hEn
+            exact absurd hEn hEn0
+          · exact hAdmQ j q hOld hEn
+      · simp only [hEn0, hMut, Bool.false_eq_true, Bool.not_false, ↓reduceIte, PciStepOutcome.state]
+        exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+
+private theorem stepPciWriteCommon_preserves_inv
+    (cfg : PciDeviceConfig) {st : PciState} (hInv : PciInv cfg st) (offset width val : Nat) :
+    PciInv cfg (stepPciWriteCommon cfg st offset width val).state := by
+  rcases hInv with ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+  have hInv0 : PciInv cfg st := ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+  unfold stepPciWriteCommon
+  split
+  all_goals try exact hInv0
+  all_goals try exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+  all_goals try (split <;> exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩)
+  all_goals try exact writePciQueueAddrHalf_preserves_inv cfg hInv0 _ (fun _ => rfl)
+  -- 0x0C, 4 (driver_feature)
+  · by_cases hBlock : (!canWriteDriverFeatures st.status || st.featuresLocked) = true
+    · simp only [hBlock, ↓reduceIte, PciStepOutcome.state]; exact hInv0
+    · simp only [hBlock, Bool.false_eq_true, ↓reduceIte, PciStepOutcome.state]
+      have hNotLock : st.featuresLocked = false := by
+        cases hL : st.featuresLocked with
+        | false => rfl
+        | true => simp [hL] at hBlock
+      refine ⟨hLen, ?_, ?_, ?_, hAdmLen, ?_⟩
+      · intro hF; exact absurd (hFL hF) (by simp [hNotLock])
+      · intro hL; simp [hNotLock] at hL
+      · intro i q hqi hEn
+        exact absurd (hQ i q hqi hEn).1 (by simp [hNotLock])
+      · intro j q hqj hEn
+        exact absurd (hAdmQ j q hqj hEn).1 (by simp [hNotLock])
+  -- 0x14, 1 (device_status)
+  · dsimp only
+    cases hVal : validateStatusWrite st.status val
+        (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
+         driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap)
+        (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) with
+    | reset => exact resetPciState_inv cfg st.configSpace
+    | advanced nextStatus =>
+      dsimp only [PciStepOutcome.state]
+      have ⟨hStep, _, hAcc⟩ := T_lifecycle_status_monotonic hVal
+      refine ⟨hLen, ?_, ?_, ?_, hAdmLen, ?_⟩
+      · intro hF; simp [hF]
+      · intro hL
+        simp only [Bool.or_eq_true] at hL
+        rcases hL with hOld | hNewF
+        · exact hFV hOld
+        · rcases hStep with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨hPrev, rfl⟩
+          · simp [STATUS_INIT_ACK, statusHasBit, VIRTIO_STATUS_ACKNOWLEDGE, VIRTIO_STATUS_FEATURES_OK] at hNewF
+          · simp [STATUS_INIT_DRIVER, statusHasBit, VIRTIO_STATUS_ACKNOWLEDGE, VIRTIO_STATUS_DRIVER, VIRTIO_STATUS_FEATURES_OK] at hNewF
+          · have hA := hAcc rfl
+            simp only [Bool.and_eq_true] at hA
+            exact hA
+          · have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
+              rw [hPrev]; decide
+            exact hFV (hFL hOldF)
+      · intro i q hqi hEn
+        have ⟨hL0, hSz0, hLay0⟩ := hQ i q hqi hEn
+        exact ⟨by simp [hL0], hSz0, hLay0⟩
+      · intro j q hqj hEn
+        have ⟨hL0, hSz0, hLay0⟩ := hAdmQ j q hqj hEn
+        exact ⟨by simp [hL0], hSz0, hLay0⟩
+    | suspendRequested nextStatus =>
+      dsimp only [PciStepOutcome.state]
+      have ⟨hCur, _, _⟩ := validateStatusWrite_suspendRequested_eq hVal
+      have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
+        rw [hCur]; decide
+      exact ⟨hLen, fun _ => hFL hOldF, hFV, hQ, hAdmLen, hAdmQ⟩
+    | resumeRequested nextStatus =>
+      dsimp only [PciStepOutcome.state]
+      have ⟨hCur, _, _⟩ := validateStatusWrite_resumeRequested_eq hVal
+      have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
+        rw [hCur]; decide
+      exact ⟨hLen, fun _ => hFL hOldF, hFV, hQ, hAdmLen, hAdmQ⟩
+    | failedLatched nextStatus =>
+      dsimp only [PciStepOutcome.state]
+      have hEq := validateStatusWrite_failedLatched_eq hVal
+      refine ⟨hLen, ?_, hFV, hQ, hAdmLen, hAdmQ⟩
+      intro hF
+      rw [hEq] at hF
+      have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
+        simpa [statusHasBit, VIRTIO_STATUS_FAILED, VIRTIO_STATUS_FEATURES_OK, nat_or_128_and_8] using hF
+      exact hFL hOldF
+    | featuresOkRejected nextStatus =>
+      dsimp only [PciStepOutcome.state]
+      rw [validateStatusWrite_featuresOkRejected_eq hVal]
+      exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+    | rejected err => exact hInv0
+  -- 0x18, 2 (queue_size)
+  · cases hq0 : lookupPciQueue? cfg st st.queueSelect with
+    | none => exact hInv0
+    | some q0 =>
+      by_cases hEn0 : q0.enabled = true
+      · simp only [hEn0, ↓reduceIte, PciStepOutcome.state]; exact hInv0
+      · by_cases hMut : q0.canMutateConfig st.status st.driverFeatures = true
+        · by_cases hSz : q0.sizeValueValid st.driverFeatures val = true
+          · simp only [hEn0, hMut, hSz, Bool.false_eq_true, Bool.not_true, ↓reduceIte, PciStepOutcome.state]
+            refine ⟨by rw [updatePciQueue_queues_length]; exact hLen,
+              by rw [updatePciQueue_status, updatePciQueue_featuresLocked]; exact hFL,
+              by rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]; exact hFV, ?_,
+              by rw [updatePciQueue_adminQueues_length]; exact hAdmLen, ?_⟩
+            · intro i q hqi hEn
+              rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+              rcases updatePciQueue_queues_getElem? cfg st st.queueSelect i (fun slot => { slot with size := val }) hqi with
+                ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨hne, hOld⟩
+              · have hEq := lookupPciQueue?_of_queues cfg st hPrev
+                rw [hq0] at hEq; cases hEq
+                exact absurd hEn hEn0
+              · exact hQ i q hOld hEn
+            · intro j q hqj hEn
+              rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+              rcases updatePciQueue_adminQueues_getElem? cfg st st.queueSelect j (fun slot => { slot with size := val }) hqj with
+                ⟨hge, hAdm, rfl, qPrev, hPrev, rfl⟩ | hOld
+              · have hEq := lookupPciQueue?_of_admin cfg st hge hAdm hPrev
+                rw [hq0] at hEq; cases hEq
+                exact absurd hEn hEn0
+              · exact hAdmQ j q hOld hEn
+          · simp only [hEn0, hMut, hSz, Bool.false_eq_true, Bool.not_true, Bool.not_false, ↓reduceIte, PciStepOutcome.state]
+            exact hInv0
+        · simp only [hEn0, hMut, Bool.false_eq_true, Bool.not_false, ↓reduceIte, PciStepOutcome.state]
+          exact hInv0
+  -- 0x1A, 2 (queue_msix_vector)
+  · split
+    · exact hInv0
+    · cases hq0 : lookupPciQueue? cfg st st.queueSelect with
+      | none => exact hInv0
+      | some q0 =>
+        by_cases hZero : (q0.maxSize == 0) = true
+        · simp only [hZero, ↓reduceIte, PciStepOutcome.state]; exact hInv0
+        · simp only [hZero, Bool.false_eq_true, ↓reduceIte, PciStepOutcome.state]
+          refine ⟨by rw [updatePciQueue_queues_length]; exact hLen,
+            by rw [updatePciQueue_status, updatePciQueue_featuresLocked]; exact hFL,
+            by rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]; exact hFV, ?_,
+            by rw [updatePciQueue_adminQueues_length]; exact hAdmLen, ?_⟩
+          · intro i q hqi hEn
+            rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+            rcases updatePciQueue_queues_getElem? cfg st st.queueSelect i
+                (fun slot => { slot with msixVector := mapMsixVector cfg val }) hqi with
+              ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨hne, hOld⟩
+            · have ⟨hL0, hSz0, hLay0⟩ := hQ st.queueSelect qPrev hPrev hEn
+              exact ⟨hL0, hSz0, hLay0⟩
+            · exact hQ i q hOld hEn
+          · intro j q hqj hEn
+            rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+            rcases updatePciQueue_adminQueues_getElem? cfg st st.queueSelect j
+                (fun slot => { slot with msixVector := mapMsixVector cfg val }) hqj with
+              ⟨_, _, rfl, qPrev, hPrev, rfl⟩ | hOld
+            · have ⟨hL0, hSz0, hLay0⟩ := hAdmQ (st.queueSelect - cfg.adminQueueIndex) qPrev hPrev hEn
+              exact ⟨hL0, hSz0, hLay0⟩
+            · exact hAdmQ j q hOld hEn
+  -- 0x1C, 2 (queue_enable)
+  · by_cases hv0 : (val == 0) = true
+    · simp only [hv0, ↓reduceIte, PciStepOutcome.state]; exact hInv0
+    · by_cases hv1 : (val != 1) = true
+      · simp only [hv0, hv1, Bool.false_eq_true, ↓reduceIte, PciStepOutcome.state]; exact hInv0
+      · simp only [hv0, hv1, Bool.false_eq_true, ↓reduceIte]
+        cases hq0 : lookupPciQueue? cfg st st.queueSelect with
+        | none => exact hInv0
+        | some q0 =>
+          by_cases hEn0 : q0.enabled = true
+          · simp only [hEn0, ↓reduceIte, PciStepOutcome.state]; exact hInv0
+          · by_cases hMut : q0.canMutateConfig st.status st.driverFeatures = true
+            · by_cases hCan : q0.canEnable st.driverFeatures cfg.ram = true
+              · simp only [hEn0, hMut, hCan, Bool.false_eq_true, Bool.not_true, ↓reduceIte, PciStepOutcome.state]
+                have hFStatus : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
+                  unfold QueueSlotConfig.canMutateConfig at hMut
+                  simp only [Bool.and_eq_true] at hMut
+                  exact hMut.1.1.1.1.2
+                have hLocked : st.featuresLocked = true := hFL hFStatus
+                unfold QueueSlotConfig.canEnable at hCan
+                simp only [Bool.and_eq_true] at hCan
+                refine ⟨by rw [updatePciQueue_queues_length]; exact hLen,
+                  by rw [updatePciQueue_status, updatePciQueue_featuresLocked]; exact hFL,
+                  by rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]; exact hFV, ?_,
+                  by rw [updatePciQueue_adminQueues_length]; exact hAdmLen, ?_⟩
+                · intro i q hqi hEn
+                  rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+                  rcases updatePciQueue_queues_getElem? cfg st st.queueSelect i
+                      (fun slot => { slot with enabled := true, resetting := false }) hqi with
+                    ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨hne, hOld⟩
+                  · have hEq := lookupPciQueue?_of_queues cfg st hPrev
+                    rw [hq0] at hEq; cases hEq
+                    exact ⟨hLocked, hCan.1, hCan.2⟩
+                  · exact hQ i q hOld hEn
+                · intro j q hqj hEn
+                  rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+                  rcases updatePciQueue_adminQueues_getElem? cfg st st.queueSelect j
+                      (fun slot => { slot with enabled := true, resetting := false }) hqj with
+                    ⟨hge, hAdm, rfl, qPrev, hPrev, rfl⟩ | hOld
+                  · have hEq := lookupPciQueue?_of_admin cfg st hge hAdm hPrev
+                    rw [hq0] at hEq; cases hEq
+                    exact ⟨hLocked, hCan.1, hCan.2⟩
+                  · exact hAdmQ j q hOld hEn
+              · simp only [hEn0, hMut, hCan, Bool.false_eq_true, Bool.not_true, Bool.not_false, ↓reduceIte, PciStepOutcome.state]
+                exact hInv0
+            · simp only [hEn0, hMut, Bool.false_eq_true, Bool.not_false, ↓reduceIte, PciStepOutcome.state]
+              exact hInv0
+  -- 0x3A, 2 (queue_reset)
+  · by_cases hNoRst : (!hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET || !st.featuresLocked) = true
+    · simp only [hNoRst, ↓reduceIte, PciStepOutcome.state]; exact hInv0
+    · by_cases hv1 : (val != 1) = true
+      · simp only [hNoRst, hv1, Bool.false_eq_true, ↓reduceIte, PciStepOutcome.state]; exact hInv0
+      · by_cases hNoRstSt : (!canResetQueueStatus st.status) = true
+        · simp only [hNoRst, hv1, hNoRstSt, Bool.false_eq_true, ↓reduceIte, PciStepOutcome.state]; exact hInv0
+        · simp only [hNoRst, hv1, hNoRstSt, Bool.false_eq_true, ↓reduceIte]
+          cases hq0 : lookupPciQueue? cfg st st.queueSelect with
+          | none => exact hInv0
+          | some q0 =>
+            by_cases hZero : (q0.maxSize == 0) = true
+            · simp only [hZero, ↓reduceIte, PciStepOutcome.state]; exact hInv0
+            · simp only [hZero, Bool.false_eq_true, ↓reduceIte, PciStepOutcome.state]
+              refine ⟨by rw [updatePciQueue_queues_length]; exact hLen,
+                by rw [updatePciQueue_status, updatePciQueue_featuresLocked]; exact hFL,
+                by rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]; exact hFV, ?_,
+                by rw [updatePciQueue_adminQueues_length]; exact hAdmLen, ?_⟩
+              · intro i q hqi hEn
+                rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+                rcases updatePciQueue_queues_getElem? cfg st st.queueSelect i
+                    (fun slot => { slot with resetting := true }) hqi with
+                  ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨hne, hOld⟩
+                · have ⟨hL0, hSz0, hLay0⟩ := hQ st.queueSelect qPrev hPrev hEn
+                  exact ⟨hL0, hSz0, hLay0⟩
+                · exact hQ i q hOld hEn
+              · intro j q hqj hEn
+                rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+                rcases updatePciQueue_adminQueues_getElem? cfg st st.queueSelect j
+                    (fun slot => { slot with resetting := true }) hqj with
+                  ⟨_, _, rfl, qPrev, hPrev, rfl⟩ | hOld
+                · have ⟨hL0, hSz0, hLay0⟩ := hAdmQ (st.queueSelect - cfg.adminQueueIndex) qPrev hPrev hEn
+                  exact ⟨hL0, hSz0, hLay0⟩
+                · exact hAdmQ j q hOld hEn
+
+theorem stepPci_preserves_inv (cfg : PciDeviceConfig) {st : PciState}
+    (hInv : PciInv cfg st) (act : PciAction) :
+    PciInv cfg (stepPci cfg st act).state := by
+  rcases hInv with ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+  have hInv0 : PciInv cfg st := ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+  cases act with
+  | readCommon offset width =>
+    simp only [stepPci]
+    unfold stepPciReadCommon
+    repeat (first | exact hInv0 | split)
+  | writeCommon offset width val =>
+    exact stepPciWriteCommon_preserves_inv cfg hInv0 offset width val
+  | readIsr => exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+  | notifyQueue width rawVal =>
+    simp only [stepPci]
+    repeat (first | exact hInv0 | split)
+  | readDeviceConfig offset width =>
+    simp only [stepPci]
+    repeat (first | exact hInv0 | split)
+  | writeDeviceConfig offset width val =>
+    simp only [stepPci]
+    split
+    · exact hInv0
+    · split
+      · exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+      · exact hInv0
+  | deviceSignalUsed queueIdx =>
+    simp only [stepPci]
+    split
+    · exact hInv0
+    · split
+      · split
+        · unfold deliverPciQueueIrq
+          repeat (first | exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩ | split)
+        · exact hInv0
+      · exact hInv0
+  | deviceUpdateConfig offset newBytes =>
+    simp only [stepPci]
+    split
+    · split
+      · exact hInv0
+      · exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+    · split
+      · exact hInv0
+      · split
+        · unfold deliverPciConfigIrq
+          repeat (first | exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩ | split)
+        · exact ⟨hLen, hFL, hFV, hQ, hAdmLen, hAdmQ⟩
+  | deviceSignalNeedsReset =>
+    simp only [stepPci]
+    have hFL' : statusHasBit (st.status ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET) VIRTIO_STATUS_FEATURES_OK = true →
+        st.featuresLocked = true := by
+      intro hF
+      have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
+        simpa [statusHasBit, VIRTIO_STATUS_DEVICE_NEEDS_RESET, VIRTIO_STATUS_FEATURES_OK, nat_or_64_and_8] using hF
+      exact hFL hOldF
+    split
+    · unfold deliverPciConfigIrq
+      repeat (first | exact ⟨hLen, hFL', hFV, hQ, hAdmLen, hAdmQ⟩ | split)
+    · exact ⟨hLen, hFL', hFV, hQ, hAdmLen, hAdmQ⟩
+  | completeQueueReset queueIdx =>
+    simp only [stepPci]
+    split
+    · exact hInv0
+    · split
+      · split
+        · simp only [PciStepOutcome.state]
+          refine ⟨by rw [updatePciQueue_queues_length]; exact hLen,
+            by rw [updatePciQueue_status, updatePciQueue_featuresLocked]; exact hFL,
+            by rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]; exact hFV, ?_,
+            by rw [updatePciQueue_adminQueues_length]; exact hAdmLen, ?_⟩
+          · intro i q hqi hEn
+            rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+            rcases updatePciQueue_queues_getElem? cfg st queueIdx i (QueueSlotConfig.resetQueueOnly .pci) hqi with
+              ⟨rfl, _, _, rfl⟩ | ⟨_, hOld⟩
+            · simp [QueueSlotConfig.resetQueueOnly] at hEn
+            · exact hQ i q hOld hEn
+          · intro j q hqj hEn
+            rw [updatePciQueue_featuresLocked, updatePciQueue_driverFeatures]
+            rcases updatePciQueue_adminQueues_getElem? cfg st queueIdx j (QueueSlotConfig.resetQueueOnly .pci) hqj with
+              ⟨_, _, rfl, _, _, rfl⟩ | hOld
+            · simp [QueueSlotConfig.resetQueueOnly] at hEn
+            · exact hAdmQ j q hOld hEn
+        · exact hInv0
+      · exact hInv0
+  | deviceCompleteSuspend succeeded =>
+    simp only [stepPci]
+    split
+    · rename_i hPend
+      simp only [Bool.and_eq_true, beq_iff_eq] at hPend
+      cases succeeded
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        have hFL' : statusHasBit (st.status ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET) VIRTIO_STATUS_FEATURES_OK = true →
+            st.featuresLocked = true := by
+          intro hF
+          have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
+            simpa [statusHasBit, VIRTIO_STATUS_DEVICE_NEEDS_RESET, VIRTIO_STATUS_FEATURES_OK, nat_or_64_and_8] using hF
+          exact hFL hOldF
+        unfold deliverPciConfigIrq
+        repeat (first | exact ⟨hLen, hFL', hFV, hQ, hAdmLen, hAdmQ⟩ | split)
+      · simp only [↓reduceIte, PciStepOutcome.state]
+        have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
+          rw [hPend.2]; decide
+        exact ⟨hLen, fun _ => hFL hOldF, hFV, hQ, hAdmLen, hAdmQ⟩
+    · exact hInv0
+  | deviceCompleteResume succeeded =>
+    simp only [stepPci]
+    split
+    · rename_i hPend
+      simp only [Bool.and_eq_true, beq_iff_eq] at hPend
+      cases succeeded
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        have hFL' : statusHasBit (st.status ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET) VIRTIO_STATUS_FEATURES_OK = true →
+            st.featuresLocked = true := by
+          intro hF
+          have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
+            simpa [statusHasBit, VIRTIO_STATUS_DEVICE_NEEDS_RESET, VIRTIO_STATUS_FEATURES_OK, nat_or_64_and_8] using hF
+          exact hFL hOldF
+        unfold deliverPciConfigIrq
+        repeat (first | exact ⟨hLen, hFL', hFV, hQ, hAdmLen, hAdmQ⟩ | split)
+      · simp only [↓reduceIte]
+        have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
+          rw [hPend.2]; decide
+        have hFL' : statusHasBit STATUS_INIT_DRIVER_OK VIRTIO_STATUS_FEATURES_OK = true →
+            st.featuresLocked = true := fun _ => hFL hOldF
+        split
+        · unfold deliverPciConfigIrq
+          repeat (first | exact ⟨hLen, hFL', hFV, hQ, hAdmLen, hAdmQ⟩ | split)
+        · exact ⟨hLen, hFL', hFV, hQ, hAdmLen, hAdmQ⟩
+    · exact hInv0
+
+/-- **Trace-Level PCI Soundness & Resize Safety**:
+    Across ANY sequence of PCI actions from `initPciState cfg`, every enabled queue satisfies
+    Phase 1a `VqConfig.layoutWF` (`splitWF` or `packedWF`) and `0 < q.size ≤ q.maxSize ≤ MAX_QUEUE_SIZE`. -/
+theorem T_pci_trace_preserves_inv (cfg : PciDeviceConfig) (acts : List PciAction) :
+    PciInv cfg (runPciTrace cfg (initPciState cfg) acts).1 := by
+  suffices h : ∀ (st : PciState) (acc : List PciStepOutcome),
+      PciInv cfg st →
+      PciInv cfg (acts.foldl (fun (cur, a) act =>
+        let out := stepPci cfg cur act
+        (out.state, a ++ [out])) (st, acc)).1 from
+    h (initPciState cfg) [] (initPciState_inv cfg)
+  induction acts with
+  | nil => intro st acc hInv; exact hInv
+  | cons act rest ih =>
+    intro st acc hInv
+    exact ih (stepPci cfg st act).state (acc ++ [stepPci cfg st act]) (stepPci_preserves_inv cfg hInv act)
+
+/-- **Target Theorem 3c (PCI Resize Safety Bounds)**:
+    For every enabled queue in any reachable PCI state, `0 < q.size ≤ q.maxSize ≤ MAX_QUEUE_SIZE`
+    and its Phase 1a `VqConfig.layoutWF` holds (making OOB internal ring indexing unreachable). -/
+theorem T_pci_resize_safety_bounds
+    (cfg : PciDeviceConfig) (acts : List PciAction) {i : Nat} {q : QueueSlotConfig}
+    (hq : (runPciTrace cfg (initPciState cfg) acts).1.queues[i]? = some q)
+    (hEn : q.enabled = true) :
+    0 < q.size ∧ q.size ≤ q.maxSize ∧ q.maxSize ≤ MAX_QUEUE_SIZE ∧
+    (q.toVqConfig (runPciTrace cfg (initPciState cfg) acts).1.driverFeatures).layoutWF cfg.ram = true := by
+  have ⟨_, _, _, hQ, _, _⟩ := T_pci_trace_preserves_inv cfg acts
+  have ⟨_, hSz, hLay⟩ := hQ i q hq hEn
+  unfold QueueSlotConfig.sizeValueValid at hSz
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hSz
+  exact ⟨hSz.1.1.1, hSz.1.1.2, hSz.1.2, hLay⟩
+
+/-- **PCI Single-Queue Reset (`VIRTIO_F_RING_RESET`, §2.6.1, §4.1.4.3.1)**:
+    Without `VIRTIO_F_RING_RESET` negotiated and locked, writing `queue_reset` is rejected. -/
+theorem T_pci_queue_reset_requires_feature
+    (cfg : PciDeviceConfig) (st : PciState) (val : Nat)
+    (hNoFeat : hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = false) :
+    stepPci cfg st (.writeCommon PCI_COMMON_Q_RESET 2 val) =
+      .rejected .ringResetNotNegotiated st := by
+  simp [stepPci, stepPciWriteCommon, PCI_COMMON_Q_RESET, hNoFeat]
+
+/-! ## 6. Bidirectional `exec ↔ decl` Equivalences & OASIS §4.1 Corner-Case Proofs -/
+
+/-- Exact `exec ↔ decl` equivalence for `pciNotifyCapWF` (§4.1.4.4.1). -/
+theorem pciNotifyCapWF_iff
+    (offersNotifData : Bool) (capOffset capLength notifyOffMultiplier : Nat)
+    (queueNotifyOffs : List Nat) :
+    pciNotifyCapWF offersNotifData capOffset capLength notifyOffMultiplier queueNotifyOffs = true ↔
+      PciNotifyCapOk offersNotifData capOffset capLength notifyOffMultiplier queueNotifyOffs := by
+  unfold pciNotifyCapWF
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true]
+  exact ⟨fun ⟨⟨h1, h2⟩, ⟨h3, h4⟩⟩ => ⟨h1, h2, h3, h4⟩,
+         fun ⟨h1, h2, h3, h4⟩ => ⟨⟨h1, h2⟩, ⟨h3, h4⟩⟩⟩
+
+/-- Exact `exec ↔ decl` equivalence for `pciAdminVqConfigValid` (§4.1.4.3.1). -/
+theorem pciAdminVqConfigValid_iff
+    (adminVqNegotiated : Bool) (numQueues adminIdx adminNum : Nat) :
+    pciAdminVqConfigValid adminVqNegotiated numQueues adminIdx adminNum = true ↔
+      PciAdminVqConfigOk adminVqNegotiated numQueues adminIdx adminNum := by
+  unfold pciAdminVqConfigValid PciAdminVqConfigOk
+  cases adminVqNegotiated <;> simp
+
+/-- Exact `exec ↔ decl` equivalence for `pciQueueEnableCheck` (§4.1.4.3.2, §4.1.5.1.3). -/
+theorem pciQueueEnableCheck_iff (cfg : PciDeviceConfig) (st : PciState) :
+    pciQueueEnableCheck cfg st = true ↔ PciQueueEnableOk cfg st := by
+  unfold pciQueueEnableCheck PciQueueEnableOk
+  cases hq : lookupPciQueue? cfg st st.queueSelect with
+  | none => simp
+  | some q =>
+    simp only [Option.some.injEq, exists_eq_left', QueueSlotConfig.canMutateConfig,
+      QueueSlotConfig.canEnable, QueueSlotConfig.sizeValueValid,
+      Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+    constructor
+    · rintro ⟨⟨hEn, ⟨⟨⟨⟨⟨⟨⟨_, _⟩, hRst⟩, hFok⟩, hSusp⟩, hFail⟩, hNr⟩, hDok⟩⟩, ⟨⟨⟨⟨hPos, hLeMax⟩, hArch⟩, hPow⟩, hLay⟩⟩
+      exact ⟨hEn, hRst, hFok, hSusp, hFail, hNr, hDok, hPos, hLeMax, hArch, hPow, hLay⟩
+    · rintro ⟨hEn, hRst, hFok, hSusp, hFail, hNr, hDok, hPos, hLeMax, hArch, hPow, hLay⟩
+      exact ⟨⟨hEn, ⟨⟨⟨⟨⟨⟨⟨Nat.lt_of_lt_of_le hPos hLeMax, hEn⟩, hRst⟩, hFok⟩, hSusp⟩, hFail⟩, hNr⟩, hDok⟩⟩, ⟨⟨⟨⟨hPos, hLeMax⟩, hArch⟩, hPow⟩, hLay⟩⟩
+
+/-- Direct equivalence tying `stepPci` `queue_enable = 1` acceptance to `PciQueueEnableOk` (§4.1.4.3.2). -/
+theorem stepPci_queueEnable_ok_iff (cfg : PciDeviceConfig) (st : PciState) :
+    (∃ st', stepPci cfg st (.writeCommon PCI_COMMON_Q_ENABLE 2 1) = .ok st') ↔
+      PciQueueEnableOk cfg st := by
+  rw [← pciQueueEnableCheck_iff]
+  unfold stepPci stepPciWriteCommon pciQueueEnableCheck PCI_COMMON_Q_ENABLE
+  cases hq : lookupPciQueue? cfg st st.queueSelect with
+  | none => simp
+  | some q =>
+    simp only
+    cases hEn : q.enabled <;>
+    cases hMut : q.canMutateConfig st.status st.driverFeatures <;>
+    cases hCan : q.canEnable st.driverFeatures cfg.ram <;>
+    simp
+
+/-- Exact `exec ↔ decl` equivalence for `pciCommonWriteCheck` (§4.1.3.1, §4.1.4.3.2, §4.1.5.1.3). -/
+theorem pciCommonWriteCheck_iff
+    (cfg : PciDeviceConfig) (st : PciState) (offset width val : Nat) :
+    pciCommonWriteCheck cfg st offset width val = true ↔
+      PciCommonWriteValid cfg st offset width val := by
+  have hSizeIff : ∀ (q : QueueSlotConfig),
+      q.sizeValueValid st.driverFeatures val = true ↔
+        (0 < val ∧ val ≤ q.maxSize ∧ q.maxSize ≤ MAX_QUEUE_SIZE ∧
+          (hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED = true ∨ isPowerOfTwo val = true)) := by
+    intro q
+    unfold QueueSlotConfig.sizeValueValid
+    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, and_assoc]
+  have hAccIff :
+      (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
+       driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap) = true ↔
+      (DeviceOfferedFeaturesProp .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap ∧
+       DriverAcceptedFeaturesProp .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap) := by
+    simp only [Bool.and_eq_true, deviceOfferedFeaturesValid_iff, driverAcceptedFeaturesValid_iff]
+  have hAccEq : ∀ (acc : Bool),
+      (acc = true ↔
+        (DeviceOfferedFeaturesProp .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap ∧
+         DriverAcceptedFeaturesProp .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap)) →
+      acc = (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
+             driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap) := by
+    intro acc hA
+    exact Bool.eq_iff_iff.mpr (hA.trans hAccIff.symm)
+  unfold pciCommonWriteCheck PciCommonWriteValid
+  unfold PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG PCI_COMMON_Q_SELECT
+    PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX PCI_COMMON_Q_ENABLE
+    PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO PCI_COMMON_Q_DRIVERHI
+    PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET
+  split
+  · simp
+  · simp
+  · simp
+  · simp
+  · simp [Bool.and_eq_true]
+  · let acc0 := deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
+      driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap
+    let suspNeg0 := st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND
+    constructor
+    · intro h
+      right; right; right; right; right; left
+      refine ⟨rfl, rfl, ?_⟩
+      cases hVal : validateStatusWrite st.status val acc0 suspNeg0 with
+      | rejected err => simp [acc0, suspNeg0, hVal] at h
+      | reset =>
+        exact ⟨acc0, .reset, hAccIff, (validateStatusWrite_iff_rel _ _ _ _ _).mp hVal, fun _ hne => by cases hne⟩
+      | advanced ns =>
+        exact ⟨acc0, .advanced ns, hAccIff, (validateStatusWrite_iff_rel _ _ _ _ _).mp hVal, fun _ hne => by cases hne⟩
+      | suspendRequested ns =>
+        exact ⟨acc0, .suspendRequested ns, hAccIff, (validateStatusWrite_iff_rel _ _ _ _ _).mp hVal, fun _ hne => by cases hne⟩
+      | resumeRequested ns =>
+        exact ⟨acc0, .resumeRequested ns, hAccIff, (validateStatusWrite_iff_rel _ _ _ _ _).mp hVal, fun _ hne => by cases hne⟩
+      | failedLatched ns =>
+        exact ⟨acc0, .failedLatched ns, hAccIff, (validateStatusWrite_iff_rel _ _ _ _ _).mp hVal, fun _ hne => by cases hne⟩
+      | featuresOkRejected ns =>
+        exact ⟨acc0, .featuresOkRejected ns, hAccIff, (validateStatusWrite_iff_rel _ _ _ _ _).mp hVal, fun _ hne => by cases hne⟩
+    · intro hP
+      rcases hP with ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ |
+        ⟨_, _, acc, res, hA, hRel, hNotRej⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩
+      all_goals try omega
+      · have hEq := hAccEq acc hA
+        have hVal := (validateStatusWrite_iff_rel _ _ _ _ _).mpr hRel
+        rw [hEq] at hVal
+        dsimp only
+        rw [hVal]
+        cases res with
+        | rejected err => exact absurd rfl (hNotRej err)
+        | reset => rfl
+        | advanced _ => rfl
+        | suspendRequested _ => rfl
+        | resumeRequested _ => rfl
+        | failedLatched _ => rfl
+        | featuresOkRejected _ => rfl
+  · cases lookupPciQueue? cfg st st.queueSelect <;>
+      simp [Bool.and_eq_true, hSizeIff, and_assoc]
+  · cases lookupPciQueue? cfg st st.queueSelect <;>
+      simp [Bool.and_eq_true, decide_eq_true_eq]
+  · simp [Bool.and_eq_true, beq_iff_eq, pciQueueEnableCheck_iff]
+  · cases lookupPciQueue? cfg st st.queueSelect <;> simp [Bool.and_eq_true]
+  · cases lookupPciQueue? cfg st st.queueSelect <;> simp [Bool.and_eq_true]
+  · cases lookupPciQueue? cfg st st.queueSelect <;> simp [Bool.and_eq_true]
+  · cases lookupPciQueue? cfg st st.queueSelect <;> simp [Bool.and_eq_true]
+  · cases lookupPciQueue? cfg st st.queueSelect <;> simp [Bool.and_eq_true]
+  · cases lookupPciQueue? cfg st st.queueSelect <;> simp [Bool.and_eq_true]
+  · cases lookupPciQueue? cfg st st.queueSelect <;>
+      simp [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, and_assoc]
+  · simp only [Bool.false_eq_true, false_iff]
+    intro hP
+    rcases hP with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ |
+      ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ |
+      ⟨rfl, rfl, _⟩ | ⟨hOff, rfl, _⟩ | ⟨rfl, rfl, _⟩
+    · simp_all
+    · simp_all
+    · simp_all
+    · simp_all
+    · simp_all
+    · simp_all
+    · simp_all
+    · simp_all
+    · simp_all
+    · rcases hOff with rfl | rfl | rfl | rfl | rfl | rfl <;> simp_all
+    · simp_all
+
+/-- **PCI SR-IOV Capability Gate Theorem (§6)**:
+    Across ANY PCI trace on a device with `cfg.sriovCap = false`, once features are locked
+    (`featuresLocked = true`), `VIRTIO_F_SR_IOV` can NEVER be negotiated. -/
+theorem T_pci_sriov_cap_required_for_sriov
+    (cfg : PciDeviceConfig) (acts : List PciAction)
+    (hNoSriov : cfg.sriovCap = false)
+    (hLocked : (runPciTrace cfg (initPciState cfg) acts).1.featuresLocked = true) :
+    hasFeatureBit (runPciTrace cfg (initPciState cfg) acts).1.driverFeatures VIRTIO_F_SR_IOV = false := by
+  have ⟨_, _, hFV, _⟩ := T_pci_trace_preserves_inv cfg acts
+  have ⟨_, hAcc⟩ := hFV hLocked
+  rw [hNoSriov, driverAcceptedFeaturesValid_iff] at hAcc
+  exact (pci_without_sriov_cap_forbids_sriov _ _ _).2 hAcc
+
+/-- **PCI `VIRTIO_F_ADMIN_VQ` Disjointness & Register Soundness (§4.1.4.3, §4.1.4.3.1)**:
+    1. Whenever `PciAdminVqConfigOk true numQueues adminIdx adminNum` holds, every regular
+       virtqueue `i < numQueues` is disjoint from every admin virtqueue `j ∈ [adminIdx, adminIdx + adminNum)`
+       and every admin queue index fits in 16 bits (`j < U16_MOD`).
+    2. Invalid overlapping (`adminIdx < numQueues`) and 16-bit overflowing configs are rejected.
+    3. Reading `PCI_COMMON_ADMIN_Q_IDX` (`0x3C`) / `PCI_COMMON_ADMIN_Q_NUM` (`0x3E`) succeeds iff
+       `VIRTIO_F_ADMIN_VQ` is negotiated and locked, while writing ANY read-only PCI common
+       register (`DF`, `NUM_QUEUES`, `CFGGENERATION`, `Q_NOFF`, `Q_NOTIF_DATA`, `ADMIN_Q_IDX`,
+       `ADMIN_Q_NUM`) is rejected with `.readOnlyRegister`. -/
+theorem T_pci_admin_vq_bounds_and_readonly
+    (cfg : PciDeviceConfig) (st : PciState) :
+    (∀ numQueues adminIdx adminNum,
+      PciAdminVqConfigOk true numQueues adminIdx adminNum →
+      ∀ i j, i < numQueues → adminIdx ≤ j → j < adminIdx + adminNum → i ≠ j ∧ j < U16_MOD) ∧
+    (¬ PciAdminVqConfigOk true 2 1 1) ∧
+    (¬ PciAdminVqConfigOk true 2 0xFFFF 2) ∧
+    (hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ = true → st.featuresLocked = true →
+      stepPci cfg st (.readCommon PCI_COMMON_ADMIN_Q_IDX 2) = .readOk (cfg.adminQueueIndex % U16_MOD) st ∧
+      stepPci cfg st (.readCommon PCI_COMMON_ADMIN_Q_NUM 2) = .readOk (cfg.adminQueueNum % U16_MOD) st) ∧
+    (hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ = false →
+      stepPci cfg st (.readCommon PCI_COMMON_ADMIN_Q_IDX 2) = .rejected (.invalidAccess PCI_COMMON_ADMIN_Q_IDX 2) st ∧
+      stepPci cfg st (.readCommon PCI_COMMON_ADMIN_Q_NUM 2) = .rejected (.invalidAccess PCI_COMMON_ADMIN_Q_NUM 2) st) ∧
+    (∀ val,
+      stepPci cfg st (.writeCommon PCI_COMMON_DF 4 val) = .rejected (.readOnlyRegister PCI_COMMON_DF) st ∧
+      stepPci cfg st (.writeCommon PCI_COMMON_NUM_QUEUES 2 val) = .rejected (.readOnlyRegister PCI_COMMON_NUM_QUEUES) st ∧
+      stepPci cfg st (.writeCommon PCI_COMMON_CFGGENERATION 1 val) = .rejected (.readOnlyRegister PCI_COMMON_CFGGENERATION) st ∧
+      stepPci cfg st (.writeCommon PCI_COMMON_Q_NOFF 2 val) = .rejected (.readOnlyRegister PCI_COMMON_Q_NOFF) st ∧
+      stepPci cfg st (.writeCommon PCI_COMMON_Q_NOTIF_DATA 2 val) = .rejected (.readOnlyRegister PCI_COMMON_Q_NOTIF_DATA) st ∧
+      stepPci cfg st (.writeCommon PCI_COMMON_ADMIN_Q_IDX 2 val) = .rejected (.readOnlyRegister PCI_COMMON_ADMIN_Q_IDX) st ∧
+      stepPci cfg st (.writeCommon PCI_COMMON_ADMIN_Q_NUM 2 val) = .rejected (.readOnlyRegister PCI_COMMON_ADMIN_Q_NUM) st) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro numQueues adminIdx adminNum hOk i j hi hlo hhi
+    have ⟨hGe, hBound⟩ := hOk rfl
+    omega
+  · intro h; have := (h rfl).1; omega
+  · intro h; have := (h rfl).2; simp [U16_MOD] at this
+  · intro hFeat hLock
+    simp [stepPci, stepPciReadCommon, PCI_COMMON_ADMIN_Q_IDX, PCI_COMMON_ADMIN_Q_NUM, hFeat, hLock]
+  · intro hNoFeat
+    simp [stepPci, stepPciReadCommon, PCI_COMMON_ADMIN_Q_IDX, PCI_COMMON_ADMIN_Q_NUM, hNoFeat]
+  · intro val
+    simp [stepPci, stepPciWriteCommon, PCI_COMMON_DF, PCI_COMMON_NUM_QUEUES,
+      PCI_COMMON_CFGGENERATION, PCI_COMMON_Q_NOFF, PCI_COMMON_Q_NOTIF_DATA,
+      PCI_COMMON_ADMIN_Q_IDX, PCI_COMMON_ADMIN_Q_NUM]
+
+/-- **Shared Doorbell Disambiguation (`notifyOffMultiplier == 0`, §4.1.4.4, §4.1.5.2)**:
+    When `cfg.notifyOffMultiplier = 0`, every available queue (`q.maxSize > 0`) shares the exact
+    same BAR offset `cfg.notifyCapOffset`, and `resolvePciNotifyTargetQueue` disambiguates the
+    target queue cleanly by `vqToken` regardless of `q.notifyOff`. -/
+theorem resolvePciNotifyTargetQueue_shared_doorbell_zero_multiplier
+    (cfg : PciDeviceConfig) (st : PciState) {qIdx widthBytes : Nat} {q : QueueSlotConfig}
+    (hMult0 : cfg.notifyOffMultiplier = 0)
+    (hLen : widthBytes ≤ cfg.notifyCapLength)
+    (hNoCfgData : hasFeatureBit st.driverFeatures VIRTIO_F_NOTIF_CONFIG_DATA = false)
+    (hU16 : qIdx < U16_MOD)
+    (hq : st.queues[qIdx]? = some q)
+    (hMax : 0 < q.maxSize) :
+    resolvePciNotifyTargetQueue cfg st cfg.notifyCapOffset widthBytes qIdx = some (qIdx, q) := by
+  unfold resolvePciNotifyTargetQueue pciQueueNotifyAddr
+  have hMod : qIdx % U16_MOD = qIdx := Nat.mod_eq_of_lt hU16
+  have hLkp := lookupPciQueue?_of_queues cfg st hq
+  simp [hMod, hNoCfgData, hLkp, hMult0, hMax, hLen]
+
+/-- Independent consequence theorems on `PciNotifyCapOk`, `PciQueueEnableOk`, `PciCommonWriteValid`,
+    and MSI-X vs. INT#x interrupt isolation (§4.1.4.3, §4.1.4.4.1, §4.1.5.3–4). -/
+theorem T_pci_declarative_consequences
+    (cfg : PciDeviceConfig) (st : PciState) :
+    (¬ PciNotifyCapOk false 0 4096 1 [0]) ∧
+    (¬ PciNotifyCapOk true 0 4096 2 [0]) ∧
+    (¬ PciNotifyCapOk true 2 4096 4 [0]) ∧
+    (¬ PciNotifyCapOk false 0 4 4 [1]) ∧
+    (∀ val, ¬ PciCommonWriteValid cfg st PCI_COMMON_DF 4 val) ∧
+    (∀ val, ¬ PciCommonWriteValid cfg st PCI_COMMON_ADMIN_Q_IDX 2 val) ∧
+    (¬ PciCommonWriteValid cfg st PCI_COMMON_Q_ENABLE 2 0) ∧
+    (¬ PciCommonWriteValid cfg st PCI_COMMON_Q_ENABLE 2 2) ∧
+    (∀ q, st.queues[st.queueSelect]? = some q → q.enabled = true →
+      ∀ val, ¬ PciCommonWriteValid cfg st PCI_COMMON_Q_SIZE 2 val ∧
+             ¬ PciCommonWriteValid cfg st PCI_COMMON_Q_DESCLO 4 val ∧
+             ¬ PciQueueEnableOk cfg st) ∧
+    (cfg.msixEnabled = true →
+      ∀ qi, (deliverPciQueueIrq cfg st qi).isrStatus = st.isrStatus ∧
+            (deliverPciConfigIrq cfg st).isrStatus = st.isrStatus) ∧
+    (cfg.msixEnabled = false →
+      ∀ qi, (deliverPciQueueIrq cfg st qi).isrStatus = (st.isrStatus ||| PCI_ISR_QUEUE) ∧
+            (deliverPciConfigIrq cfg st).isrStatus = (st.isrStatus ||| PCI_ISR_CONFIG)) ∧
+    (hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = false →
+      ∀ val, ¬ PciCommonWriteValid cfg st PCI_COMMON_Q_RESET 2 val) ∧
+    (st.featuresLocked = false →
+      ∀ val, ¬ PciCommonWriteValid cfg st PCI_COMMON_Q_RESET 2 val) ∧
+    (∀ val, val ≠ 1 → ¬ PciCommonWriteValid cfg st PCI_COMMON_Q_RESET 2 val) ∧
+    (st.featuresLocked = true →
+      ∀ val, ¬ PciCommonWriteValid cfg st PCI_COMMON_GF 4 val) ∧
+    (canWriteDriverFeatures st.status = false →
+      ∀ val, ¬ PciCommonWriteValid cfg st PCI_COMMON_GF 4 val) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro h; rcases h.multiplier_ok with h0 | ⟨_, hmod⟩
+    · cases h0
+    · simp at hmod
+  · intro h; rcases h.multiplier_ok with h0 | ⟨_, hmod⟩
+    · cases h0
+    · simp at hmod
+  · intro h; have := h.offset_aligned; simp at this
+  · intro h; have := h.queue_offsets_fit 1 (by simp); simp at this
+  · intro val h; unfold PciCommonWriteValid at h
+    unfold PCI_COMMON_DF PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
+      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
+      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
+      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    omega
+  · intro val h; unfold PciCommonWriteValid at h
+    unfold PCI_COMMON_ADMIN_Q_IDX PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
+      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
+      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
+      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    omega
+  · intro h; unfold PciCommonWriteValid at h
+    unfold PCI_COMMON_Q_ENABLE PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
+      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
+      PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
+      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    omega
+  · intro h; unfold PciCommonWriteValid at h
+    unfold PCI_COMMON_Q_ENABLE PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
+      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
+      PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
+      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    omega
+  · intro q hq hEn val
+    have hLkp := lookupPciQueue?_of_queues cfg st hq
+    refine ⟨?_, ?_, ?_⟩
+    · intro h; unfold PciCommonWriteValid at h
+      unfold PCI_COMMON_Q_SIZE PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
+        PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_MSIX
+        PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
+        PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+      rcases h with h1 | h2 | h3 | h4 | h5 | h6 | ⟨_, _, q', hq', hEn', _⟩ | h8 | h9 | h10 | h11
+      all_goals try omega
+      rw [hLkp] at hq'; cases hq'; simp [hEn] at hEn'
+    · intro h; unfold PciCommonWriteValid at h
+      unfold PCI_COMMON_Q_DESCLO PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
+        PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
+        PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
+        PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+      rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | ⟨_, _, q', hq', hEn', _⟩ | h11
+      all_goals try omega
+      rw [hLkp] at hq'; cases hq'; simp [hEn] at hEn'
+    · intro h; rcases h with ⟨q', hq', hEn', _⟩
+      rw [hLkp] at hq'; cases hq'; simp [hEn] at hEn'
+  · intro hMsix qi
+    constructor
+    · unfold deliverPciQueueIrq
+      simp only [hMsix, ↓reduceIte]
+      cases lookupPciQueue? cfg st qi with
+      | none => rfl
+      | some q =>
+        dsimp only
+        split <;> rfl
+    · unfold deliverPciConfigIrq
+      simp only [hMsix, ↓reduceIte]
+      split <;> rfl
+  · intro hNoMsix qi
+    constructor
+    · simp [deliverPciQueueIrq, hNoMsix]
+    · simp [deliverPciConfigIrq, hNoMsix]
+  · intro hNoRst val h; unfold PciCommonWriteValid at h
+    unfold PCI_COMMON_Q_RESET PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
+      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
+      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
+      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI at h
+    rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | h10 | ⟨_, _, hRst, _⟩
+    all_goals try omega
+    simp [hNoRst] at hRst
+  · intro hUnl val h; unfold PciCommonWriteValid at h
+    unfold PCI_COMMON_Q_RESET PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
+      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
+      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
+      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI at h
+    rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | h10 | ⟨_, _, _, hLock, _⟩
+    all_goals try omega
+    simp [hUnl] at hLock
+  · intro val hNe h; unfold PciCommonWriteValid at h
+    unfold PCI_COMMON_Q_RESET PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
+      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
+      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
+      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI at h
+    rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | h10 | ⟨_, _, _, _, hVal, _⟩
+    all_goals try omega
+  · intro hLocked val h; unfold PciCommonWriteValid at h
+    unfold PCI_COMMON_GF PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
+      PCI_COMMON_Q_SELECT PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
+      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
+      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    rcases h with h1 | h2 | h3 | h4 | ⟨_, _, _, hUnl⟩ | h6 | h7 | h8 | h9 | h10 | h11
+    all_goals try omega
+    simp [hLocked] at hUnl
+  · intro hNoWr val h; unfold PciCommonWriteValid at h
+    unfold PCI_COMMON_GF PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
+      PCI_COMMON_Q_SELECT PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
+      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
+      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    rcases h with h1 | h2 | h3 | h4 | ⟨_, _, hWr, _⟩ | h6 | h7 | h8 | h9 | h10 | h11
+    all_goals try omega
+    simp [hNoWr] at hWr
+
+
+/-! ## 7. OASIS VIRTIO 1.4 PCI Device Suspend & Resume Consequence Theorems (§3.4, §4.1) -/
+
+/-- §3.4.1 / §3.4.2: On PCI, whenever `SUSPEND` is set in `device_status`:
+    - Driver device-config writes, non-status common-config writes (`DFSELECT`, `GFSELECT`,
+      `MSIX_CONFIG`, `Q_SELECT`, `Q_MSIX`, and `Q_RESET`), driver queue notifications, and
+      `.completeQueueReset` are all rejected;
+    - Device used-buffer notifications (`.deviceSignalUsed`) are rejected whenever NOT in the
+      §3.4.2 `.suspending` drain phase (`isDeviceSuspendingDrain = false`, e.g. `STATUS_SUSPENDED`
+      or `.resuming`). -/
+theorem T_pci_suspend_blocks_config_write_and_notify
+    (cfg : PciDeviceConfig) (st : PciState)
+    (hSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = true)
+    (offset width val rawVal queueIdx : Nat) :
+    stepPci cfg st (.writeDeviceConfig offset width val) = .rejected (.configAccessNotAllowed st.status) st ∧
+    stepPci cfg st (.notifyQueue width rawVal) = .rejected (.notifyBeforeDriverOk st.status) st ∧
+    (isDeviceSuspendingDrain st.status st.suspendTransition = false →
+      stepPci cfg st (.deviceSignalUsed queueIdx) = .rejected (.notifyBeforeDriverOk st.status) st) ∧
+    stepPci cfg st (.writeCommon PCI_COMMON_DFSELECT 4 val) = .rejected (.configAccessNotAllowed st.status) st ∧
+    stepPci cfg st (.writeCommon PCI_COMMON_GFSELECT 4 val) = .rejected (.configAccessNotAllowed st.status) st ∧
+    stepPci cfg st (.writeCommon PCI_COMMON_MSIX_CONFIG 2 val) = .rejected (.configAccessNotAllowed st.status) st ∧
+    stepPci cfg st (.writeCommon PCI_COMMON_Q_SELECT 2 val) = .rejected (.configAccessNotAllowed st.status) st ∧
+    stepPci cfg st (.writeCommon PCI_COMMON_Q_MSIX 2 val) = .rejected (.configAccessNotAllowed st.status) st ∧
+    stepPci cfg st (.completeQueueReset queueIdx) = .rejected (.queueConfigNotAllowed queueIdx st.status) st := by
+  have ⟨hNotLive, hNoCfg, _⟩ := T_lifecycle_suspend_blocks_live_and_config_writes hSusp
+  have hNoRstSt : canResetQueueStatus st.status = false := by
+    simp [canResetQueueStatus, hSusp]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [stepPci, hNoCfg]
+  · simp [stepPci, hNotLive]
+  · intro hNotDrain; simp [stepPci, hNotLive, hNotDrain]
+  · simp [stepPci, stepPciWriteCommon, PCI_COMMON_DFSELECT, hSusp]
+  · simp [stepPci, stepPciWriteCommon, PCI_COMMON_GFSELECT, hSusp]
+  · simp [stepPci, stepPciWriteCommon, PCI_COMMON_MSIX_CONFIG, hSusp]
+  · simp [stepPci, stepPciWriteCommon, PCI_COMMON_Q_SELECT, hSusp]
+  · simp [stepPci, stepPciWriteCommon, PCI_COMMON_Q_MSIX, hSusp]
+  · simp [stepPci, hNoRstSt]
+
+/-- §3.4.2 (`AMB-22`): On PCI, a `deviceUpdateConfig` while suspended (`STATUS_SUSPENDED`)
+    does NOT expose config-space modifications (`configSpace` stays frozen) and does NOT deliver
+    a config-change interrupt immediately (preserving `isrStatus` and `msixDelivered`), stages
+    `pendingConfigSpace = some cs'` with `deferredConfigChange = true`, and atomically exposes
+    `cs'` and delivers the config-change interrupt upon resume. -/
+theorem T_pci_suspend_defers_config_irq_until_resume
+    (cfg : PciDeviceConfig) (st : PciState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState}
+    (hSusp : st.status = STATUS_SUSPENDED)
+    (hLocked : st.featuresLocked = true)
+    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = true)
+    (hUpd : (st.pendingConfigSpace.getD st.configSpace).deviceUpdate? offset newBytes = some cs') :
+    let o1 := stepPci cfg st (.deviceUpdateConfig offset newBytes)
+    let o2 := stepPci cfg o1.state (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING)
+    let o3 := stepPci cfg o2.state (.deviceCompleteResume true)
+    o1.state.configSpace = st.configSpace ∧
+    o1.state.pendingConfigSpace = some cs' ∧
+    o1.state.isrStatus = st.isrStatus ∧
+    o1.state.msixDelivered = st.msixDelivered ∧
+    o1.state.deferredConfigChange = true ∧
+    o3 = .ok (deliverPciConfigIrq cfg { o2.state with
+      status := STATUS_INIT_DRIVER_OK
+      configSpace := cs'
+      suspendTransition := .none
+      deferredConfigChange := false
+      pendingConfigSpace := none }) ∧
+    o3.state.status = STATUS_INIT_DRIVER_OK ∧
+    o3.state.configSpace = cs' ∧
+    o3.state.deferredConfigChange = false ∧
+    o3.state.pendingConfigSpace = none := by
+  have hDef : ∀ tr, isDeviceConfigChangeDeferred STATUS_SUSPENDED tr = true := by
+    intro tr; cases tr <;> decide
+  have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING b true =
+      .resumeRequested STATUS_SUSPENDING := fun b => by cases b <;> decide
+  have hCore : ∀ (s : PciState),
+      (deliverPciConfigIrq cfg s).status = s.status ∧
+      (deliverPciConfigIrq cfg s).configSpace = s.configSpace ∧
+      (deliverPciConfigIrq cfg s).deferredConfigChange = s.deferredConfigChange ∧
+      (deliverPciConfigIrq cfg s).pendingConfigSpace = s.pendingConfigSpace := by
+    intro s; unfold deliverPciConfigIrq; repeat (first | exact ⟨rfl, rfl, rfl, rfl⟩ | split)
+  simp only [stepPci, stepPciWriteCommon, PCI_COMMON_STATUS, PciStepOutcome.state,
+    hSusp, hDef, hUpd, hLocked, hFeat, hValRes, Option.getD_some,
+    Bool.true_and, beq_self_eq_true, ↓reduceIte]
+  exact ⟨trivial, trivial, trivial, trivial, trivial, trivial,
+    (hCore _).1, (hCore _).2.1, (hCore _).2.2.1, (hCore _).2.2.2⟩
+
+/-- §3.4.2: On PCI, a `deviceUpdateConfig` during the `.suspending` drain phase
+    (`STATUS_SUSPENDING`, `suspendTransition = .suspending`) keeps driver-visible `configSpace`
+    frozen, stages `pendingConfigSpace = some cs'` with `deferredConfigChange = true`,
+    survives `deviceCompleteSuspend true`, and exposes `cs'` + delivers the config-change
+    interrupt on resume. -/
+theorem T_pci_suspending_defers_config_irq_until_resume
+    (cfg : PciDeviceConfig) (st : PciState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState}
+    (hStatus : st.status = STATUS_SUSPENDING)
+    (hTrans : st.suspendTransition = .suspending)
+    (hLocked : st.featuresLocked = true)
+    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = true)
+    (hUpd : (st.pendingConfigSpace.getD st.configSpace).deviceUpdate? offset newBytes = some cs') :
+    let o1 := stepPci cfg st (.deviceUpdateConfig offset newBytes)
+    let o2 := stepPci cfg o1.state (.deviceCompleteSuspend true)
+    let o3 := stepPci cfg o2.state (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING)
+    let o4 := stepPci cfg o3.state (.deviceCompleteResume true)
+    o1.state.configSpace = st.configSpace ∧
+    o1.state.pendingConfigSpace = some cs' ∧
+    o1.state.isrStatus = st.isrStatus ∧
+    o1.state.msixDelivered = st.msixDelivered ∧
+    o1.state.deferredConfigChange = true ∧
+    o2.state.status = STATUS_SUSPENDED ∧
+    o2.state.configSpace = st.configSpace ∧
+    o2.state.deferredConfigChange = true ∧
+    o4 = .ok (deliverPciConfigIrq cfg { o3.state with
+      status := STATUS_INIT_DRIVER_OK
+      configSpace := cs'
+      suspendTransition := .none
+      deferredConfigChange := false
+      pendingConfigSpace := none }) ∧
+    o4.state.status = STATUS_INIT_DRIVER_OK ∧
+    o4.state.configSpace = cs' ∧
+    o4.state.deferredConfigChange = false ∧
+    o4.state.pendingConfigSpace = none := by
+  have hDef : isDeviceConfigChangeDeferred STATUS_SUSPENDING .suspending = true := by decide
+  have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING b true =
+      .resumeRequested STATUS_SUSPENDING := fun b => by cases b <;> decide
+  have hCore : ∀ (s : PciState),
+      (deliverPciConfigIrq cfg s).status = s.status ∧
+      (deliverPciConfigIrq cfg s).configSpace = s.configSpace ∧
+      (deliverPciConfigIrq cfg s).deferredConfigChange = s.deferredConfigChange ∧
+      (deliverPciConfigIrq cfg s).pendingConfigSpace = s.pendingConfigSpace := by
+    intro s; unfold deliverPciConfigIrq; repeat (first | exact ⟨rfl, rfl, rfl, rfl⟩ | split)
+  simp only [stepPci, stepPciWriteCommon, PCI_COMMON_STATUS, PciStepOutcome.state,
+    hStatus, hTrans, hDef, hUpd, hLocked, hFeat, hValRes, Option.getD_some,
+    Bool.true_and, beq_self_eq_true, ↓reduceIte]
+  exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
+    (hCore _).1, (hCore _).2.1, (hCore _).2.2.1, (hCore _).2.2.2⟩
+
+/-- §3.4.2: PCI suspend/resume completion either transitions cleanly (`STATUS_SUSPENDED` /
+    `STATUS_INIT_DRIVER_OK`) or sets `DEVICE_NEEDS_RESET` (clearing `suspendTransition`,
+    `deferredConfigChange`, and `pendingConfigSpace` and delivering config IRQ) on failure,
+    and rejects completion for ANY `ok : Bool` whenever the corresponding transition or
+    `STATUS_SUSPENDING` is not active. -/
+theorem T_pci_suspend_resume_completion_or_needs_reset
+    (cfg : PciDeviceConfig) (st : PciState) :
+    (st.status = STATUS_SUSPENDING → st.suspendTransition = .suspending →
+      (stepPci cfg st (.deviceCompleteSuspend true)).state.status = STATUS_SUSPENDED ∧
+      (stepPci cfg st (.deviceCompleteSuspend true)).state.suspendTransition = .none ∧
+      stepPci cfg st (.deviceCompleteSuspend false) =
+        .ok (deliverPciConfigIrq cfg { st with
+          status := st.status ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET
+          suspendTransition := .none
+          deferredConfigChange := false
+          pendingConfigSpace := none }) ∧
+      statusHasBit (stepPci cfg st (.deviceCompleteSuspend false)).state.status
+        VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
+      (stepPci cfg st (.deviceCompleteSuspend false)).state.suspendTransition = .none ∧
+      (stepPci cfg st (.deviceCompleteSuspend false)).state.deferredConfigChange = false ∧
+      (stepPci cfg st (.deviceCompleteSuspend false)).state.pendingConfigSpace = none) ∧
+    (st.status = STATUS_SUSPENDING → st.suspendTransition = .resuming →
+      (stepPci cfg st (.deviceCompleteResume true)).state.status = STATUS_INIT_DRIVER_OK ∧
+      (stepPci cfg st (.deviceCompleteResume true)).state.suspendTransition = .none ∧
+      stepPci cfg st (.deviceCompleteResume false) =
+        .ok (deliverPciConfigIrq cfg { st with
+          status := st.status ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET
+          suspendTransition := .none
+          deferredConfigChange := false
+          pendingConfigSpace := none }) ∧
+      statusHasBit (stepPci cfg st (.deviceCompleteResume false)).state.status
+        VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
+      (stepPci cfg st (.deviceCompleteResume false)).state.suspendTransition = .none ∧
+      (stepPci cfg st (.deviceCompleteResume false)).state.deferredConfigChange = false ∧
+      (stepPci cfg st (.deviceCompleteResume false)).state.pendingConfigSpace = none) ∧
+    (∀ ok : Bool, (st.suspendTransition ≠ .suspending ∨ st.status ≠ STATUS_SUSPENDING) →
+      stepPci cfg st (.deviceCompleteSuspend ok) =
+        .rejected (.suspendTransitionNotPending st.status) st) ∧
+    (∀ ok : Bool, (st.suspendTransition ≠ .resuming ∨ st.status ≠ STATUS_SUSPENDING) →
+      stepPci cfg st (.deviceCompleteResume ok) =
+        .rejected (.suspendTransitionNotPending st.status) st) := by
+  have hCoreStatus : ∀ (s : PciState),
+      (deliverPciConfigIrq cfg s).status = s.status ∧
+      (deliverPciConfigIrq cfg s).suspendTransition = s.suspendTransition ∧
+      (deliverPciConfigIrq cfg s).deferredConfigChange = s.deferredConfigChange ∧
+      (deliverPciConfigIrq cfg s).pendingConfigSpace = s.pendingConfigSpace := by
+    intro s; unfold deliverPciConfigIrq; repeat (first | exact ⟨rfl, rfl, rfl, rfl⟩ | split)
+  have hNR : statusHasBit (STATUS_SUSPENDING ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET)
+      VIRTIO_STATUS_DEVICE_NEEDS_RESET = true := by decide
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro hSt hTr
+    simp only [stepPci, PciStepOutcome.state, hSt, hTr, beq_self_eq_true, Bool.and_self,
+      Bool.false_eq_true, ↓reduceIte]
+    exact ⟨trivial, trivial, trivial, by rw [(hCoreStatus _).1]; exact hNR,
+      (hCoreStatus _).2.1, (hCoreStatus _).2.2.1, (hCoreStatus _).2.2.2⟩
+  · intro hSt hTr
+    simp only [stepPci, PciStepOutcome.state, hSt, hTr, beq_self_eq_true, Bool.and_self,
+      Bool.false_eq_true, ↓reduceIte]
+    refine ⟨?_, ?_, trivial, by rw [(hCoreStatus _).1]; exact hNR,
+      (hCoreStatus _).2.1, (hCoreStatus _).2.2.1, (hCoreStatus _).2.2.2⟩
+    · cases st.deferredConfigChange <;> simp [hCoreStatus]
+    · cases st.deferredConfigChange <;> simp [hCoreStatus]
+  · intro ok hNot
+    rcases hNot with hNe | hStNe
+    · have hNeB : (st.suspendTransition == .suspending) = false := beq_false_of_ne hNe
+      simp [stepPci, hNeB]
+    · have hStB : (st.status == STATUS_SUSPENDING) = false := beq_false_of_ne hStNe
+      simp [stepPci, hStB]
+  · intro ok hNot
+    rcases hNot with hNe | hStNe
+    · have hNeB : (st.suspendTransition == .resuming) = false := beq_false_of_ne hNe
+      simp [stepPci, hNeB]
+    · have hStB : (st.status == STATUS_SUSPENDING) = false := beq_false_of_ne hStNe
+      simp [stepPci, hStB]
+
+/-- §2.9 / §4.1.5.2: `stepPci` `.notifyQueue` enforces the access width selected by
+    `VIRTIO_F_NOTIFICATION_DATA` (4 bytes when negotiated, 2 bytes otherwise) and
+    validates the exact raw notification payload `rawVal` (without masking upper bits)
+    via `decodeDriverNotify` on the resolved active queue (with `VIRTIO_F_NOTIF_CONFIG_DATA`
+    token matching). -/
+theorem T_pci_notify_width_and_decode
+    (cfg : PciDeviceConfig) (st : PciState) (width rawVal : Nat)
+    (hLive : isDeviceLive st.status = true) :
+    let expectedWidth := if hasFeatureBit st.driverFeatures VIRTIO_F_NOTIFICATION_DATA then 4 else 2
+    (width ≠ expectedWidth →
+      stepPci cfg st (.notifyQueue width rawVal) =
+        .rejected (.notifyWidthMismatch width expectedWidth) st) ∧
+    (width = expectedWidth →
+      ∀ qIdx q,
+        let notifData := hasFeatureBit st.driverFeatures VIRTIO_F_NOTIFICATION_DATA
+        let notifCfg := hasFeatureBit st.driverFeatures VIRTIO_F_NOTIF_CONFIG_DATA
+        let packed := hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED
+        let vqId := if notifData then (decodeDriverNotify32 rawVal).vqId else rawVal
+        lookupPciNotifyToken? cfg st vqId = some (qIdx, q) →
+        q.enabled = true →
+        q.resetting = false →
+        (stepPci cfg st (.notifyQueue width rawVal) = .ok st ↔
+          ∃ p, decodeDriverNotify .pci notifData notifCfg packed qIdx q.notifConfigData
+            width rawVal = .ok p)) := by
+  dsimp only
+  constructor
+  · intro hNe
+    have hNeB : (width != (if hasFeatureBit st.driverFeatures VIRTIO_F_NOTIFICATION_DATA then 4 else 2)) = true := by
+      simp [bne, hNe]
+    simp [stepPci, hLive, hNeB]
+  · intro hEq qIdx q hLook hEn hRes
+    have hNeB : (width != (if hasFeatureBit st.driverFeatures VIRTIO_F_NOTIFICATION_DATA then 4 else 2)) = false := by
+      simp [bne, hEq]
+    simp only [stepPci, hLive, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hNeB, hLook,
+      hEn, hRes, Bool.not_false, Bool.and_self]
+    cases hDec : decodeDriverNotify .pci
+        (hasFeatureBit st.driverFeatures VIRTIO_F_NOTIFICATION_DATA)
+        (hasFeatureBit st.driverFeatures VIRTIO_F_NOTIF_CONFIG_DATA)
+        (hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED)
+        qIdx q.notifConfigData width rawVal with
+    | ok p => simp
+    | error e => simp
+
+
+/-- §3.4.2 (`dev-device-suspend#967db59e`): `stepPci` rejects writing `SUSPEND` to `device_status`
+    whenever `VIRTIO_F_SUSPEND` is unnegotiated or before `DRIVER_OK` is set. -/
+theorem T_stepPci_suspend_rejected_unnegotiated_or_preinit
+    (cfg : PciDeviceConfig) (st : PciState)
+    (hCase : (st.status = STATUS_INIT_DRIVER_OK ∧ hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = false) ∨
+      (st.status = 0 ∨ st.status = STATUS_INIT_ACK ∨ st.status = STATUS_INIT_DRIVER ∨
+        st.status = STATUS_INIT_FEATURES_OK)) :
+    ∃ err, stepPci cfg st (.writeCommon PCI_COMMON_STATUS 1 (st.status ||| VIRTIO_STATUS_SUSPEND)) =
+      .rejected err st := by
+  unfold stepPci stepPciWriteCommon
+  dsimp only [PCI_COMMON_STATUS]
+  rcases hCase with ⟨hDok, hNoF⟩ | hPre
+  · have hVal : ∀ b, validateStatusWrite STATUS_INIT_DRIVER_OK
+        (STATUS_INIT_DRIVER_OK ||| VIRTIO_STATUS_SUSPEND) b false =
+        .rejected (.suspendNotNegotiated STATUS_INIT_DRIVER_OK STATUS_SUSPENDING) := fun b => by
+      cases b <;> decide
+    simp [hDok, hNoF, hVal]
+  · obtain ⟨err, hErr⟩ := T_lifecycle_suspend_ignored_before_driver_ok
+      (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
+        driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures
+          cfg.featureDeps cfg.sriovCap)
+      (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) hPre
+    simp only [hErr]
+    exact ⟨.statusError err, rfl⟩
+
+/-! ## OASIS Traceability Bindings -/
+
+attribute [oasis "lifecycle.notify.no_before_driver_ok" refinement] stepPci_preserves_inv
+attribute [oasis "lifecycle.features.sriov_pci_cap_gate" refinement] T_pci_sriov_cap_required_for_sriov
+attribute [oasis "lifecycle.suspend.driver_preconditions_and_handshake" refinement] pciCommonWriteCheck_iff
+attribute [oasis "lifecycle.suspend.driver_preconditions_and_handshake" refinement] T_pci_suspend_resume_completion_or_needs_reset
+attribute [oasis "lifecycle.suspend.device_preinit_and_unnegotiated_ignore" refinement] T_stepPci_suspend_rejected_unnegotiated_or_preinit
+attribute [oasis "lifecycle.suspend.driver_quiescence" refinement] T_pci_suspend_blocks_config_write_and_notify
+attribute [oasis "lifecycle.suspend.device_quiescence_and_deferred_config_irq" refinement] T_pci_suspend_blocks_config_write_and_notify
+attribute [oasis "lifecycle.suspend.device_quiescence_and_deferred_config_irq" refinement] T_pci_suspend_defers_config_irq_until_resume
+attribute [oasis "lifecycle.suspend.device_quiescence_and_deferred_config_irq" refinement] T_pci_suspending_defers_config_irq_until_resume
+attribute [oasis "lifecycle.suspend.device_completion_or_needs_reset" refinement] T_pci_suspend_resume_completion_or_needs_reset
+attribute [oasis "config.access.pre_features_ok_read_only" refinement] stepPci_preserves_inv
+attribute [oasis "bridge.addr64.split_32bit_reassembly" refinement] T_pci_split_write_order_independent
+attribute [oasis "bridge.queue.reenable_new_config" refinement] T_pci_enable_implies_phase1a_layoutWF
+attribute [oasis "pci.common.feature_selectors" refinement] pciCommonWriteCheck_iff
+attribute [oasis "pci.common.feature_selectors" refinement] stepPci_preserves_inv
+attribute [oasis "pci.common.device_reset_and_sync" refinement] T_pci_reset_complete
+attribute [oasis "pci.common.device_reset_and_sync" refinement] pciCommonWriteCheck_iff
+attribute [oasis "pci.common.queue_reset" refinement] pciCommonWriteCheck_iff
+attribute [oasis "pci.common.queue_reset" refinement] T_pci_queue_reset_requires_feature
+attribute [oasis "pci.common.queue_reset" witness] T_pci_queue_reset_requires_feature
+attribute [oasis "pci.common.queue_size_and_enable" refinement] pciQueueEnableCheck_iff
+attribute [oasis "pci.common.queue_size_and_enable" refinement] stepPci_queueEnable_ok_iff
+attribute [oasis "pci.common.queue_size_and_enable" refinement] pciCommonWriteCheck_iff
+attribute [oasis "pci.common.queue_size_and_enable" refinement] T_pci_enable_implies_phase1a_layoutWF
+attribute [oasis "pci.common.queue_size_and_enable" refinement] T_pci_enable_implies_declarative_layout
+attribute [oasis "pci.common.queue_size_and_enable" refinement] T_pci_queue_enable_zero_rejected
+attribute [oasis "pci.common.post_enable_immutability_and_max_size" refinement] pciCommonWriteCheck_iff
+attribute [oasis "pci.common.post_enable_immutability_and_max_size" refinement] T_pci_post_enable_immutable
+attribute [oasis "pci.common.post_enable_immutability_and_max_size" refinement] T_pci_resize_safety_bounds
+attribute [oasis "pci.common.readonly_fields" refinement] pciCommonWriteCheck_iff
+attribute [oasis "pci.common.readonly_fields" refinement] T_pci_admin_vq_bounds_and_readonly
+attribute [oasis "pci.common.readonly_fields" refinement] T_pci_declarative_consequences
+attribute [oasis "pci.common.admin_vq_bounds" refinement] pciAdminVqConfigValid_iff
+attribute [oasis "pci.common.admin_vq_bounds" refinement] T_pci_admin_vq_bounds_and_readonly
+attribute [oasis "pci.common.admin_vq_bounds" refinement] T_pci_declarative_consequences
+attribute [oasis "pci.notify.cap_layout" refinement] pciNotifyCapWF_iff
+attribute [oasis "pci.notify.cap_layout" refinement] resolvePciNotifyTargetQueue_shared_doorbell_zero_multiplier
+attribute [oasis "pci.notify.cap_layout" refinement] T_pci_declarative_consequences
+attribute [oasis "pci.notify.width_and_payload_data" refinement] T_pci_notify_width_and_decode
+attribute [oasis "pci.notify.notif_config_data_token" refinement] T_pci_notify_width_and_decode
+attribute [oasis "pci.notify.notif_config_data_token" refinement] resolvePciNotifyTargetQueue_shared_doorbell_zero_multiplier
+attribute [oasis "pci.isr.status_and_read_to_clear" refinement] T_pci_isr_read_clears
+attribute [oasis "pci.isr.status_and_read_to_clear" refinement] T_pci_declarative_consequences
+attribute [oasis "pci.isr.status_and_read_to_clear" refinement] stepPci_preserves_inv
+attribute [oasis "pci.msix.vector_mapping_and_delivery" refinement] T_pci_reset_complete
+attribute [oasis "pci.msix.vector_mapping_and_delivery" refinement] T_pci_declarative_consequences
+attribute [oasis "pci.msix.vector_mapping_and_delivery" refinement] stepPci_preserves_inv
+
+end LeanVirtio.Transport

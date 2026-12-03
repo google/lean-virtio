@@ -1,0 +1,128 @@
+{
+  "suite": "consumer_contracts",
+  "command": "CONSUMER_ACCESS_AUDIT",
+  "spec_section": "OASIS VIRTIO 1.4 §2.7.5.1, §2.7.8.2",
+  "lean_decl": "LeanVirtio.consumerAccessTraceCheck",
+  "vectors": [
+    {
+      "readable": "65536,16",
+      "writable": "131072,16",
+      "payload_len": 8,
+      "reported_used_len": 8,
+      "ops": "R:65536,8;W:131072,8;D:131080,8",
+      "expected_access": true,
+      "expected_used_len": true,
+      "note": "Valid in-bounds read, write, and writable page-discard with exact used.len"
+    },
+    {
+      "readable": "65536,16",
+      "writable": "131072,16",
+      "payload_len": 0,
+      "reported_used_len": 0,
+      "ops": "D:65536,4",
+      "expected_access": false,
+      "expected_used_len": true,
+      "note": "Discarding a read-only descriptor violates §2.7.5.1"
+    },
+    {
+      "readable": "65536,8",
+      "writable": "131072,16",
+      "payload_len": 0,
+      "reported_used_len": 0,
+      "ops": "R:65536,16",
+      "expected_access": false,
+      "expected_used_len": true,
+      "note": "Reading a 16-byte header past an 8-byte declared descriptor violates [addr, addr + len) bounds"
+    },
+    {
+      "readable": "65536,16",
+      "writable": "131072,16",
+      "payload_len": 0,
+      "reported_used_len": 0,
+      "ops": "R:131072,4",
+      "expected_access": false,
+      "expected_used_len": true,
+      "note": "Reading from a write-only descriptor violates readable buffer confinement"
+    },
+    {
+      "readable": "65536,16",
+      "writable": "131072,16",
+      "payload_len": 0,
+      "reported_used_len": 0,
+      "ops": "W:65536,4",
+      "expected_access": false,
+      "expected_used_len": true,
+      "note": "Writing into a read-only descriptor violates §2.7.5.1"
+    },
+    {
+      "readable": "65536,16",
+      "writable": "131072,8",
+      "payload_len": 0,
+      "reported_used_len": 0,
+      "ops": "W:131072,16",
+      "expected_access": false,
+      "expected_used_len": true,
+      "note": "Writing past declared writable [addr, addr + len) bounds violates §2.7.5.1"
+    },
+    {
+      "readable": "65536,16",
+      "writable": "131072,8",
+      "payload_len": 0,
+      "reported_used_len": 0,
+      "ops": "D:131072,16",
+      "expected_access": false,
+      "expected_used_len": true,
+      "note": "Discarding past declared writable [addr, addr + len) bounds violates §2.7.5.1"
+    },
+    {
+      "readable": "65536,16",
+      "writable": "131072,16",
+      "payload_len": 0,
+      "reported_used_len": 0,
+      "ops": "W:131072,8,4",
+      "expected_access": false,
+      "expected_used_len": true,
+      "note": "Write operation with payload.length = 4 != r.len = 8 violates ConsumerMemOpValid"
+    },
+    {
+      "readable": "65536,16",
+      "writable": "131072,16",
+      "payload_len": 1,
+      "reported_used_len": 0,
+      "ops": "W:131072,1",
+      "expected_access": true,
+      "expected_used_len": false,
+      "note": "Silent used.len = 0 under-report after writing a 1-byte status"
+    },
+    {
+      "readable": "65536,16",
+      "writable": "131072,16",
+      "payload_len": 1,
+      "reported_used_len": 16,
+      "ops": "W:131072,1",
+      "expected_access": true,
+      "expected_used_len": false,
+      "note": "Over-reporting used.len = 16 when only 1 byte was written"
+    },
+    {
+      "readable": "65536,16",
+      "writable": "131072,8",
+      "payload_len": 9,
+      "reported_used_len": 9,
+      "ops": "NONE",
+      "expected_access": true,
+      "expected_used_len": false,
+      "note": "Exact reported_used_len = payload_len = 9 exceeding 8-byte writable capacity violates within_writable"
+    },
+    {
+      "readable": "65536,16",
+      "writable": "131072,4294967312",
+      "payload_len": 4294967296,
+      "reported_used_len": 4294967296,
+      "ops": "NONE",
+      "expected_access": true,
+      "expected_used_len": false,
+      "note": "Exact reported_used_len = payload_len = 2^32 violates fits_u32 (< U32_MOD)"
+    }
+  ]
+}

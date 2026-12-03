@@ -1,0 +1,127 @@
+/-
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+/-
+Machine-Checked OASIS Traceability Attributes (`@[oasis]` and `@[oasis_condition]`):
+Registers persistent environment extensions linking Lean declarations (declarative `Prop`
+definitions, executable decision procedures, `_iff` refinement theorems, non-vacuity witnesses,
+and ambiguity counterexamples) to requirement IDs in `trace/requirements.toml`.
+-/
+
+module
+
+public import Lean
+
+@[expose] public section
+
+namespace LeanVirtio.Trace
+
+open Lean
+
+/-- Role played by an annotated Lean declaration in formalizing an OASIS requirement. -/
+inductive OasisRole where
+  | definition
+  | decision
+  | refinement
+  | witness
+  | ambiguity
+  | interpretation
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+def OasisRole.asString : OasisRole → String
+  | .definition => "definition"
+  | .decision => "decision"
+  | .refinement => "refinement"
+  | .witness => "witness"
+  | .ambiguity => "ambiguity"
+  | .interpretation => "interpretation"
+
+def OasisRole.ofString? : String → Option OasisRole
+  | "definition" => some .definition
+  | "decision" => some .decision
+  | "refinement" => some .refinement
+  | "witness" => some .witness
+  | "ambiguity" => some .ambiguity
+  | "interpretation" => some .interpretation
+  | _ => none
+
+/-- Single `(declName, reqId, role)` annotation stored in the Lean `Environment`. -/
+structure OasisTag where
+  declName : Name
+  reqId : String
+  role : OasisRole
+  deriving Repr, Inhabited, BEq
+
+/-- Single `(declName, feature)` annotation marking a negotiated VIRTIO feature flag field. -/
+structure OasisConditionTag where
+  declName : Name
+  feature : String
+  deriving Repr, Inhabited, BEq
+
+syntax (name := oasisAttr) "oasis" str ident : attr
+syntax (name := oasisConditionAttr) "oasis_condition" str : attr
+
+initialize oasisTagExt : SimplePersistentEnvExtension OasisTag (Array OasisTag) ←
+  registerSimplePersistentEnvExtension {
+    addImportedFn := fun as => as.foldl (· ++ ·) #[]
+    addEntryFn := Array.push
+  }
+
+initialize oasisCondExt : SimplePersistentEnvExtension OasisConditionTag (Array OasisConditionTag) ←
+  registerSimplePersistentEnvExtension {
+    addImportedFn := fun as => as.foldl (· ++ ·) #[]
+    addEntryFn := Array.push
+  }
+
+initialize registerBuiltinAttribute {
+  name := `oasisAttr
+  descr := "Link a Lean declaration to an OASIS requirement ID and role."
+  applicationTime := .afterTypeChecking
+  add := fun declName stx _attrKind => do
+    match stx with
+    | `(attr| oasis $reqStx:str $roleStx:ident) =>
+      let reqId := reqStx.getString
+      if reqId.isEmpty then
+        throwErrorAt reqStx "OASIS requirement ID must be non-empty"
+      let roleStr := roleStx.getId.toString
+      let some role := OasisRole.ofString? roleStr
+        | throwErrorAt roleStx
+            s!"invalid @[oasis] role '{roleStr}'; expected definition, decision, refinement, witness, ambiguity, or interpretation"
+      modifyEnv fun env => oasisTagExt.addEntry env { declName, reqId, role }
+    | _ => throwError "expected @[oasis \"<req.id>\" <role>]"
+}
+
+initialize registerBuiltinAttribute {
+  name := `oasisConditionAttr
+  descr := "Mark a feature-flag projection with its OASIS VIRTIO feature name."
+  applicationTime := .afterTypeChecking
+  add := fun declName stx _attrKind => do
+    match stx with
+    | `(attr| oasis_condition $featStx:str) =>
+      let feature := featStx.getString
+      if feature.isEmpty then
+        throwErrorAt featStx "OASIS feature name must be non-empty"
+      modifyEnv fun env => oasisCondExt.addEntry env { declName, feature }
+    | _ => throwError "expected @[oasis_condition \"<FEATURE_NAME>\"]"
+}
+
+def getOasisTags (env : Environment) : Array OasisTag :=
+  oasisTagExt.getState env
+
+def getOasisConditionTags (env : Environment) : Array OasisConditionTag :=
+  oasisCondExt.getState env
+
+end LeanVirtio.Trace

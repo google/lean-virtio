@@ -1,0 +1,480 @@
+/-
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+/-
+# Reusable VirtIO 1.4 Device Framework Proofs (§2.2, §2.5, §2.7.4, §2.7.5, §2.7.8, §4.1, §4.2, §5, §6)
+
+Proves:
+1. Exact bidirectional `*_iff` equivalences for all 5 `DeviceProfile` executable/declarative pairs
+   (`offeredFeaturesValid_iff`, `acceptedFeaturesValid_iff`, `queueCountValid_iff`,
+    `pciConfigValid_iff`, `mmioConfigValid_iff`).
+2. Bitwise feature-mask inclusion and transport-bridge consequences
+   (`allowedFeaturesMask_subset_transport`, `offeredFeaturesValid_implies_transport`,
+    `accepted_subset_offered_preserves_profile`).
+3. Universal `execDeviceProtocolChain` safety & representation-independence theorems holding
+   for every Chapter 5 `DeviceProtocol σ`:
+   - `execDeviceProtocolChain_fault_preserves_mem`
+   - `execDeviceProtocolChain_writes_confined`
+   - `execDeviceProtocolChain_preserves_readable`
+   - `execDeviceProtocolChain_usedLen_sound`
+   - `execDeviceProtocolChain_writable_framing_independent`
+   - `execDeviceProtocolChain_full_framing_independent`
+-/
+
+module
+
+public import LeanVirtio.Device.Common
+public import LeanVirtio.Transport.Proofs.Lifecycle
+public import LeanVirtio.Transport.Proofs.Pci
+public import LeanVirtio.Transport.Proofs.Mmio
+public import LeanVirtio.Virtqueue.Consumer.Proofs.Contracts
+
+public section
+
+namespace LeanVirtio.Device
+
+open LeanVirtio
+open LeanVirtio.Transport
+
+/-! ## 1. Bitwise Feature-Mask & List-Indexing Helper Lemmas -/
+
+/-- Bitwise mask inclusion is transitive: `(a &&& b) = a` and `(b &&& c) = b` imply `(a &&& c) = a`. -/
+theorem nat_and_subset_trans {a b c : Nat}
+    (hab : (a &&& b) = a) (hbc : (b &&& c) = b) : (a &&& c) = a := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  have h1 := congrArg (fun n => n.testBit i) hab
+  have h2 := congrArg (fun n => n.testBit i) hbc
+  simp only [Nat.testBit_and] at h1 h2 ⊢
+  cases ha : a.testBit i
+  · simp
+  · rw [ha] at h1
+    cases hb : b.testBit i
+    · simp [hb] at h1
+    · rw [hb] at h2
+      cases hc : c.testBit i
+      · simp [hc] at h2
+      · rfl
+
+/-- Bitwise mask inclusion transfers bit membership: `(a &&& b) = a → a.testBit i → b.testBit i`. -/
+theorem nat_and_subset_testBit {a b : Nat} (h : (a &&& b) = a) (i : Nat)
+    (ha : a.testBit i = true) : b.testBit i = true := by
+  have hi := congrArg (fun n => n.testBit i) h
+  simp only [Nat.testBit_and, ha, Bool.true_and] at hi
+  exact hi
+
+/-- Characterization of `hasFeatureBit mask idx = true` in terms of `Nat.testBit`. -/
+theorem hasFeatureBit_iff_testBit (mask idx : Nat) :
+    hasFeatureBit mask idx = true ↔ mask.testBit idx = true := by
+  unfold hasFeatureBit featureBit
+  constructor
+  · intro h
+    cases hF : mask.testBit idx with
+    | true => rfl
+    | false =>
+      have hZero : (mask &&& (1 <<< idx)) = 0 := by
+        apply Nat.eq_of_testBit_eq
+        intro j
+        simp only [Nat.testBit_and, Nat.testBit_shiftLeft, Nat.zero_testBit]
+        by_cases hj : j = idx
+        · subst hj; simp [hF]
+        · by_cases hge : idx ≤ j
+          · have hlt : 1 < 2 ^ (j - idx) := by
+              have : 2 ^ 1 ≤ 2 ^ (j - idx) := Nat.pow_le_pow_right (by decide) (by omega)
+              omega
+            have h1 : (1 : Nat).testBit (j - idx) = false := Nat.testBit_lt_two_pow hlt
+            simp [hge, h1]
+          · simp [hge]
+      simp [hZero] at h
+  · intro hT
+    have hNe : (mask &&& (1 <<< idx)) ≠ 0 := by
+      intro hEq
+      have hi := congrArg (fun n => n.testBit idx) hEq
+      simp only [Nat.testBit_and, Nat.testBit_shiftLeft, Nat.zero_testBit, hT,
+        Nat.le_refl, decide_true, Nat.sub_self, Bool.true_and] at hi
+      exact Bool.noConfusion hi
+    simp [bne_iff_ne, hNe]
+
+/-- Every bit in `transportReservedFeaturesMask kind sriovCap` is permitted by Phase 2
+    `Transport.allowedFeaturesMask kind sriovCap` (§2.2, §6). -/
+theorem transportReservedFeaturesMask_subset_allowedFeaturesMask
+    (kind : TransportKind) (sriovCap : Bool) :
+    (transportReservedFeaturesMask kind sriovCap &&&
+      Transport.allowedFeaturesMask kind sriovCap) =
+      transportReservedFeaturesMask kind sriovCap := by
+  cases kind <;> cases sriovCap <;> decide
+
+/-- Every bit in `deviceSpecificFeatureSlotMask` is permitted by Phase 2
+    `Transport.allowedFeaturesMask kind sriovCap` (§2.2). -/
+theorem deviceSpecificFeatureSlotMask_subset_allowedFeaturesMask
+    (kind : TransportKind) (sriovCap : Bool) :
+    (deviceSpecificFeatureSlotMask &&& Transport.allowedFeaturesMask kind sriovCap) =
+      deviceSpecificFeatureSlotMask := by
+  cases kind <;> cases sriovCap <;> decide
+
+/-- Exact §2.2 bit characterization of `deviceSpecificFeatureSlotMask`:
+    a feature bit index `i` lies in the device-specific allocation iff `i < 24` or `50 ≤ i ≤ 127` (§2.2). -/
+theorem deviceSpecificFeatureSlotMask_testBit_iff (i : Nat) :
+    deviceSpecificFeatureSlotMask.testBit i = true ↔ i < 24 ∨ (50 ≤ i ∧ i ≤ 127) := by
+  by_cases hi : i < 128
+  · have hFin : ∀ k : Fin 128,
+        deviceSpecificFeatureSlotMask.testBit k.val = true ↔
+          k.val < 24 ∨ (50 ≤ k.val ∧ k.val ≤ 127) := by
+      decide
+    exact hFin ⟨i, hi⟩
+  · have hLt : deviceSpecificFeatureSlotMask < 2 ^ i := by
+      have h128 : deviceSpecificFeatureSlotMask < 2 ^ 128 := by decide
+      have hPow : 2 ^ 128 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
+      omega
+    rw [Nat.testBit_lt_two_pow hLt]
+    simp only [Bool.false_eq_true, false_iff, not_or, not_and]
+    omega
+
+/-- Every feature bit permitted by any `DeviceProfile` is also permitted by Phase 2
+    `Transport.allowedFeaturesMask` (§2.2, §6). -/
+theorem DeviceProfile.allowedFeaturesMask_subset_transport
+    (p : DeviceProfile) (kind : TransportKind) (sriovCap : Bool) :
+    (p.allowedFeaturesMask kind sriovCap &&& Transport.allowedFeaturesMask kind sriovCap) =
+      p.allowedFeaturesMask kind sriovCap := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  unfold DeviceProfile.allowedFeaturesMask
+  simp only [Nat.testBit_and, Nat.testBit_or]
+  have hSlot := congrArg (fun n => n.testBit i)
+    (deviceSpecificFeatureSlotMask_subset_allowedFeaturesMask kind sriovCap)
+  have hRes := congrArg (fun n => n.testBit i)
+    (transportReservedFeaturesMask_subset_allowedFeaturesMask kind sriovCap)
+  simp only [Nat.testBit_and] at hSlot hRes
+  cases hd : p.definedDeviceFeatures.testBit i <;>
+  cases hs : deviceSpecificFeatureSlotMask.testBit i <;>
+  cases hr : (transportReservedFeaturesMask kind sriovCap).testBit i <;>
+  cases ha : (Transport.allowedFeaturesMask kind sriovCap).testBit i <;>
+  simp_all
+
+/-- Exact equivalence between membership in `xs.take k` and bounded index access `i < k`. -/
+private theorem mem_take_iff_getElem? {α : Type} (xs : List α) (k : Nat) (x : α) :
+    x ∈ xs.take k ↔ ∃ i, i < k ∧ xs[i]? = some x := by
+  induction xs generalizing k with
+  | nil => simp
+  | cons hd tl ih =>
+    cases k with
+    | zero => simp
+    | succ k' =>
+      simp only [List.take_succ_cons, List.mem_cons, ih]
+      constructor
+      · rintro (rfl | ⟨i, hi, hget⟩)
+        · exact ⟨0, Nat.succ_pos k', rfl⟩
+        · exact ⟨i + 1, Nat.succ_lt_succ hi, hget⟩
+      · rintro ⟨i, hi, hget⟩
+        cases i with
+        | zero =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at hget
+          exact Or.inl hget.symm
+        | succ i' =>
+          simp only [List.getElem?_cons_succ] at hget
+          exact Or.inr ⟨i', Nat.lt_of_succ_lt_succ hi, hget⟩
+
+/-! ## 2. Bidirectional `*_iff` Equivalences for `DeviceProfile` (§2.2, §2.5, §4.1, §4.2, §5, §6) -/
+
+/-- `exec ↔ decl` equivalence for `DeviceProfile.offeredFeaturesValid` (§2.2.2, §6.2). -/
+theorem DeviceProfile.offeredFeaturesValid_iff
+    (p : DeviceProfile) (kind : TransportKind) (offered : Nat)
+    (extraDeps : List FeatureDep := []) (sriovCap : Bool := true) :
+    p.offeredFeaturesValid kind offered extraDeps sriovCap = true ↔
+      DeviceProfileOfferedFeaturesProp p kind offered extraDeps sriovCap := by
+  unfold DeviceProfile.offeredFeaturesValid DeviceProfile.featureMaskValid
+  simp only [Bool.and_eq_true, beq_iff_eq, featureDepsSatisfied_iff]
+  constructor
+  · rintro ⟨⟨h1, h2⟩, h3⟩; exact ⟨h1, h2, h3⟩
+  · rintro ⟨h1, h2, h3⟩; exact ⟨⟨h1, h2⟩, h3⟩
+
+/-- `exec ↔ decl` equivalence for `DeviceProfile.acceptedFeaturesValid` (§2.2.1, §6.1). -/
+theorem DeviceProfile.acceptedFeaturesValid_iff
+    (p : DeviceProfile) (kind : TransportKind) (offered accepted : Nat)
+    (extraDeps : List FeatureDep := []) (sriovCap : Bool := true) :
+    p.acceptedFeaturesValid kind offered accepted extraDeps sriovCap = true ↔
+      DeviceProfileAcceptedFeaturesProp p kind offered accepted extraDeps sriovCap := by
+  unfold DeviceProfile.acceptedFeaturesValid DeviceProfile.featureMaskValid
+  simp only [Bool.and_eq_true, beq_iff_eq, featureDepsSatisfied_iff]
+  constructor
+  · rintro ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩; exact ⟨h1, h2, h3, h4⟩
+  · rintro ⟨h1, h2, h3, h4⟩; exact ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
+
+/-- `exec ↔ decl` equivalence for `DeviceProfile.queueCountValid` (§2.6, §2.7, §2.8, §5). -/
+theorem DeviceProfile.queueCountValid_iff
+    (p : DeviceProfile) (queueMaxSizes : List Nat) :
+    p.queueCountValid queueMaxSizes = true ↔
+      DeviceProfileQueueCountProp p queueMaxSizes := by
+  unfold DeviceProfile.queueCountValid
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true]
+  constructor
+  · rintro ⟨⟨⟨⟨hMin, hU16⟩, hMax⟩, hTake⟩, hAll⟩
+    refine ⟨hMin, hU16, ?_, ?_, hAll⟩
+    · intro maxQ hEq
+      rw [hEq] at hMax
+      simpa using hMax
+    · intro i hi sz hget
+      exact hTake sz ((mem_take_iff_getElem? queueMaxSizes p.minQueues sz).mpr ⟨i, hi, hget⟩)
+  · rintro ⟨hMin, hU16, hMax, hReq, hAll⟩
+    refine ⟨⟨⟨⟨hMin, hU16⟩, ?_⟩, ?_⟩, hAll⟩
+    · cases hEq : p.maxQueues with
+      | none => rfl
+      | some maxQ => simpa using hMax maxQ hEq
+    · intro sz hMem
+      rcases (mem_take_iff_getElem? queueMaxSizes p.minQueues sz).mp hMem with ⟨i, hi, hget⟩
+      exact hReq i hi sz hget
+
+/-- `exec ↔ decl` equivalence for `DeviceProfile.pciConfigValid` (§4.1.4.3.1, §4.1.4.4.1, §5, §6). -/
+theorem DeviceProfile.pciConfigValid_iff
+    (p : DeviceProfile) (cfg : PciDeviceConfig) :
+    p.pciConfigValid cfg = true ↔ DeviceProfilePciConfigProp p cfg := by
+  unfold DeviceProfile.pciConfigValid
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
+    List.all_eq_true, DeviceProfile.offeredFeaturesValid_iff, DeviceProfile.queueCountValid_iff,
+    pciNotifyCapWF_iff, pciAdminVqConfigValid_iff]
+  constructor
+  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨hId, hFeat⟩, hQ⟩, hU16⟩, hPow2⟩, hMin⟩, hNoEx⟩, hNotif⟩, hAdm⟩
+    refine ⟨hId, hFeat, hQ, hU16, ?_, hMin, hNoEx, hNotif, hAdm⟩
+    intro sz hMem
+    rcases hPow2 sz hMem with (hZero | hPack) | hP2
+    · exact Or.inl hZero
+    · exact Or.inr (Or.inl hPack)
+    · exact Or.inr (Or.inr hP2)
+  · rintro ⟨hId, hFeat, hQ, hU16, hPow2, hMin, hNoEx, hNotif, hAdm⟩
+    refine ⟨⟨⟨⟨⟨⟨⟨⟨hId, hFeat⟩, hQ⟩, hU16⟩, ?_⟩, hMin⟩, hNoEx⟩, hNotif⟩, hAdm⟩
+    intro sz hMem
+    rcases hPow2 sz hMem with hZero | hPack | hP2
+    · exact Or.inl (Or.inl hZero)
+    · exact Or.inl (Or.inr hPack)
+    · exact Or.inr hP2
+
+/-- `exec ↔ decl` equivalence for `DeviceProfile.mmioConfigValid` (§4.2, §5, §6). -/
+theorem DeviceProfile.mmioConfigValid_iff
+    (p : DeviceProfile) (cfg : MmioDeviceConfig) :
+    p.mmioConfigValid cfg = true ↔ DeviceProfileMmioConfigProp p cfg := by
+  unfold DeviceProfile.mmioConfigValid
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
+    DeviceProfile.offeredFeaturesValid_iff, DeviceProfile.queueCountValid_iff]
+  constructor
+  · rintro ⟨⟨⟨⟨⟨hId, hMatch⟩, hFeat⟩, hQ⟩, hMin⟩, hNoEx⟩
+    exact ⟨hId, hMatch, hFeat, hQ, hMin, hNoEx⟩
+  · rintro ⟨hId, hMatch, hFeat, hQ, hMin, hNoEx⟩
+    exact ⟨⟨⟨⟨⟨hId, hMatch⟩, hFeat⟩, hQ⟩, hMin⟩, hNoEx⟩
+
+/-! ## 3. Downstream `DeviceProfile` Transport-Bridge Consequences (§2.2, §4.1.2, §5, §6) -/
+
+/-- Any device-profile-valid offered feature mask automatically satisfies Phase 2's
+    transport-level `DeviceOfferedFeaturesProp` (§2.2.2, §6.2). -/
+theorem DeviceProfile.offeredFeaturesValid_implies_transport
+    {p : DeviceProfile} {kind : TransportKind} {offered : Nat}
+    {extraDeps : List FeatureDep} {sriovCap : Bool}
+    (h : DeviceProfileOfferedFeaturesProp p kind offered extraDeps sriovCap) :
+    DeviceOfferedFeaturesProp kind offered (p.deviceFeatureDeps ++ extraDeps) sriovCap :=
+  ⟨h.offers_version_1,
+   nat_and_subset_trans h.profile_allowed (p.allowedFeaturesMask_subset_transport kind sriovCap),
+   h.deps_satisfied⟩
+
+/-- Bitwise transitivity theorem (§2.2.1, §2.2.2): whenever a device offers only
+    device-profile-valid features (`DeviceProfileOfferedFeaturesProp`), EVERY transport-valid
+    driver-accepted subset (`DriverAcceptedFeaturesProp`) is automatically device-profile-valid
+    (`DeviceProfileAcceptedFeaturesProp`), so NO undefined device-specific bit can ever be negotiated. -/
+theorem DeviceProfile.accepted_subset_offered_preserves_profile
+    {p : DeviceProfile} {kind : TransportKind} {offered accepted : Nat}
+    {extraDeps : List FeatureDep} {sriovCap : Bool}
+    (hOff : DeviceProfileOfferedFeaturesProp p kind offered extraDeps sriovCap)
+    (hAcc : DriverAcceptedFeaturesProp kind offered accepted (p.deviceFeatureDeps ++ extraDeps) sriovCap) :
+    DeviceProfileAcceptedFeaturesProp p kind offered accepted extraDeps sriovCap :=
+  ⟨hAcc.accepts_version_1,
+   hAcc.subset_of_offered,
+   nat_and_subset_trans hAcc.subset_of_offered hOff.profile_allowed,
+   hAcc.deps_satisfied⟩
+
+/-- Downstream PCI/MMIO profile configuration consequences (§4.1.2, §4.2.2, §5):
+    valid device profile configs guarantee non-reserved Device ID (`pciModernDeviceId > 0x1040`),
+    non-empty required queue slots within `MAX_QUEUE_SIZE`, and transport-valid offered features. -/
+theorem DeviceProfile.config_consequences
+    {p : DeviceProfile} {pciCfg : PciDeviceConfig} {mmioCfg : MmioDeviceConfig}
+    (hPci : DeviceProfilePciConfigProp p pciCfg)
+    (hMmio : DeviceProfileMmioConfigProp p mmioCfg) :
+    PCI_MODERN_DEVICE_ID_BASE < pciModernDeviceId p.deviceId ∧
+    PCI_VENDOR_ID_VIRTIO = 0x1AF4 ∧
+    mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER ∧
+    DeviceOfferedFeaturesProp .pci pciCfg.offeredFeatures (p.deviceFeatureDeps ++ pciCfg.featureDeps) pciCfg.sriovCap ∧
+    DeviceOfferedFeaturesProp .mmio mmioCfg.offeredFeatures (p.deviceFeatureDeps ++ mmioCfg.featureDeps) false ∧
+    (p.hasConfigSpace = false → pciCfg.configSpaceSize = 0 ∧ mmioCfg.configSpaceSize = 0) := by
+  have hPos : 0 < p.deviceId := by
+    have hNe : p.deviceId ≠ 0 := hPci.valid_device_id
+    omega
+  refine ⟨by unfold pciModernDeviceId PCI_MODERN_DEVICE_ID_BASE; omega,
+          rfl,
+          by rw [hMmio.device_id_match]; exact hMmio.valid_device_id,
+          DeviceProfile.offeredFeaturesValid_implies_transport hPci.offered_features,
+          DeviceProfile.offeredFeaturesValid_implies_transport hMmio.offered_features,
+          ?_⟩
+  intro hNoCfg
+  have hP0 : pciCfg.configSpaceSize = 0 := by
+    rcases hPci.no_extra_config with hT | hZ
+    · simp [hNoCfg] at hT
+    · exact hZ
+  have hM0 : mmioCfg.configSpaceSize = 0 := by
+    rcases hMmio.no_extra_config with hT | hZ
+    · simp [hNoCfg] at hT
+    · exact hZ
+  exact ⟨hP0, hM0⟩
+
+/-- §4.1.4.3.1, §2.7: Any PCI device configuration accepted by `DeviceProfile.pciConfigValid`
+    without `VIRTIO_F_RING_PACKED` MUST have power-of-two default `queue_size` for every
+    present queue (`sz > 0`), and `num_queues < 2^16`. -/
+theorem DeviceProfile.pciConfigValid_split_requires_pow2
+    {p : DeviceProfile} {cfg : PciDeviceConfig}
+    (hPci : DeviceProfilePciConfigProp p cfg)
+    (hNoPacked : hasFeatureBit cfg.offeredFeatures VIRTIO_F_RING_PACKED = false) :
+    cfg.queueMaxSizes.length < U16_MOD ∧
+    (∀ sz ∈ cfg.queueMaxSizes, 0 < sz → isPowerOfTwo sz = true) := by
+  refine ⟨hPci.pci_num_queues_u16, ?_⟩
+  intro sz hMem hPos
+  rcases hPci.split_pow2_max_sizes sz hMem with hZero | hPack | hPow2
+  · omega
+  · rw [hNoPacked] at hPack; cases hPack
+  · exact hPow2
+
+/-! ## 4. Universal `execDeviceProtocolChain` Safety, Bounds & Framing Theorems (§2.7.4, §2.7.5, §2.7.8) -/
+
+/-- A faulting `execDeviceProtocolChain` NEVER modifies a single byte of guest memory (§2.7.5.1). -/
+theorem execDeviceProtocolChain_fault_preserves_mem {σ : Type}
+    (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
+    (qIdx : Nat) (readable writable : List GuestRange) (reason : DeviceFaultReason)
+    (h : execDeviceProtocolChain proto st mem qIdx readable writable = .faulted st' mem' reason) :
+    mem' = mem := by
+  unfold execDeviceProtocolChain at h
+  cases hRes : proto.handleChain st qIdx (readByteStream mem readable) (!readable.isEmpty)
+      (!writable.isEmpty) (totalRangeBytes writable) with
+  | fault s r =>
+    simp only [hRes] at h
+    cases h
+    rfl
+  | complete s resp =>
+    simp only [hRes] at h
+    split at h
+    · cases h; rfl
+    · split at h
+      · cases h; rfl
+      · cases h
+
+/-- Exact `ConsumerUsedLenSound` & memory-write characterization of any completed
+    `execDeviceProtocolChain` (§2.7.8.2, §2.8.4). -/
+theorem execDeviceProtocolChain_usedLen_sound {σ : Type}
+    (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
+    (qIdx : Nat) (readable writable : List GuestRange) (usedLen : Nat)
+    (h : execDeviceProtocolChain proto st mem qIdx readable writable = .completed st' mem' usedLen) :
+    ∃ respBytes : List UInt8,
+      proto.handleChain st qIdx (readByteStream mem readable) (!readable.isEmpty)
+        (!writable.isEmpty) (totalRangeBytes writable) = .complete st' respBytes ∧
+      ConsumerUsedLenSound writable respBytes usedLen ∧
+      mem' = writeConsumerStream mem writable respBytes := by
+  unfold execDeviceProtocolChain at h
+  cases hRes : proto.handleChain st qIdx (readByteStream mem readable) (!readable.isEmpty)
+      (!writable.isEmpty) (totalRangeBytes writable) with
+  | fault s r =>
+    simp only [hRes] at h
+    cases h
+  | complete s resp =>
+    simp only [hRes] at h
+    split at h
+    · cases h
+    · rename_i hNotGt
+      split at h
+      · cases h
+      · rename_i hNotGe
+        cases h
+        exact ⟨resp, rfl, ⟨rfl, Nat.not_lt.mp hNotGt, Nat.not_le.mp hNotGe⟩, rfl⟩
+
+/-- Spatial write confinement for ALL Chapter 5 devices (§2.7.5.1, §2.7.8.2, §2.8.15):
+    `execDeviceProtocolChain` modifies ONLY addresses within `(flatRanges writable).take usedLen`,
+    leaving every address beyond `usedLen` and every address outside `flatRanges writable` intact. -/
+theorem execDeviceProtocolChain_writes_confined {σ : Type}
+    (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
+    (qIdx : Nat) (readable writable : List GuestRange) (usedLen : Nat)
+    (h : execDeviceProtocolChain proto st mem qIdx readable writable = .completed st' mem' usedLen) :
+    (∀ a, a ∉ (flatRanges writable).take usedLen → mem' a = mem a) ∧
+    (∀ a, a ∉ flatRanges writable → mem' a = mem a) := by
+  rcases execDeviceProtocolChain_usedLen_sound proto st st' mem mem' qIdx readable writable usedLen h with
+    ⟨resp, _, hSound, rfl⟩
+  have hEqLen : usedLen = resp.length := hSound.exact_used_len
+  constructor
+  · intro a ha
+    unfold writeConsumerStream
+    rw [hEqLen] at ha
+    exact writeConsumerBytes_prefix_frame mem (flatRanges writable) resp a ha
+  · intro a ha
+    unfold writeConsumerStream
+    exact writeConsumerBytes_frame mem (flatRanges writable) resp a ha
+
+/-- Readable-buffer immutability for ALL Chapter 5 devices (§2.7.5.1, §2.8.15):
+    whenever `readable` and `writable` are pairwise `GuestRange.disjoint`, `execDeviceProtocolChain`
+    preserves `readByteStream _ readable` intact across both `.completed` and `.faulted` outcomes. -/
+theorem execDeviceProtocolChain_preserves_readable {σ : Type}
+    (proto : DeviceProtocol σ) (st : σ) (mem : ByteMem)
+    (qIdx : Nat) (readable writable : List GuestRange)
+    (hDisj : ∀ r ∈ readable, ∀ w ∈ writable, GuestRange.disjoint r w) :
+    match execDeviceProtocolChain proto st mem qIdx readable writable with
+    | .completed _ mem' _ => readByteStream mem' readable = readByteStream mem readable
+    | .faulted _ mem' _   => readByteStream mem' readable = readByteStream mem readable := by
+  cases hOut : execDeviceProtocolChain proto st mem qIdx readable writable with
+  | completed st' mem' usedLen =>
+    have hConf := (execDeviceProtocolChain_writes_confined proto st st' mem mem' qIdx readable writable usedLen hOut).2
+    unfold readByteStream
+    apply List.map_congr_left
+    intro a haRead
+    apply hConf a
+    intro haWrite
+    exact (Strong.T2_pairwise_disjoint_iff_flatRanges_disjoint readable writable).mp hDisj a haRead haWrite
+  | faulted st' mem' reason =>
+    have hMem := execDeviceProtocolChain_fault_preserves_mem proto st st' mem mem' qIdx readable writable reason hOut
+    rw [hMem]
+
+/-- Writable-buffer scatter-gather framing independence for ALL Chapter 5 devices (§2.7.4.1):
+    any two writable segmentations `w1, w2` agreeing on emptiness (`w1.isEmpty = w2.isEmpty`)
+    with `FramingEquiv w1 w2` yield identical `execDeviceProtocolChain` outcomes and guest byte memory. -/
+theorem execDeviceProtocolChain_writable_framing_independent {σ : Type}
+    (proto : DeviceProtocol σ) (st : σ) (mem : ByteMem)
+    (qIdx : Nat) (readable w1 w2 : List GuestRange)
+    (hWEmpty : w1.isEmpty = w2.isEmpty)
+    (hW : FramingEquiv w1 w2) :
+    execDeviceProtocolChain proto st mem qIdx readable w1 =
+      execDeviceProtocolChain proto st mem qIdx readable w2 := by
+  have hCap : totalRangeBytes w1 = totalRangeBytes w2 := FramingEquiv.totalRangeBytes_eq hW
+  unfold execDeviceProtocolChain writeConsumerStream
+  simp only [FramingEquiv] at hW
+  rw [hWEmpty, hCap, hW]
+
+/-- Full two-sided scatter-gather framing independence (§2.7.4.1) whenever `r1`/`r2` and `w1`/`w2`
+    agree on emptiness, `FramingEquiv r1 r2`, and `FramingEquiv w1 w2`. -/
+theorem execDeviceProtocolChain_full_framing_independent {σ : Type}
+    (proto : DeviceProtocol σ) (st : σ) (mem : ByteMem)
+    (qIdx : Nat) (r1 r2 w1 w2 : List GuestRange)
+    (hREmpty : r1.isEmpty = r2.isEmpty)
+    (hWEmpty : w1.isEmpty = w2.isEmpty)
+    (hR : FramingEquiv r1 r2)
+    (hW : FramingEquiv w1 w2) :
+    execDeviceProtocolChain proto st mem qIdx r1 w1 =
+      execDeviceProtocolChain proto st mem qIdx r2 w2 := by
+  have hCap : totalRangeBytes w1 = totalRangeBytes w2 := FramingEquiv.totalRangeBytes_eq hW
+  unfold execDeviceProtocolChain readByteStream writeConsumerStream
+  simp only [FramingEquiv] at hR hW
+  rw [hREmpty, hWEmpty, hR, hCap, hW]
+
+end LeanVirtio.Device

@@ -1,0 +1,323 @@
+{
+  "suite": "transport_fsm",
+  "spec_section": "OASIS VIRTIO 1.4 §2.1-§2.5, §2.9, §3.1-§3.4, §4.1, §4.2, §6",
+  "lean_decls": [
+    "LeanVirtio.Transport.stepLifecycle",
+    "LeanVirtio.Transport.stepPci",
+    "LeanVirtio.Transport.stepMmio",
+    "LeanVirtio.Transport.deviceOfferedFeaturesValid",
+    "LeanVirtio.Transport.driverAcceptedFeaturesValid",
+    "LeanVirtio.Transport.decodeDriverNotify",
+    "LeanVirtio.Transport.readConfigU64Snapshot",
+    "LeanVirtio.Transport.stepPciBridgedQueueOp",
+    "LeanVirtio.Transport.stepMmioBridgedQueueOp"
+  ],
+  "vectors": [
+    {
+      "id": "lifecycle_modern_handshake_and_reset",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x100000000|WS:1;WS:3;WF:1:1;WS:11;WS:15;WS:0",
+      "expected": "RES|0|0x0|0|0|OK,OK,OK,OK,OK,OK",
+      "note": "Full modern handshake (ACK -> DRIVER -> FEATURES_OK -> DRIVER_OK) followed by complete reset (status = 0)"
+    },
+    {
+      "id": "lifecycle_skip_driver_rejected",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x100000000|WS:1;WS:9",
+      "expected": "RES|1|0x0|0|0|OK,E:BAD_TRANS",
+      "note": "Skipping DRIVER directly from ACKNOWLEDGE to ACKNOWLEDGE|FEATURES_OK is rejected"
+    },
+    {
+      "id": "lifecycle_clear_bit_rejected",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x100000000|WS:1;WS:3;WS:1",
+      "expected": "RES|3|0x0|0|0|OK,OK,E:CLEARED_BITS",
+      "note": "Clearing a previously set non-zero status bit is forbidden (§2.1.1)"
+    },
+    {
+      "id": "lifecycle_failed_blocks_progress_until_reset",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x100000000|WS:1;WS:129;WS:131;WS:0;WS:1",
+      "expected": "RES|1|0x0|0|0|OK,OK,E:AFTER_FAILED,OK,OK",
+      "note": "FAILED blocks forward progress until explicit reset (status = 0)"
+    },
+    {
+      "id": "lifecycle_needs_reset_notifies_under_driver_ok_and_blocks_progress",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x100000000|WS:1;WS:3;WF:1:1;WS:11;WS:15;NR;WS:79;ACK;WS:0",
+      "expected": "RES|0|0x0|0|0|OK,OK,OK,OK,OK,OK,E:AFTER_NEEDS_RESET,OK,OK",
+      "note": "DEVICE_NEEDS_RESET latches config change notification under DRIVER_OK and blocks further writes until reset"
+    },
+    {
+      "id": "lifecycle_driver_cannot_write_needs_reset",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x100000000|WS:1;WS:65",
+      "expected": "RES|1|0x0|0|0|OK,E:DRIVER_WROTE_NEEDS_RESET",
+      "note": "Driver MUST NOT set DEVICE_NEEDS_RESET bit (bit 6, §2.1.1)"
+    },
+    {
+      "id": "lifecycle_missing_version_1_rejected",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x100000000|WS:1;WS:3;WS:11",
+      "expected": "RES|3|0x0|0|0|OK,OK,FOK_REJ",
+      "note": "Modern device rejects FEATURES_OK when driver omits VIRTIO_F_VERSION_1 (§6.1)"
+    },
+    {
+      "id": "lifecycle_unoffered_feature_rejected",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x100000000|WS:1;WS:3;WF:1:5;WS:11",
+      "expected": "RES|3|0x500000000|0|0|OK,OK,OK,FOK_REJ",
+      "note": "Driver accepting unoffered VIRTIO_F_RING_PACKED causes FEATURES_OK rejection (§2.2.1)"
+    },
+    {
+      "id": "lifecycle_mmio_forbids_pci_only_features",
+      "command": "TRANSPORT_LIFECYCLE|mmio|0x2100000000|WS:1;WS:3;WF:1:0x21;WS:11",
+      "expected": "RES|3|0x2100000000|0|0|OK,OK,OK,FOK_REJ",
+      "note": "MMIO forbids PCI-only VIRTIO_F_SR_IOV (§6)"
+    },
+    {
+      "id": "lifecycle_features_locked_after_features_ok",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x500000000|WS:1;WS:3;WF:1:1;WS:11;WF:1:5",
+      "expected": "RES|11|0x100000000|1|0|OK,OK,OK,OK,E:FEAT_WRITE_DISALLOWED",
+      "note": "Driver feature bits become immutable once FEATURES_OK succeeds (§2.2.1)"
+    },
+    {
+      "id": "pci_split_write_hi_before_lo_and_enable_split",
+      "command": "TRANSPORT_PCI_TRACE|0x100000000|16|0,0x1000000|0|0|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x18:2:8;WC:0x24:4:0;WC:0x20:4:0x1000;WC:0x2C:4:0;WC:0x28:4:0x2000;WC:0x34:4:0;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15",
+      "expected": "RES|15|0x100000000|1|1|0|0|65535|8:1:0:0x1000:0x2000:0x3000:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK",
+      "note": "PCI Split queue activation with Hi-before-Lo 32-bit address writes and Phase 1a splitWF validation"
+    },
+    {
+      "id": "pci_post_enable_immutability_and_enable_zero_ban",
+      "command": "TRANSPORT_PCI_TRACE|0x100000000|16|0,0x1000000|0|0|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x18:2:4;WC:0x20:4:0x4000;WC:0x1C:2:0",
+      "expected": "RES|11|0x100000000|1|0|0|0|65535|8:1:0:0x1000:0x2000:0x3000:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,E:Q_ALREADY_ENABLED,E:Q_ALREADY_ENABLED,E:QENABLE_ZERO_FORBIDDEN",
+      "note": "PCI rejects queue_size/address writes after queue_enable=1 and always forbids queue_enable=0 (§4.1.4.3.2)"
+    },
+    {
+      "id": "pci_enable_rejects_unaligned_or_unmapped_ring",
+      "command": "TRANSPORT_PCI_TRACE|0x100000000|16|0,0x10000|0|0|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1004;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1",
+      "expected": "RES|11|0x100000000|1|0|0|0|65535|8:0:0:0x1004:0x2000:0x3000:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,E:BAD_QLAYOUT",
+      "note": "PCI rejects queue_enable=1 when Descriptor Table violates 16-byte alignment (Phase 1a splitWF)"
+    },
+    {
+      "id": "pci_packed_non_pow2_enable_and_msix_and_reset",
+      "command": "TRANSPORT_PCI_TRACE|0x500000000|100|0,0x1000000|1|4|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:5;WC:0x14:1:11;WC:0x10:2:0;WC:0x1A:2:2;WC:0x18:2:12;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x2010;WC:0x1C:2:1;WC:0x14:1:15;SU:0;UC:0:deadbeef;RC:0x15:1;WC:0x14:1:0",
+      "expected": "RES|0|0x0|0|0|0|1|65535|100:0:0:0x0:0x0:0x0:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,R:1,OK",
+      "note": "PCI Packed non-power-of-2 queue activation, MSI-X vector delivery, config_generation bump, and full reset clearing MSI-X/queues"
+    },
+    {
+      "id": "pci_intx_isr_read_clears",
+      "command": "TRANSPORT_PCI_TRACE|0x100000000|16|0,0x1000000|0|0|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;SU:0;UC:0:aa;ISR;ISR",
+      "expected": "RES|15|0x100000000|1|1|0|1|65535|8:1:0:0x1000:0x2000:0x3000:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,R:3,R:0",
+      "note": "INT#x ISR accumulates queue + config bits (3) and clears atomically to 0 upon read (§4.1.4.5.1)"
+    },
+    {
+      "id": "pci_ring_reset_lifecycle",
+      "command": "TRANSPORT_PCI_TRACE|0x10100000000|16|0,0x1000000|0|0|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:0x101;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;WC:0x3A:2:1;RC:0x3A:2;CQR:0;RC:0x3A:2;WC:0x18:2:4;WC:0x20:4:0x4000;WC:0x28:4:0x5000;WC:0x30:4:0x6000;WC:0x1C:2:1",
+      "expected": "RES|15|0x10100000000|1|1|0|0|65535|4:1:0:0x4000:0x5000:0x6000:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,R:1,OK,R:0,OK,OK,OK,OK,OK",
+      "note": "VIRTIO_F_RING_RESET allows resetting and safely re-enabling a single queue under DRIVER_OK (§2.6.1)"
+    },
+    {
+      "id": "mmio_32bit_truncation_protection",
+      "command": "TRANSPORT_MMIO_TRACE|0x100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:1;W:0x70:4:11;W:0x38:4:0x10010;W:0x70:4:0x100;W:0x30:4:0x10000;R:0x34:4",
+      "expected": "RES|11|0x100000000|1|0|0|0|65536|0:0:0:0x0:0x0:0x0|OK,OK,OK,OK,OK,E:BAD_QSIZE,E:UNDEF_BITS,OK,R:0",
+      "note": "MMIO never silently truncates 32-bit QueueSize (0x10010), Status (0x100), or QueueSel (0x10000)"
+    },
+    {
+      "id": "mmio_enable_immutability_stop_and_reconfigure",
+      "command": "TRANSPORT_MMIO_TRACE|0x100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:1;W:0x70:4:11;W:0x38:4:8;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x3000;W:0x44:4:1;W:0x38:4:4;W:0x80:4:0x4000;W:0x44:4:0;W:0x38:4:4;W:0x44:4:1",
+      "expected": "RES|11|0x100000000|1|0|0|0|0|4:1:0:0x1000:0x2000:0x3000|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,E:Q_ALREADY_READY,E:Q_ALREADY_READY,OK,OK,OK",
+      "note": "MMIO rejects QueueSize/address mutation while QueueReady=1, allows stopping with QueueReady=0, then re-enabling"
+    },
+    {
+      "id": "mmio_interrupt_ack_and_direction_enforcement",
+      "command": "TRANSPORT_MMIO_TRACE|0x100000000|16|0,0x1000000|R:0x00:4;R:0x04:4;R:0x30:4;W:0x00:4:0;W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:1;W:0x70:4:11;W:0x38:4:8;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x3000;W:0x44:4:1;W:0x70:4:15;SU:0;UC:0:1122;R:0x60:4;W:0x64:4:4;W:0x64:4:1;R:0x60:4;W:0x70:4:0",
+      "expected": "RES|0|0x0|0|0|0|1|0|0:0:0:0x0:0x0:0x0|R:1953655158,R:2,E:READ_WRITE_ONLY,E:WRITE_READ_ONLY,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,R:3,E:BAD_INT_ACK,OK,R:2,OK",
+      "note": "MMIO MagicValue/Version reads, R/W direction checks, InterruptACK undefined bit rejection, partial ACK, and complete reset"
+    },
+    {
+      "id": "mmio_strict_32bit_align_and_config_space_bytes",
+      "command": "TRANSPORT_MMIO_TRACE|0x100000000|16|0,0x1000000|R:0x00:2;R:0x02:4;W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:1;W:0x70:4:11;W:0x100:2:0x1234;R:0x100:2;R:0x101:1",
+      "expected": "RES|11|0x100000000|1|0|0|0|0|0:0:0:0x0:0x0:0x0|E:BAD_WIDTH_OR_ALIGN,E:BAD_WIDTH_OR_ALIGN,OK,OK,OK,OK,OK,OK,R:4660,R:18",
+      "note": "MMIO enforces 32-bit aligned control accesses while permitting byte/16-bit accesses in 0x100+ device config space"
+    },
+    {
+      "id": "feature_negotiate_pci_notif_cfg_without_notif_data",
+      "command": "TRANSPORT_FEATURE_NEGOTIATE|pci|0|-|0x8100000000|0x8100000000",
+      "expected": "RES|1|1|1|0:0:0:0|0:1:0:0",
+      "note": "PCI permits VIRTIO_F_NOTIF_CONFIG_DATA (39) without VIRTIO_F_NOTIFICATION_DATA (38) (§2.9, §4.1.5.2.1)"
+    },
+    {
+      "id": "feature_negotiate_pci_sriov_cap_gate",
+      "command": "TRANSPORT_FEATURE_NEGOTIATE|pci|0|-|0x2100000000|0x2100000000",
+      "expected": "RES|0|0|0|0:0:0:0|0:0:0:0",
+      "note": "PCI without SR-IOV capability (sriovCap=0) rejects VIRTIO_F_SR_IOV (37) (§6)"
+    },
+    {
+      "id": "feature_negotiate_pci_sriov_with_cap",
+      "command": "TRANSPORT_FEATURE_NEGOTIATE|pci|1|-|0x2100000000|0x2100000000",
+      "expected": "RES|1|1|1|0:0:0:0|0:0:0:0",
+      "note": "PCI with SR-IOV capability (sriovCap=1) accepts VIRTIO_F_SR_IOV (37) (§6)"
+    },
+    {
+      "id": "feature_negotiate_mmio_forbids_admin_vq",
+      "command": "TRANSPORT_FEATURE_NEGOTIATE|mmio|1|-|0x20100000000|0x20100000000",
+      "expected": "RES|0|0|0|0:0:0:0|0:0:0:1",
+      "note": "MMIO forbids PCI-only VIRTIO_F_ADMIN_VQ (41) (§4.2.5, §6)"
+    },
+    {
+      "id": "feature_negotiate_deps_and_vq_projection",
+      "command": "TRANSPORT_FEATURE_NEGOTIATE|pci|1|0:1|0xd30000003|0xd30000001",
+      "expected": "RES|1|0|0|1:1:1:1|0:0:0:0",
+      "note": "Driver accepting bit 0 without required dep bit 1 fails dependency check while projecting VqFeatures (§2.2.1)"
+    },
+    {
+      "id": "feature_negotiate_bit128_reserved_rejected",
+      "command": "TRANSPORT_FEATURE_NEGOTIATE|pci|1|-|0x100000000000000000000000100000000|0x100000000",
+      "expected": "RES|0|1|0|0:0:0:0|0:0:0:0",
+      "note": "Feature bits >= 128 are reserved and forbidden in device offered mask (§2.2)"
+    },
+    {
+      "id": "notify_decode_pci_16bit_notif_cfg_data",
+      "command": "TRANSPORT_NOTIFY_DECODE|pci|0|1|0|1|0x135|2|0x135",
+      "expected": "RES|OK|VQ_ONLY|309",
+      "note": "PCI 16-bit doorbell with NOTIF_CONFIG_DATA=1 and NOTIFICATION_DATA=0 decodes queue_notif_config_data (§4.1.5.2.1)"
+    },
+    {
+      "id": "notify_decode_pci_32bit_split_notif_data_and_cfg",
+      "command": "TRANSPORT_NOTIFY_DECODE|pci|1|1|0|1|0x135|4|0xbeef0135",
+      "expected": "RES|OK|SPLIT_DATA|309|48879",
+      "note": "PCI 32-bit Split doorbell with both NOTIFICATION_DATA and NOTIF_CONFIG_DATA decodes token and avail_idx (§2.9)"
+    },
+    {
+      "id": "notify_decode_pci_32bit_packed_bitfields",
+      "command": "TRANSPORT_NOTIFY_DECODE|pci|1|0|1|2|0|4|0x80130002",
+      "expected": "RES|OK|PACKED_DATA|2|19|1",
+      "note": "PCI 32-bit Packed doorbell decodes vq_index [15:0], next_off [30:16], and next_wrap [31] (§2.9)"
+    },
+    {
+      "id": "notify_decode_mmio_forbids_notif_cfg_data",
+      "command": "TRANSPORT_NOTIFY_DECODE|mmio|0|1|0|0|0|4|0",
+      "expected": "RES|ERR|NOTIF_CFG_DATA_UNSUPPORTED_ON_MMIO",
+      "note": "MMIO rejects VIRTIO_F_NOTIF_CONFIG_DATA in driver notification decode (§4.2.5, §6)"
+    },
+    {
+      "id": "notify_decode_mmio_high_bits_nonzero_rejected",
+      "command": "TRANSPORT_NOTIFY_DECODE|mmio|0|0|0|1|0|4|0x00010001",
+      "expected": "RES|ERR|HIGH_BITS_NONZERO",
+      "note": "MMIO 32-bit QueueNotify without NOTIFICATION_DATA rejects non-zero upper 16 bits (§2.9, §4.2.3.3)"
+    },
+    {
+      "id": "notify_decode_pci_width_mismatch_rejected",
+      "command": "TRANSPORT_NOTIFY_DECODE|pci|1|0|0|0|0|2|0",
+      "expected": "RES|ERR|INVALID_WIDTH:2",
+      "note": "PCI notification with NOTIFICATION_DATA=1 rejects 2-byte write width (§4.1.5.2.1)"
+    },
+    {
+      "id": "notify_decode_token_mismatch_rejected",
+      "command": "TRANSPORT_NOTIFY_DECODE|pci|0|0|0|3|0|2|1",
+      "expected": "RES|ERR|TOKEN_MISMATCH:3:1",
+      "note": "Driver notification rejects mismatched queue identifier token (§2.9)"
+    },
+    {
+      "id": "config_trace_pci_u8_wrap_and_torn_u64_retry",
+      "command": "TRANSPORT_CONFIG_TRACE|pci|0100000002000000|R:0:4;UC:0:03000000;BUMP:255;GEN;SNAP64:0:3:2=0@0a0000000b000000",
+      "expected": "RES|256|0|0300000002000000|R:1,UC:1,GEN:0,GEN:0,SNAP_OK:0xb0000000a:4:7",
+      "note": "PCI config_generation wraps mod 256 while readConfigU64Snapshot detects torn pass at step 2 and recovers on retry (§2.5.1, §4.1.4.3)"
+    },
+    {
+      "id": "config_trace_mmio_u32_no_256_wrap_and_exhausted_retry",
+      "command": "TRANSPORT_CONFIG_TRACE|mmio|0100000002000000|BUMP:256;GEN;SNAP64:0:1:2=0@0a0000000b000000",
+      "expected": "RES|256|256|0100000002000000|GEN:256,GEN:256,SNAP_FAIL",
+      "note": "MMIO ConfigGeneration distinguishes 256 from 0 and 1-fuel snapshot fails on torn pass (§2.5.1, §4.2.2)"
+    },
+    {
+      "id": "pci_sriov_cap_false_and_admin_vq_and_shared_doorbell",
+      "command": "TRANSPORT_PCI_TRACE|0x20100000000|16,16|0,0x1000000|0|0|RC:0x3C:2;WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:0x201;WC:0x14:1:11;RC:0x3C:2;RC:0x3E:2;WC:0x3C:2:9;NB:0:2:0;NB:0:2:1|0:2:1:0",
+      "expected": "RES|11|0x20100000000|1|0|0|0|65535|16:0:0:0x0:0x0:0x0:65535,16:0:0:0x0:0x0:0x0:65535|-|E:INVALID_ACCESS,OK,OK,OK,OK,OK,R:2,R:1,E:READ_ONLY,NB:0,NB:1",
+      "note": "PCI ADMIN_VQ registers (0x3C/0x3E) gated on FEATURES_OK lock and RO, plus notifyOffMultiplier=0 shared doorbell disambiguation (§4.1.4.3, §4.1.4.4)"
+    },
+    {
+      "id": "mmio_device_id_zero_placeholder_abort",
+      "command": "TRANSPORT_MMIO_TRACE|0x100000000|16|0,0x1000000|PROBE:0x74726976:2:0;R:0x00:4;R:0x04:4;R:0x08:4;R:0x0C:4;R:0x100:4;W:0x70:4:1|0",
+      "expected": "RES|0|0x0|0|0|0|0|0|0:0:0:0x0:0x0:0x0|PROBE_PLACEHOLDER,R:1953655158,R:2,R:0,E:PLACEHOLDER_DEVICE,E:PLACEHOLDER_DEVICE,E:PLACEHOLDER_DEVICE",
+      "note": "MMIO DeviceID == 0 placeholder permits only MagicValue/Version/DeviceID reads and rejects all other reads/writes including 0x100+ config (§4.2.3.1)"
+    },
+    {
+      "id": "mmio_shm_discovery_sentinel_and_selector_before_access",
+      "command": "TRANSPORT_MMIO_TRACE|0x100000000|16|0,0x1000000|DCHK:R:0x10:4;W:0x14:4:0;DCHK:R:0x10:4;W:0xAC:4:0;R:0xB0:4;R:0xB4:4;R:0xB8:4;R:0xBC:4;W:0xAC:4:1;R:0xB0:4;R:0xAC:4;W:0xB0:4:0|1@0x200000000,0x1000",
+      "expected": "RES|0|0x0|0|0|0|0|0|0:0:0:0x0:0x0:0x0|DCHK:0,OK,DCHK:1,OK,R:4096,R:0,R:0,R:2,OK,R:4294967295,E:READ_WRITE_ONLY,E:WRITE_READ_ONLY",
+      "note": "MMIO selector-before-access check plus 64-bit SHM* discovery, 0xFFFFFFFF unimplemented sentinel, and R/W direction checks (§4.2.2)"
+    },
+    {
+      "id": "pci_bridged_split_pop_complete_notify_and_raw_reset_ban",
+      "command": "TRANSPORT_PCI_TRACE|0x100000000|16|0,0x1000000|0|0|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;BS:0:K:1;WC:0x14:1:15;BS:0:R;BS:0:P:1:0:0x5000:64:0;BS:0:C:0:0;BS:0:N:0:0;ISR",
+      "expected": "RES|15|0x100000000|1|1|0|0|65535|8:1:0:0x1000:0x2000:0x3000:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,B_BLOCKED_NOT_LIVE,OK,B_INVALID,B_SPLIT_POPPED_U0_F0_C0,B_SPLIT_COMPLETED_U0_F0_C0,B_SPLIT_NOTIFY_1_U1_F0_C0,R:1",
+      "note": "Bridged PCI Split virtqueue enforces DRIVER_OK operational gate, forbids raw .resetQueue bypass, and propagates used-buffer IRQ to INT#x ISR (§2.7, §4.1)"
+    },
+    {
+      "id": "pci_bridged_packed_raw_reset_ban_and_fault_propagation",
+      "command": "TRANSPORT_PCI_TRACE|0x500000000|16|0,0x1000000|0|0|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:5;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x2010;WC:0x1C:2:1;WC:0x14:1:15;BP:0:R;BP:0:K:0:1;BP:0:K:15:1",
+      "expected": "RES|79|0x500000000|1|1|2|0|65535|8:1:0:0x1000:0x2000:0x2010:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,B_INVALID,B_PACKED_SPURIOUS_U0_F0_C0,B_PACKED_FAULT_U0_F1_C1",
+      "note": "Bridged PCI Packed virtqueue forbids raw .resetQueue and propagates out-of-range kick fault to DEVICE_NEEDS_RESET + config ISR bit (§2.1.2, §2.8.16)"
+    },
+    {
+      "id": "mmio_bridged_split_pause_resume_and_fault_propagation",
+      "command": "TRANSPORT_MMIO_TRACE|0x10100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:0x101;W:0x70:4:11;W:0x38:4:8;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x3000;W:0x44:4:1;W:0x70:4:15;BS:0:P:1:0:0x5000:64:0;W:0x44:4:0;BS:0:K:0;W:0x44:4:1;BS:0:C:0:0;BS:0:K:99;BS:0:K:0;R:0x60:4",
+      "expected": "RES|79|0x10100000000|1|1|2|0|0|8:1:0:0x1000:0x2000:0x3000|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,B_SPLIT_POPPED_U0_F0_C0,OK,B_BLOCKED_DISABLED,OK,B_SPLIT_COMPLETED_U0_F0_C0,B_SPLIT_FAULT_U0_F1_C1,B_BLOCKED_NOT_LIVE,R:2",
+      "note": "Bridged MMIO Split virtqueue preserves in-flight cursor across QueueReady=0/1 pause-resume and propagates avail jump fault to DEVICE_NEEDS_RESET + MMIO config IRQ (§2.1.2, §4.2.2.2)"
+    },
+    {
+      "id": "feature_negotiate_suspend_allowed_on_mmio",
+      "command": "TRANSPORT_FEATURE_NEGOTIATE|mmio|0|-|0x80100000000|0x80100000000",
+      "expected": "RES|1|1|1|0:0:0:0|0:0:0:0",
+      "note": "VIRTIO 1.4 CS01 VIRTIO_F_SUSPEND (bit 43) is a transport-independent common reserved feature allowed on both PCI and MMIO (§3.4, §6)"
+    },
+    {
+      "id": "feature_negotiate_bit42_legacy_reserved_rejected",
+      "command": "TRANSPORT_FEATURE_NEGOTIATE|pci|1|-|0x40100000000|0x40100000000",
+      "expected": "RES|0|0|0|0:0:0:0|0:0:0:0",
+      "note": "Legacy feature bit 42 is excluded from modern OASIS VIRTIO 1.4 negotiation (AMB-21, §2.2 vs §6)"
+    },
+    {
+      "id": "lifecycle_suspend_resume_roundtrip_and_deferred_cfg",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x80100000000|WS:1;WS:3;WF:1:0x801;WS:11;WS:15;WS:31;CS:1;DC;WS:31;CR:1",
+      "expected": "RES|15|0x80100000000|1|1|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK",
+      "note": "Full §3.4 Device Suspend/Resume roundtrip defers device config change while suspended and latches configChangePending upon resume"
+    },
+    {
+      "id": "lifecycle_suspend_preinit_unnegotiated_and_not_pending",
+      "command": "TRANSPORT_LIFECYCLE|mmio|0x100000000|WS:1;WS:17;WS:3;WF:1:1;WS:11;WS:15;WS:31;CS:1;CR:1",
+      "expected": "RES|15|0x100000000|1|0|OK,E:BAD_TRANS,OK,OK,OK,OK,E:SUSPEND_UNNEGOTIATED,E:SUSPEND_NOT_PENDING,E:SUSPEND_NOT_PENDING",
+      "note": "SUSPEND before DRIVER_OK is rejected as BAD_TRANS, SUSPEND without VIRTIO_F_SUSPEND is rejected as SUSPEND_UNNEGOTIATED, and stray CS/CR return SUSPEND_NOT_PENDING (§3.4)"
+    },
+    {
+      "id": "lifecycle_suspend_failure_sets_needs_reset",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x80100000000|WS:1;WS:3;WF:1:0x801;WS:11;WS:15;WS:31;CS:0",
+      "expected": "RES|95|0x80100000000|1|1|OK,OK,OK,OK,OK,OK,OK",
+      "note": "Failed suspend completion sets DEVICE_NEEDS_RESET (31 | 64 = 95) and latches configChangePending (§3.4.2)"
+    },
+    {
+      "id": "pci_suspend_quiescence_deferred_cfg_irq_and_bridged_preserve",
+      "command": "TRANSPORT_PCI_TRACE|0x80100000000|16|0,0x1000000|0|0|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:0x801;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;BS:0:P:1:0:0x5000:64:2;WC:0x14:1:31;CS:1;BS:0:K:1;WDC:0:4:0x1234;WC:0x16:2:0;WC:0x10:2:0;N:2:0;BS:0:C:0:16;CS:1;BS:0:N:0:0;ISR;CS:1;BS:0:C:0:16;SU:0;UC:0:deadbeef;ISR;WC:0x14:1:31;CR:1;ISR;BS:0:P:2:1:0x5000:64:2;BS:0:C:1:16",
+      "expected": "RES|15|0x80100000000|1|1|0|1|65535|8:1:0:0x1000:0x2000:0x3000:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,B_SPLIT_POPPED_U0_F0_C0,OK,E:SUSPEND_DRAIN_INCOMPLETE,B_BLOCKED_NOT_LIVE,E:CFG_DISALLOWED,E:CFG_DISALLOWED,E:CFG_DISALLOWED,E:NOTIFY_BEFORE_DRIVER_OK,B_SPLIT_COMPLETED_U0_F0_C0,E:SUSPEND_DRAIN_INCOMPLETE,B_SPLIT_NOTIFY_1_U1_F0_C0,R:1,OK,B_BLOCKED_NOT_LIVE,E:NOTIFY_BEFORE_DRIVER_OK,OK,R:0,OK,OK,R:2,B_SPLIT_POPPED_U0_F0_C0,B_SPLIT_COMPLETED_U0_F0_C0",
+      "note": "PCI §3.4 suspend enforces in-flight/used-notify drain during STATUS_SUSPENDING before CS:1, blocks kicks/config/selector/MSI-X writes, blocks all queue ops once STATUS_SUSPENDED, defers config-change IRQ until resume, and preserves active bridged queue cursors across suspend/resume"
+    },
+    {
+      "id": "lifecycle_suspending_defers_config_change_until_resume",
+      "command": "TRANSPORT_LIFECYCLE|pci|0x80100000000|WS:1;WS:3;WF:1:0x801;WS:11;WS:15;WS:31;DC;CS:1;WS:31;CR:1",
+      "expected": "RES|15|0x80100000000|1|1|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK",
+      "note": "Device config change during STATUS_SUSPENDING is deferred (not dropped) and flushed into configChangePending upon resume completion (§3.4.2)"
+    },
+    {
+      "id": "pci_suspend_blocks_selectors_qreset_cqr_and_defers_suspending_cfg_irq",
+      "command": "TRANSPORT_PCI_TRACE|0x90100000000|16,16|0,0x1000000|0|0|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:0x901;WC:0x14:1:11;WC:0x16:2:0;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x16:2:1;WC:0x18:2:8;WC:0x20:4:0x4000;WC:0x28:4:0x5000;WC:0x30:4:0x6000;WC:0x1C:2:1;WC:0x14:1:15;WC:0x3A:2:1;WC:0x14:1:31;SU:0;ISR;UC:0:aa;ISR;WC:0x00:4:1;WC:0x08:4:1;WC:0x1A:2:0;WC:0x3A:2:1;CQR:1;CS:1;WC:0x3A:2:1;CQR:1;WC:0x14:1:31;CR:1;ISR;CQR:1",
+      "expected": "RES|15|0x90100000000|1|1|0|1|65535|8:1:0:0x1000:0x2000:0x3000:65535,16:0:0:0x0:0x0:0x0:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,R:1,OK,R:0,E:CFG_DISALLOWED,E:CFG_DISALLOWED,E:CFG_DISALLOWED,E:QCFG_DISALLOWED,E:QCFG_DISALLOWED,OK,E:QCFG_DISALLOWED,E:QCFG_DISALLOWED,OK,OK,R:2,OK",
+      "note": "PCI §3.4 allows deviceSignalUsed during STATUS_SUSPENDING, defers UC during STATUS_SUSPENDING until resume, and rejects selector/MSI-X/queue_reset/completeQueueReset while SUSPEND is set"
+    },
+    {
+      "id": "mmio_suspend_drain_dchk_selectors_qreset_and_suspending_cfg_defer",
+      "command": "TRANSPORT_MMIO_TRACE|0x90100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:0x901;W:0x70:4:11;W:0x38:4:8;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x3000;W:0x44:4:1;W:0x70:4:15;BS:0:P:1:0:0x5000:64:2;W:0x70:4:31;DCHK:W:0x70:4;DCHK:W:0x64:4;DCHK:W:0x30:4;DCHK:W:0xC0:4;W:0x14:4:0;W:0x24:4:0;W:0x30:4:0;W:0xAC:4:0;W:0xC0:4:1;CS:1;BS:0:C:0:16;BS:0:N:0:0;W:0x64:4:1;UC:0:bb;R:0x60:4;CS:1;R:0x60:4;W:0x70:4:31;CR:1;R:0x60:4",
+      "expected": "RES|15|0x90100000000|1|1|2|1|0|8:1:0:0x1000:0x2000:0x3000|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,B_SPLIT_POPPED_U0_F0_C0,OK,DCHK:1,DCHK:1,DCHK:0,DCHK:0,E:CFG_DISALLOWED,E:CFG_DISALLOWED,E:CFG_DISALLOWED,E:CFG_DISALLOWED,E:QCFG_DISALLOWED,E:SUSPEND_DRAIN_INCOMPLETE,B_SPLIT_COMPLETED_U0_F0_C0,B_SPLIT_NOTIFY_1_U1_F0_C0,OK,OK,R:0,OK,R:0,OK,OK,R:2",
+      "note": "MMIO §3.4 enforces drain before CS:1, allows InterruptACK and Status writes while blocking selector/QueueReset writes (and DCHK), and defers UC during STATUS_SUSPENDING until resume"
+    },
+    {
+      "id": "mmio_suspend_quiescence_deferred_cfg_irq_and_resume_fail",
+      "command": "TRANSPORT_MMIO_TRACE|0x80100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:0x801;W:0x70:4:11;W:0x38:4:8;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x3000;W:0x44:4:1;W:0x70:4:15;W:0x70:4:31;W:0x44:4:0;W:0x100:4:0x11223344;W:0x50:4:0;CS:1;UC:0:cafe;R:0x60:4;W:0x70:4:31;CR:1;R:0x60:4;W:0x64:4:2;W:0x70:4:31;CS:1;W:0x70:4:31;CR:0;R:0x60:4",
+      "expected": "RES|95|0x80100000000|1|1|2|1|0|8:1:0:0x1000:0x2000:0x3000|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,E:QCFG_DISALLOWED,E:CFG_DISALLOWED,E:NOTIFY_BEFORE_DRIVER_OK,OK,OK,R:0,OK,OK,R:2,OK,OK,OK,OK,OK,R:2",
+      "note": "MMIO §3.4 suspend blocks QueueReady=0/config writes/QueueNotify, defers MMIO config IRQ until resume, and resume failure sets DEVICE_NEEDS_RESET + config IRQ"
+    }
+  ]
+}

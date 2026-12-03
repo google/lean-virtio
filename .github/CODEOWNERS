@@ -1,0 +1,6 @@
+# OASIS clause traceability and submodule pin governance owners
+/.gitmodules @keiichiw
+/third_party/virtio-spec @keiichiw
+/trace/ @keiichiw
+/trace/requirements/ @keiichiw
+/trace/tools/ @keiichiw

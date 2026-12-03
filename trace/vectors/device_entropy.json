@@ -1,0 +1,247 @@
+{
+  "suite": "device_entropy",
+  "spec_section": "OASIS VIRTIO 1.4 §5.4 Entropy Device (§5.4.1-§5.4.6.2, §2.1, §2.4, §2.6.1, §2.7, §2.8, §4.1, §4.2, §6)",
+  "lean_decls": [
+    "LeanVirtio.Device.entropyProfile",
+    "LeanVirtio.Device.entropyOfferedFeaturesCheck",
+    "LeanVirtio.Device.entropyAcceptedFeaturesCheck",
+    "LeanVirtio.Device.entropyDriverRequestCheck",
+    "LeanVirtio.Device.entropyDeviceResponseCheck",
+    "LeanVirtio.Device.classifyEntropyRequestError",
+    "LeanVirtio.Device.execEntropyExplicitFill",
+    "LeanVirtio.Device.stepEntropyPci",
+    "LeanVirtio.Device.stepEntropyMmio",
+    "LeanVirtio.Device.stepEntropyPciExplicitFill",
+    "LeanVirtio.Device.stepEntropyMmioExplicitFill"
+  ],
+  "vectors": [
+    {
+      "id": "cfg_pci_valid_version1_and_zero_cfg_oob",
+      "command": "DEVICE_ENTROPY_CONFIG|pci|0|0x100000000|0x100000000|R:0:1;R:0:4;W:0:1:0xaa;W:0:4:0x1234",
+      "expected": "RES|4|1|0|1|1|1|E:CFG_OOB,E:CFG_OOB,E:CFG_OOB,E:CFG_OOB",
+      "note": "PCI Entropy reports DeviceID=4, 1 queue, 0-byte config space (§5.4.1-§5.4.4); every config R/W is out of bounds"
+    },
+    {
+      "id": "cfg_mmio_valid_packed_inorder_reset",
+      "command": "DEVICE_ENTROPY_CONFIG|mmio|0|0x10d30000000|0x10d30000000|R:0:4",
+      "expected": "RES|4|1|0|1|1|1|E:CFG_OOB",
+      "note": "MMIO Entropy accepts common §6 transport/virtqueue features (INDIRECT, EVENT_IDX, VERSION_1, RING_PACKED, IN_ORDER, RING_RESET)"
+    },
+    {
+      "id": "cfg_pci_sriov_and_admin_vq_allowed_with_cap",
+      "command": "DEVICE_ENTROPY_CONFIG|pci|1|0x22100000000|0x22100000000|NONE",
+      "expected": "RES|4|1|0|1|1|1|-",
+      "note": "PCI Entropy with sriovCap=1 permits PCI-only §6 bits SR_IOV (37) and ADMIN_VQ (41)"
+    },
+    {
+      "id": "cfg_pci_sriov_rejected_without_cap",
+      "command": "DEVICE_ENTROPY_CONFIG|pci|0|0x2100000000|0x2100000000|NONE",
+      "expected": "RES|4|1|0|0|0|0|-",
+      "note": "PCI Entropy with sriovCap=0 rejects SR_IOV (bit 37, §6.2)"
+    },
+    {
+      "id": "cfg_mmio_forbids_pci_only_notif_cfg_data",
+      "command": "DEVICE_ENTROPY_CONFIG|mmio|0|0x8100000000|0x100000000|NONE",
+      "expected": "RES|4|1|0|0|1|0|-",
+      "note": "MMIO forbids PCI-only NOTIF_CONFIG_DATA (bit 39) on device offer; driver omitting it stays individually valid while bothOk=0"
+    },
+    {
+      "id": "cfg_rejects_device_bit_0",
+      "command": "DEVICE_ENTROPY_CONFIG|pci|0|0x100000001|0x100000001|NONE",
+      "expected": "RES|4|1|0|0|0|0|-",
+      "note": "Entropy defines zero device-specific feature bits (§5.4.3): bit 0 is rejected on both offer and accept"
+    },
+    {
+      "id": "cfg_rejects_device_bit_23",
+      "command": "DEVICE_ENTROPY_CONFIG|mmio|0|0x100800000|0x100000000|NONE",
+      "expected": "RES|4|1|0|0|1|0|-",
+      "note": "Upper low-range device-specific feature bit 23 is rejected on Entropy offer (§5.4.3)"
+    },
+    {
+      "id": "cfg_rejects_device_bit_50",
+      "command": "DEVICE_ENTROPY_CONFIG|pci|0|0x4000100000000|0x4000100000000|NONE",
+      "expected": "RES|4|1|0|0|0|0|-",
+      "note": "High-range device-specific feature bit 50 is rejected on Entropy (§5.4.3)"
+    },
+    {
+      "id": "cfg_rejects_reserved_bit_128",
+      "command": "DEVICE_ENTROPY_CONFIG|pci|0|0x100000000000000000000000100000000|0x100000000|NONE",
+      "expected": "RES|4|1|0|0|1|0|-",
+      "note": "Reserved feature bit 128 (>= 128) is forbidden on Entropy device offer (§2.2, §6)"
+    },
+    {
+      "id": "cfg_driver_unoffered_or_missing_version1_rejected",
+      "command": "DEVICE_ENTROPY_CONFIG|pci|0|0x100000000|0x500000000|NONE",
+      "expected": "RES|4|1|0|1|0|0|-",
+      "note": "Driver accepting unoffered RING_PACKED fails entropyAcceptedFeaturesCheck (§2.2.1)"
+    },
+    {
+      "id": "req_full_fill_single_desc_exec",
+      "command": "DEVICE_ENTROPY_REQUEST|-|0x20000,4|deadbeef|4|exec",
+      "expected": "RES|1|1|1|4|4|OK|2841847738195052947|1|1|deadbeef",
+      "note": "Full 4-byte fill into single 4-byte writable descriptor executes cleanly with exact FNV-1a hash and frame preservation"
+    },
+    {
+      "id": "req_partial_fill_preserves_tail_exec",
+      "command": "DEVICE_ENTROPY_REQUEST|-|0x20000,8|deadbeef|4|exec",
+      "expected": "RES|1|1|1|8|4|OK|2841847738195052947|1|1|deadbeef",
+      "note": "Partial 4/8-byte fill is conformant (§5.4.6.2) and leaves unwritten tail and external bytes untouched"
+    },
+    {
+      "id": "req_framing_twin_contiguous_exec",
+      "command": "DEVICE_ENTROPY_REQUEST|-|0x20000,1;0x20001,2;0x20003,5|deadbeef|4|exec",
+      "expected": "RES|1|1|1|8|4|OK|2841847738195052947|1|1|deadbeef",
+      "note": "Message-framing twin (1+2+5 contiguous descriptors) produces identical hash and received bytes (§2.7.4.1, §5.4.6)"
+    },
+    {
+      "id": "req_framing_twin_disjoint_gpas_exec",
+      "command": "DEVICE_ENTROPY_REQUEST|-|0x30000,2;0x40000,2;0x50000,4|deadbeef|4|exec",
+      "expected": "RES|1|1|1|8|4|OK|2841847738195052947|1|1|deadbeef",
+      "note": "Message-framing twin across disjoint GPAs (2+2+4) produces identical received payload and preserves all tails/sentinels"
+    },
+    {
+      "id": "req_1byte_min_fill_exec",
+      "command": "DEVICE_ENTROPY_REQUEST|-|0x20000,16|a5|1|exec",
+      "expected": "RES|1|1|1|16|1|OK|12638253171253334656|1|1|a5",
+      "note": "Minimum 1-byte fill satisfies §5.4.6.2 (one or more random bytes)"
+    },
+    {
+      "id": "req_readable_only_forbidden",
+      "command": "DEVICE_ENTROPY_REQUEST|0x10000,16|-|a5|1",
+      "expected": "RES|0|0|0|0|0|READABLE_FORBIDDEN",
+      "note": "Device-readable-only buffer on requestq violates §5.4.6.1 (classified as READABLE_FORBIDDEN)"
+    },
+    {
+      "id": "req_mixed_readable_and_writable_forbidden_exec",
+      "command": "DEVICE_ENTROPY_REQUEST|0x10000,8|0x20000,8|deadbeef|4|exec",
+      "expected": "RES|0|1|0|8|0|READABLE_FORBIDDEN|14695981039346656037|1|1|-",
+      "note": "Mixed readable+writable chain violates §5.4.6.1 and leaves guest ByteMem completely untouched"
+    },
+    {
+      "id": "req_zero_len_readable_desc_forbidden_strict",
+      "command": "DEVICE_ENTROPY_REQUEST|0x10000,0|0x20000,8|aa|1",
+      "expected": "RES|0|1|0|8|0|READABLE_FORBIDDEN",
+      "note": "Strict §5.4.6.1 policy rejects even a 0-byte device-readable descriptor entry"
+    },
+    {
+      "id": "req_zero_writable_capacity_rejected",
+      "command": "DEVICE_ENTROPY_REQUEST|-|0x20000,0|aa|1",
+      "expected": "RES|0|0|0|0|0|ZERO_WRITABLE_CAP",
+      "note": "Zero total writable capacity is rejected as ZERO_WRITABLE_CAP"
+    },
+    {
+      "id": "req_empty_entropy_rejected",
+      "command": "DEVICE_ENTROPY_REQUEST|-|0x20000,8|-|0",
+      "expected": "RES|1|0|0|8|0|EMPTY_ENTROPY",
+      "note": "Empty device entropy response violates §5.4.6.2 (MUST place one or more random bytes)"
+    },
+    {
+      "id": "req_zero_reported_used_len_rejected",
+      "command": "DEVICE_ENTROPY_REQUEST|-|0x20000,8|aabb|0",
+      "expected": "RES|1|0|0|8|0|ZERO_USED_LEN",
+      "note": "Non-empty payload with reported used.len = 0 is classified as ZERO_USED_LEN"
+    },
+    {
+      "id": "req_used_len_exceeds_cap",
+      "command": "DEVICE_ENTROPY_REQUEST|-|0x20000,4|aabbccdd|5",
+      "expected": "RES|1|0|0|4|0|USED_LEN_GT_CAP",
+      "note": "Reported used.len exceeding total writable capacity is rejected (§2.7.8.2)"
+    },
+    {
+      "id": "req_used_len_overflow32",
+      "command": "DEVICE_ENTROPY_REQUEST|-|0x20000,0x100000000|aa|0x100000000",
+      "expected": "RES|1|0|0|4294967296|0|USED_LEN_OVERFLOW32",
+      "note": "Reported used.len >= 2^32 overflows le32 used.len and is classified as USED_LEN_OVERFLOW32"
+    },
+    {
+      "id": "req_used_len_mismatch_written",
+      "command": "DEVICE_ENTROPY_REQUEST|-|0x20000,8|aabbcc|2",
+      "expected": "RES|1|0|0|8|0|USED_LEN_NE_WRITTEN",
+      "note": "Reported used.len != actual written byte count violates §2.7.8.2 / §5.4.6.2"
+    },
+    {
+      "id": "trace_pci_split_full_lifecycle_efill_and_reset",
+      "command": "DEVICE_ENTROPY_TRACE|pci|0x100000000|16|0,0x1000000|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;EPOP_S:0:1:0:0x20000:16:2;EFILL:0:deadbeef:4;ENOTIFY_S:0:0:0;ISR;WC:0x14:1:0",
+      "expected": "RES|0|0x0|0|0|0|0|0|0|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_S:0:16,EF_COMP_S:0:4,D_NOTIFY:1:1,R:1,OK",
+      "note": "Full PCI Split Entropy lifecycle: handshake, queue activation, pop, partial explicit fill, used IRQ + ISR read-clear, full reset wipe"
+    },
+    {
+      "id": "trace_pci_split_serve_max_chunk_and_config_oob",
+      "command": "DEVICE_ENTROPY_TRACE|pci|0x100000000|16|0,0x1000000|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;RDC:0:4;WDC:0:4:1;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;ESERVE_S:0:1:0:0x20000:16:2:0:0|0:0:0:4",
+      "expected": "RES|15|0x100000000|1|1|1|0|0|4|OK,OK,OK,OK,OK,E:CFG_OOB,E:CFG_OOB,OK,OK,OK,OK,OK,OK,D_SERVE_S:0:4:1",
+      "note": "PCI Entropy rejects 0-byte device config R/W with E:CFG_OOB and caps ESERVE_S fill to maxChunk=4 with used IRQ delivery"
+    },
+    {
+      "id": "trace_pci_split_queue1_and_pre_driver_ok_blocked",
+      "command": "DEVICE_ENTROPY_TRACE|pci|0x100000000|16|0,0x1000000|RC:0x12:2;WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x16:2:1;RC:0x18:2;WC:0x16:2:0;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;EPOP_S:0:1:0:0x20000:16:2;WC:0x14:1:15;EPOP_S:1:1:0:0x20000:16:2",
+      "expected": "RES|15|0x100000000|1|1|0|0|0|0|R:1,OK,OK,OK,OK,OK,OK,R:0,OK,OK,OK,OK,OK,OK,D_BLOCKED_NOT_LIVE,OK,D_INVALID",
+      "note": "PCI num_queues=1, queue_select=1 reports size=0, pre-DRIVER_OK pop is blocked, and non-existent queue 1 returns D_INVALID"
+    },
+    {
+      "id": "trace_pci_packed_non_pow2_ring_reset_wipes_inflight",
+      "command": "DEVICE_ENTROPY_TRACE|pci|0x10500000000|16|0,0x1000000|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:0x105;WC:0x14:1:11;WC:0x18:2:5;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x2010;WC:0x1C:2:1;WC:0x14:1:15;EPOP_P:0:0:0x20000:12:7:0x82;WC:0x3A:2:1;CQR:0;WC:0x18:2:5;WC:0x20:4:0x4000;WC:0x28:4:0x5000;WC:0x30:4:0x5010;WC:0x1C:2:1;ESERVE_P:0:0:0x21000:8:9:0x82:0:0:1",
+      "expected": "RES|15|0x10500000000|1|1|1|0|0|8|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_P:7:12,OK,OK,OK,OK,OK,OK,OK,D_SERVE_P:9:8:0.1:1",
+      "note": "PCI Packed non-pow2 (size=5) with VIRTIO_F_RING_RESET wipes mid-flight requestq entry on CQR:0 and cleanly re-enables for ESERVE_P (writes used slot 0.1)"
+    },
+    {
+      "id": "trace_pci_split_inorder_fifo_vs_ooo_fault",
+      "command": "DEVICE_ENTROPY_TRACE|pci|0x900000000|16|0,0x1000000|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:9;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;EPOP_S:0:1:0:0x20000:8:2;EPOP_S:0:2:1:0x21000:8:2;EFILL:1:deadbeef:4;EPOP_S:0:3:2:0x22000:8:2",
+      "expected": "RES|79|0x900000000|1|1|2|0|2|0|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_S:0:8,D_POP_S:1:8,EF_QFAULT:C1,D_BLOCKED_NOT_LIVE",
+      "note": "Under VIRTIO_F_IN_ORDER, out-of-order EFILL faults with DEVICE_NEEDS_RESET + config IRQ (isr=2) and halts subsequent pops"
+    },
+    {
+      "id": "trace_pci_msix_used_irq_delivery_silences_intx",
+      "command": "DEVICE_ENTROPY_TRACE|pci|0x100000000|16|0,0x1000000|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x10:2:0;WC:0x1A:2:1;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;ESERVE_S:0:1:0:0x20000:16:2:0:0;ISR|1:4:0",
+      "expected": "RES|15|0x100000000|1|1|0|0|0|16|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_SERVE_S:0:16:1,R:0",
+      "note": "Under MSI-X (msixEnabled=1, 4 vectors), ESERVE_S delivers vector 1 (irq=1) while INT#x ISR stays 0"
+    },
+    {
+      "id": "trace_mmio_split_devid4_cfg_oob_and_readable_fault",
+      "command": "DEVICE_ENTROPY_TRACE|mmio|0x100000000|16|0,0x1000000|R:0x08:4;W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:1;W:0x70:4:11;R:0x100:4;W:0x38:4:8;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x3000;W:0x44:4:1;W:0x70:4:15;ESERVE_S:0:1:0:0x20000:16:0:0:0;R:0x60:4",
+      "expected": "RES|79|0x100000000|1|1|2|0|1|0|R:4,OK,OK,OK,OK,OK,E:CFG_OOB,OK,OK,OK,OK,OK,OK,D_DFAULT:READABLE_FORBIDDEN:C1,R:2",
+      "note": "MMIO reports DeviceID=4 (§5.4.1), rejects 0x100 config read with E:CFG_OOB, and latches DEVICE_NEEDS_RESET + config IRQ on readable chain"
+    },
+    {
+      "id": "trace_mmio_split_queue_ready_pause_resume_and_efill",
+      "command": "DEVICE_ENTROPY_TRACE|mmio|0x10100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:0x101;W:0x70:4:11;W:0x38:4:8;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x3000;W:0x44:4:1;W:0x70:4:15;EPOP_S:0:1:0:0x20000:16:2;W:0x44:4:0;EFILL:0:deadbeef:4;W:0x44:4:1;EFILL:0:deadbeef:4;ENOTIFY_S:0:0:0;R:0x60:4;W:0x64:4:1",
+      "expected": "RES|15|0x10100000000|1|1|0|0|0|4|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_S:0:16,OK,EF_BLOCKED_DISABLED,OK,EF_COMP_S:0:4,D_NOTIFY:1:1,R:1,OK",
+      "note": "MMIO QueueReady=0 blocks EFILL with EF_BLOCKED_DISABLED while preserving in-flight request across QueueReady=1 resume (under VIRTIO_F_RING_RESET)"
+    },
+    {
+      "id": "trace_mmio_packed_efill_bad_used_len_faults_and_halts",
+      "command": "DEVICE_ENTROPY_TRACE|mmio|0x500000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:5;W:0x70:4:11;W:0x38:4:6;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x2010;W:0x44:4:1;W:0x70:4:15;EPOP_PM:0:0,0x20000,8,7,0x83+1,0x21000,8,7,0x82:-;EFILL:7:deadbeef:17;EPOP_P:0:2:0x22000:8:8:0x82",
+      "expected": "RES|79|0x500000000|1|1|2|0|1|0|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_P:7:16,EF_FAULT:USED_LEN_GT_CAP:C1,D_BLOCKED_NOT_LIVE",
+      "note": "MMIO Packed 2-descriptor writable chain faults on EFILL used.len > writableCap (17 > 16), setting DEVICE_NEEDS_RESET + config IRQ"
+    },
+    {
+      "id": "trace_pci_split_indirect_chain_and_partial_efill",
+      "command": "DEVICE_ENTROPY_TRACE|pci|0x110000000|16|0,0x1000000|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:0;WC:0x0C:4:0x10000000;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;EPOP_SM:0:1:0:0,0x50000,32,4,0:0,0x20000,8,3,1+1,0x21000,12,2,0;EFILL:0:010203040506:6;ENOTIFY_S:0:0:0",
+      "expected": "RES|15|0x110000000|1|1|1|0|0|6|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_S:0:20,EF_COMP_S:0:6,D_NOTIFY:1:1",
+      "note": "PCI Split indirect descriptor table (8+12=20B writable) completes partial 6-byte EFILL and delivers used IRQ"
+    },
+    {
+      "id": "trace_pci_rejects_device_feature_bit0_at_features_ok",
+      "command": "DEVICE_ENTROPY_TRACE|pci|0x100000001|16|0,0x1000000|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:0;WC:0x0C:4:1;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11",
+      "expected": "RES|3|0x100000001|0|0|0|0|0|0|OK,OK,OK,OK,OK,OK,FOK_REJ",
+      "note": "PCI Entropy trace enforces DeviceProfile feature rules at FEATURES_OK, rejecting undefined device-specific bit 0 (FOK_REJ, §2.2, §5.4.3)"
+    },
+    {
+      "id": "trace_mmio_rejects_device_feature_bit50_at_features_ok",
+      "command": "DEVICE_ENTROPY_TRACE|mmio|0x4000100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:0x40001;W:0x70:4:11",
+      "expected": "RES|3|0x4000100000000|0|0|0|0|0|0|OK,OK,OK,OK,FOK_REJ",
+      "note": "MMIO Entropy trace enforces DeviceProfile feature rules at FEATURES_OK, rejecting undefined high-range device-specific bit 50 (FOK_REJ, §2.2, §5.4.3)"
+    },
+    {
+      "id": "trace_pci_rejects_empty_device_config_update",
+      "command": "DEVICE_ENTROPY_TRACE|pci|0x100000000|16|0,0x1000000|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;UC:0:-;ISR",
+      "expected": "RES|15|0x100000000|1|1|0|0|0|0|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,E:CFG_OOB,R:0",
+      "note": "PCI Entropy rejects even 0-byte deviceUpdateConfig (UC:0:-) on its 0-byte config space with E:CFG_OOB, keeping config_generation=0 and ISR=0 (§2.5, §5.4.4)"
+    },
+    {
+      "id": "trace_mmio_rejects_empty_device_config_update",
+      "command": "DEVICE_ENTROPY_TRACE|mmio|0x100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:1;W:0x70:4:11;W:0x38:4:8;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x3000;W:0x44:4:1;W:0x70:4:15;UC:0:-;R:0xFC:4;R:0x60:4",
+      "expected": "RES|15|0x100000000|1|1|0|0|0|0|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,E:CFG_OOB,R:0,R:0",
+      "note": "MMIO Entropy rejects even 0-byte deviceUpdateConfig (UC:0:-) on its 0-byte config space with E:CFG_OOB, keeping ConfigGeneration=0 and InterruptStatus=0 (§2.5, §5.4.4)"
+    }
+  ]
+}

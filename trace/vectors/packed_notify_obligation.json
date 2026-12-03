@@ -1,0 +1,14 @@
+{
+  "suite": "packed_notify_obligation",
+  "command": "PACKED_NOTIFY_OBLIGATION",
+  "spec_section": "OASIS VIRTIO 1.4 §2.8.10",
+  "lean_decl": "LeanVirtio.packedShouldSendNotify",
+  "vectors": [
+    { "mode": 1, "ring_size": 256, "event_idx": 10, "event_wrap": true, "old_idx": 0, "old_wrap": true, "new_idx": 20, "new_wrap": true, "expected": false, "note": "Disable mode unconditionally suppresses" },
+    { "mode": 0, "ring_size": 256, "event_idx": 10, "event_wrap": true, "old_idx": 0, "old_wrap": true, "new_idx": 20, "new_wrap": true, "expected": true, "note": "Enable mode unconditionally fires" },
+    { "mode": 2, "ring_size": 256, "event_idx": 10, "event_wrap": true, "old_idx": 5, "old_wrap": true, "new_idx": 15, "new_wrap": true, "expected": true, "note": "Desc mode: event inside linear interval" },
+    { "mode": 2, "ring_size": 256, "event_idx": 25, "event_wrap": true, "old_idx": 5, "old_wrap": true, "new_idx": 15, "new_wrap": true, "expected": false, "note": "Desc mode: event outside linear interval" },
+    { "mode": 2, "ring_size": 256, "event_idx": 254, "event_wrap": true, "old_idx": 250, "old_wrap": true, "new_idx": 4, "new_wrap": false, "expected": true, "note": "Desc mode: event inside wrapped interval" },
+    { "mode": 2, "ring_size": 8, "event_idx": 1, "event_wrap": true, "old_idx": 0, "old_wrap": true, "new_idx": 2, "new_wrap": true, "expected": true, "note": "Desc mode: multi-slot advance crossing event slot" }
+  ]
+}

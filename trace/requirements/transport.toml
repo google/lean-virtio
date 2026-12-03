@@ -1,0 +1,3299 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Authoritative OASIS VIRTIO 1.4 Transport Requirement, Ambiguity, Glossary & Flow Registry.
+# Covers §2.1-§2.6, §2.9, §2.11, §3.1-§3.4, §4.1 (PCI), §4.2 (MMIO), and §6 (Reserved Features).
+# Every required Transport sentence in `trace/build/sentences.json` (`required == true`) MUST be
+# mapped to at least one `[[requirements]]` entry (fail-closed R2 check).
+
+schema_version = 1
+
+# ==============================================================================
+# Transport Ambiguities & Clarification Drafts (`[ambiguities]`, AMB-15..AMB-22)
+# ==============================================================================
+
+[ambiguities.AMB-15]
+title = "PCI Post-Enable Virtqueue Immutability and queue_size Upper Bound"
+sections = ["§4.1.4.3", "§4.1.4.3.1", "§4.1.4.3.2", "§4.1.5.1.3", "§4.2.2.2"]
+oasis_issue_slug = "19-pci-post-enable-immutability-and-queue-size-bound"
+summary = "Unlike MMIO §4.2.2.2, PCI §4.1.4.3.1-§4.1.4.3.2 omit normative prohibitions on (1) writing `queue_size`, `queue_desc`, `queue_driver`, or `queue_device` after `queue_enable = 1` and (2) writing a `queue_size` greater than the device's reset maximum. `QueueSlotConfig.canMutateConfig`, `QueueSlotConfig.sizeValueValid`, `PciCommonWriteValid`, `T_pci_post_enable_immutable`, and `T_pci_resize_safety_bounds` enforce both invariants."
+linked_requirements = [
+  "pci.common.queue_size_and_enable",
+  "pci.common.post_enable_immutability_and_max_size",
+]
+declarations = [
+  "LeanVirtio.Transport.QueueSlotConfig.canMutateConfig",
+  "LeanVirtio.Transport.QueueSlotConfig.sizeValueValid",
+  "LeanVirtio.Transport.PciCommonWriteValid",
+  "LeanVirtio.Transport.T_pci_post_enable_immutable",
+  "LeanVirtio.Transport.T_pci_resize_safety_bounds",
+  "LeanVirtio.Transport.neg_pci_active_queue_mutation_and_disable_rejected",
+]
+linked_flows = [
+  "pci.flow.init_queue_notify_and_reset",
+]
+
+[ambiguities.AMB-16]
+title = "VIRTIO_F_NOTIF_CONFIG_DATA Unsupported on Virtio Over MMIO"
+sections = ["§2.2.1", "§2.2.2", "§4.1.4.3", "§4.1.5.2", "§4.2.2", "§4.2.3.3", "§4.2.5", "§6", "§6.1", "§6.2"]
+oasis_issue_slug = "20-mmio-forbid-notif-config-data-feature"
+summary = "Virtio Over MMIO defines no register supplying per-virtqueue notification configuration data and fixes `QueueNotify` (`0x050`) to `vq_index`, yet §4.2.5 lists only `VIRTIO_F_ADMIN_VQ` as reserved for future use and §6.1 unconditionally states a driver SHOULD accept `VIRTIO_F_NOTIF_CONFIG_DATA` if offered. `allowedFeaturesMask`, `T_mmio_forbids_pci_only_features`, and `decodeDriverNotify_mmio_forbids_notifConfigData` restrict `VIRTIO_F_NOTIF_CONFIG_DATA` to PCI."
+linked_requirements = [
+  "lifecycle.features.driver_subset_and_deps",
+  "lifecycle.features.device_offered_and_features_ok",
+  "lifecycle.features.notif_config_data_transport_scope",
+]
+declarations = [
+  "LeanVirtio.Transport.allowedFeaturesMask",
+  "LeanVirtio.Transport.DriverNotifyEncodedOk",
+  "LeanVirtio.Transport.T_mmio_forbids_pci_only_features",
+  "LeanVirtio.Transport.decodeDriverNotify_mmio_forbids_notifConfigData",
+  "LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected",
+]
+linked_flows = [
+  "lifecycle.flow.device_init_and_reset",
+  "pci.flow.init_queue_notify_and_reset",
+  "mmio.flow.probe_queue_notify_and_reset",
+]
+
+[ambiguities.AMB-17]
+title = "MMIO QueueReady = 0 Stop/Re-Enable Semantics vs. VIRTIO_F_RING_RESET"
+sections = ["§2.6.1", "§2.6.1.1.1", "§3.3.1", "§4.1.4.3.2", "§4.2.2", "§4.2.2.1", "§4.2.2.2"]
+oasis_issue_slug = "21-mmio-queue-ready-stop-vs-ring-reset"
+summary = "MMIO §4.2.2.1-§4.2.2.2 allow stopping a queue via `QueueReady = 0` alongside per-queue `VIRTIO_F_RING_RESET` (`QueueReset = 1`) without specifying whether `QueueReady = 0` preserves or resets internal available/used cursors or permits post-`DRIVER_OK` reconfiguration without `VIRTIO_F_RING_RESET`. `stepMmioBridged` and `bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_siblings` distinguish `QueueReady = 0` (cursor-preserving stop) from `QueueReset = 1` (full per-queue state reset)."
+linked_requirements = [
+  "mmio.queue.size_ready_and_post_enable_immutability",
+  "mmio.queue.stop_vs_ring_reset",
+  "mmio.queue.reset_and_reenable",
+]
+declarations = [
+  "LeanVirtio.Transport.MmioQueueEnableOk",
+  "LeanVirtio.Transport.stepMmioBridged",
+  "LeanVirtio.Transport.bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_siblings",
+  "LeanVirtio.Transport.pos_bridged_mmio_packed_stop_resume_and_ring_reset",
+  "LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio",
+]
+linked_flows = [
+  "mmio.flow.probe_queue_notify_and_reset",
+  "bridge.flow.active_queue_lifecycle_and_faults",
+]
+
+[ambiguities.AMB-18]
+title = "Invalid Virtqueue Configuration Timing, MMIO QueueSize Parity, and 32-Bit Control Register Bounds"
+sections = ["§2.1", "§2.6", "§4.1.3.1", "§4.1.4.3.1", "§4.1.4.3.2", "§4.2.2", "§4.2.2.1", "§4.2.2.2"]
+oasis_issue_slug = "22-transport-invalid-queue-config-and-mmio-register-bounds"
+summary = "MMIO §4.2.2.1-§4.2.2.2 omit non-Packed power-of-two `QueueSizeMax`/`QueueSize` rules and explicit full-32-bit validation prohibiting upper-bit truncation on `Status`, `QueueSel`, `QueueSize`, and `QueueReady`, while PCI and MMIO leave unspecified whether 64-bit ring addresses are validated per 32-bit half-write or at enable time. `assembleAddr64`, `QueueSlotConfig.canEnable`, `T_mmio_no_32bit_truncation_*`, and the PCI/MMIO enable-time Virtqueue layout well-formedness theorems stage split writes order-independently and validate full values and layouts at enable time."
+linked_requirements = [
+  "bridge.addr64.split_32bit_reassembly",
+  "pci.common.queue_size_and_enable",
+  "mmio.regs.full_32bit_no_truncation",
+  "mmio.queue.size_ready_and_post_enable_immutability",
+]
+declarations = [
+  "LeanVirtio.Transport.assembleAddr64",
+  "LeanVirtio.Transport.QueueSlotConfig.canEnable",
+  "LeanVirtio.Transport.T_mmio_no_32bit_truncation_status",
+  "LeanVirtio.Transport.T_mmio_no_32bit_truncation_queue_sel",
+  "LeanVirtio.Transport.T_mmio_no_32bit_truncation_queue_size",
+  "LeanVirtio.Transport.T_pci_enable_implies_phase1a_layoutWF",
+  "LeanVirtio.Transport.T_mmio_enable_implies_phase1a_layoutWF",
+  "LeanVirtio.Transport.neg_mmio_32bit_truncation_attacks_rejected",
+  "LeanVirtio.Transport.neg_pci_partial_split_write_rejected_on_enable",
+]
+linked_flows = [
+  "pci.flow.init_queue_notify_and_reset",
+  "mmio.flow.probe_queue_notify_and_reset",
+  "bridge.flow.active_queue_lifecycle_and_faults",
+]
+
+[ambiguities.AMB-19]
+title = "PCI admin_queue_index and admin_queue_num Omitted from Read-Only Normative Prohibition"
+sections = ["§4.1.4.3", "§4.1.4.3.1", "§4.1.4.3.2"]
+oasis_issue_slug = "23-pci-admin-queue-fields-read-only-normative"
+summary = "In `struct virtio_pci_common_cfg` (§4.1.4.3), `admin_queue_index` (`0x3C`) and `admin_queue_num` (`0x3E`) are commented read-only for the driver, yet §4.1.4.3.2 omits both fields from its normative driver write-prohibition list. `PciCommonWriteValid`, `stepPciWriteCommon`, and `T_pci_admin_vq_bounds_and_readonly` reject writes to all seven read-only common configuration fields including `0x3C` and `0x3E`."
+linked_requirements = [
+  "pci.common.readonly_fields",
+  "pci.common.admin_vq_bounds",
+]
+declarations = [
+  "LeanVirtio.Transport.PCI_COMMON_ADMIN_Q_IDX",
+  "LeanVirtio.Transport.PCI_COMMON_ADMIN_Q_NUM",
+  "LeanVirtio.Transport.PciCommonWriteValid",
+  "LeanVirtio.Transport.stepPciWriteCommon",
+  "LeanVirtio.Transport.T_pci_admin_vq_bounds_and_readonly",
+  "LeanVirtio.Transport.neg_pci_admin_vq_and_shared_doorbell_rejected",
+]
+linked_flows = [
+  "pci.flow.init_queue_notify_and_reset",
+]
+
+[ambiguities.AMB-20]
+title = "Transport and Virtqueue Reset Errata: Maximum Queue Size Wording and MMIO Register Typos"
+sections = ["§2.6.1.2.1", "§4.2.2", "§4.2.2.1"]
+oasis_issue_slug = "24-transport-editorial-errata-queue-size-and-mmio-typos"
+summary = "Three specification errata appear in §2.6.1.2.1 (`like the maximum queue size` instead of driver-configurable `queue size`, whereas `maxSize` is read-only), §4.2.2 (`QueueDriverlLow` typo for `QueueDriverLow`), and §4.2.2.1 (stray capital `The device MUST`). `QueueSlotConfig.resetQueueOnly` preserves static `maxSize` while resetting configurable `size`, and `MMIO_REG_QUEUE_DRIVER_LOW` defines the canonical `0x090` register."
+linked_requirements = [
+  "bridge.queue.reenable_new_config",
+  "mmio.regs.width_align_direction_and_selectors",
+  "mmio.queue.reset_and_reenable",
+]
+declarations = [
+  "LeanVirtio.Transport.QueueSlotConfig.resetQueueOnly",
+  "LeanVirtio.Transport.QueueSlotConfig.maxSize",
+  "LeanVirtio.Transport.MMIO_REG_QUEUE_DRIVER_LOW",
+  "LeanVirtio.Transport.MmioDriverAccessOk",
+]
+linked_flows = [
+  "mmio.flow.probe_queue_notify_and_reset",
+  "bridge.flow.active_queue_lifecycle_and_faults",
+]
+
+[ambiguities.AMB-21]
+title = "Feature Bits 41 and 42 Allocation Conflict Between §2.2 and §6 (VIRTIO_F_ADMIN_VQ vs. Device-Specific)"
+sections = ["§2.2", "§6"]
+oasis_issue_slug = "25-feature-bits-41-42-section-2-2-vs-6-conflict"
+summary = "OASIS VIRTIO 1.4 CS01 §2.2 allocates feature bits `0 to 23, 41, 42 and 50 to 127` as device-specific and `24 to 40, and 43` as reserved, directly contradicting Chapter 6 which defines `VIRTIO_F_ADMIN_VQ (41)` as a device-independent PCI-only reserved feature bit (historically bit 41 was `VIRTIO_NET_F_GUEST_RSC4` and bit 42 was `VIRTIO_NET_F_GUEST_RSC6`, both legacy). `allowedFeaturesMask` retains bit 41 as PCI-only reserved (`VIRTIO_F_ADMIN_VQ`), excludes legacy bit 42 from modern negotiation, and includes bit 43 (`VIRTIO_F_SUSPEND`) as a transport-independent reserved feature."
+linked_requirements = [
+  "lifecycle.features.driver_subset_and_deps",
+  "lifecycle.features.device_offered_and_features_ok",
+]
+declarations = [
+  "LeanVirtio.Transport.VIRTIO_F_ADMIN_VQ",
+  "LeanVirtio.Transport.VIRTIO_F_SUSPEND",
+  "LeanVirtio.Transport.allowedFeaturesMask",
+  "LeanVirtio.Transport.T_suspend_feature_allowed_on_pci_and_mmio",
+  "LeanVirtio.Transport.T_mmio_forbids_pci_only_features",
+]
+linked_flows = [
+  "lifecycle.flow.device_init_and_reset",
+  "lifecycle.flow.device_suspend_and_resume",
+]
+
+[ambiguities.AMB-22]
+title = "Device Suspend (§3.4) Configuration-Space Contradiction, Unnegotiated SUSPEND Behavior, Conformance Omission, and Errata"
+sections = ["§3.4.1", "§3.4.2", "§6", "§7"]
+oasis_issue_slug = "26-device-suspend-config-space-and-unnegotiated-clarification"
+summary = "OASIS VIRTIO 1.4 CS01 §3.4.2 unconditionally forbids a suspended device from modifying any fields in its Configuration Space while immediately specifying deferred configuration-change notifications for changes that occur during suspension; omits device behavior when `SUSPEND` is written after `DRIVER_OK` without `VIRTIO_F_SUSPEND` negotiated; omits both §3.4.1 and §3.4.2 from Chapter 7 Conformance (`conformance.tex`); and contains editorial typos (`device_status`, stray trailing quote in §3.4.1, and `by set the SUSPEND bit` in §6). `validateStatusWrite`, `stepLifecycle`, `stepPci`, and `stepMmio` reject unnegotiated `SUSPEND`, block driver config writes while suspended, and stage device config updates in `pendingConfigSpace` (deferring both exposure and config-change IRQ delivery) until resume completes."
+linked_requirements = [
+  "lifecycle.suspend.driver_preconditions_and_handshake",
+  "lifecycle.suspend.device_preinit_and_unnegotiated_ignore",
+  "lifecycle.suspend.device_quiescence_and_deferred_config_irq",
+]
+declarations = [
+  "LeanVirtio.Transport.VIRTIO_STATUS_SUSPEND",
+  "LeanVirtio.Transport.validateStatusWrite",
+  "LeanVirtio.Transport.StatusWriteRel",
+  "LeanVirtio.Transport.LifecycleStepRel",
+  "LeanVirtio.Transport.T_lifecycle_suspend_requires_feature",
+  "LeanVirtio.Transport.T_lifecycle_suspend_defers_config_change_until_resume",
+  "LeanVirtio.Transport.T_pci_suspend_defers_config_irq_until_resume",
+  "LeanVirtio.Transport.T_mmio_suspend_defers_config_irq_until_resume",
+]
+linked_flows = [
+  "lifecycle.flow.device_suspend_and_resume",
+]
+
+# ==============================================================================
+# Transport Domain Vocabulary Bridge (`[[glossary]]`, Rule R10)
+# ==============================================================================
+
+[[glossary]]
+term = "device status"
+aliases = ["Device Status", "device_status"]
+kind = "field"
+lean = "LeanVirtio.Transport.LifecycleState.status"
+
+[[glossary]]
+term = "ACKNOWLEDGE"
+aliases = []
+kind = "constant"
+lean = "LeanVirtio.Transport.VIRTIO_STATUS_ACKNOWLEDGE"
+
+[[glossary]]
+term = "FEATURES_OK"
+aliases = []
+kind = "constant"
+lean = "LeanVirtio.Transport.VIRTIO_STATUS_FEATURES_OK"
+
+[[glossary]]
+term = "DRIVER_OK"
+aliases = []
+kind = "constant"
+lean = "LeanVirtio.Transport.VIRTIO_STATUS_DRIVER_OK"
+
+[[glossary]]
+term = "SUSPEND"
+aliases = []
+kind = "constant"
+lean = "LeanVirtio.Transport.VIRTIO_STATUS_SUSPEND"
+
+[[glossary]]
+term = "DEVICE_NEEDS_RESET"
+aliases = []
+kind = "constant"
+lean = "LeanVirtio.Transport.VIRTIO_STATUS_DEVICE_NEEDS_RESET"
+
+[[glossary]]
+term = "FAILED"
+aliases = []
+kind = "constant"
+lean = "LeanVirtio.Transport.VIRTIO_STATUS_FAILED"
+
+[[glossary]]
+term = "VIRTIO_F_VERSION_1"
+aliases = []
+kind = "feature"
+lean = "LeanVirtio.Transport.VIRTIO_F_VERSION_1"
+
+[[glossary]]
+term = "VIRTIO_F_ACCESS_PLATFORM"
+aliases = []
+kind = "feature"
+lean = "LeanVirtio.Transport.VIRTIO_F_ACCESS_PLATFORM"
+
+[[glossary]]
+term = "VIRTIO_F_ORDER_PLATFORM"
+aliases = []
+kind = "feature"
+lean = "LeanVirtio.Transport.VIRTIO_F_ORDER_PLATFORM"
+
+[[glossary]]
+term = "VIRTIO_F_SR_IOV"
+aliases = []
+kind = "feature"
+lean = "LeanVirtio.Transport.VIRTIO_F_SR_IOV"
+
+[[glossary]]
+term = "VIRTIO_F_NOTIFICATION_DATA"
+aliases = []
+kind = "feature"
+lean = "LeanVirtio.Transport.VIRTIO_F_NOTIFICATION_DATA"
+
+[[glossary]]
+term = "VIRTIO_F_NOTIF_CONFIG_DATA"
+aliases = []
+kind = "feature"
+lean = "LeanVirtio.Transport.VIRTIO_F_NOTIF_CONFIG_DATA"
+
+[[glossary]]
+term = "VIRTIO_F_RING_RESET"
+aliases = []
+kind = "feature"
+lean = "LeanVirtio.Transport.VIRTIO_F_RING_RESET"
+
+[[glossary]]
+term = "VIRTIO_F_ADMIN_VQ"
+aliases = []
+kind = "feature"
+lean = "LeanVirtio.Transport.VIRTIO_F_ADMIN_VQ"
+
+[[glossary]]
+term = "VIRTIO_F_SUSPEND"
+aliases = []
+kind = "feature"
+lean = "LeanVirtio.Transport.VIRTIO_F_SUSPEND"
+
+[[glossary]]
+term = "config_generation"
+aliases = ["ConfigGeneration"]
+kind = "field"
+lean = "LeanVirtio.Transport.ConfigSpaceState.generation"
+
+[[glossary]]
+term = "virtio_pci_common_cfg"
+aliases = ["common configuration structure"]
+kind = "concept"
+lean = "LeanVirtio.Transport.PciState"
+
+[[glossary]]
+term = "queue_enable"
+aliases = ["QueueReady"]
+kind = "field"
+lean = "LeanVirtio.Transport.QueueSlotConfig.enabled"
+
+[[glossary]]
+term = "queue_reset"
+aliases = ["QueueReset"]
+kind = "field"
+lean = "LeanVirtio.Transport.QueueSlotConfig.resetting"
+
+[[glossary]]
+term = "notify_off_multiplier"
+aliases = ["queue_notify_off"]
+kind = "function"
+lean = "LeanVirtio.Transport.pciQueueNotifyAddr"
+
+[[glossary]]
+term = "VIRTIO_MSI_NO_VECTOR"
+aliases = ["NO_VECTOR"]
+kind = "constant"
+lean = "LeanVirtio.Transport.VIRTIO_MSI_NO_VECTOR"
+
+[[glossary]]
+term = "ISR status"
+aliases = ["ISR Status"]
+kind = "field"
+lean = "LeanVirtio.Transport.PciState.isrStatus"
+
+[[glossary]]
+term = "admin_queue_index"
+aliases = ["admin_queue_num"]
+kind = "function"
+lean = "LeanVirtio.Transport.pciAdminVqConfigValid"
+
+[[glossary]]
+term = "MagicValue"
+aliases = []
+kind = "constant"
+lean = "LeanVirtio.Transport.MMIO_MAGIC_VALUE_CONST"
+
+[[glossary]]
+term = "InterruptACK"
+aliases = ["InterruptStatus"]
+kind = "field"
+lean = "LeanVirtio.Transport.MmioState.interruptStatus"
+
+[[glossary]]
+term = "SHMSel"
+aliases = ["SHMLenLow", "SHMBaseLow"]
+kind = "field"
+lean = "LeanVirtio.Transport.MmioState.shmSel"
+
+# ==============================================================================
+# Domain 1: Lifecycle & Reserved Features (`lifecycle.*`, §2.1-§2.4, §2.11, §3.1, §6)
+# ==============================================================================
+
+[[requirements]]
+id = "lifecycle.status.monotonic_init"
+title = "Monotonic Device Status Initialization Sequence"
+actor = "driver"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:drv-device-status-field#50b1d339",
+  "content.tex:drv-device-status-field#9fcafbd8",
+  "content.tex:drv-device-initialization#8031faff",
+  "content.tex:drv-device-initialization#666399cd",
+  "content.tex:drv-device-initialization#131721a8",
+  "content.tex:drv-device-initialization#da7ee4ef",
+  "content.tex:drv-device-initialization#d0a02a34",
+  "content.tex:drv-device-initialization#b562228a",
+  "content.tex:drv-device-initialization#2131e34b",
+  "content.tex:drv-device-initialization#f1a3e62a",
+  "content.tex:drv-device-initialization#e1d11cbd",
+  "content.tex:drv-device-initialization#dd1d05a4",
+]
+summary = "The driver must advance `device_status` monotonically through `0 -> ACKNOWLEDGE -> DRIVER -> FEATURES_OK -> DRIVER_OK` without clearing any status bit (except writing exact `0` to trigger reset), formalized by `StatusWriteRel` / `validateStatusWrite` and `LifecycleStepRel` / `stepLifecycle`."
+positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
+negative_witnesses = ["LeanVirtio.Transport.neg_lifecycle_feature_lock_and_mmio_sriov_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-status-field#50b1d339"
+oasis_span = "update device status, setting bits to indicate the completed steps"
+lean_target = "LeanVirtio.Transport.StatusWriteRel"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-status-field#9fcafbd8"
+oasis_span = "MUST NOT clear a device status bit"
+lean_target = "LeanVirtio.Transport.StatusWriteRel.err_cleared_bit"
+polarity = "rejection-branch"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-initialization#8031faff"
+oasis_span = "follow this sequence to initialize a device"
+lean_target = "LeanVirtio.Transport.STATUS_INIT_ACK"
+in_decl = "LeanVirtio.Transport.validateStatusWrite"
+line_text = "else if curStatus == 0 && newStatus == STATUS_INIT_ACK then"
+end_line_text = ".advanced STATUS_INIT_DRIVER_OK"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.status.failed_and_needs_reset_gates"
+title = "FAILED and DEVICE_NEEDS_RESET Halt Forward Progress Until Reset"
+actor = "driver"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:drv-device-status-field#13aedd4f",
+  "content.tex:drv-device-status-field#28ccb72b",
+  "content.tex:drv-device-initialization#a8ce49a8",
+  "content.tex:drv-device-initialization#afd0ccfb",
+]
+summary = "Setting `FAILED` latches bit 7 and blocks all subsequent non-zero status writes until device reset (`0`), and `DEVICE_NEEDS_RESET` blocks all forward transitions and marks the device non-live (`isDeviceLive = false`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
+negative_witnesses = ["LeanVirtio.Transport.neg_mmio_32bit_truncation_attacks_rejected", "LeanVirtio.Transport.T_lifecycle_failed_blocks_progress"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-status-field#13aedd4f"
+oasis_span = "sets the FAILED bit, the driver MUST later reset the device"
+lean_target = "LeanVirtio.Transport.StatusWriteRel.err_after_failed"
+polarity = "rejection-branch"
+note = "rejects any non-zero status write after FAILED until reset (newS = 0)"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-status-field#28ccb72b"
+oasis_span = "DEVICE_NEEDS_RESET is set"
+lean_target = "LeanVirtio.Transport.StatusWriteRel.err_after_needs_reset"
+polarity = "rejection-branch"
+note = "rejects forward status transitions once DEVICE_NEEDS_RESET is set"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-initialization#a8ce49a8"
+oasis_span = "set the FAILED status bit"
+lean_target = "LeanVirtio.Transport.StatusWriteRel.latch_failed"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-initialization#afd0ccfb"
+oasis_span = "MUST NOT continue initialization"
+lean_target = "LeanVirtio.Transport.T_lifecycle_failed_blocks_progress"
+polarity = "rejection-branch"
+
+[[requirements]]
+id = "lifecycle.status.device_operational_and_needs_reset"
+title = "Device Operational Gate Before DRIVER_OK and DEVICE_NEEDS_RESET Config Notification"
+actor = "device"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:dev-device-status-field#b23dff3f",
+  "content.tex:dev-device-status-field#815247a4",
+  "content.tex:dev-device-status-field#06a4f279",
+]
+summary = "The device must neither consume buffers nor emit used-buffer notifications before `DRIVER_OK` (`isDeviceLive` / `CanStepBridgedQueue`), sets `DEVICE_NEEDS_RESET` on unrecoverable faults (`bridged_{split,packed}_fault_latches_deviceNeedsReset_and_halts`), and sends a configuration change notification whenever `DEVICE_NEEDS_RESET` is set under `DRIVER_OK` (`T_lifecycle_needsReset_notifies_when_driver_ok`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities", "LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery"]
+negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-status-field#b23dff3f"
+oasis_span = "consume buffers or send any used buffer notifications to the driver before DRIVER_OK"
+lean_target = "LeanVirtio.Transport.CanStepBridgedQueue.driver_ok"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-status-field#06a4f279"
+oasis_span = "If DRIVER_OK is set, after it sets DEVICE_NEEDS_RESET, the device MUST send a device configuration change notification"
+lean_target = "LeanVirtio.Transport.LifecycleStepRel.signal_needs_reset"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-status-field#815247a4"
+oasis_span = "set DEVICE_NEEDS_RESET"
+lean_target = "LeanVirtio.Transport.bridged_split_fault_latches_deviceNeedsReset_and_halts"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.notify.no_before_driver_ok"
+title = "Driver Must Not Send Available Buffer Notifications Before DRIVER_OK"
+actor = "driver"
+modality = "must_not"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:drv-device-initialization#355eba1f",
+]
+summary = "Both PCI `stepPci (.notifyQueue ...)` and MMIO `stepMmio (.writeReg MMIO_REG_QUEUE_NOTIFY ...)` reject driver available-buffer notifications with `.notifyBeforeDriverOk` whenever `isDeviceLive st.status = false`."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery", "LeanVirtio.Transport.pos_mmio_split_full_lifecycle_and_reset"]
+negative_witnesses = ["LeanVirtio.Transport.neg_split_non_pow2_and_early_notify_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-initialization#355eba1f"
+oasis_span = "send any buffer available notifications to the device before setting DRIVER_OK"
+lean_target = "LeanVirtio.Transport.isDeviceLive"
+polarity = "positive-guard"
+note = "positive liveness guard requiring DRIVER_OK (and neither FAILED nor DEVICE_NEEDS_RESET) before notifications are permitted"
+
+[[requirements]]
+id = "lifecycle.features.driver_subset_and_deps"
+title = "Driver Feature Validation, Subset, Dependencies, and Transport Restrictions"
+actor = "driver"
+modality = "must_not"
+disposition = "formalized"
+ambiguity_ids = ["AMB-16", "AMB-21"]
+sentence_ids = [
+  "content.tex:drv-feature-bits#21d48fd7",
+  "content.tex:drv-feature-bits#a0a56c5b",
+  "content.tex:drv-feature-bits#52e8fa65",
+  "content.tex:drv-feature-bits#14338c17",
+  "content.tex:drv-feature-bits#aa5ba8df",
+  "content.tex:drv-feature-bits#33e072f2",
+  "content.tex:drv-feature-bits#61803ca7",
+  "content.tex:drv-feature-bits#a2ddee0f",
+  "content.tex:drv-feature-bits#cdf82575",
+]
+summary = "Driver-accepted feature bitmasks must be a subset of device-offered features, satisfy all feature dependencies (`FeatureDepsSatisfiedProp`), and exclude undefined, reserved, or transport-unsupported bits (`allowedFeaturesMask`, `DriverAcceptedFeaturesProp` <-> `driverAcceptedFeaturesValid`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-feature-bits#21d48fd7"
+oasis_span = "MUST NOT accept a feature which the device did not offer"
+lean_target = "LeanVirtio.Transport.DriverAcceptedFeaturesProp.subset_of_offered"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-feature-bits#21d48fd7"
+oasis_span = "MUST NOT accept a feature which requires another feature which was not accepted"
+lean_target = "LeanVirtio.Transport.DriverAcceptedFeaturesProp.deps_satisfied"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-feature-bits#52e8fa65"
+oasis_span = "MUST ignore and MUST NOT accept any feature bit"
+lean_target = "LeanVirtio.Transport.DriverAcceptedFeaturesProp.transport_allowed"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-feature-bits#a0a56c5b"
+oasis_span = "validate the feature bits offered by the device"
+lean_target = "LeanVirtio.Transport.driverAcceptedFeaturesValid"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.features.device_offered_and_features_ok"
+title = "Device Offered Feature Validity and FEATURES_OK Rejection"
+actor = "device"
+modality = "must_not"
+disposition = "formalized"
+ambiguity_ids = ["AMB-16", "AMB-21"]
+sentence_ids = [
+  "content.tex:dev-feature-bits#f4e22b37",
+  "content.tex:dev-feature-bits#239fe77e",
+  "content.tex:dev-feature-bits#10d252c8",
+  "content.tex:dev-feature-bits#1099ab93",
+]
+summary = "The device must offer only transport-supported, dependency-closed modern features (`DeviceOfferedFeaturesProp` <-> `deviceOfferedFeaturesValid`) and must leave `FEATURES_OK` clear (`.featuresOkRejected`) when the driver's accepted subset is invalid."
+positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations", "LeanVirtio.Transport.neg_lifecycle_feature_lock_and_mmio_sriov_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-feature-bits#f4e22b37"
+oasis_span = "MUST NOT offer a feature which requires another feature which was not offered"
+lean_target = "LeanVirtio.Transport.DeviceOfferedFeaturesProp.deps_satisfied"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-feature-bits#239fe77e"
+oasis_span = "MUST fail to set the FEATURES_OK device status bit"
+lean_target = "LeanVirtio.Transport.StatusWriteRel.reject_features_ok"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-feature-bits#10d252c8"
+oasis_span = "reserved feature bits and feature bits reserved or not supported for the specific transport"
+lean_target = "LeanVirtio.Transport.DeviceOfferedFeaturesProp.transport_allowed"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.features.immutable_after_features_ok"
+title = "Driver Feature Bits Immutable After FEATURES_OK"
+actor = "driver"
+modality = "must_not"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:drv-device-initialization#7a6fec4b",
+]
+summary = "Once `FEATURES_OK` is set (`featuresLocked = true` / `canWriteDriverFeatures = false`), any further write to driver feature words is rejected without mutating `driverFeatures` (`T_lifecycle_features_immutable_once_locked`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
+negative_witnesses = ["LeanVirtio.Transport.neg_lifecycle_feature_lock_and_mmio_sriov_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-initialization#7a6fec4b"
+oasis_span = "MUST NOT accept new feature bits after this step"
+lean_target = "LeanVirtio.Transport.LifecycleStepRel.feature_write_rejected"
+polarity = "rejection-branch"
+
+[[requirements]]
+id = "lifecycle.features.version_1_required"
+title = "VIRTIO_F_VERSION_1 Mandatory for Modern Device Offer and Driver Acceptance"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_VERSION_1"
+sentence_ids = [
+  "content.tex:drv-reserved-feature-bits#d7849301",
+  "content.tex:drv-reserved-feature-bits#649814a7",
+  "content.tex:dev-reserved-feature-bits#72cbc4bd",
+  "content.tex:dev-reserved-feature-bits#2c1e922e",
+]
+summary = "Modern VIRTIO 1.4 devices must offer `VIRTIO_F_VERSION_1` (bit 32) and modern drivers must accept it (`DeviceOfferedFeaturesProp.offers_version_1`, `DriverAcceptedFeaturesProp.accepts_version_1`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-reserved-feature-bits#d7849301"
+oasis_span = "MUST accept VIRTIO_F_VERSION_1"
+lean_target = "LeanVirtio.Transport.DriverAcceptedFeaturesProp.accepts_version_1"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-reserved-feature-bits#72cbc4bd"
+oasis_span = "MUST offer VIRTIO_F_VERSION_1"
+lean_target = "LeanVirtio.Transport.DeviceOfferedFeaturesProp.offers_version_1"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.features.sriov_pci_cap_gate"
+title = "VIRTIO_F_SR_IOV Restricted to PCI Devices Exposing a PCI SR-IOV Capability"
+actor = "invariant"
+modality = "must_not"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_SR_IOV"
+sentence_ids = [
+  "content.tex:drv-reserved-feature-bits#b09db543",
+  "content.tex:drv-reserved-feature-bits#0a459728",
+  "content.tex:drv-reserved-feature-bits#f645f453",
+  "content.tex:drv-reserved-feature-bits#3ddb037e",
+  "content.tex:dev-reserved-feature-bits#daa61cdb",
+]
+summary = "`VIRTIO_F_SR_IOV` (bit 37) is permitted only on PCI devices with `sriovCap = true` and is unconditionally excluded on MMIO and non-SR-IOV PCI devices (`pci_without_sriov_cap_forbids_sriov`, `T_mmio_forbids_pci_only_features`, `T_pci_sriov_cap_required_for_sriov`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations", "LeanVirtio.Transport.neg_lifecycle_feature_lock_and_mmio_sriov_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-reserved-feature-bits#0a459728"
+oasis_span = "MUST NOT negotiate VIRTIO_F_SR_IOV if the device does not have a PCI SR-IOV capability structure or is not a PCI device"
+lean_target = "LeanVirtio.Transport.VIRTIO_F_SR_IOV"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-reserved-feature-bits#daa61cdb"
+oasis_span = "otherwise it MUST NOT offer VIRTIO_F_SR_IOV"
+lean_target = "LeanVirtio.Transport.DeviceOfferedFeaturesProp.transport_allowed"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-reserved-feature-bits#f645f453"
+oasis_span = "negotiate VIRTIO_F_SR_IOV and complete the feature negotiation"
+lean_target = "LeanVirtio.Transport.T_pci_sriov_cap_required_for_sriov"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.features.notif_config_data_transport_scope"
+title = "VIRTIO_F_NOTIF_CONFIG_DATA Scoped to PCI and Forbidden on MMIO"
+actor = "driver"
+modality = "should"
+disposition = "interpretation"
+feature_gate = "VIRTIO_F_NOTIF_CONFIG_DATA"
+ambiguity_ids = ["AMB-16"]
+oasis_issue_slug = "20-mmio-forbid-notif-config-data-feature"
+sentence_ids = [
+  "content.tex:drv-reserved-feature-bits#17f04734",
+]
+summary = "Resolving AMB-16, `VIRTIO_F_NOTIF_CONFIG_DATA` (bit 39) is permitted on PCI (which provides `queue_notif_config_data` at offset `0x38`) and excluded from MMIO (`allowedFeaturesMask .mmio`, `decodeDriverNotify_mmio_forbids_notifConfigData`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_admin_vq_shared_doorbell_and_notify_combos"]
+negative_witnesses = ["LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-reserved-feature-bits#17f04734"
+oasis_span = "VIRTIO_F_NOTIF_CONFIG_DATA"
+lean_target = "LeanVirtio.Transport.VIRTIO_F_NOTIF_CONFIG_DATA"
+in_decl = "LeanVirtio.Transport.allowedFeaturesMask"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.features.vq_feature_projection"
+title = "Negotiated Virtqueue Feature Bits Projected into Active Queue Runtime"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:drv-reserved-feature-bits#1ba01841",
+  "content.tex:dev-reserved-feature-bits#c671f9a4",
+]
+summary = "Negotiated `VIRTIO_F_RING_PACKED` (bit 34) and `VIRTIO_F_IN_ORDER` (bit 35) are projected via `toVqFeatures` into `VqConfig.features` (`QueueSlotConfig.toVqConfig`), dispatching `initActiveQueueRuntime` to Split or Packed Virtqueue runtimes (`initActiveQueueRuntime_dispatch`) where `IN_ORDER` batch ordering is enforced."
+positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities", "LeanVirtio.Transport.pos_bridged_pci_packed_end_to_end"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations", "LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-reserved-feature-bits#1ba01841"
+oasis_span = "VIRTIO_F_RING_PACKED"
+lean_target = "LeanVirtio.Transport.initActiveQueueRuntime"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-reserved-feature-bits#c671f9a4"
+oasis_span = "VIRTIO_F_IN_ORDER"
+lean_target = "LeanVirtio.Transport.toVqFeatures"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.reset.device_zero_and_quiesce"
+title = "Device Reset Reinitializes Status to 0 and Quiesces Queues"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:dev-device-reset#b56d2ccd",
+  "content.tex:dev-device-reset#15d4eb87",
+  "content.tex:drv-device-reset#5bbb09fa",
+]
+summary = "Writing `0` to device status unconditionally triggers a full device reset returning `status = 0`, clearing locked features and queue state (`StatusWriteRel.reset`, `T_lifecycle_reset_complete`, `T_pci_reset_complete`, `T_mmio_reset_complete`), and halting notifications/queue execution until re-initialized."
+positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities", "LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery"]
+negative_witnesses = ["LeanVirtio.Transport.neg_lifecycle_feature_lock_and_mmio_sriov_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-reset#b56d2ccd"
+oasis_span = "reinitialize device status to 0 after receiving a reset"
+lean_target = "LeanVirtio.Transport.StatusWriteRel.reset"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-reset#5bbb09fa"
+oasis_span = "reads device status as 0"
+lean_target = "LeanVirtio.Transport.initLifecycleState"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-reset#15d4eb87"
+oasis_span = "MUST NOT send notifications or interact with the queues"
+lean_target = "LeanVirtio.Transport.T_lifecycle_reset_complete"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.suspend.driver_preconditions_and_handshake"
+title = "Driver Preconditions and Asynchronous Suspend/Resume Handshake (§3.4.1)"
+actor = "driver"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_SUSPEND"
+ambiguity_ids = ["AMB-22"]
+sentence_ids = [
+  "content.tex:drv-device-suspend#8df120bf",
+  "content.tex:drv-device-suspend#b8d99226",
+  "content.tex:drv-device-suspend#29f1ca75",
+]
+summary = "The driver may request suspend (`STATUS_SUSPENDING = DRIVER_OK | SUSPEND`) only after `DRIVER_OK` with `VIRTIO_F_SUSPEND` (bit 43) negotiated (`validateStatusWrite`, `StatusWriteRel`), polls `device status` until the device presents `STATUS_SUSPENDED` (`SUSPEND = 1, DRIVER_OK = 0`), and upon requesting resume (`DRIVER_OK = 1` from `STATUS_SUSPENDED`) waits until `STATUS_INIT_DRIVER_OK` (`SUSPEND = 0, DRIVER_OK = 1`) before normal operations (`T_lifecycle_suspend_requires_feature`, `T_lifecycle_suspend_resume_roundtrip`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq"]
+negative_witnesses = ["LeanVirtio.Transport.neg_suspend_unnegotiated_and_preinit_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-suspend#8df120bf"
+oasis_span = "SHOULD NOT set SUSPEND bit if DRIVER_OK is not set or VIRTIO_F_SUSPEND is not negotiated"
+lean_target = "LeanVirtio.Transport.StatusWriteRel"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-suspend#b8d99226"
+oasis_span = "whether the SUSPEND bit is set to 1 and the DRIVER_OK bit is set to 0"
+lean_target = "LeanVirtio.Transport.isDeviceSuspended"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-suspend#29f1ca75"
+oasis_span = "wait for the SUSPEND bit in device status to turn 0 and the DRIVER_OK bit in device_status to turn 1"
+lean_target = "LeanVirtio.Transport.LifecycleStepRel.complete_resume_ok"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.suspend.driver_quiescence"
+title = "Driver Virtqueue, Notification, and Configuration-Space Quiescence After Setting SUSPEND (§3.4.1)"
+actor = "driver"
+modality = "must_not"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_SUSPEND"
+sentence_ids = [
+  "content.tex:drv-device-suspend#941ff124",
+  "content.tex:drv-device-suspend#710cea71",
+  "content.tex:drv-device-suspend#cf498d38",
+]
+summary = "Once `SUSPEND` (bit 4) is set in `device status`, `isDeviceLive`, `canWriteConfigSpace`, and `canResetQueueStatus` all become `false` (`T_lifecycle_suspend_blocks_live_and_config_writes`), blocking new bridged virtqueue buffer consumption (`CanStepBridgedQueue.not_suspended`, `T_bridged_suspend_blocks_queue_ops_and_preserves_active_queues`), driver queue notifications, selector/MSI-X/`queue_reset` writes, and writes to Device Configuration Space on both PCI and MMIO (`T_pci_suspend_blocks_config_write_and_notify`, `T_mmio_suspend_blocks_config_write_and_notify`) while still allowing writes to `device status` (and MMIO `InterruptACK`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq", "LeanVirtio.Transport.pos_bridged_suspend_drain_and_resume"]
+negative_witnesses = ["LeanVirtio.Transport.neg_suspend_driver_and_device_quiescence", "LeanVirtio.Transport.neg_suspend_blocks_selectors_msix_and_queue_reset", "LeanVirtio.Transport.neg_bridged_suspend_blocks_ops_and_undrained_queue"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-suspend#941ff124"
+oasis_span = "MUST NOT make any more buffers available to the device"
+lean_target = "LeanVirtio.Transport.CanStepBridgedQueue.not_suspended"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-suspend#710cea71"
+oasis_span = "MUST NOT send notifications for any virtqueues"
+lean_target = "LeanVirtio.Transport.isDeviceLive"
+polarity = "positive-guard"
+note = "positive liveness guard requiring !SUSPEND before driver queue notifications are permitted"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-suspend#cf498d38"
+oasis_span = "MUST NOT make any changes to Device Configuration Space except for device status"
+lean_target = "LeanVirtio.Transport.canWriteConfigSpace"
+polarity = "positive-guard"
+note = "positive write guard requiring !SUSPEND on device-specific configuration space while device_status remains writable"
+
+[[requirements]]
+id = "lifecycle.suspend.device_preinit_and_unnegotiated_ignore"
+title = "Device Ignores SUSPEND Operations Before Initialization Completion or Without VIRTIO_F_SUSPEND (§3.4.2)"
+actor = "device"
+modality = "must"
+disposition = "formalized"
+ambiguity_ids = ["AMB-22"]
+sentence_ids = [
+  "content.tex:dev-device-suspend#967db59e",
+]
+summary = "`validateStatusWrite` / `StatusWriteRel` rejects any write setting `SUSPEND` (bit 4) before `DRIVER_OK` is reached (`T_lifecycle_suspend_ignored_before_driver_ok`) and, resolving AMB-22, also rejects `SUSPEND` after `DRIVER_OK` whenever `VIRTIO_F_SUSPEND` has not been negotiated (`T_lifecycle_suspend_requires_feature`), leaving device status unchanged."
+positive_witnesses = ["LeanVirtio.Transport.pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq"]
+negative_witnesses = ["LeanVirtio.Transport.neg_suspend_unnegotiated_and_preinit_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#967db59e"
+oasis_span = "MUST ignore any operations on the SUSPEND bit from the driver if the device has not been completely initialized"
+lean_target = "LeanVirtio.Transport.T_lifecycle_suspend_ignored_before_driver_ok"
+polarity = "rejection-branch"
+
+[[requirements]]
+id = "lifecycle.suspend.device_quiescence_and_deferred_config_irq"
+title = "Device Quiescence While Suspended and Deferred Configuration-Change Notification Until Resume (§3.4.2)"
+actor = "device"
+modality = "must"
+disposition = "interpretation"
+feature_gate = "VIRTIO_F_SUSPEND"
+ambiguity_ids = ["AMB-22"]
+oasis_issue_slug = "26-device-suspend-config-space-and-unnegotiated-clarification"
+sentence_ids = [
+  "content.tex:dev-device-suspend#eadf52f8",
+  "content.tex:dev-device-suspend#f6e44267",
+  "content.tex:dev-device-suspend#fbb356c0",
+  "content.tex:dev-device-suspend#3eab83c0",
+]
+summary = "Resolving the AMB-22 contradiction between §3.4.2's blanket config-space modification ban and its deferred-notification clause: once `SUSPEND` is set, driver config/control writes (including selectors, MSI-X vectors, and `queue_reset`, except `device status` and MMIO `InterruptACK`) are blocked (`canWriteConfigSpace`, `canResetQueueStatus`), while once `STATUS_SUSPENDED` is presented all device virtqueue access and used-buffer notifications are blocked (`isDeviceLive`, `CanStepBridgedQueue`). Any asynchronous device-side configuration-space update during `.suspending`, `STATUS_SUSPENDED`, or `.resuming` (`isDeviceConfigChangeDeferred`) latches `deferredConfigChange := true` without sending a config-change notification until resume succeeds (`T_lifecycle_suspend_defers_config_change_until_resume`, `T_lifecycle_suspending_defers_config_change_until_resume`, `T_pci_suspend_defers_config_irq_until_resume`, `T_pci_suspending_defers_config_irq_until_resume`, `T_mmio_suspend_defers_config_irq_until_resume`, `T_mmio_suspending_defers_config_irq_until_resume`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq"]
+negative_witnesses = ["LeanVirtio.Transport.neg_suspend_driver_and_device_quiescence", "LeanVirtio.Transport.neg_suspend_blocks_selectors_msix_and_queue_reset"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#eadf52f8"
+oasis_span = "SHOULD ignore any write access to its Configuration Space while suspended"
+lean_target = "LeanVirtio.Transport.canWriteConfigSpace"
+polarity = "positive-guard"
+note = "blocks driver device-config writes while SUSPEND is set while permitting status writes"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#f6e44267"
+oasis_span = "MUST NOT send any notifications for any virtqueues, access any virtqueues"
+lean_target = "LeanVirtio.Transport.CanStepBridgedQueue"
+polarity = "positive-guard"
+note = "requires not_suspended alongside isDeviceLive for all bridged virtqueue steps and used-buffer notifications"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#fbb356c0"
+oasis_span = "MUST NOT send any configuration change notifications"
+lean_target = "LeanVirtio.Transport.LifecycleStepRel.config_change_deferred"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#3eab83c0"
+oasis_span = "MUST send the notification when it resumes running"
+lean_target = "LeanVirtio.Transport.LifecycleStepRel.complete_resume_ok"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.suspend.device_completion_or_needs_reset"
+title = "Device Suspend/Resume Completion or Failure via DEVICE_NEEDS_RESET (§3.4.2)"
+actor = "device"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_SUSPEND"
+sentence_ids = [
+  "content.tex:dev-device-suspend#88da655c",
+  "content.tex:dev-device-suspend#1fd07ac7",
+]
+summary = "Pending suspend (`SuspendTransition.suspending`) completes either by clearing `DRIVER_OK` to `STATUS_SUSPENDED` or by setting `DEVICE_NEEDS_RESET` (`complete_suspend_ok` / `complete_suspend_fail`); pending resume (`SuspendTransition.resuming`) completes either by clearing `SUSPEND` to `STATUS_INIT_DRIVER_OK` (flushing any deferred config IRQ) or by setting `DEVICE_NEEDS_RESET` (`complete_resume_ok` / `complete_resume_fail`, `T_lifecycle_suspend_resume_failure_sets_needs_reset`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq"]
+negative_witnesses = ["LeanVirtio.Transport.neg_suspend_completion_not_pending_and_failure_needs_reset"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#88da655c"
+oasis_span = "either suspend itself or set the DEVICE_NEEDS_RESET bit in device status to 1 when it fails to suspend"
+lean_target = "LeanVirtio.Transport.LifecycleStepRel.complete_suspend_fail"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#1fd07ac7"
+oasis_span = "either resume normal operation or set the DEVICE_NEEDS_RESET bit in device status to 1 when it fails to resume"
+lean_target = "LeanVirtio.Transport.LifecycleStepRel.complete_resume_fail"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.suspend.device_drain_before_suspended"
+title = "Device Drains In-Flight Buffers and Used Notifications Before Presenting Suspended Status (§3.4.2)"
+actor = "device"
+modality = "should"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_SUSPEND"
+sentence_ids = [
+  "content.tex:dev-device-suspend#eabb45e4",
+  "content.tex:dev-device-suspend#cb88d961",
+  "content.tex:dev-device-suspend#072ab70e",
+  "content.tex:dev-device-suspend#90094f11",
+]
+summary = "During `STATUS_SUSPENDING` (`isDeviceSuspendingDrain`), device-side drain operations (`.completeUsed`, `.checkUsedNotify`, `.deviceSignalUsed`) remain permitted while new consumption/kicks remain blocked (`canStepBridgedQueue`, `CanStepBridgedQueue`). Before transitioning from `STATUS_SUSPENDING` to `STATUS_SUSPENDED`, `stepPciBridged` and `stepMmioBridged` enforce `activeQueueDrained` / `bridgedSuspendDrainReady` <-> `BridgedSuspendDrainReady` (`bridgedSuspendDrainReady_iff`), rejecting `.deviceCompleteSuspend true` with `.suspendDrainIncomplete` whenever any active Split or Packed queue still has `inFlight ≠ []` or `completedSinceCheck ≠ 0`, while preserving `activeQueues` across suspend/resume (`T_bridged_suspend_blocks_queue_ops_and_preserves_active_queues`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_bridged_suspend_drain_and_resume"]
+negative_witnesses = ["LeanVirtio.Transport.neg_bridged_suspend_blocks_ops_and_undrained_queue"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#eabb45e4"
+oasis_span = "perform the following actions before presenting the SUSPEND bit as 1 and DRIVER_OK bit as 0"
+lean_target = "LeanVirtio.Transport.BridgedSuspendDrainReady"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#cb88d961"
+oasis_span = "Stop consuming more buffers of any virtqueues."
+lean_target = "LeanVirtio.Transport.canStepBridgedQueue"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#072ab70e"
+oasis_span = "Wait until all buffers that are being processed have been used."
+lean_target = "LeanVirtio.Transport.activeQueueDrained"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#90094f11"
+oasis_span = "Send used buffer notifications to the driver."
+lean_target = "LeanVirtio.Transport.isDeviceSuspendingDrain"
+polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.features.platform_iommu_and_hw_barriers"
+title = "Platform IOMMU Address Translation and Hardware Barrier Selection (§6.1-§6.2)"
+actor = "invariant"
+modality = "must"
+disposition = "out-of-scope"
+sentence_ids = [
+  "content.tex:drv-reserved-feature-bits#21bbc228",
+  "content.tex:drv-reserved-feature-bits#9983e8ba",
+  "content.tex:drv-reserved-feature-bits#5621b995",
+  "content.tex:drv-reserved-feature-bits#732a0832",
+  "content.tex:dev-reserved-feature-bits#c4295564",
+  "content.tex:dev-reserved-feature-bits#ea1e9c12",
+  "content.tex:dev-reserved-feature-bits#cca1afa3",
+  "content.tex:dev-reserved-feature-bits#03d1e583",
+  "content.tex:dev-reserved-feature-bits#5ac9552b",
+]
+rationale = "While feature-bit negotiation of `VIRTIO_F_ACCESS_PLATFORM` (bit 33) and `VIRTIO_F_ORDER_PLATFORM` (bit 36) is permitted in `allowedFeaturesMask` and tagged with `@[oasis_condition]`, platform IOMMU page-table translation, bus-to-physical DMA remapping, and PCIe add-in-card hardware memory-barrier selection lie outside the abstract transport register state machine."
+
+[[requirements]]
+id = "lifecycle.objects.uuid_generation"
+title = "RFC 4122 Version 4 UUID Recommendation for Exported Objects (§2.11)"
+actor = "device"
+modality = "should"
+disposition = "out-of-scope"
+sentence_ids = [
+  "content.tex:exporting-objects#8629b4b0",
+]
+rationale = "Cross-device object export UUID generation (§2.11, RFC 4122) is a device-type subsystem feature outside the transport and virtqueue state machine."
+
+[[requirements]]
+id = "lifecycle.legacy.feature_and_init_interface"
+title = "Legacy and Transitional Feature Negotiation & Initialization Interfaces (§2.2.3, §3.1.2, §6.3)"
+actor = "invariant"
+modality = "descriptive"
+disposition = "out-of-scope"
+sentence_ids = [
+  "content.tex:legacy-interface-a-note-on-feature-bits#28f67421",
+  "content.tex:legacy-interface-a-note-on-feature-bits#615f1670",
+  "content.tex:legacy-interface-a-note-on-feature-bits#de0e044f",
+  "content.tex:legacy-interface-a-note-on-feature-bits#daee94d5",
+  "content.tex:legacy-interface-device-initialization#2bb4c332",
+  "content.tex:legacy-interface-device-initialization#b9bbce0a",
+  "content.tex:legacy-interface-device-initialization#212656cc",
+  "content.tex:legacy-interface-reserved-feature-bits#df6a4abd",
+  "content.tex:legacy-interface-reserved-feature-bits#dfdd8571",
+  "content.tex:legacy-interface-reserved-feature-bits#31e65b7e",
+  "content.tex:legacy-interface-reserved-feature-bits#21bbe3ae",
+  "content.tex:legacy-interface-reserved-feature-bits#89d83e51",
+]
+rationale = "Legacy and transitional pre-1.0 interfaces operating without `VIRTIO_F_VERSION_1` (including legacy feature bits 24 and 30 and pre-`FEATURES_OK` legacy initialization) are intentionally excluded; the specification models modern VIRTIO 1.4 (`VIRTIO_F_VERSION_1`) only."
+
+# ==============================================================================
+# Domain 2: Device Configuration Space (`config.*`, §2.5, §3.1.1, §4.1.3.1, §4.1.4.3.1, §4.2.2)
+# ==============================================================================
+
+[[requirements]]
+id = "config.generation.atomic_snapshot_retry"
+title = "Generation-Bracketed Atomic Multi-Word Configuration Space Read Protocol"
+actor = "driver"
+modality = "must_not"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:drv-device-configuration-space#23e66168",
+]
+summary = "Multi-field and >32-bit configuration reads are bracketed by `config_generation` / `ConfigGeneration` reads (`ConfigSnapshotConsistent` <-> `configSnapshotConsistentCheck`) in `readConfigSnapshotLoop` / `readConfigU64Snapshot`, proved atomic under bounded-wrap monotonic traces (`readConfigSnapshotLoop_atomic_snapshot_sound`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery"]
+negative_witnesses = ["LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-configuration-space#23e66168"
+oasis_span = "MUST NOT assume reads from fields greater than 32 bits wide are atomic"
+lean_target = "LeanVirtio.Transport.readConfigU64Snapshot"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-configuration-space#23e66168"
+oasis_span = "read device configuration space fields like so"
+lean_target = "LeanVirtio.Transport.readConfigSnapshotLoop"
+polarity = "direct"
+
+[[requirements]]
+id = "config.generation.device_bump_on_change"
+title = "Device Configuration Generation Counter Increments on Configuration Change"
+actor = "device"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "transport-pci.tex:dev-common-configuration-structure-layout#0d3eeb90",
+  "transport-mmio.tex:dev-mmio-device-register-layout#e5966401",
+]
+summary = "Every device-initiated configuration mutation via `ConfigSpaceState.deviceUpdate?` increments `generation` (`T_config_deviceUpdate_bumps_generation`), exposed mod 256 on PCI and mod `2^32` on MMIO (`ConfigSpaceState.exposedGeneration`), so unchanged generation guarantees unchanged bytes (`T_config_generation_unchanged_implies_no_update`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery"]
+negative_witnesses = ["LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#0d3eeb90"
+oasis_span = "present a changed config_generation"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.exposedGeneration"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#e5966401"
+oasis_span = "change value returned in ConfigGeneration"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.deviceUpdate?"
+polarity = "direct"
+
+[[requirements]]
+id = "config.access.width_alignment_and_bounds"
+title = "Device Configuration Space 1/2/4-Byte Natural Alignment and Bounds"
+actor = "driver"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:drv-device-configuration-space#9aa535d4",
+  "content.tex:drv-device-configuration-space#77f82cbf",
+  "transport-pci.tex:drv-pci-device-layout#602b9304",
+  "transport-mmio.tex:drv-mmio-device-register-layout#6f6a151a",
+]
+summary = "Device-specific configuration space accesses must use width 1, 2, or 4 bytes, natural alignment (`offset % width = 0`), and fall within the device's configuration space length without imposing a fixed upper cap (`ConfigSpaceState.AccessValidProp` <-> `ConfigSpaceState.accessValid`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery"]
+negative_witnesses = ["LeanVirtio.Transport.configAccessValid_rejects_misaligned_and_bad_width"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-pci-device-layout#602b9304"
+oasis_span = "8-bit wide accesses for 8-bit wide fields, 16-bit wide and aligned accesses for 16-bit wide fields and 32-bit wide and aligned accesses"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.AccessValidProp.width_ok"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#6f6a151a"
+oasis_span = "aligned accesses for 16 bit wide fields and 32 bit wide and aligned accesses"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.AccessValidProp.aligned"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-configuration-space#77f82cbf"
+oasis_span = "device configuration space is large enough to contain the fields"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.AccessValidProp.in_bounds"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-configuration-space#9aa535d4"
+oasis_span = "MUST NOT limit structure size"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.accessValid"
+polarity = "direct"
+
+[[requirements]]
+id = "config.access.pre_features_ok_read_only"
+title = "Configuration Space Readable Before FEATURES_OK but Writable Only After FEATURES_OK"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:dev-device-configuration-space#975c4b6f",
+  "content.tex:drv-device-initialization#a7e6b8ae",
+]
+summary = "Device configuration space reads are permitted prior to `FEATURES_OK` (`canReadConfigSpace` requires only `!FAILED`), whereas driver writes require `FEATURES_OK` without `FAILED` or `DEVICE_NEEDS_RESET` (`canWriteConfigSpace`), enforced across both `stepPci` and `stepMmio`."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery"]
+negative_witnesses = ["LeanVirtio.Transport.neg_mmio_placeholder_device_id_zero_aborts"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-configuration-space#975c4b6f"
+oasis_span = "allow reading of any device-specific configuration field before FEATURES_OK"
+lean_target = "LeanVirtio.Transport.canReadConfigSpace"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-initialization#a7e6b8ae"
+oasis_span = "MAY read (but MUST NOT write) the device-specific configuration fields"
+lean_target = "LeanVirtio.Transport.canWriteConfigSpace"
+polarity = "direct"
+
+[[requirements]]
+id = "config.access.optional_feature_gated_fields"
+title = "Device-Type Optional Configuration Field Feature Checking (§2.5.1)"
+actor = "driver"
+modality = "must"
+disposition = "out-of-scope"
+sentence_ids = [
+  "content.tex:drv-device-configuration-space#43c5007a",
+]
+rationale = "Individual device-type configuration space schemas and their optional feature-gated fields belong to device-specific specifications (§5) outside the transport-generic byte array model."
+
+[[requirements]]
+id = "config.legacy.double_read_fields"
+title = "Legacy Double-Read Heuristic for Block Capacity and Network MAC (§2.5.4)"
+actor = "driver"
+modality = "should"
+disposition = "out-of-scope"
+sentence_ids = [
+  "content.tex:legacy-interface-device-configuration-space#a185a2a4",
+]
+rationale = "Legacy interface configuration reads lacking a generation counter (§2.5.4) are excluded from the modern VIRTIO 1.4 specification."
+
+# ==============================================================================
+# Domain 3: Transport-to-Virtqueue Bridge (`bridge.*`, §2.6.1, §3.3.1, §4.1.3)
+# ==============================================================================
+
+[[requirements]]
+id = "bridge.addr64.split_32bit_reassembly"
+title = "Order-Independent 32-Bit Low/High Split Writes Reassembled into 64-Bit Ring Addresses"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+ambiguity_ids = ["AMB-18"]
+sentence_ids = [
+  "transport-pci.tex:drv-pci-device-layout#9e5e6b6b",
+  "transport-pci.tex:dev-pci-device-layout#d53fd73b",
+]
+summary = "Independent 32-bit low and high writes to 64-bit ring address registers (`desc`, `driver`, `device`) are staged in either order and reassembled identically via `assembleAddr64` (`T_pci_split_write_order_independent`, `T_mmio_split_write_order_independent`), deferring full 64-bit layout validation to enable time."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery", "LeanVirtio.Transport.pos_mmio_split_full_lifecycle_and_reset"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_partial_split_write_rejected_on_enable"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-pci-device-layout#d53fd73b"
+oasis_span = "independent access to high and low 32-bit parts of the field"
+lean_target = "LeanVirtio.Transport.assembleAddr64"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-pci-device-layout#9e5e6b6b"
+oasis_span = "high and low 32-bit parts of the field independently"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.descAddr"
+polarity = "direct"
+
+[[requirements]]
+id = "bridge.queue.reset_and_state_isolation"
+title = "Per-Queue Reset Stops Execution, Resets Available/Used State, and Isolates Sibling Queues"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_RING_RESET"
+sentence_ids = [
+  "content.tex:dev-virtqueue-reset#7c6ff6d4",
+  "content.tex:dev-virtqueue-reset#d705ebda",
+  "content.tex:drv-virtqueue-reset#90915148",
+  "content.tex:drv-virtqueue-reset#8a1614ad",
+]
+summary = "When a virtqueue is reset via `VIRTIO_F_RING_RESET`, execution is blocked (`CanStepBridgedQueue.not_resetting`), its staged addresses and active Split/Packed Virtqueue runtime (including available/used cursors) are erased (`QueueSlotConfig.resetQueueOnly`, `eraseActiveQueue`), and all sibling queues remain undisturbed."
+positive_witnesses = ["LeanVirtio.Transport.pos_bridged_pci_split_end_to_end_and_ring_reset", "LeanVirtio.Transport.pos_bridged_mmio_packed_stop_resume_and_ring_reset"]
+negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-virtqueue-reset#7c6ff6d4"
+oasis_span = "MUST NOT execute any requests from that virtqueue"
+lean_target = "LeanVirtio.Transport.CanStepBridgedQueue.not_resetting"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-virtqueue-reset#d705ebda"
+oasis_span = "reset any state of a virtqueue to the default state"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.resetQueueOnly"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-virtqueue-reset#90915148"
+oasis_span = "verify that the queue has actually been reset"
+lean_target = "LeanVirtio.Transport.eraseActiveQueue"
+polarity = "direct"
+
+[[requirements]]
+id = "bridge.queue.reenable_new_config"
+title = "Virtqueue Re-Enable After Reset Applies Reconfigured Size and Ring Parameters"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_RING_RESET"
+ambiguity_ids = ["AMB-20"]
+sentence_ids = [
+  "content.tex:dev-virtqueue-re-enable#8d03c980",
+  "content.tex:drv-virtqueue-re-enable#371f02e7",
+]
+summary = "After per-queue reset completes, the driver may reprogram `size` (within preserved read-only `maxSize`, noting AMB-20) and ring addresses (`QueueSlotConfig.canMutateConfig`), and re-enabling validates `QueueSlotConfig.canEnable` (`VqConfig.layoutWF`) and instantiates a fresh `initActiveQueueRuntime`."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_packed_non_pow2_and_ring_reset", "LeanVirtio.Transport.pos_bridged_pci_split_end_to_end_and_ring_reset"]
+negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-virtqueue-re-enable#8d03c980"
+oasis_span = "observe any queue configuration that may have been changed by the driver"
+lean_target = "LeanVirtio.Transport.initActiveQueueRuntime"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-virtqueue-re-enable#371f02e7"
+oasis_span = "configure the queue resources as during initial virtqueue discovery"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.canEnable"
+polarity = "direct"
+
+[[requirements]]
+id = "bridge.cleanup.device_reset_wipes_live_queues"
+title = "Device Cleanup Requires Device Reset to Quiesce and Wipe All Live Virtqueues"
+actor = "driver"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:drv-device-cleanup#aecedf50",
+  "content.tex:drv-device-cleanup#5a27cd09",
+]
+summary = "Live virtqueues (`CanStepBridgedQueue`) forbid raw Virtqueue `.resetQueue` bypasses and post-enable mutations; full device reset (`Status = 0`) resets every `QueueSlotConfig` (`resetSlot`) and atomically wipes `activeQueues = []` across both PCI and MMIO (`bridged_{pci,mmio}_status_zero_wipes_all_activeQueues`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_bridged_pci_split_end_to_end_and_ring_reset"]
+negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-cleanup#aecedf50"
+oasis_span = "live virtqueue"
+lean_target = "LeanVirtio.Transport.CanStepBridgedQueue"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-device-cleanup#5a27cd09"
+oasis_span = "ensure a virtqueue isn't live (by device reset)"
+lean_target = "LeanVirtio.Transport.PCI_COMMON_STATUS"
+in_decl = "LeanVirtio.Transport.stepPciBridged"
+end_line_text = "({ transport := t', activeQueues := [] }, .ok t', none)"
+polarity = "direct"
+
+# ==============================================================================
+# Domain 4: Virtio Over PCI Bus (`pci.*`, §4.1)
+# ==============================================================================
+
+[[requirements]]
+id = "pci.common.feature_selectors"
+title = "PCI Common Configuration Feature Word Selection (device_feature & driver_feature)"
+actor = "device"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "transport-pci.tex:dev-common-configuration-structure-layout#2429c239",
+  "transport-pci.tex:dev-common-configuration-structure-layout#a49768f5",
+  "transport-pci.tex:dev-common-configuration-structure-layout#eb87288b",
+]
+summary = "`stepPciReadCommon` and `stepPciWriteCommon` slice 32-bit feature words at `select * 32` via `featureWord` / `writeFeatureWord`, returning device-offered words on `device_feature` (`0x04`) and driver-written words on `driver_feature` (`0x0C`) while gating writes before `FEATURES_OK` (`PciCommonWriteValid`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#2429c239"
+oasis_span = "starting at bit device_feature_select * 32"
+lean_target = "LeanVirtio.Transport.featureWord"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#a49768f5"
+oasis_span = "starting at bit driver_feature_select * 32"
+lean_target = "LeanVirtio.Transport.writeFeatureWord"
+polarity = "direct"
+
+[[requirements]]
+id = "pci.common.device_reset_and_sync"
+title = "PCI Device Reset via device_status = 0 and Synchronous Reset Completion"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "transport-pci.tex:dev-common-configuration-structure-layout#af929fb4",
+  "transport-pci.tex:dev-common-configuration-structure-layout#b87a4823",
+  "transport-pci.tex:drv-common-configuration-structure-layout#d04b82ca",
+]
+summary = "Writing `0` to PCI `device_status` (`0x14`) resets the device via `resetPciState`, restoring `device_status = 0`, `queue_enable = 0`, `queue_reset = 0`, and unmapped MSI-X vectors for every queue (`T_pci_reset_complete`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_active_queue_mutation_and_disable_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#af929fb4"
+oasis_span = "reset when 0 is written to device_status, and present a 0 in device_status"
+lean_target = "LeanVirtio.Transport.resetPciState"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#b87a4823"
+oasis_span = "present a 0 in queue_enable on reset"
+lean_target = "LeanVirtio.Transport.T_pci_reset_complete"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-common-configuration-structure-layout#d04b82ca"
+oasis_span = "wait for a read of device_status to return 0"
+lean_target = "LeanVirtio.Transport.PciAction.readCommon"
+in_decl = "LeanVirtio.Transport.stepPci"
+end_line_text = "stepPciReadCommon cfg st offset width"
+polarity = "direct"
+note = "delegates common_cfg read to stepPciReadCommon (offset 0x14 returns st.status)"
+
+[[requirements]]
+id = "pci.common.queue_reset"
+title = "PCI Per-Queue Reset Register (queue_reset) Lifecycle"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_RING_RESET"
+sentence_ids = [
+  "transport-pci.tex:dev-common-configuration-structure-layout#17326e34",
+  "transport-pci.tex:dev-common-configuration-structure-layout#51780f7f",
+  "transport-pci.tex:dev-common-configuration-structure-layout#bd765dd0",
+  "transport-pci.tex:dev-common-configuration-structure-layout#93a2dff8",
+  "transport-pci.tex:dev-common-configuration-structure-layout#26d546cf",
+  "transport-pci.tex:drv-common-configuration-structure-layout#a612ee0b",
+  "transport-pci.tex:drv-common-configuration-structure-layout#83d47da5",
+  "transport-pci.tex:drv-common-configuration-structure-layout#13eef152",
+]
+summary = "When `VIRTIO_F_RING_RESET` is negotiated and locked, writing `1` to `queue_reset` (`0x3A`) latches `resetting = true` (read back as `1`) until `.completeQueueReset` resets the queue and clears both `queue_reset` and `queue_enable` to `0`, after which the driver may reconfigure and re-enable the queue."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_packed_non_pow2_and_ring_reset"]
+negative_witnesses = ["LeanVirtio.Transport.T_pci_queue_reset_requires_feature"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#bd765dd0"
+oasis_span = "reset the queue when 1 is written to queue_reset"
+lean_target = "LeanVirtio.Transport.PCI_COMMON_Q_RESET"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#93a2dff8"
+oasis_span = "continue to present 1 in queue_reset as long as the queue reset is ongoing"
+lean_target = "LeanVirtio.Transport.PCI_COMMON_Q_RESET"
+in_decl = "LeanVirtio.Transport.PciCommonWriteValid"
+end_line_text = "∃ q, lookupPciQueue? cfg st st.queueSelect = some q ∧ 0 < q.maxSize)"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#17326e34"
+oasis_span = "present a 0 in queue_reset on reset"
+lean_target = "LeanVirtio.Transport.PciAction.readCommon"
+in_decl = "LeanVirtio.Transport.stepPci"
+end_line_text = "stepPciReadCommon cfg st offset width"
+polarity = "direct"
+note = "delegates queue_reset read (offset 0x3A) to stepPciReadCommon, returning 0 after reset"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#51780f7f"
+oasis_span = "present a 0 in queue_reset after the virtqueue is enabled"
+lean_target = "LeanVirtio.Transport.PciAction.writeCommon"
+in_decl = "LeanVirtio.Transport.stepPci"
+end_line_text = "stepPciWriteCommon cfg st offset width val"
+polarity = "direct"
+note = "delegates queue_enable = 1 (offset 0x1C) to stepPciWriteCommon, clearing resetting := false"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#26d546cf"
+oasis_span = "present 0 in both queue_reset and queue_enable when queue reset has completed"
+lean_target = "LeanVirtio.Transport.PciAction.completeQueueReset"
+in_decl = "LeanVirtio.Transport.stepPci"
+end_line_text = "| none => .rejected (.invalidQueueSelect queueIdx) st"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-common-configuration-structure-layout#a612ee0b"
+oasis_span = "reads back 0 in queue_reset"
+lean_target = "LeanVirtio.Transport.T_pci_queue_reset_requires_feature"
+polarity = "direct"
+
+[[requirements]]
+id = "pci.common.queue_size_and_enable"
+title = "PCI queue_size Constraints, Pre-Enable Setup, Layout Validation, and Forbidding queue_enable = 0"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+ambiguity_ids = ["AMB-15", "AMB-18"]
+sentence_ids = [
+  "transport-pci.tex:dev-common-configuration-structure-layout#3ecb6f62",
+  "transport-pci.tex:dev-common-configuration-structure-layout#bb5bd2f7",
+  "transport-pci.tex:drv-common-configuration-structure-layout#2fa1dd0e",
+  "transport-pci.tex:drv-common-configuration-structure-layout#2c6c3e07",
+  "transport-pci.tex:drv-common-configuration-structure-layout#be88ee16",
+  "transport-pci.tex:drv-common-configuration-structure-layout#9624374f",
+]
+summary = "PCI `queue_size` reports `0` for unavailable queues, forbids `0` for Packed and non-powers-of-two for Split, requires staged ring fields satisfying Virtqueue `VqConfig.layoutWF` before `queue_enable = 1` succeeds (`stepPci_queueEnable_ok_iff`, `T_pci_enable_implies_declarative_layout`), and unconditionally rejects writing `0` to `queue_enable` (`T_pci_queue_enable_zero_rejected`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery", "LeanVirtio.Transport.pos_pci_packed_non_pow2_and_ring_reset"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_partial_split_write_rejected_on_enable", "LeanVirtio.Transport.neg_split_non_pow2_and_early_notify_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-common-configuration-structure-layout#be88ee16"
+oasis_span = "configure the other virtqueue fields before enabling the virtqueue with queue_enable"
+lean_target = "LeanVirtio.Transport.PciQueueEnableOk"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-common-configuration-structure-layout#9624374f"
+oasis_span = "MUST NOT write a 0 to queue_enable"
+lean_target = "LeanVirtio.Transport.T_pci_queue_enable_zero_rejected"
+polarity = "rejection-branch"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-common-configuration-structure-layout#2c6c3e07"
+oasis_span = "not a power of 2 to queue_size"
+lean_target = "LeanVirtio.Transport.pciQueueEnableCheck"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#3ecb6f62"
+oasis_span = "present a 0 in queue_size"
+lean_target = "LeanVirtio.Transport.PciAction.readCommon"
+in_decl = "LeanVirtio.Transport.stepPci"
+end_line_text = "stepPciReadCommon cfg st offset width"
+polarity = "direct"
+note = "delegates queue_size read (offset 0x18) to stepPciReadCommon, returning 0 when queue is absent"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#bb5bd2f7"
+oasis_span = "either a value of 0 or a power of 2 in queue_size"
+lean_target = "LeanVirtio.isPowerOfTwo"
+in_decl = "LeanVirtio.Transport.PciCommonWriteValid"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-common-configuration-structure-layout#2fa1dd0e"
+oasis_span = "MUST NOT write the value 0 to queue_size"
+lean_target = "LeanVirtio.Transport.PCI_COMMON_Q_SIZE"
+in_decl = "LeanVirtio.Transport.PciCommonWriteValid"
+end_line_text = "(hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED = true ∨ isPowerOfTwo val = true)) ∨"
+polarity = "positive-guard"
+note = "positive size bound 0 < val in the queue_size write-legality clause forbids writing 0"
+
+[[requirements]]
+id = "pci.common.post_enable_immutability_and_max_size"
+title = "PCI Post-Enable Queue Immutability and queue_size <= maxSize Bound"
+actor = "invariant"
+modality = "must"
+disposition = "implied"
+ambiguity_ids = ["AMB-15"]
+oasis_issue_slug = "19-pci-post-enable-immutability-and-queue-size-bound"
+sentence_ids = [
+  "transport-pci.tex:common-configuration-structure-layout#f3149fb5",
+  "transport-pci.tex:common-configuration-structure-layout#33adc3da",
+  "transport-pci.tex:common-configuration-structure-layout#c5b5c3f6",
+]
+summary = "Enforcing AMB-15 at parity with MMIO §4.2.2.2, PCI rejects writes to `queue_size` and the six 32-bit ring-address registers once `queue_enable = 1` (`T_pci_post_enable_immutable`) and enforces `0 < size <= maxSize <= 32768` across every reachable trace (`T_pci_resize_safety_bounds`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_active_queue_mutation_and_disable_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:common-configuration-structure-layout#f3149fb5"
+oasis_span = "maximum queue size supported by the device"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.sizeValueValid"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:common-configuration-structure-layout#c5b5c3f6"
+oasis_span = "1 - enabled; 0 - disabled"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.canMutateConfig"
+polarity = "direct"
+
+[[requirements]]
+id = "pci.common.readonly_fields"
+title = "PCI Common Configuration Read-Only Register Write Prohibition"
+actor = "driver"
+modality = "must_not"
+disposition = "formalized"
+ambiguity_ids = ["AMB-19"]
+sentence_ids = [
+  "transport-pci.tex:drv-common-configuration-structure-layout#c4de794d",
+]
+summary = "Writes to all seven read-only fields of `virtio_pci_common_cfg` (`device_feature`, `num_queues`, `config_generation`, `queue_notify_off`, `queue_notif_config_data`, and per AMB-19 `admin_queue_index` & `admin_queue_num`) fail `PciCommonWriteValid` and return `.readOnlyRegister` (`T_pci_admin_vq_bounds_and_readonly`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_admin_vq_shared_doorbell_and_notify_combos"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_admin_vq_and_shared_doorbell_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-common-configuration-structure-layout#c4de794d"
+oasis_span = "MUST NOT write to device_feature, num_queues, config_generation, queue_notify_off or queue_notif_config_data"
+lean_target = "LeanVirtio.Transport.PciCommonWriteValid"
+polarity = "positive-guard"
+note = "positive allowlist of writable common_cfg offsets; read-only registers are omitted and rejected"
+
+[[requirements]]
+id = "pci.common.admin_vq_bounds"
+title = "PCI Administration Virtqueue Index Disjointness and 16-Bit Range Bounds"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_ADMIN_VQ"
+ambiguity_ids = ["AMB-19"]
+sentence_ids = [
+  "transport-pci.tex:dev-common-configuration-structure-layout#253ed624",
+  "transport-pci.tex:drv-common-configuration-structure-layout#5e814602",
+  "transport-pci.tex:drv-common-configuration-structure-layout#3936475b",
+]
+summary = "When `VIRTIO_F_ADMIN_VQ` (bit 41) is negotiated, `admin_queue_index >= num_queues` and `admin_queue_index + admin_queue_num <= 0x10000` (`PciAdminVqConfigOk` <-> `pciAdminVqConfigValid`), guaranteeing disjointness from regular virtqueues and 16-bit index fit while gating `0x3C`/`0x3E` reads on locked `VIRTIO_F_ADMIN_VQ`."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_admin_vq_shared_doorbell_and_notify_combos"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_admin_vq_and_shared_doorbell_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#253ed624"
+oasis_span = "admin_queue_index MUST be equal to, or bigger than num_queues"
+lean_target = "LeanVirtio.Transport.PciAdminVqConfigOk"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-common-configuration-structure-layout#5e814602"
+oasis_span = "admin_queue_index to admin_queue_index + admin_queue_num - 1"
+lean_target = "LeanVirtio.Transport.pciAdminVqConfigValid"
+polarity = "direct"
+
+[[requirements]]
+id = "pci.notify.cap_layout"
+title = "PCI Notification Capability Alignment, Multiplier, and BAR Length Bounds"
+actor = "device"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "transport-pci.tex:dev-notification-capability#407bfec9",
+  "transport-pci.tex:dev-notification-capability#dccee762",
+  "transport-pci.tex:dev-notification-capability#fe97fc61",
+  "transport-pci.tex:dev-notification-capability#bd275d73",
+  "transport-pci.tex:dev-notification-capability#d4b748c0",
+  "transport-pci.tex:dev-notification-capability#b4f623b1",
+  "transport-pci.tex:dev-notification-capability#461e0e23",
+  "transport-pci.tex:dev-notification-capability#bd275d73-2",
+]
+summary = "`PciNotifyCapOk` <-> `pciNotifyCapWF` validates 2-byte (or 4-byte with `VIRTIO_F_NOTIFICATION_DATA`) `cap.offset` alignment, `notify_off_multiplier` as 0 or an aligned power of two, and `queue_notify_off * notify_off_multiplier + width <= cap.length` across all queues, paired with shared-doorbell resolution (`resolvePciNotifyTargetQueue`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_admin_vq_shared_doorbell_and_notify_combos"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_admin_vq_and_shared_doorbell_rejected", "LeanVirtio.Transport.T_pci_declarative_consequences"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-notification-capability#407bfec9"
+oasis_span = "cap.offset MUST be 2-byte aligned"
+lean_target = "LeanVirtio.Transport.PciNotifyCapOk.offset_aligned"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-notification-capability#dccee762"
+oasis_span = "notify_off_multiplier as an even power of 2, or present notify_off_multiplier as 0"
+lean_target = "LeanVirtio.Transport.PciNotifyCapOk.multiplier_ok"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-notification-capability#fe97fc61"
+oasis_span = "cap.length presented by the device MUST be at least 2"
+lean_target = "LeanVirtio.Transport.PciNotifyCapOk.min_length"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-notification-capability#bd275d73"
+oasis_span = "value cap.length presented by the device MUST satisfy"
+lean_target = "LeanVirtio.Transport.PciNotifyCapOk.queue_offsets_fit"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-notification-capability#d4b748c0"
+oasis_span = "power of 2 that is also a multiple 4, or present notify_off_multiplier as 0"
+lean_target = "LeanVirtio.Transport.PciNotifyCapOk.multiplier_ok"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-notification-capability#b4f623b1"
+oasis_span = "cap.offset MUST be 4-byte aligned"
+lean_target = "LeanVirtio.Transport.PciNotifyCapOk.offset_aligned"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-notification-capability#461e0e23"
+oasis_span = "cap.length presented by the device MUST be at least 4"
+lean_target = "LeanVirtio.Transport.PciNotifyCapOk.min_length"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-notification-capability#bd275d73-2"
+oasis_span = "value cap.length presented by the device MUST satisfy"
+lean_target = "LeanVirtio.Transport.PciNotifyCapOk.queue_offsets_fit"
+polarity = "direct"
+
+[[requirements]]
+id = "pci.notify.width_and_payload_data"
+title = "PCI Available Buffer Notification Access Width and Payload Encoding"
+actor = "driver"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_NOTIFICATION_DATA"
+sentence_ids = [
+  "transport-pci.tex:drv-available-buffer-notifications#5dbfd2e0",
+  "transport-pci.tex:drv-available-buffer-notifications#4cd1f247",
+  "transport-pci.tex:drv-available-buffer-notifications#5e897033",
+  "transport-pci.tex:drv-available-buffer-notifications#65c3501c",
+]
+summary = "PCI driver notifications must be 16-bit without `VIRTIO_F_NOTIFICATION_DATA` and 32-bit with `VIRTIO_F_NOTIFICATION_DATA`, carrying `vq_index` in bits 15:0 when `VIRTIO_F_NOTIF_CONFIG_DATA` is not negotiated (`DriverNotifyEncodedOk` <-> `decodeDriverNotify`, `stepPci`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_admin_vq_shared_doorbell_and_notify_combos"]
+negative_witnesses = ["LeanVirtio.Transport.decodeDriverNotify_rejects_wrong_width_and_high_bits"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-available-buffer-notifications#5dbfd2e0"
+oasis_span = "16-bit notification"
+lean_target = "LeanVirtio.Transport.TransportKind.pci"
+in_decl = "LeanVirtio.Transport.DriverNotifyEncodedOk"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-available-buffer-notifications#4cd1f247"
+oasis_span = "32-bit notification"
+lean_target = "LeanVirtio.Transport.TransportKind.pci"
+in_decl = "LeanVirtio.Transport.decodeDriverNotify"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-available-buffer-notifications#5e897033"
+oasis_span = "set the notification value to the virtqueue index"
+lean_target = "LeanVirtio.Transport.expectedNotifyToken"
+in_decl = "LeanVirtio.Transport.decodeDriverNotify"
+end_line_text = ".ok (.vqOnly actualTok)"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-available-buffer-notifications#65c3501c"
+oasis_span = "set the vq_index to the virtqueue index"
+lean_target = "LeanVirtio.Transport.decodeDriverNotify32"
+polarity = "direct"
+
+[[requirements]]
+id = "pci.notify.notif_config_data_token"
+title = "PCI Notification Token Substituted with queue_notif_config_data"
+actor = "driver"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_NOTIF_CONFIG_DATA"
+sentence_ids = [
+  "transport-pci.tex:drv-available-buffer-notifications#6e769986",
+  "transport-pci.tex:drv-available-buffer-notifications#52ce5744",
+]
+summary = "When `VIRTIO_F_NOTIF_CONFIG_DATA` is negotiated on PCI, bits 15:0 of the 16-bit or 32-bit notification word must carry `queue_notif_config_data` (`expectedNotifyToken`, `DriverNotifyEncodedOk`, `resolvePciNotifyTargetQueue`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_admin_vq_shared_doorbell_and_notify_combos"]
+negative_witnesses = ["LeanVirtio.Transport.neg_pci_admin_vq_and_shared_doorbell_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-available-buffer-notifications#6e769986"
+oasis_span = "notification value to queue_notif_config_data"
+lean_target = "LeanVirtio.Transport.expectedNotifyToken"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-available-buffer-notifications#52ce5744"
+oasis_span = "vq_notify_config_data to the queue_notif_config_data value"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.notifConfigData"
+in_decl = "LeanVirtio.Transport.resolvePciNotifyTargetQueue"
+end_line_text = "| _ => none -- §4.1.5.2: zero matches or ambiguous duplicate notifConfigData at same BAR offset"
+polarity = "direct"
+
+[[requirements]]
+id = "pci.isr.status_and_read_to_clear"
+title = "PCI INT#x ISR Status Bit Setting and Read-to-Clear"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "transport-pci.tex:dev-isr-status-capability#b2ed9675",
+  "transport-pci.tex:dev-isr-status-capability#32737595",
+  "transport-pci.tex:dev-isr-status-capability#2c6edd70",
+  "transport-pci.tex:drv-isr-status-capability#c175c392",
+]
+summary = "When MSI-X is disabled, `deliverPciQueueIrq` sets `PCI_ISR_QUEUE` (bit 0) and `deliverPciConfigIrq` sets `PCI_ISR_CONFIG` (bit 1), and reading ISR status (`.readIsr`) atomically returns `isrStatus` and resets it to `0` (`T_pci_isr_read_clears`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_bridged_pci_packed_end_to_end"]
+negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-isr-status-capability#b2ed9675"
+oasis_span = "Device Configuration Interrupt bit in ISR status"
+lean_target = "LeanVirtio.Transport.PCI_ISR_CONFIG"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-isr-status-capability#32737595"
+oasis_span = "Queue Interrupt bit in ISR status"
+lean_target = "LeanVirtio.Transport.PCI_ISR_QUEUE"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-isr-status-capability#2c6edd70"
+oasis_span = "reset ISR status to 0 on driver read"
+lean_target = "LeanVirtio.Transport.T_pci_isr_read_clears"
+polarity = "direct"
+
+[[requirements]]
+id = "pci.msix.vector_mapping_and_delivery"
+title = "PCI MSI-X Vector Mapping, Reset Unmapping, and NO_VECTOR Delivery Suppression"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "transport-pci.tex:dev-msi-x-vector-configuration#67269a88",
+  "transport-pci.tex:dev-msi-x-vector-configuration#df7e74ae",
+  "transport-pci.tex:dev-msi-x-vector-configuration#2b95f56e",
+  "transport-pci.tex:dev-msi-x-vector-configuration#acf02167",
+  "transport-pci.tex:dev-msi-x-vector-configuration#e3022df5",
+  "transport-pci.tex:dev-msi-x-vector-configuration#8b36b1b5",
+  "transport-pci.tex:drv-msi-x-vector-configuration#89de9782",
+  "transport-pci.tex:drv-msi-x-vector-configuration#91e1a6fe",
+  "transport-pci.tex:drv-msi-x-vector-configuration#243d5a75",
+  "transport-pci.tex:dev-used-buffer-notifications#ec3b86a3",
+  "transport-pci.tex:notification-of-device-configuration-changes#da270529",
+  "transport-pci.tex:dev-notification-of-device-configuration-changes#319cc8c1",
+  "transport-pci.tex:drv-notification-of-device-configuration-changes#fa0f0c56",
+]
+summary = "`mapMsixVector` maps vectors `< min(msixTableSize, 0x800)` and reports unmap/failure via `VIRTIO_MSI_NO_VECTOR` (`0xFFFF`); reset unmaps all queue and config vectors (`T_pci_reset_complete`); and `deliverPciQueueIrq`/`deliverPciConfigIrq` suppress MSI-X delivery whenever the vector is `VIRTIO_MSI_NO_VECTOR` (`T_pci_msix_vector_mapping_and_irq_delivery`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery", "LeanVirtio.Transport.pos_bridged_pci_split_end_to_end_and_ring_reset"]
+negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-msi-x-vector-configuration#8b36b1b5"
+oasis_span = "returning the NO_VECTOR value"
+lean_target = "LeanVirtio.Transport.mapMsixVector"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-used-buffer-notifications#ec3b86a3"
+oasis_span = "queue_msix_vector is NO_VECTOR for a virtqueue, the device MUST NOT deliver an interrupt"
+lean_target = "LeanVirtio.Transport.deliverPciQueueIrq"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-notification-of-device-configuration-changes#319cc8c1"
+oasis_span = "config_msix_vector is NO_VECTOR, the device MUST NOT deliver an interrupt"
+lean_target = "LeanVirtio.Transport.deliverPciConfigIrq"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-msi-x-vector-configuration#67269a88"
+oasis_span = "valid vector 0 to MSI-X Table Size"
+lean_target = "LeanVirtio.Transport.mapMsixVector"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-msi-x-vector-configuration#df7e74ae"
+oasis_span = "unmapping any event type"
+lean_target = "LeanVirtio.Transport.VIRTIO_MSI_NO_VECTOR"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-msi-x-vector-configuration#2b95f56e"
+oasis_span = "NO_VECTOR if unmapped"
+lean_target = "LeanVirtio.Transport.PciAction.readCommon"
+in_decl = "LeanVirtio.Transport.stepPci"
+end_line_text = "stepPciReadCommon cfg st offset width"
+polarity = "direct"
+note = "delegates config/queue_msix_vector read (offsets 0x10 / 0x1A) to stepPciReadCommon, returning VIRTIO_MSI_NO_VECTOR when unmapped"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-msi-x-vector-configuration#acf02167"
+oasis_span = "unmapped upon reset"
+lean_target = "LeanVirtio.Transport.T_pci_reset_complete"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-msi-x-vector-configuration#89de9782"
+oasis_span = "vector outside the MSI-X Table supported by the device"
+lean_target = "LeanVirtio.Transport.mapMsixVector"
+polarity = "positive-guard"
+note = "positive bounds check v < cfg.msixTableSize && v < 0x800; out-of-range vectors return VIRTIO_MSI_NO_VECTOR"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:drv-msi-x-vector-configuration#91e1a6fe"
+oasis_span = "on failure, NO_VECTOR is returned"
+lean_target = "LeanVirtio.Transport.VIRTIO_MSI_NO_VECTOR"
+polarity = "direct"
+
+[[requirements]]
+id = "pci.bus.pci_spec_and_discovery"
+title = "PCI/PCIe Bus Compliance and Vendor/Device/Revision/Subsystem ID Discovery (§4.1.1-§4.1.2)"
+actor = "invariant"
+modality = "must"
+disposition = "out-of-scope"
+sentence_ids = [
+  "transport-pci.tex:dev-virtio-over-pci-bus#bafa5f79",
+  "transport-pci.tex:pci-device-discovery#ab61c91d",
+  "transport-pci.tex:dev-pci-device-discovery#7163b57c",
+  "transport-pci.tex:dev-pci-device-discovery#82e49db9",
+  "transport-pci.tex:dev-pci-device-discovery#0b57de7a",
+  "transport-pci.tex:dev-pci-device-discovery#a7e264ef",
+  "transport-pci.tex:dev-pci-device-discovery#b4a94ffc",
+  "transport-pci.tex:dev-pci-device-discovery#cb1a7a90",
+  "transport-pci.tex:drv-pci-device-discovery#ad2d40c6",
+  "transport-pci.tex:drv-pci-device-discovery#391543c0",
+  "transport-pci.tex:drv-pci-device-discovery#e4a13912",
+  "transport-pci.tex:drv-pci-device-discovery#6e75d253",
+  "transport-pci.tex:legacy-interfaces-a-note-on-pci-device-discovery#f8b9f916",
+  "transport-pci.tex:legacy-interfaces-a-note-on-pci-device-discovery#6ac882eb",
+  "transport-pci.tex:legacy-interfaces-a-note-on-pci-device-discovery#e2001cb4",
+]
+rationale = "PCI/PCIe bus electrical/protocol compliance and PCI configuration-header Vendor/Device/Revision/Subsystem ID enumeration (§4.1.1-§4.1.2.3) lie below the register-level `PciState` transport model."
+
+[[requirements]]
+id = "pci.cap.capability_list_and_bars"
+title = "PCI Capability Linked-List Discovery, BAR Allocation, and MSI-X Capability Header (§4.1.4-§4.1.5)"
+actor = "invariant"
+modality = "must"
+disposition = "out-of-scope"
+sentence_ids = [
+  "transport-pci.tex:virtio-structure-pci-capabilities#ec7ec5d6",
+  "transport-pci.tex:virtio-structure-pci-capabilities#d3eb0927",
+  "transport-pci.tex:virtio-structure-pci-capabilities#8f05a424",
+  "transport-pci.tex:virtio-structure-pci-capabilities#6dec6555",
+  "transport-pci.tex:drv-virtio-structure-pci-capabilities#3ca6d28e",
+  "transport-pci.tex:drv-virtio-structure-pci-capabilities#048fe3cb",
+  "transport-pci.tex:drv-virtio-structure-pci-capabilities#5e1e06cb",
+  "transport-pci.tex:drv-virtio-structure-pci-capabilities#d5999846",
+  "transport-pci.tex:drv-virtio-structure-pci-capabilities#33fa5348",
+  "transport-pci.tex:drv-virtio-structure-pci-capabilities#03fa1cdd",
+  "transport-pci.tex:drv-virtio-structure-pci-capabilities#47beece8",
+  "transport-pci.tex:dev-virtio-structure-pci-capabilities#708776ee",
+  "transport-pci.tex:dev-virtio-structure-pci-capabilities#e00e8045",
+  "transport-pci.tex:dev-virtio-structure-pci-capabilities#14987716",
+  "transport-pci.tex:dev-common-configuration-structure-layout#9101896b",
+  "transport-pci.tex:dev-common-configuration-structure-layout#7505fe90",
+  "transport-pci.tex:dev-notification-capability#556b3857",
+  "transport-pci.tex:dev-isr-status-capability#8d01f12c",
+  "transport-pci.tex:dev-isr-status-capability#97012df1",
+  "transport-pci.tex:device-specific-configuration#9cba0dd0",
+  "transport-pci.tex:dev-device-specific-configuration#1103f36d",
+  "transport-pci.tex:dev-msi-x-vector-configuration#6e8b9bfa",
+  "transport-pci.tex:dev-msi-x-vector-configuration#6a3d541f",
+  "transport-pci.tex:dev-msi-x-vector-configuration#047244d3",
+  "transport-pci.tex:drv-msi-x-vector-configuration#528b7844",
+  "transport-pci.tex:drv-msi-x-vector-configuration#5d60e868",
+  "transport-pci.tex:drv-msi-x-vector-configuration#609e5f74",
+]
+rationale = "Walking the PCI configuration-space capability linked list, selecting optimal capability instances, allocating BAR windows, wiring the PCI Configuration Header Interrupt Status register, and formatting the PCI MSI-X Capability Table Size field are bus-enumeration mechanics abstracted into static `PciDeviceConfig` parameters."
+
+[[requirements]]
+id = "pci.cap.shm_vendor_and_cfg_access"
+title = "Optional PCI Shared Memory, Vendor Data, and Indirect PCI_CFG Capabilities (§4.1.4.7-§4.1.4.9)"
+actor = "invariant"
+modality = "must"
+disposition = "out-of-scope"
+sentence_ids = [
+  "transport-pci.tex:dev-shared-memory-capability#58a62f07",
+  "transport-pci.tex:dev-shared-memory-capability#05de2672",
+  "transport-pci.tex:vendor-data-capability#d02aef92",
+  "transport-pci.tex:dev-vendor-data-capability#3ca2a784",
+  "transport-pci.tex:dev-vendor-data-capability#fbc31757",
+  "transport-pci.tex:dev-vendor-data-capability#f7579022",
+  "transport-pci.tex:drv-vendor-data-capability#7907bbe8",
+  "transport-pci.tex:drv-vendor-data-capability#3418fb17",
+  "transport-pci.tex:dev-pci-configuration-access-capability#aa54e6c9",
+  "transport-pci.tex:dev-pci-configuration-access-capability#99243e41",
+  "transport-pci.tex:dev-pci-configuration-access-capability#a5fabeef",
+  "transport-pci.tex:drv-pci-configuration-access-capability#ec2c1b2c",
+  "transport-pci.tex:drv-pci-configuration-access-capability#d6fe1ba9",
+]
+rationale = "PCI Shared Memory (`VIRTIO_PCI_CAP_SHARED_MEMORY_CFG`), Vendor Data (`VIRTIO_PCI_CAP_VENDOR_CFG`), and indirect PCI Configuration Access (`VIRTIO_PCI_CAP_PCI_CFG`) capability structures are not modeled in `LeanVirtio.Transport.Pci`."
+
+[[requirements]]
+id = "pci.legacy.bar0_io_interface"
+title = "Legacy BAR0 I/O Space PCI Layout and Transitional Detection (§4.1.4.10-§4.1.5.1.1.1)"
+actor = "invariant"
+modality = "descriptive"
+disposition = "out-of-scope"
+sentence_ids = [
+  "transport-pci.tex:legacy-interfaces-a-note-on-pci-device-layout#2dc27b60",
+  "transport-pci.tex:legacy-interfaces-a-note-on-pci-device-layout#e737b4a4",
+  "transport-pci.tex:legacy-interfaces-a-note-on-pci-device-layout#eb3510b9",
+  "transport-pci.tex:legacy-interfaces-a-note-on-pci-device-layout#e53ad439",
+  "transport-pci.tex:legacy-interfaces-a-note-on-pci-device-layout#c149f3de",
+  "transport-pci.tex:legacy-interfaces-a-note-on-pci-device-layout#db4d504a",
+  "transport-pci.tex:non-transitional-device-with-legacy-driver#984432a0",
+  "transport-pci.tex:non-transitional-device-with-legacy-driver#2a9b1a43",
+  "transport-pci.tex:non-transitional-device-with-legacy-driver#c963d877",
+  "transport-pci.tex:legacy-interface-a-note-on-device-layout-detection#200cce99",
+  "transport-pci.tex:legacy-interface-a-note-on-device-layout-detection#e1b9c29d",
+  "transport-pci.tex:legacy-interface-a-note-on-device-layout-detection#91907879",
+  "transport-pci.tex:legacy-interface-a-note-on-device-layout-detection#e186df87",
+  "transport-pci.tex:legacy-interface-a-note-on-device-layout-detection#307f8562",
+]
+rationale = "Legacy BAR0 I/O space and transitional PCI device/driver detection (§4.1.4.10, §4.1.4.11.0.1, §4.1.5.1.1.1) are excluded from the modern VIRTIO 1.4 specification."
+
+# ==============================================================================
+# Domain 5: Virtio Over MMIO (`mmio.*`, §4.2)
+# ==============================================================================
+
+[[requirements]]
+id = "mmio.probe.magic_version_and_placeholder"
+title = "MMIO MagicValue, Version = 2, and DeviceID = 0 Placeholder Abort"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "transport-mmio.tex:dev-mmio-device-register-layout#fdb0ed17",
+  "transport-mmio.tex:dev-mmio-device-register-layout#d014b6b6",
+  "transport-mmio.tex:drv-mmio-device-register-layout#96f0dcc6",
+  "transport-mmio.tex:drv-mmio-device-register-layout#657caa9a",
+  "transport-mmio.tex:drv-mmio-device-register-layout#5b45a7e4",
+  "transport-mmio.tex:drv-device-initialization#bb298656",
+  "transport-mmio.tex:drv-device-initialization#1de2f396",
+  "transport-mmio.tex:drv-device-initialization#9d8290cd",
+]
+summary = "MMIO devices return `MagicValue = 0x74726976` and `Version = 0x2`; drivers probe `MagicValue`, `Version`, and `DeviceID` (`MmioProbeSpec` <-> `mmioProbeDevice`), aborting silently without accessing any other register when `DeviceID = 0` (`MmioDriverAccessOk`, `mmioProbe_and_placeholder_consequences`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_mmio_probe_shm_selector_and_selective_w1c"]
+negative_witnesses = ["LeanVirtio.Transport.neg_mmio_placeholder_device_id_zero_aborts"]
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#fdb0ed17"
+oasis_span = "0x74726976 in MagicValue"
+lean_target = "LeanVirtio.Transport.MMIO_MAGIC_VALUE_CONST"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#d014b6b6"
+oasis_span = "value 0x2 in Version"
+lean_target = "LeanVirtio.Transport.MMIO_VERSION_MODERN"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-device-initialization#1de2f396"
+oasis_span = "if its value is zero (0x0) MUST abort initialization and MUST NOT access any other register"
+lean_target = "LeanVirtio.Transport.MmioProbeSpec.placeholder_zero_id"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#96f0dcc6"
+oasis_span = "MagicValue which is not 0x74726976"
+lean_target = "LeanVirtio.Transport.MmioProbeSpec.bad_magic"
+polarity = "rejection-branch"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#657caa9a"
+oasis_span = "Version which is not 0x2"
+lean_target = "LeanVirtio.Transport.MmioProbeSpec.bad_version"
+polarity = "rejection-branch"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#5b45a7e4"
+oasis_span = "DeviceID 0x0, but MUST NOT report any error"
+lean_target = "LeanVirtio.Transport.MmioProbeSpec.placeholder_zero_id"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-device-initialization#bb298656"
+oasis_span = "reading and checking values from MagicValue and Version"
+lean_target = "LeanVirtio.Transport.mmioProbeDevice"
+polarity = "direct"
+
+[[requirements]]
+id = "mmio.regs.width_align_direction_and_selectors"
+title = "MMIO 32-Bit Aligned Control Accesses, Directionality, Selectors, and SHM Sentinel"
+actor = "driver"
+modality = "must"
+disposition = "formalized"
+ambiguity_ids = ["AMB-20"]
+sentence_ids = [
+  "transport-mmio.tex:drv-mmio-device-register-layout#7d6fc3ac",
+  "transport-mmio.tex:drv-mmio-device-register-layout#ba09cf44",
+  "transport-mmio.tex:drv-mmio-device-register-layout#d431027c",
+  "transport-mmio.tex:drv-mmio-device-register-layout#46a4df75",
+  "transport-mmio.tex:drv-device-initialization#b34e5e5a",
+]
+summary = "MMIO control registers (`0x000..0x0FC`) require 32-bit wide, 4-byte aligned accesses obeying exact `R`/`W`/`RW` directionality (`MmioDriverAccessOk` <-> `mmioDriverAccessCheck`), selector-before-access ordering on `DeviceFeaturesSel`/`DriverFeaturesSel` (`MmioDriverSelectorWritten`), and `0xFFFFFFFF` sentinel reporting for unimplemented `SHMSel` regions (`mmio_shm_discovery_and_sentinel_sound`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_mmio_probe_shm_selector_and_selective_w1c"]
+negative_witnesses = ["LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#7d6fc3ac"
+oasis_span = "MUST NOT write to the read-only registers (direction R) and MUST NOT read from the write-only registers (direction W)"
+lean_target = "LeanVirtio.Transport.MmioDriverAccessOk"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#ba09cf44"
+oasis_span = "32 bit wide and aligned reads and writes"
+lean_target = "LeanVirtio.Transport.mmioDriverAccessCheck"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#d431027c"
+oasis_span = "Before reading from DeviceFeatures, the driver MUST write a value to DeviceFeaturesSel"
+lean_target = "LeanVirtio.Transport.MmioDriverSelectorWritten"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#46a4df75"
+oasis_span = "Before writing to the DriverFeatures register, the driver MUST write a value to the DriverFeaturesSel register"
+lean_target = "LeanVirtio.Transport.mmioDriverSelectorWrittenOk"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-device-initialization#b34e5e5a"
+oasis_span = "shared memory registers"
+lean_target = "LeanVirtio.Transport.MMIO_SHM_UNIMPLEMENTED_WORD"
+polarity = "direct"
+
+[[requirements]]
+id = "mmio.regs.full_32bit_no_truncation"
+title = "MMIO Full 32-Bit Validation Without Silent Truncation on Status, QueueSel, QueueSize, and QueueReady"
+actor = "device"
+modality = "must"
+disposition = "implied"
+ambiguity_ids = ["AMB-18"]
+oasis_issue_slug = "22-transport-invalid-queue-config-and-mmio-register-bounds"
+sentence_ids = [
+  "transport-mmio.tex:mmio-device-register-layout#4677aa12",
+]
+summary = "Enforcing AMB-18, MMIO control register writes validate the full 32-bit value without silently truncating upper bits on `QueueSize` (`T_mmio_no_32bit_truncation_queue_size`), `Status` (`T_mmio_no_32bit_truncation_status`), or `QueueSel` (`T_mmio_no_32bit_truncation_queue_sel`), and accept only exact `0` or `1` on `QueueReady`."
+positive_witnesses = ["LeanVirtio.Transport.pos_mmio_split_full_lifecycle_and_reset"]
+negative_witnesses = ["LeanVirtio.Transport.neg_mmio_32bit_truncation_attacks_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:mmio-device-register-layout#4677aa12"
+oasis_span = "Virtqueue size"
+lean_target = "LeanVirtio.Transport.T_mmio_no_32bit_truncation_queue_size"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:mmio-device-register-layout#4677aa12"
+oasis_span = "Virtqueue ready bit"
+lean_target = "LeanVirtio.Transport.MmioQueueEnableOk"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:mmio-device-register-layout#4677aa12"
+oasis_span = "Device status"
+lean_target = "LeanVirtio.Transport.T_mmio_no_32bit_truncation_status"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:mmio-device-register-layout#4677aa12"
+oasis_span = "Virtqueue index"
+lean_target = "LeanVirtio.Transport.T_mmio_no_32bit_truncation_queue_sel"
+polarity = "direct"
+
+[[requirements]]
+id = "mmio.queue.size_ready_and_post_enable_immutability"
+title = "MMIO QueueSize Bounds, QueueReady Activation Gate, and Post-Ready Immutability"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+ambiguity_ids = ["AMB-17", "AMB-18"]
+sentence_ids = [
+  "transport-mmio.tex:dev-mmio-device-register-layout#0c8ecb65",
+  "transport-mmio.tex:drv-mmio-device-register-layout#56451cc2",
+  "transport-mmio.tex:drv-mmio-device-register-layout#184f61d0",
+  "transport-mmio.tex:drv-mmio-device-register-layout#7935dc64",
+]
+summary = "MMIO requires `0 < QueueSize <= QueueSizeMax` (power-of-two for Split), enforces Virtqueue `VqConfig.layoutWF` at `QueueReady = 1` (`stepMmio_queueReady_ok_iff`, `T_mmio_enable_implies_declarative_layout`), forbids mutating queue layout registers while `QueueReady != 0` (`T_mmio_post_enable_immutable`), and halts virtqueue access when `QueueReady = 0`."
+positive_witnesses = ["LeanVirtio.Transport.pos_mmio_split_full_lifecycle_and_reset", "LeanVirtio.Transport.pos_bridged_mmio_packed_stop_resume_and_ring_reset"]
+negative_witnesses = ["LeanVirtio.Transport.neg_mmio_32bit_truncation_attacks_rejected", "LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#56451cc2"
+oasis_span = "QueueSize which is less than or equal to the value presented by the device in QueueSizeMax"
+lean_target = "LeanVirtio.Transport.MmioQueueEnableOk"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#184f61d0"
+oasis_span = "When QueueReady is not zero, the driver MUST NOT access QueueSize"
+lean_target = "LeanVirtio.Transport.T_mmio_post_enable_immutable"
+polarity = "rejection-branch"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#0c8ecb65"
+oasis_span = "MUST NOT access virtqueue contents when QueueReady is zero"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.enabled"
+in_decl = "LeanVirtio.Transport.stepMmio"
+end_line_text = ".rejected (.notifyInactiveQueue queueIdx) st"
+polarity = "positive-guard"
+note = "positive guard q.enabled && !q.resetting requires QueueReady = 1; disabled queues are rejected with .notifyInactiveQueue"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#7935dc64"
+oasis_span = "write zero (0x0) to this QueueReady"
+lean_target = "LeanVirtio.Transport.MmioAction.writeReg"
+in_decl = "LeanVirtio.Transport.stepMmio"
+end_line_text = "stepMmioWrite cfg st offset width val"
+polarity = "direct"
+note = "delegates QueueReady = 0 write (offset 0x044) to stepMmioWrite, setting enabled := false"
+
+[[requirements]]
+id = "mmio.queue.stop_vs_ring_reset"
+title = "MMIO QueueReady = 0 Preserves Cursors vs. VIRTIO_F_RING_RESET Full Queue Reset"
+actor = "device"
+modality = "descriptive"
+disposition = "interpretation"
+ambiguity_ids = ["AMB-17"]
+oasis_issue_slug = "21-mmio-queue-ready-stop-vs-ring-reset"
+sentence_ids = [
+  "transport-mmio.tex:virtqueue-configuration#3803b492",
+  "transport-mmio.tex:virtqueue-configuration#f02cb0d4",
+]
+summary = "Resolving AMB-17, `stepMmioBridged` treats `QueueReady = 0` as a cursor-preserving queue pause (blocking queue ops with `.blockedQueueDisabled` and resuming the preserved `ActiveQueueRuntime` upon `QueueReady = 1` with unchanged `VqConfig`), distinct from `QueueReset = 1` (`bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_siblings`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_bridged_mmio_packed_stop_resume_and_ring_reset"]
+negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:virtqueue-configuration#f02cb0d4"
+oasis_span = "Write 0x1 to QueueReady"
+lean_target = "LeanVirtio.Transport.MMIO_REG_QUEUE_READY"
+in_decl = "LeanVirtio.Transport.stepMmioBridged"
+line_text = "else if offset == MMIO_REG_QUEUE_READY && width == 4 && word == 1 then"
+end_line_text = "({ transport := t', activeQueues := upsertActiveQueue bs.activeQueues qIdx aq }, .ok t', none)"
+polarity = "direct"
+
+[[requirements]]
+id = "mmio.queue.reset_and_reenable"
+title = "MMIO Per-Queue Reset Register (QueueReset) Lifecycle"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_RING_RESET"
+ambiguity_ids = ["AMB-17", "AMB-20"]
+sentence_ids = [
+  "transport-mmio.tex:dev-mmio-device-register-layout#8c7a0373",
+  "transport-mmio.tex:dev-mmio-device-register-layout#9b5784d1",
+  "transport-mmio.tex:dev-mmio-device-register-layout#2ae89a2f",
+  "transport-mmio.tex:dev-mmio-device-register-layout#bdbd81bb",
+  "transport-mmio.tex:dev-mmio-device-register-layout#1e691f1b",
+  "transport-mmio.tex:drv-mmio-device-register-layout#dc49c797",
+  "transport-mmio.tex:drv-mmio-device-register-layout#026fa9ca",
+  "transport-mmio.tex:drv-mmio-device-register-layout#807a35aa",
+]
+summary = "When `VIRTIO_F_RING_RESET` is negotiated and locked, writing `1` to `QueueReset` (`0x0C0`) latches `resetting = true` (read back as `1`) until `.completeQueueReset` clears both `QueueReset` and `QueueReady` to `0` and erases only that queue's runtime (`T_mmio_selector_direction_and_selective_w1c`, `bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_siblings`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_bridged_mmio_packed_stop_resume_and_ring_reset"]
+negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#2ae89a2f"
+oasis_span = "reset the queue when 1 is written to QueueReset"
+lean_target = "LeanVirtio.Transport.MMIO_REG_QUEUE_RESET"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#1e691f1b"
+oasis_span = "present 0 in both QueueReset and QueueReady when queue reset has completed"
+lean_target = "LeanVirtio.Transport.MmioAction.completeQueueReset"
+in_decl = "LeanVirtio.Transport.stepMmio"
+end_line_text = "| none => .rejected (.invalidQueueSelect queueIdx) st"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#8c7a0373"
+oasis_span = "present a 0 in QueueReset on reset"
+lean_target = "LeanVirtio.Transport.MmioAction.readReg"
+in_decl = "LeanVirtio.Transport.stepMmio"
+end_line_text = "stepMmioRead cfg st offset width"
+polarity = "direct"
+note = "delegates QueueReset read (offset 0x0C0) to stepMmioRead, returning 0 after reset"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#9b5784d1"
+oasis_span = "present a 0 in QueueReset after the virtqueue is enabled"
+lean_target = "LeanVirtio.Transport.MmioAction.writeReg"
+in_decl = "LeanVirtio.Transport.stepMmio"
+end_line_text = "stepMmioWrite cfg st offset width val"
+polarity = "direct"
+note = "delegates QueueReady = 1 write (offset 0x044) to stepMmioWrite, clearing resetting := false"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#bdbd81bb"
+oasis_span = "continue to present 1 in QueueReset as long as the queue reset is ongoing"
+lean_target = "LeanVirtio.Transport.MmioAction.readReg"
+in_decl = "LeanVirtio.Transport.stepMmio"
+end_line_text = "stepMmioRead cfg st offset width"
+polarity = "direct"
+note = "delegates QueueReset read (offset 0x0C0) to stepMmioRead, returning 1 while resetting = true"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#dc49c797"
+oasis_span = "reads back 0 in QueueReset"
+lean_target = "LeanVirtio.Transport.VIRTIO_F_RING_RESET"
+in_decl = "LeanVirtio.Transport.stepMmioRead"
+line_text = "if hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET && st.featuresLocked then"
+polarity = "direct"
+
+[[requirements]]
+id = "mmio.irq.status_ack_and_reset_clear"
+title = "MMIO InterruptStatus, Selective Write-1-to-Clear InterruptACK, and Reset Clearing"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+sentence_ids = [
+  "transport-mmio.tex:dev-mmio-device-register-layout#825beb02",
+  "transport-mmio.tex:dev-mmio-device-register-layout#77c82b62",
+  "transport-mmio.tex:dev-mmio-device-register-layout#362ed75a",
+  "transport-mmio.tex:drv-mmio-device-register-layout#1d761410",
+  "transport-mmio.tex:drv-mmio-device-register-layout#5eaafb50",
+  "transport-mmio.tex:drv-notifications-from-the-device#29e20f9e",
+  "transport-mmio.tex:drv-notifications-from-the-device#c3561303",
+  "transport-mmio.tex:drv-notifications-from-the-device#22bedb6a",
+]
+summary = "MMIO devices latch `MMIO_INT_USED_BUFFER` (bit 0) and `MMIO_INT_CONFIG_CHANGE` (bit 1) in `InterruptStatus` with undefined bits zero, selectively clear acknowledged bits via `InterruptACK` while rejecting undefined ACK bits (`T_mmio_selector_direction_and_selective_w1c`), and clear `InterruptStatus` and all `QueueReady` flags upon reset (`T_mmio_reset_complete`)."
+positive_witnesses = ["LeanVirtio.Transport.pos_mmio_split_full_lifecycle_and_reset", "LeanVirtio.Transport.pos_mmio_probe_shm_selector_and_selective_w1c"]
+negative_witnesses = ["LeanVirtio.Transport.neg_mmio_32bit_truncation_attacks_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#825beb02"
+oasis_span = "InterruptStatus from the moment it takes place, until the driver acknowledges the interrupt"
+lean_target = "LeanVirtio.Transport.MMIO_INT_USED_BUFFER"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#362ed75a"
+oasis_span = "clear all bits in InterruptStatus and ready bits in the QueueReady register"
+lean_target = "LeanVirtio.Transport.resetMmioState"
+polarity = "direct"
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#77c82b62"
+oasis_span = "MUST be zero"
+lean_target = "LeanVirtio.Transport.MMIO_INT_USED_BUFFER"
+in_decl = "LeanVirtio.Transport.stepMmio"
+polarity = "direct"
+note = "stepMmio only sets defined interrupt bits (MMIO_INT_USED_BUFFER / MMIO_INT_CONFIG_CHANGE), leaving all undefined bits zero"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#5eaafb50"
+oasis_span = "MUST NOT set any of the undefined bits in the value"
+lean_target = "LeanVirtio.Transport.T_mmio_selector_direction_and_selective_w1c"
+polarity = "positive-guard"
+note = "proves selective W1C for defined interrupt bits (MMIO_INT_USED_BUFFER / MMIO_INT_CONFIG_CHANGE); undefined InterruptACK bits are rejected by stepMmioWrite"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-notifications-from-the-device#29e20f9e"
+oasis_span = "read InterruptStatus to check what caused the interrupt"
+lean_target = "LeanVirtio.Transport.MmioAction.readReg"
+in_decl = "LeanVirtio.Transport.stepMmio"
+end_line_text = "stepMmioRead cfg st offset width"
+polarity = "direct"
+note = "delegates InterruptStatus read (offset 0x060) to stepMmioRead"
+
+[[requirements.alignments]]
+sentence_id = "transport-mmio.tex:drv-notifications-from-the-device#22bedb6a"
+oasis_span = "acknowledge it by writing a bit mask corresponding to the handled events to the InterruptACK register"
+lean_target = "LeanVirtio.Transport.T_mmio_selector_direction_and_selective_w1c"
+polarity = "direct"
+
+[[requirements]]
+id = "mmio.legacy.version1_interface"
+title = "Legacy MMIO Version 1 (QueuePFN) Interface (§4.2.4)"
+actor = "driver"
+modality = "should"
+disposition = "out-of-scope"
+sentence_ids = [
+  "transport-mmio.tex:legacy-interface#dae4ed0e",
+]
+rationale = "Legacy Virtio Over MMIO version 1 (`QueuePFN` / `GuestPageSize`, §4.2.4) is excluded from the modern VIRTIO 1.4 (`Version = 0x2`) specification."
+
+# ==============================================================================
+# Transport Protocol & Algorithm Walkthrough Flows (`[[flows]]`, Rules R11 & R12)
+# ==============================================================================
+
+[[flows]]
+id = "lifecycle.flow.device_init_and_reset"
+title = "Device Initialization, Feature Lock-In, Needs-Reset & Device Reset (§2.4, §3.1.1, §3.2.1)"
+actor = "coupled"
+kind = "protocol"
+sentence_ids = [
+  "content.tex:drv-device-initialization#8031faff",
+  "content.tex:drv-device-initialization#666399cd",
+  "content.tex:drv-device-initialization#131721a8",
+  "content.tex:drv-device-initialization#da7ee4ef",
+  "content.tex:drv-device-initialization#d0a02a34",
+  "content.tex:drv-device-initialization#a7e6b8ae",
+  "content.tex:drv-device-initialization#b562228a",
+  "content.tex:drv-device-initialization#7a6fec4b",
+  "content.tex:drv-device-initialization#2131e34b",
+  "content.tex:drv-device-initialization#f1a3e62a",
+  "content.tex:drv-device-initialization#e1d11cbd",
+  "content.tex:drv-device-initialization#dd1d05a4",
+  "content.tex:drv-device-initialization#a8ce49a8",
+  "content.tex:drv-device-initialization#afd0ccfb",
+  "content.tex:drv-device-initialization#355eba1f",
+  "content.tex:device-reset#f99e8aa9",
+  "content.tex:notification-of-device-configuration-changes#4d5f1f70",
+]
+summary = "`validateStatusWrite`, `stepLifecycle`, and `runLifecycleTrace` execute the transport-independent VIRTIO 1.4 device initialization ladder (`0 -> ACKNOWLEDGE -> DRIVER -> FEATURES_OK -> DRIVER_OK`), feature lock-in across all 13 §6 reserved bits, `DEVICE_NEEDS_RESET` config-change notification, and synchronous `status = 0` reset."
+declarations = [
+  "LeanVirtio.Transport.LifecycleConfig",
+  "LeanVirtio.Transport.LifecycleState",
+  "LeanVirtio.Transport.LifecycleAction",
+  "LeanVirtio.Transport.validateStatusWrite",
+  "LeanVirtio.Transport.StatusWriteRel",
+  "LeanVirtio.Transport.stepLifecycle",
+  "LeanVirtio.Transport.LifecycleStepRel",
+  "LeanVirtio.Transport.runLifecycleTrace",
+  "LeanVirtio.Transport.isDeviceLive",
+  "LeanVirtio.Transport.allowedFeaturesMask",
+  "LeanVirtio.Transport.deviceOfferedFeaturesValid",
+  "LeanVirtio.Transport.driverAcceptedFeaturesValid",
+]
+theorems = [
+  "LeanVirtio.Transport.validateStatusWrite_iff_rel",
+  "LeanVirtio.Transport.stepLifecycle_iff_rel",
+  "LeanVirtio.Transport.T_lifecycle_status_monotonic",
+  "LeanVirtio.Transport.T_lifecycle_trace_preserves_inv",
+  "LeanVirtio.Transport.T_lifecycle_features_immutable_once_locked",
+  "LeanVirtio.Transport.T_lifecycle_reset_complete",
+  "LeanVirtio.Transport.T_lifecycle_needsReset_notifies_when_driver_ok",
+]
+witnesses = [
+  "LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities",
+  "LeanVirtio.Transport.neg_lifecycle_feature_lock_and_mmio_sriov_rejected",
+]
+related_requirements = [
+  "lifecycle.status.monotonic_init",
+  "lifecycle.status.failed_and_needs_reset_gates",
+  "lifecycle.status.device_operational_and_needs_reset",
+  "lifecycle.features.driver_subset_and_deps",
+  "lifecycle.features.device_offered_and_features_ok",
+  "lifecycle.features.immutable_after_features_ok",
+  "lifecycle.reset.device_zero_and_quiesce",
+]
+related_flows = [
+  "config.flow.atomic_generation_snapshot",
+  "pci.flow.init_queue_notify_and_reset",
+  "mmio.flow.probe_queue_notify_and_reset",
+  "bridge.flow.active_queue_lifecycle_and_faults",
+]
+
+[[flows.alignments]]
+sentence_id = "content.tex:drv-device-initialization#666399cd"
+oasis_span = "Reset the device."
+lean_target = "LeanVirtio.Transport.StatusWriteRel.reset"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:drv-device-initialization#131721a8"
+oasis_span = "Set the ACKNOWLEDGE status bit"
+lean_target = "LeanVirtio.Transport.StatusWriteRel.advance_ack"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:drv-device-initialization#da7ee4ef"
+oasis_span = "Set the DRIVER status bit"
+lean_target = "LeanVirtio.Transport.StatusWriteRel.advance_driver"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:drv-device-initialization#d0a02a34"
+oasis_span = "write the subset of feature bits understood by the OS and driver"
+lean_target = "LeanVirtio.Transport.LifecycleAction.writeDriverFeatureWord"
+in_decl = "LeanVirtio.Transport.stepLifecycle"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:drv-device-initialization#b562228a"
+oasis_span = "Set the FEATURES_OK status bit."
+lean_target = "LeanVirtio.Transport.StatusWriteRel.advance_features_ok"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:drv-device-initialization#2131e34b"
+oasis_span = "ensure the FEATURES_OK bit is still set"
+lean_target = "LeanVirtio.Transport.StatusWriteRel.reject_features_ok"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:drv-device-initialization#e1d11cbd"
+oasis_span = "Set the DRIVER_OK status bit."
+lean_target = "LeanVirtio.Transport.StatusWriteRel.advance_driver_ok"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:drv-device-initialization#dd1d05a4"
+oasis_span = "At this point the device is"
+lean_target = "LeanVirtio.Transport.isDeviceLive"
+perspective = "predicate"
+
+[[flows.alignments]]
+sentence_id = "content.tex:notification-of-device-configuration-changes#4d5f1f70"
+oasis_span = "setting DEVICE_NEEDS_RESET"
+lean_target = "LeanVirtio.Transport.LifecycleStepRel.signal_needs_reset"
+perspective = "device-step"
+
+[[flows.unaligned]]
+sentence_id = "content.tex:drv-device-initialization#f1a3e62a"
+status = "narrative"
+note = "Per-bus virtqueue discovery and device-specific setup are elaborated in the PCI (`pci.flow.init_queue_notify_and_reset`) and MMIO (`mmio.flow.probe_queue_notify_and_reset`) flows."
+
+[[flows.unaligned]]
+sentence_id = "content.tex:device-reset#f99e8aa9"
+status = "subsumed"
+by = "content.tex:drv-device-initialization#666399cd"
+note = "Reset initiation via writing 0 to status is aligned at step 1 (`StatusWriteRel.reset`)."
+
+[[flows.state_map]]
+oasis_term = "device status"
+lean = "LeanVirtio.Transport.LifecycleState.status"
+note = "8-bit device status bitmask tracking initialization, live operation, and fault state"
+
+[[flows.state_map]]
+oasis_term = "FEATURES_OK"
+lean = "LeanVirtio.Transport.LifecycleState.featuresLocked"
+note = "Locked permanently upon entering `FEATURES_OK` until device reset."
+
+[[flows.state_map]]
+oasis_term = "ACKNOWLEDGE"
+lean = "LeanVirtio.Transport.VIRTIO_STATUS_ACKNOWLEDGE"
+note = "status bit 0 (0x01): guest OS has noticed the device"
+
+[[flows.state_map]]
+oasis_term = "DRIVER"
+lean = "LeanVirtio.Transport.VIRTIO_STATUS_DRIVER"
+note = "status bit 1 (0x02): guest OS knows how to drive the device"
+
+[[flows.state_map]]
+oasis_term = "DRIVER_OK"
+lean = "LeanVirtio.Transport.isDeviceLive"
+note = "liveness guard requiring DRIVER_OK (0x04) with neither FAILED nor DEVICE_NEEDS_RESET"
+
+[[flows.state_map]]
+oasis_term = "FAILED"
+lean = "LeanVirtio.Transport.VIRTIO_STATUS_FAILED"
+note = "status bit 7 (0x80): driver gave up; blocks further progress until reset"
+
+[[flows.state_map]]
+oasis_term = "DEVICE_NEEDS_RESET"
+lean = "LeanVirtio.Transport.VIRTIO_STATUS_DEVICE_NEEDS_RESET"
+note = "status bit 6 (0x40): unrecoverable device fault requiring full reset"
+
+[[flows.state_map]]
+oasis_term = "feature bits"
+lean = "LeanVirtio.Transport.LifecycleState.driverFeatures"
+note = "driver-accepted 64-bit feature mask, immutable once featuresLocked is set"
+
+[[flows]]
+id = "config.flow.atomic_generation_snapshot"
+title = "Device Configuration Space Generation-Bracketed Atomic Read Loop (§2.5, §2.5.1, §3.2)"
+actor = "coupled"
+kind = "algorithm"
+sentence_ids = [
+  "content.tex:device-configuration-space#e248da3e",
+  "content.tex:device-configuration-space#4e1ff440",
+  "content.tex:drv-device-configuration-space#23e66168",
+  "content.tex:drv-device-configuration-space#452fa827",
+  "content.tex:device-operation#e4c42c44",
+]
+summary = "`ConfigSpaceState.deviceUpdate?`, `configSnapshotConsistentCheck`, `readConfigSnapshotLoop`, and `readConfigU64Snapshot` formalize the §2.5.1 generation-bracketed retry loop across PCI (mod 256) and MMIO (mod `2^32`) generation counters, proving atomic snapshot soundness (`readConfigSnapshotLoop_atomic_snapshot_sound`)."
+declarations = [
+  "LeanVirtio.Transport.ConfigSpaceState",
+  "LeanVirtio.Transport.ConfigSpaceState.exposedGeneration",
+  "LeanVirtio.Transport.ConfigSpaceState.accessValid",
+  "LeanVirtio.Transport.ConfigSpaceState.AccessValidProp",
+  "LeanVirtio.Transport.ConfigSpaceState.readLE?",
+  "LeanVirtio.Transport.ConfigSpaceState.deviceUpdate?",
+  "LeanVirtio.Transport.configSnapshotConsistentCheck",
+  "LeanVirtio.Transport.ConfigSnapshotConsistent",
+  "LeanVirtio.Transport.readConfigSeqAt",
+  "LeanVirtio.Transport.readConfigSnapshotLoop",
+  "LeanVirtio.Transport.readConfigU64Snapshot",
+]
+theorems = [
+  "LeanVirtio.Transport.configAccessValid_iff",
+  "LeanVirtio.Transport.configSnapshotConsistentCheck_iff",
+  "LeanVirtio.Transport.T_config_deviceUpdate_bumps_generation",
+  "LeanVirtio.Transport.T_config_generation_unchanged_implies_no_update",
+  "LeanVirtio.Transport.readConfigSnapshotLoop_atomic_snapshot_sound",
+  "LeanVirtio.Transport.readConfigU64Snapshot_rejects_torn_pass_and_recovers_on_retry",
+  "LeanVirtio.Transport.pci_generation_wraps_at_256_while_mmio_distinguishes",
+]
+related_requirements = [
+  "config.generation.atomic_snapshot_retry",
+  "config.generation.device_bump_on_change",
+  "config.access.width_alignment_and_bounds",
+]
+related_flows = [
+  "lifecycle.flow.device_init_and_reset",
+  "pci.flow.init_queue_notify_and_reset",
+  "mmio.flow.probe_queue_notify_and_reset",
+]
+
+[[flows.alignments]]
+sentence_id = "content.tex:device-configuration-space#e248da3e"
+oasis_span = "little-endian format for multi-byte fields"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.readLE?"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "content.tex:device-configuration-space#4e1ff440"
+oasis_span = "generation count for the device configuration space"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.exposedGeneration"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "content.tex:drv-device-configuration-space#452fa827"
+oasis_span = "before = get_config_generation(device);"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.exposedGeneration"
+in_decl = "LeanVirtio.Transport.readConfigSnapshotLoop"
+line_text = "let genBefore := (trace t0).exposedGeneration kind"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:drv-device-configuration-space#452fa827"
+oasis_span = "while (after != before);"
+lean_target = "LeanVirtio.Transport.configSnapshotConsistentCheck"
+in_decl = "LeanVirtio.Transport.readConfigSnapshotLoop"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:device-operation#e4c42c44"
+oasis_span = "configuration change is triggered by the device"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.deviceUpdate?"
+perspective = "device-step"
+
+[[flows.state_map]]
+oasis_term = "get_config_generation"
+lean = "LeanVirtio.Transport.ConfigSpaceState.exposedGeneration"
+note = "transport-exposed config generation (mod 256 on PCI, mod 2^32 on MMIO)"
+
+[[flows.state_map]]
+oasis_term = "device configuration space"
+lean = "LeanVirtio.Transport.ConfigSpaceState"
+note = "byte buffer + generation counter modeling transport device config space"
+
+[[flows.state_map]]
+oasis_term = "little-endian"
+lean = "LeanVirtio.Transport.ConfigSpaceState.readLE?"
+note = "multi-byte little-endian read helper with alignment and bounds check"
+
+[[flows.state_map]]
+oasis_term = "generation count"
+lean = "LeanVirtio.Transport.ConfigSpaceState.generation"
+note = "monotonic generation counter incremented on device config updates"
+
+[[flows.state_map]]
+oasis_term = "before = get_config_generation"
+lean = "LeanVirtio.Transport.readConfigSnapshotLoop"
+note = "retry loop repeating reads until pre/post generation values match"
+
+[[flows.state_map]]
+oasis_term = "configuration change"
+lean = "LeanVirtio.Transport.ConfigSpaceState.deviceUpdate?"
+note = "device config mutation bumping generation and triggering driver notification"
+
+[[flows]]
+id = "pci.flow.init_queue_notify_and_reset"
+title = "PCI Virtqueue Configuration, Notifications, MSI-X / ISR & Queue Reset (§4.1.4.4, §4.1.5.1.3-§4.1.5.4)"
+actor = "coupled"
+kind = "protocol"
+sentence_ids = [
+  "transport-pci.tex:virtqueue-configuration#14aaac17",
+  "transport-pci.tex:virtqueue-configuration#fa40374b",
+  "transport-pci.tex:virtqueue-configuration#42a187ec",
+  "transport-pci.tex:virtqueue-configuration#249d48cf",
+  "transport-pci.tex:virtqueue-configuration#68975905",
+  "transport-pci.tex:virtqueue-configuration#88449a17",
+  "transport-pci.tex:virtqueue-configuration#3fbe60a0",
+  "transport-pci.tex:notification-capability#b1bba3ea",
+  "transport-pci.tex:available-buffer-notifications#c2822c00",
+  "transport-pci.tex:available-buffer-notifications#1bec3441",
+  "transport-pci.tex:used-buffer-notifications#3424ed9e",
+  "transport-pci.tex:used-buffer-notifications#6ca6e4e4",
+  "transport-pci.tex:notification-of-device-configuration-changes#1da3b3dc",
+  "transport-pci.tex:notification-of-device-configuration-changes#f02223a7",
+]
+summary = "`stepPci`, `stepPciWriteCommon`, `pciQueueEnableCheck`, `pciNotifyCapWF`, `resolvePciNotifyTargetQueue`, `mapMsixVector`, and `deliverPci{Queue,Config}Irq` model end-to-end PCI virtqueue discovery, split 64-bit ring programming, enable-time Virtqueue `layoutWF` checking, 16/32-bit doorbell notifications, MSI-X / INT#x interrupt delivery, `VIRTIO_F_RING_RESET`, and full device reset."
+declarations = [
+  "LeanVirtio.Transport.PciDeviceConfig",
+  "LeanVirtio.Transport.PciState",
+  "LeanVirtio.Transport.PciAction",
+  "LeanVirtio.Transport.stepPci",
+  "LeanVirtio.Transport.stepPciReadCommon",
+  "LeanVirtio.Transport.stepPciWriteCommon",
+  "LeanVirtio.Transport.pciQueueEnableCheck",
+  "LeanVirtio.Transport.PciQueueEnableOk",
+  "LeanVirtio.Transport.pciCommonWriteCheck",
+  "LeanVirtio.Transport.PciCommonWriteValid",
+  "LeanVirtio.Transport.pciNotifyCapWF",
+  "LeanVirtio.Transport.PciNotifyCapOk",
+  "LeanVirtio.Transport.pciQueueNotifyAddr",
+  "LeanVirtio.Transport.resolvePciNotifyTargetQueue",
+  "LeanVirtio.Transport.mapMsixVector",
+  "LeanVirtio.Transport.deliverPciQueueIrq",
+  "LeanVirtio.Transport.deliverPciConfigIrq",
+  "LeanVirtio.Transport.runPciTrace",
+]
+theorems = [
+  "LeanVirtio.Transport.pciQueueEnableCheck_iff",
+  "LeanVirtio.Transport.stepPci_queueEnable_ok_iff",
+  "LeanVirtio.Transport.pciCommonWriteCheck_iff",
+  "LeanVirtio.Transport.pciNotifyCapWF_iff",
+  "LeanVirtio.Transport.T_pci_trace_preserves_inv",
+  "LeanVirtio.Transport.T_pci_enable_implies_phase1a_layoutWF",
+  "LeanVirtio.Transport.T_pci_post_enable_immutable",
+  "LeanVirtio.Transport.T_pci_queue_enable_zero_rejected",
+  "LeanVirtio.Transport.T_pci_isr_read_clears",
+  "LeanVirtio.Transport.T_pci_reset_complete",
+]
+witnesses = [
+  "LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery",
+  "LeanVirtio.Transport.pos_pci_packed_non_pow2_and_ring_reset",
+  "LeanVirtio.Transport.pos_pci_admin_vq_shared_doorbell_and_notify_combos",
+  "LeanVirtio.Transport.neg_pci_active_queue_mutation_and_disable_rejected",
+  "LeanVirtio.Transport.neg_pci_partial_split_write_rejected_on_enable",
+]
+related_requirements = [
+  "pci.common.feature_selectors",
+  "pci.common.device_reset_and_sync",
+  "pci.common.queue_reset",
+  "pci.common.queue_size_and_enable",
+  "pci.common.post_enable_immutability_and_max_size",
+  "pci.common.readonly_fields",
+  "pci.common.admin_vq_bounds",
+  "pci.notify.cap_layout",
+  "pci.notify.width_and_payload_data",
+  "pci.notify.notif_config_data_token",
+  "pci.isr.status_and_read_to_clear",
+  "pci.msix.vector_mapping_and_delivery",
+]
+related_flows = [
+  "lifecycle.flow.device_init_and_reset",
+  "config.flow.atomic_generation_snapshot",
+  "bridge.flow.active_queue_lifecycle_and_faults",
+  "mmio.flow.probe_queue_notify_and_reset",
+]
+
+[[flows.alignments]]
+sentence_id = "transport-pci.tex:virtqueue-configuration#14aaac17"
+oasis_span = "queue_select"
+lean_target = "LeanVirtio.Transport.PciState.queueSelect"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "transport-pci.tex:virtqueue-configuration#fa40374b"
+oasis_span = "Read the virtqueue size from queue_size"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.size"
+in_decl = "LeanVirtio.Transport.stepPciReadCommon"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "transport-pci.tex:virtqueue-configuration#249d48cf"
+oasis_span = "write it to queue_size"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.sizeValueValid"
+in_decl = "LeanVirtio.Transport.stepPciWriteCommon"
+end_line_text = ".ok (updatePciQueue cfg st st.queueSelect (fun slot => { slot with size := val }))"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "transport-pci.tex:virtqueue-configuration#88449a17"
+oasis_span = "queue_msix_vector"
+lean_target = "LeanVirtio.Transport.mapMsixVector"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "transport-pci.tex:notification-capability#b1bba3ea"
+oasis_span = "cap.offset + queue_notify_off * notify_off_multiplier"
+lean_target = "LeanVirtio.Transport.pciQueueNotifyAddr"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "transport-pci.tex:available-buffer-notifications#c2822c00"
+oasis_span = "16-bit notification value"
+lean_target = "LeanVirtio.Transport.PciAction.notifyQueue"
+in_decl = "LeanVirtio.Transport.stepPci"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "transport-pci.tex:available-buffer-notifications#1bec3441"
+oasis_span = "vq_notif_config_data: 16;"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.notifConfigData"
+in_decl = "LeanVirtio.Transport.resolvePciNotifyTargetQueue"
+end_line_text = "| _ => none -- §4.1.5.2: zero matches or ambiguous duplicate notifConfigData at same BAR offset"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "transport-pci.tex:used-buffer-notifications#3424ed9e"
+oasis_span = "lower bit of the ISR Status field"
+lean_target = "LeanVirtio.Transport.deliverPciQueueIrq"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "transport-pci.tex:used-buffer-notifications#6ca6e4e4"
+oasis_span = "queue_msix_vector is not NO_VECTOR"
+lean_target = "LeanVirtio.Transport.deliverPciQueueIrq"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "transport-pci.tex:notification-of-device-configuration-changes#1da3b3dc"
+oasis_span = "second lower bit of the ISR Status field"
+lean_target = "LeanVirtio.Transport.deliverPciConfigIrq"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "transport-pci.tex:notification-of-device-configuration-changes#f02223a7"
+oasis_span = "config_msix_vector is not NO_VECTOR"
+lean_target = "LeanVirtio.Transport.deliverPciConfigIrq"
+perspective = "device-step"
+
+[[flows.unaligned]]
+sentence_id = "transport-pci.tex:virtqueue-configuration#42a187ec"
+status = "subsumed"
+by = "transport-pci.tex:virtqueue-configuration#fa40374b"
+note = "Reading 0 for unavailable queues is handled in `stepPciReadCommon` (`0x18`, `maxSize = 0`)."
+
+[[flows.unaligned]]
+sentence_id = "transport-pci.tex:virtqueue-configuration#68975905"
+status = "not-modelled"
+note = "Guest OS physical memory allocation and zeroing happen outside the device register model; ring contiguity and RAM bounds are verified at `queue_enable = 1` via `VqConfig.layoutWF`."
+
+[[flows.unaligned]]
+sentence_id = "transport-pci.tex:virtqueue-configuration#3fbe60a0"
+status = "subsumed"
+by = "transport-pci.tex:virtqueue-configuration#88449a17"
+note = "Reading back `queue_msix_vector` returns the value latched by `mapMsixVector` (`VIRTIO_MSI_NO_VECTOR` on failure)."
+
+[[flows.state_map]]
+oasis_term = "queue_select"
+lean = "LeanVirtio.Transport.PciState.queueSelect"
+note = "selected virtqueue index for common_cfg queue registers"
+
+[[flows.state_map]]
+oasis_term = "ISR Status"
+lean = "LeanVirtio.Transport.PciState.isrStatus"
+note = "INT#x interrupt status byte (bit 0 = queue, bit 1 = config, read-to-clear)"
+
+[[flows.state_map]]
+oasis_term = "queue_size"
+lean = "LeanVirtio.Transport.QueueSlotConfig.size"
+note = "driver-configured virtqueue entry count (bounded by maxSize)"
+
+[[flows.state_map]]
+oasis_term = "queue_msix_vector"
+lean = "LeanVirtio.Transport.QueueSlotConfig.msixVector"
+note = "per-queue MSI-X vector index (or VIRTIO_MSI_NO_VECTOR when unmapped)"
+
+[[flows.state_map]]
+oasis_term = "config_msix_vector"
+lean = "LeanVirtio.Transport.PciState.configMsixVector"
+note = "device configuration-change MSI-X vector index"
+
+[[flows.state_map]]
+oasis_term = "NO_VECTOR"
+lean = "LeanVirtio.Transport.VIRTIO_MSI_NO_VECTOR"
+note = "0xFFFF sentinel disabling MSI-X vector delivery"
+
+[[flows.state_map]]
+oasis_term = "notify_off_multiplier"
+lean = "LeanVirtio.Transport.PciDeviceConfig.notifyOffMultiplier"
+note = "multiplier in cap.offset + queue_notify_off * notify_off_multiplier"
+
+[[flows.state_map]]
+oasis_term = "vq_notif_config_data"
+lean = "LeanVirtio.Transport.QueueSlotConfig.notifConfigData"
+note = "device-supplied 16-bit doorbell token when VIRTIO_F_NOTIF_CONFIG_DATA is set"
+
+[[flows]]
+id = "mmio.flow.probe_queue_notify_and_reset"
+title = "MMIO Device Probe, Virtqueue Setup, Notifications & Interrupt Handling (§4.2.2, §4.2.3.2-§4.2.3.4)"
+actor = "coupled"
+kind = "protocol"
+sentence_ids = [
+  "transport-mmio.tex:mmio-device-register-layout#2e56023a",
+  "transport-mmio.tex:mmio-device-register-layout#4677aa12",
+  "transport-mmio.tex:virtqueue-configuration#cd77473b",
+  "transport-mmio.tex:virtqueue-configuration#3803b492",
+  "transport-mmio.tex:virtqueue-configuration#ad3a3a19",
+  "transport-mmio.tex:virtqueue-configuration#4d73fb1e",
+  "transport-mmio.tex:virtqueue-configuration#2ab04791",
+  "transport-mmio.tex:virtqueue-configuration#b2af2682",
+  "transport-mmio.tex:virtqueue-configuration#85221ca7",
+  "transport-mmio.tex:virtqueue-configuration#f02cb0d4",
+  "transport-mmio.tex:available-buffer-notifications#c73dddf2",
+  "transport-mmio.tex:available-buffer-notifications#5d921b7e",
+  "transport-mmio.tex:notifications-from-the-device#e9211a4f",
+]
+summary = "`mmioProbeDevice`, `stepMmio`, `mmioDriverAccessCheck`, `mmioQueueEnableCheck`, and `runMmioTrace` model Virtio Over MMIO version 2 discovery (including `DeviceID = 0` placeholder abort), strict 32-bit aligned control registers with zero upper-bit truncation, split 64-bit ring address staging, `QueueReady` activation and stop, `QueueNotify`, and selective W1C `InterruptACK`."
+declarations = [
+  "LeanVirtio.Transport.MmioDeviceConfig",
+  "LeanVirtio.Transport.MmioState",
+  "LeanVirtio.Transport.MmioAction",
+  "LeanVirtio.Transport.mmioProbeDevice",
+  "LeanVirtio.Transport.MmioProbeSpec",
+  "LeanVirtio.Transport.stepMmio",
+  "LeanVirtio.Transport.stepMmioRead",
+  "LeanVirtio.Transport.stepMmioWrite",
+  "LeanVirtio.Transport.mmioQueueEnableCheck",
+  "LeanVirtio.Transport.MmioQueueEnableOk",
+  "LeanVirtio.Transport.mmioDriverAccessCheck",
+  "LeanVirtio.Transport.MmioDriverAccessOk",
+  "LeanVirtio.Transport.runMmioTrace",
+]
+theorems = [
+  "LeanVirtio.Transport.mmioProbeDevice_iff_spec",
+  "LeanVirtio.Transport.mmioQueueEnableCheck_iff",
+  "LeanVirtio.Transport.stepMmio_queueReady_ok_iff",
+  "LeanVirtio.Transport.mmioDriverAccessCheck_iff",
+  "LeanVirtio.Transport.T_mmio_trace_preserves_inv",
+  "LeanVirtio.Transport.T_mmio_enable_implies_phase1a_layoutWF",
+  "LeanVirtio.Transport.T_mmio_post_enable_immutable",
+  "LeanVirtio.Transport.T_mmio_no_32bit_truncation_queue_size",
+  "LeanVirtio.Transport.T_mmio_no_32bit_truncation_status",
+  "LeanVirtio.Transport.T_mmio_reset_complete",
+]
+witnesses = [
+  "LeanVirtio.Transport.pos_mmio_split_full_lifecycle_and_reset",
+  "LeanVirtio.Transport.neg_mmio_32bit_truncation_attacks_rejected",
+]
+related_requirements = [
+  "mmio.probe.magic_version_and_placeholder",
+  "mmio.regs.width_align_direction_and_selectors",
+  "mmio.regs.full_32bit_no_truncation",
+  "mmio.queue.size_ready_and_post_enable_immutability",
+  "mmio.queue.stop_vs_ring_reset",
+  "mmio.queue.reset_and_reenable",
+  "mmio.irq.status_ack_and_reset_clear",
+]
+related_flows = [
+  "lifecycle.flow.device_init_and_reset",
+  "config.flow.atomic_generation_snapshot",
+  "bridge.flow.active_queue_lifecycle_and_faults",
+  "pci.flow.init_queue_notify_and_reset",
+]
+
+[[flows.alignments]]
+sentence_id = "transport-mmio.tex:virtqueue-configuration#cd77473b"
+oasis_span = "writing its index to QueueSel"
+lean_target = "LeanVirtio.Transport.MmioState.queueSelect"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "transport-mmio.tex:virtqueue-configuration#ad3a3a19"
+oasis_span = "Read maximum queue size (number of elements) from QueueSizeMax"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.maxSize"
+in_decl = "LeanVirtio.Transport.stepMmioRead"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "transport-mmio.tex:virtqueue-configuration#b2af2682"
+oasis_span = "writing the size to QueueSize"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.sizeValueValid"
+in_decl = "LeanVirtio.Transport.stepMmioWrite"
+end_line_text = ".ok { st with queues := updateListAt st.queues st.queueSelect (fun slot => { slot with size := word }) }"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "transport-mmio.tex:virtqueue-configuration#85221ca7"
+oasis_span = "QueueDescLow/QueueDescHigh"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.descLo"
+in_decl = "LeanVirtio.Transport.stepMmioWrite"
+end_line_text = "| 0x0A4 => writeMmioQueueAddrHalf st (fun slot => { slot with deviceHi := word })"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "transport-mmio.tex:virtqueue-configuration#f02cb0d4"
+oasis_span = "Write 0x1 to QueueReady"
+lean_target = "LeanVirtio.Transport.mmioQueueEnableCheck"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "transport-mmio.tex:available-buffer-notifications#c73dddf2"
+oasis_span = "QueueNotify"
+lean_target = "LeanVirtio.Transport.isDeviceLive"
+in_decl = "LeanVirtio.Transport.stepMmioWrite"
+end_line_text = "| none => .rejected (.notifyInactiveQueue vqId) st"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "transport-mmio.tex:available-buffer-notifications#5d921b7e"
+oasis_span = "vq_index: 16;"
+lean_target = "LeanVirtio.Transport.decodeDriverNotify32"
+in_decl = "LeanVirtio.Transport.stepMmioWrite"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "transport-mmio.tex:notifications-from-the-device#e9211a4f"
+oasis_span = "InterruptStatus"
+lean_target = "LeanVirtio.Transport.MmioState.interruptStatus"
+perspective = "device-step"
+
+[[flows.unaligned]]
+sentence_id = "transport-mmio.tex:mmio-device-register-layout#2e56023a"
+status = "narrative"
+note = "Little-endian encoding is applied uniformly across `ConfigSpaceState.readLE?` / `writeLE?` and 32-bit register words."
+
+[[flows.unaligned]]
+sentence_id = "transport-mmio.tex:virtqueue-configuration#4d73fb1e"
+status = "subsumed"
+by = "transport-mmio.tex:virtqueue-configuration#ad3a3a19"
+note = "Reading 0 from `QueueSizeMax` for unavailable queues is handled in `stepMmioRead` (`0x034`)."
+
+[[flows.unaligned]]
+sentence_id = "transport-mmio.tex:virtqueue-configuration#2ab04791"
+status = "not-modelled"
+note = "Guest OS physical memory allocation and zeroing occur outside the register FSM; contiguity and RAM bounds are verified at `QueueReady = 1` via `VqConfig.layoutWF`."
+
+[[flows.state_map]]
+oasis_term = "QueueSel"
+lean = "LeanVirtio.Transport.MmioState.queueSelect"
+note = "selected 32-bit virtqueue index for MMIO queue control registers"
+
+[[flows.state_map]]
+oasis_term = "InterruptStatus"
+lean = "LeanVirtio.Transport.MmioState.interruptStatus"
+note = "latched interrupt bitmask cleared selectively via InterruptACK"
+
+[[flows.state_map]]
+oasis_term = "MagicValue"
+lean = "LeanVirtio.Transport.MMIO_MAGIC_VALUE_CONST"
+note = "0x74726976 ('virt') magic register checked during MMIO probe"
+
+[[flows.state_map]]
+oasis_term = "Version"
+lean = "LeanVirtio.Transport.MMIO_VERSION_MODERN"
+note = "0x2 modern MMIO device version register"
+
+[[flows.state_map]]
+oasis_term = "QueueSizeMax"
+lean = "LeanVirtio.Transport.QueueSlotConfig.maxSize"
+note = "read-only maximum virtqueue size (0 indicates unavailable queue)"
+
+[[flows.state_map]]
+oasis_term = "QueueSize"
+lean = "LeanVirtio.Transport.QueueSlotConfig.size"
+note = "driver-programmed virtqueue size (1..maxSize, power-of-two for Split)"
+
+[[flows.state_map]]
+oasis_term = "QueueReady"
+lean = "LeanVirtio.Transport.QueueSlotConfig.enabled"
+note = "0x1 enables queue after layoutWF check; 0x0 pauses queue execution"
+
+[[flows.state_map]]
+oasis_term = "QueueNotify"
+lean = "LeanVirtio.Transport.MMIO_REG_QUEUE_NOTIFY"
+note = "0x050 doorbell register carrying queue index or 32-bit notification data"
+
+[[flows]]
+id = "bridge.flow.active_queue_lifecycle_and_faults"
+title = "Closed-Loop Transport-to-Virtqueue Bridge: Activation, Notifications, Faults & Reset (§2.6.1, §2.9, §3.3)"
+actor = "coupled"
+kind = "protocol"
+sentence_ids = [
+  "content.tex:virtqueue-reset#0bbb595f",
+  "content.tex:virtqueue-reset#cfb703bd",
+  "content.tex:virtqueue-re-enable#b2111d2b",
+  "content.tex:driver-notifications#31eac18b",
+  "content.tex:driver-notifications#1692b575",
+  "content.tex:driver-notifications#8367daaa",
+  "content.tex:driver-notifications#ccbc305c",
+  "content.tex:driver-notifications#5cb1a23f",
+  "content.tex:device-cleanup#cd144b73",
+  "content.tex:device-cleanup#0f9d1afb",
+]
+summary = "`PciBridgedState` / `stepPciBridged` and `MmioBridgedState` / `stepMmioBridged` couple PCI and MMIO transports directly to Split (`stepSplitQueue`) and Packed (`stepPackedQueue`) Virtqueue runtimes, proving invariant preservation, wrap-safe notification translation, fault-to-`DEVICE_NEEDS_RESET` propagation, MMIO pause/resume cursor preservation, `VIRTIO_F_RING_RESET` sibling isolation, and full `Status = 0` wipe."
+declarations = [
+  "LeanVirtio.Transport.QueueSlotConfig",
+  "LeanVirtio.Transport.QueueSlotConfig.toVqConfig",
+  "LeanVirtio.Transport.QueueSlotConfig.canEnable",
+  "LeanVirtio.Transport.QueueSlotConfig.canMutateConfig",
+  "LeanVirtio.Transport.QueueSlotConfig.resetSlot",
+  "LeanVirtio.Transport.QueueSlotConfig.resetQueueOnly",
+  "LeanVirtio.Transport.ActiveQueueRuntime",
+  "LeanVirtio.Transport.initActiveQueueRuntime",
+  "LeanVirtio.Transport.BridgedQueueOp",
+  "LeanVirtio.Transport.canStepBridgedQueue",
+  "LeanVirtio.Transport.CanStepBridgedQueue",
+  "LeanVirtio.Transport.splitKickActionFromNotify",
+  "LeanVirtio.Transport.packedKickActionFromNotify",
+  "LeanVirtio.Transport.PciBridgedState",
+  "LeanVirtio.Transport.stepPciBridged",
+  "LeanVirtio.Transport.stepPciBridgedQueueOp",
+  "LeanVirtio.Transport.runPciBridgedTrace",
+  "LeanVirtio.Transport.MmioBridgedState",
+  "LeanVirtio.Transport.stepMmioBridged",
+  "LeanVirtio.Transport.stepMmioBridgedQueueOp",
+  "LeanVirtio.Transport.runMmioBridgedTrace",
+]
+theorems = [
+  "LeanVirtio.Transport.canStepBridgedQueue_iff",
+  "LeanVirtio.Transport.initActiveQueueRuntime_dispatch",
+  "LeanVirtio.Transport.T_pciBridged_trace_preserves_inv",
+  "LeanVirtio.Transport.T_mmioBridged_trace_preserves_inv",
+  "LeanVirtio.Transport.bridged_pci_status_zero_wipes_all_activeQueues",
+  "LeanVirtio.Transport.bridged_mmio_status_zero_wipes_all_activeQueues",
+  "LeanVirtio.Transport.bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_siblings",
+  "LeanVirtio.Transport.bridged_operational_gate_forbids_rawReset_and_inactive_queue",
+  "LeanVirtio.Transport.bridged_split_fault_latches_deviceNeedsReset_and_halts",
+  "LeanVirtio.Transport.bridged_packed_fault_latches_deviceNeedsReset_and_halts",
+]
+witnesses = [
+  "LeanVirtio.Transport.pos_bridged_pci_split_end_to_end_and_ring_reset",
+  "LeanVirtio.Transport.pos_bridged_pci_packed_end_to_end",
+  "LeanVirtio.Transport.pos_bridged_mmio_packed_stop_resume_and_ring_reset",
+  "LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio",
+]
+related_requirements = [
+  "lifecycle.status.device_operational_and_needs_reset",
+  "bridge.addr64.split_32bit_reassembly",
+  "bridge.queue.reset_and_state_isolation",
+  "bridge.queue.reenable_new_config",
+  "bridge.cleanup.device_reset_wipes_live_queues",
+  "mmio.queue.stop_vs_ring_reset",
+]
+related_flows = [
+  "lifecycle.flow.device_init_and_reset",
+  "lifecycle.flow.device_suspend_and_resume",
+  "pci.flow.init_queue_notify_and_reset",
+  "mmio.flow.probe_queue_notify_and_reset",
+  "split.flow.lifecycle",
+  "packed.flow.lifecycle",
+]
+
+[[flows.alignments]]
+sentence_id = "content.tex:virtqueue-reset#0bbb595f"
+oasis_span = "reset a virtqueue individually"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.resetQueueOnly"
+perspective = "coupled-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:virtqueue-reset#cfb703bd"
+oasis_span = "optionally re-enable it"
+lean_target = "LeanVirtio.Transport.initActiveQueueRuntime"
+perspective = "coupled-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:virtqueue-re-enable#b2111d2b"
+oasis_span = "initialization process of a single queue"
+lean_target = "LeanVirtio.Transport.QueueSlotConfig.canEnable"
+perspective = "predicate"
+
+[[flows.alignments]]
+sentence_id = "content.tex:driver-notifications#31eac18b"
+oasis_span = "When VIRTIO_F_NOTIFICATION_DATA has not been negotiated"
+lean_target = "LeanVirtio.SplitDevState.nextAvail"
+in_decl = "LeanVirtio.Transport.splitKickActionFromNotify"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:driver-notifications#1692b575"
+oasis_span = "15 least significant bits of the available index"
+lean_target = "LeanVirtio.Transport.DriverNotifyPayload.nextOff"
+in_decl = "LeanVirtio.Transport.splitKickActionFromNotify"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "content.tex:driver-notifications#8367daaa"
+oasis_span = "offset (in units of descriptor entries) within the descriptor ring"
+lean_target = "LeanVirtio.Transport.DriverNotifyPayload.nextOff"
+in_decl = "LeanVirtio.Transport.packedKickActionFromNotify"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "content.tex:driver-notifications#ccbc305c"
+oasis_span = "wrap counter referring to the next available descriptor"
+lean_target = "LeanVirtio.Transport.DriverNotifyPayload.nextWrap"
+in_decl = "LeanVirtio.Transport.packedKickActionFromNotify"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "content.tex:driver-notifications#5cb1a23f"
+oasis_span = "most significant bit (bit 15) of the available index"
+lean_target = "LeanVirtio.Transport.DriverNotifyPayload.nextWrap"
+in_decl = "LeanVirtio.Transport.splitKickActionFromNotify"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "content.tex:device-cleanup#cd144b73"
+oasis_span = "DRIVER_OK status bit, all the configured virtqueue of the device are considered live"
+lean_target = "LeanVirtio.Transport.canStepBridgedQueue"
+perspective = "predicate"
+order_witness = "LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"
+
+[[flows.alignments]]
+sentence_id = "content.tex:device-cleanup#0f9d1afb"
+oasis_span = "None of the virtqueues of a device are live once the device has been reset"
+lean_target = "LeanVirtio.Transport.PCI_COMMON_STATUS"
+in_decl = "LeanVirtio.Transport.stepPciBridged"
+end_line_text = "({ transport := t', activeQueues := [] }, .ok t', none)"
+perspective = "coupled-step"
+order_witness = "LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"
+
+[[flows.state_map]]
+oasis_term = "DRIVER_OK"
+lean = "LeanVirtio.Transport.CanStepBridgedQueue.driver_ok"
+note = "operational gate requiring DRIVER_OK before any bridged virtqueue step runs"
+
+[[flows.state_map]]
+oasis_term = "VIRTIO_F_RING_RESET"
+lean = "LeanVirtio.Transport.QueueSlotConfig.resetting"
+note = "per-queue reset in-progress state blocking queue execution until completion"
+
+[[flows.state_map]]
+oasis_term = "re-enable"
+lean = "LeanVirtio.Transport.QueueSlotConfig.canEnable"
+note = "enable-time check enforcing full Virtqueue VqConfig.layoutWF"
+
+[[flows.state_map]]
+oasis_term = "VIRTIO_F_NOTIFICATION_DATA"
+lean = "LeanVirtio.Transport.VIRTIO_F_NOTIFICATION_DATA"
+note = "feature bit selecting 32-bit notification payload decoding (next_off + next_wrap)"
+
+[[flows.state_map]]
+oasis_term = "VIRTIO_F_RING_PACKED"
+lean = "LeanVirtio.Transport.ActiveQueueRuntime"
+note = "live per-queue SplitDevState or PackedDevState runtime dispatched by ring mode"
+
+[[flows.state_map]]
+oasis_term = "available index"
+lean = "LeanVirtio.Transport.splitKickActionFromNotify"
+note = "translates 16-bit Split notification payload (or wrap-safe anchor) into .kick"
+
+[[flows.state_map]]
+oasis_term = "wrap counter"
+lean = "LeanVirtio.Transport.packedKickActionFromNotify"
+note = "translates Packed (next_off, next_wrap) notification into a Packed .kick"
+
+[[flows]]
+id = "lifecycle.flow.device_suspend_and_resume"
+title = "Device Suspend & Resume Handshake, Queue Drain, and Deferred Config Notifications (§2.1, §3.4, §6)"
+actor = "coupled"
+kind = "protocol"
+sentence_ids = [
+  "content.tex:device-status-field#e56e6f2a",
+  "content.tex:device-suspend#d9bda4d0",
+  "content.tex:device-suspend#ee068551",
+  "content.tex:dev-device-suspend#cb88d961",
+  "content.tex:dev-device-suspend#072ab70e",
+  "content.tex:dev-device-suspend#90094f11",
+  "content.tex:sec-reserved-feature-bits#ccafe308",
+]
+summary = "When `VIRTIO_F_SUSPEND` (bit 43) is negotiated, setting `SUSPEND` (bit 4) from live `DRIVER_OK` initiates suspend (`STATUS_SUSPENDING`, `SuspendTransition.suspending`), quiesces driver/device virtqueue and config-write activity (`isDeviceLive = false`, `canWriteConfigSpace = false`), drains in-flight buffers and used-buffer notifications (`BridgedSuspendDrainReady`), and transitions to `STATUS_SUSPENDED` (`DRIVER_OK = 0`, `SUSPEND = 1`) or `DEVICE_NEEDS_RESET` on failure; setting `DRIVER_OK` from `STATUS_SUSPENDED` initiates resume (`SuspendTransition.resuming`), clears `SUSPEND`, and delivers any deferred configuration-change notification (`deferredConfigChange`)."
+declarations = [
+  "LeanVirtio.Transport.VIRTIO_STATUS_SUSPEND",
+  "LeanVirtio.Transport.STATUS_SUSPENDING",
+  "LeanVirtio.Transport.STATUS_SUSPENDED",
+  "LeanVirtio.Transport.VIRTIO_F_SUSPEND",
+  "LeanVirtio.Transport.SuspendTransition",
+  "LeanVirtio.Transport.validateStatusWrite",
+  "LeanVirtio.Transport.StatusWriteRel",
+  "LeanVirtio.Transport.isDeviceLive",
+  "LeanVirtio.Transport.isDeviceSuspended",
+  "LeanVirtio.Transport.canWriteConfigSpace",
+  "LeanVirtio.Transport.stepLifecycle",
+  "LeanVirtio.Transport.LifecycleStepRel",
+  "LeanVirtio.Transport.stepPci",
+  "LeanVirtio.Transport.stepMmio",
+  "LeanVirtio.Transport.CanStepBridgedQueue",
+  "LeanVirtio.Transport.activeQueueDrained",
+  "LeanVirtio.Transport.bridgedSuspendDrainReady",
+  "LeanVirtio.Transport.BridgedSuspendDrainReady",
+  "LeanVirtio.Transport.bridgedSuspendDrainReadyFor",
+  "LeanVirtio.Transport.BridgedSuspendDrainReadyFor",
+]
+theorems = [
+  "LeanVirtio.Transport.validateStatusWrite_iff_rel",
+  "LeanVirtio.Transport.stepLifecycle_iff_rel",
+  "LeanVirtio.Transport.T_lifecycle_suspend_requires_feature",
+  "LeanVirtio.Transport.T_lifecycle_suspend_ignored_before_driver_ok",
+  "LeanVirtio.Transport.T_lifecycle_suspend_resume_roundtrip",
+  "LeanVirtio.Transport.T_lifecycle_suspend_resume_failure_sets_needs_reset",
+  "LeanVirtio.Transport.T_lifecycle_suspend_defers_config_change_until_resume",
+  "LeanVirtio.Transport.T_lifecycle_suspend_blocks_live_and_config_writes",
+  "LeanVirtio.Transport.T_suspend_feature_allowed_on_pci_and_mmio",
+  "LeanVirtio.Transport.T_pci_suspend_blocks_config_write_and_notify",
+  "LeanVirtio.Transport.T_pci_suspend_defers_config_irq_until_resume",
+  "LeanVirtio.Transport.T_pci_suspending_defers_config_irq_until_resume",
+  "LeanVirtio.Transport.T_pci_suspend_resume_completion_or_needs_reset",
+  "LeanVirtio.Transport.T_mmio_suspend_blocks_config_write_and_notify",
+  "LeanVirtio.Transport.T_mmio_suspend_defers_config_irq_until_resume",
+  "LeanVirtio.Transport.T_mmio_suspending_defers_config_irq_until_resume",
+  "LeanVirtio.Transport.T_mmio_suspend_resume_completion_or_needs_reset",
+  "LeanVirtio.Transport.bridgedSuspendDrainReady_iff",
+  "LeanVirtio.Transport.T_bridged_suspend_blocks_queue_ops_and_preserves_active_queues",
+]
+witnesses = [
+  "LeanVirtio.Transport.pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq",
+  "LeanVirtio.Transport.neg_suspend_unnegotiated_and_preinit_rejected",
+  "LeanVirtio.Transport.neg_suspend_driver_and_device_quiescence",
+  "LeanVirtio.Transport.neg_suspend_blocks_selectors_msix_and_queue_reset",
+  "LeanVirtio.Transport.neg_suspend_completion_not_pending_and_failure_needs_reset",
+  "LeanVirtio.Transport.pos_bridged_suspend_drain_and_resume",
+  "LeanVirtio.Transport.neg_bridged_suspend_blocks_ops_and_undrained_queue",
+]
+related_requirements = [
+  "lifecycle.suspend.driver_preconditions_and_handshake",
+  "lifecycle.suspend.driver_quiescence",
+  "lifecycle.suspend.device_preinit_and_unnegotiated_ignore",
+  "lifecycle.suspend.device_quiescence_and_deferred_config_irq",
+  "lifecycle.suspend.device_completion_or_needs_reset",
+  "lifecycle.suspend.device_drain_before_suspended",
+]
+related_flows = [
+  "lifecycle.flow.device_init_and_reset",
+  "bridge.flow.active_queue_lifecycle_and_faults",
+  "pci.flow.init_queue_notify_and_reset",
+  "mmio.flow.probe_queue_notify_and_reset",
+]
+
+[[flows.alignments]]
+sentence_id = "content.tex:device-status-field#e56e6f2a"
+oasis_span = "indicates that the device has been suspended by the driver"
+lean_target = "LeanVirtio.Transport.VIRTIO_STATUS_SUSPEND"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "content.tex:device-suspend#d9bda4d0"
+oasis_span = "setting the SUSPEND bit in device status to 1, and the device sets the DRIVER_OK bit to 0 once it has been suspended"
+lean_target = "LeanVirtio.Transport.LifecycleAction.deviceCompleteSuspend"
+in_decl = "LeanVirtio.Transport.stepLifecycle"
+perspective = "coupled-step"
+order_witness = "LeanVirtio.Transport.neg_suspend_completion_not_pending_and_failure_needs_reset"
+
+[[flows.alignments]]
+sentence_id = "content.tex:device-suspend#ee068551"
+oasis_span = "setting the DRIVER_OK bit in device status to 1, and the device sets the SUSPEND bit to 0 once it resumes running"
+lean_target = "LeanVirtio.Transport.LifecycleAction.deviceCompleteResume"
+in_decl = "LeanVirtio.Transport.stepLifecycle"
+perspective = "coupled-step"
+order_witness = "LeanVirtio.Transport.neg_suspend_completion_not_pending_and_failure_needs_reset"
+
+[[flows.alignments]]
+sentence_id = "content.tex:dev-device-suspend#cb88d961"
+oasis_span = "Stop consuming more buffers of any virtqueues"
+lean_target = "LeanVirtio.Transport.CanStepBridgedQueue.not_suspended"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:dev-device-suspend#072ab70e"
+oasis_span = "Wait until all buffers that are being processed have been used"
+lean_target = "LeanVirtio.Transport.bridgedSuspendDrainReadyFor"
+perspective = "device-step"
+order_witness = "LeanVirtio.Transport.neg_bridged_suspend_blocks_ops_and_undrained_queue"
+
+[[flows.alignments]]
+sentence_id = "content.tex:dev-device-suspend#90094f11"
+oasis_span = "Send used buffer notifications to the driver"
+lean_target = "LeanVirtio.Transport.activeQueueDrained"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "content.tex:sec-reserved-feature-bits#ccafe308"
+oasis_span = "suspend the device by set the SUSPEND bit to 1"
+lean_target = "LeanVirtio.Transport.VIRTIO_F_SUSPEND"
+perspective = "data-layout"
+
+[[flows.state_map]]
+oasis_term = "SUSPEND"
+lean = "LeanVirtio.Transport.VIRTIO_STATUS_SUSPEND"
+note = "device status bit 4 (value 16) requesting or indicating device suspension"
+
+[[flows.state_map]]
+oasis_term = "VIRTIO_F_SUSPEND"
+lean = "LeanVirtio.Transport.VIRTIO_F_SUSPEND"
+note = "reserved feature bit 43 gating §3.4 device suspend and resume"
+
+[[flows.state_map]]
+oasis_term = "device status"
+lean = "LeanVirtio.Transport.STATUS_SUSPENDED"
+note = "steady suspended status (ACKNOWLEDGE | DRIVER | FEATURES_OK | SUSPEND = 27)"
+
+[[flows.state_map]]
+oasis_term = "DRIVER_OK"
+lean = "LeanVirtio.Transport.STATUS_SUSPENDING"
+note = "intermediate handshake status (31) during pending suspend or resume transition"
+
+[[flows.state_map]]
+oasis_term = "used buffer notifications"
+lean = "LeanVirtio.Transport.activeQueueDrained"
+note = "drain check requiring zero unsent used notifications before suspending"
+
+[[flows.state_map]]
+oasis_term = "buffers that are being processed"
+lean = "LeanVirtio.Transport.BridgedSuspendDrainReady"
+note = "drain predicate requiring empty inFlight lists and zero unsent used notifications"

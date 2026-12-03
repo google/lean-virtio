@@ -1,0 +1,110 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name = "lean_virtio"
+version = "0.1.0"
+defaultTargets = ["LeanVirtio", "Oracle", "lean_virtio_oracle", "trace_export", "rc11_litmus"]
+
+[leanOptions]
+autoImplicit = false
+warningAsError = true
+
+# Precompile ONLY the @[oasis] / @[oasis_condition] traceability attribute so
+# lean-virtio builds with precompiled attribute macros without precompiling
+# every specification and proof module into native shared libraries.
+[[lean_lib]]
+name = "LeanVirtioCoreAttr"
+srcDir = "spec"
+roots = ["LeanVirtio.Core.Attr"]
+precompileModules = true
+
+[[lean_lib]]
+name = "LeanVirtioCore"
+srcDir = "spec"
+roots = ["LeanVirtio.Core.Basic", "LeanVirtio.Core.Features"]
+
+# Generic RC11 weak-memory model library (Lahav et al., PLDI 2017).
+[[lean_lib]]
+name = "LeanVirtioMemoryRC11"
+srcDir = "spec"
+roots = ["LeanVirtio.Memory.RC11.Basic", "LeanVirtio.Memory.RC11.Relations", "LeanVirtio.Memory.RC11.Consistency", "LeanVirtio.Memory.RC11.Litmus", "LeanVirtio.Memory.RC11.Robustness"]
+
+# Virtqueue proofs and ambiguity/non-vacuity witnesses.
+[[lean_lib]]
+name = "LeanVirtioVirtqueueProofs"
+srcDir = "spec"
+roots = ["LeanVirtio.Core.Proofs", "LeanVirtio.Virtqueue.Proofs"]
+
+# Spec-only lightweight umbrella (for differential oracle and VMM consumers).
+[[lean_lib]]
+name = "LeanVirtioVirtqueue"
+srcDir = "spec"
+roots = ["LeanVirtio.Virtqueue"]
+
+# Phase 2 Transport State Machine specification (spec-only lightweight umbrella).
+[[lean_lib]]
+name = "LeanVirtioTransport"
+srcDir = "spec"
+roots = ["LeanVirtio.Transport"]
+
+# Phase 2 Transport State Machine proofs and paired witnesses.
+[[lean_lib]]
+name = "LeanVirtioTransportProofs"
+srcDir = "spec"
+roots = ["LeanVirtio.Transport.Proofs"]
+
+# Phase 3 Device Specification (spec-only lightweight umbrella).
+[[lean_lib]]
+name = "LeanVirtioDevice"
+srcDir = "spec"
+roots = ["LeanVirtio.Device"]
+
+# Phase 3 Device Specification proofs and paired witnesses.
+[[lean_lib]]
+name = "LeanVirtioDeviceProofs"
+srcDir = "spec"
+roots = ["LeanVirtio.Device.Proofs"]
+
+# Full top-level umbrella.
+[[lean_lib]]
+name = "LeanVirtio"
+srcDir = "spec"
+roots = ["LeanVirtio"]
+
+[[lean_lib]]
+name = "Oracle"
+srcDir = "spec"
+roots = ["Oracle.Virtqueue.Schema", "Oracle.Virtqueue.FastEval", "Oracle.Virtqueue.Clauses", "Oracle.Virtqueue.FastContracts", "Oracle.Virtqueue.Filter", "Oracle.Virtqueue.Eval", "Oracle.Virtqueue.Session", "Oracle.Transport.Schema", "Oracle.Transport.Eval", "Oracle.Device.Schema", "Oracle.Device.Eval"]
+
+# Shared kernel-environment reflection, Merkle-DAG hashing, and viewer enrichment.
+[[lean_lib]]
+name = "ToolingTraceExport"
+srcDir = "spec"
+roots = ["Tooling.TraceExport.Core", "Tooling.TraceExport.Enrich"]
+
+[[lean_exe]]
+name = "lean_virtio_oracle"
+srcDir = "spec"
+root = "Oracle.Main"
+
+[[lean_exe]]
+name = "trace_export"
+srcDir = "spec"
+root = "Tooling.TraceExport.Main"
+supportInterpreter = true
+
+[[lean_exe]]
+name = "rc11_litmus"
+srcDir = "spec"
+root = "Tooling.Litmus.Main"

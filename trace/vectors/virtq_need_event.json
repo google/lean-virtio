@@ -1,0 +1,14 @@
+{
+  "suite": "virtq_need_event",
+  "command": "VIRTQ_NEED_EVENT",
+  "spec_section": "OASIS VIRTIO 1.4 §2.7.7.2",
+  "lean_decl": "LeanVirtio.virtqNeedEvent",
+  "vectors": [
+    { "event_idx": 0, "new_idx": 1, "old_idx": 0, "expected": true, "note": "Single buffer advance matching event" },
+    { "event_idx": 0, "new_idx": 0, "old_idx": 0, "expected": false, "note": "No advance" },
+    { "event_idx": 10, "new_idx": 5, "old_idx": 0, "expected": false, "note": "Advance before event threshold" },
+    { "event_idx": 10, "new_idx": 15, "old_idx": 5, "expected": true, "note": "Advance crossing event threshold" },
+    { "event_idx": 65533, "new_idx": 3, "old_idx": 65530, "expected": true, "note": "16-bit wrap crossing event threshold" },
+    { "event_idx": 65533, "new_idx": 65532, "old_idx": 65530, "expected": false, "note": "Advance up to one before event threshold" }
+  ]
+}
