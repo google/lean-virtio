@@ -1783,10 +1783,14 @@ class TestMultiLayerTransportViewer(unittest.TestCase):
         sentences_doc, trace = self._synthetic_multi_layer()
         page = build_site.build_page(sentences_doc, trace)
 
-        # Dynamic concise header subtitle with full active-domain tooltip (Virtqueues, Transport, and custom domains).
+        # Concise header subtitle (without parenthetical domain list) with full active-domain tooltip, plus GitHub repo link.
         self.assertIn(
             '<span title="OASIS VIRTIO 1.4 (Virtqueues &amp; Transport: Lifecycle / Config / Bridge / PCI / MMIO &amp; Custom Bus) ↔ Lean 4">'
-            "VIRTIO 1.4 (Virtqueues &amp; Transport &amp; Custom Bus) &harr; Lean 4</span>",
+            "VIRTIO 1.4 &harr; Lean 4</span>",
+            page,
+        )
+        self.assertIn(
+            'class="repo-link" href="https://github.com/google/lean-virtio"',
             page,
         )
         # Pure Virtqueue+Transport subtitle (without custom_bus) and Virtqueue-only subtitle.
@@ -1795,14 +1799,15 @@ class TestMultiLayerTransportViewer(unittest.TestCase):
         self.assertEqual(
             build_site.render_header_subtitle(sentences_doc, std_trace),
             '<span title="OASIS VIRTIO 1.4 (Virtqueues &amp; Transport: Lifecycle / Config / Bridge / PCI / MMIO) ↔ Lean 4">'
-            "VIRTIO 1.4 (Virtqueues &amp; Transport) &harr; Lean 4</span>",
+            "VIRTIO 1.4 &harr; Lean 4</span>",
         )
         vq_only = json.loads(json.dumps(trace))
         vq_only["requirements"] = [r for r in vq_only["requirements"] if r.get("domain") in {"split", "packed"}]
         vq_only["flows"] = [f for f in vq_only["flows"] if f.get("domain") in {"split", "packed"}]
         self.assertEqual(
             build_site.render_header_subtitle(sentences_doc, vq_only),
-            "VIRTIO 1.4 (§2.7 Split &amp; §2.8 Packed) &harr; Lean 4",
+            '<span title="OASIS VIRTIO 1.4 (§2.7 Split &amp; §2.8 Packed) ↔ Lean 4">'
+            "VIRTIO 1.4 &harr; Lean 4</span>",
         )
         # Zero audit banner, zero disposition summary KPIs, zero layer-filter pills.
         self.assertNotIn('id="spec-banner"', page)
@@ -1941,7 +1946,7 @@ class TestMultiLayerTransportViewer(unittest.TestCase):
         self.assertEqual(
             build_site.render_header_subtitle({"sections": []}, t_summary),
             '<span title="OASIS VIRTIO 1.4 (Virtqueues &amp; Transport: Lifecycle / Config / Bridge / PCI / MMIO) ↔ Lean 4">'
-            "VIRTIO 1.4 (Virtqueues &amp; Transport) &harr; Lean 4</span>",
+            "VIRTIO 1.4 &harr; Lean 4</span>",
         )
         # Chapter 4 intro (§4) maps to canonical transport domains instead of "other".
         self.assertEqual(build_site._section_label_to_domains("§4"), ["pci", "mmio"])

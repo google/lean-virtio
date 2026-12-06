@@ -1168,31 +1168,25 @@ def render_header_subtitle(sentences_doc: dict[str, Any], trace_payload: dict[st
             parts.append("§2.7 Split")
         if "packed" in vq_doms:
             parts.append("§2.8 Packed")
-        scope = " &amp; ".join(esc(p) for p in parts) if parts else "Virtqueues"
-        return f"VIRTIO 1.4 ({scope}) &harr; Lean 4"
+        full_scope = " & ".join(parts) if parts else "Virtqueues"
+        full_title = f"OASIS VIRTIO 1.4 ({full_scope}) ↔ Lean 4"
+        return f'<span title="{esc(full_title)}">VIRTIO 1.4 &harr; Lean 4</span>'
 
-    short_parts: list[str] = []
     full_parts: list[str] = []
     if vq_doms:
-        short_parts.append("Virtqueues")
         full_parts.append("Virtqueues")
     if tr_doms:
-        short_parts.append("Transport")
         tr_labels = " / ".join(_domain_short_label(d) for d in tr_doms)
         full_parts.append(f"Transport: {tr_labels}")
     if dev_doms:
-        short_parts.append("Devices")
         dev_labels = " / ".join(_domain_short_label(d) for d in dev_doms)
         full_parts.append(f"Devices: {dev_labels}")
     if other_doms:
         for d in other_doms:
-            lbl = _domain_short_label(d)
-            short_parts.append(lbl)
-            full_parts.append(lbl)
-    short_scope = " &amp; ".join(esc(p) for p in short_parts) if short_parts else "Specification"
+            full_parts.append(_domain_short_label(d))
     full_scope = " & ".join(full_parts) if full_parts else "Specification"
     full_title = f"OASIS VIRTIO 1.4 ({full_scope}) ↔ Lean 4"
-    return f'<span title="{esc(full_title)}">VIRTIO 1.4 ({short_scope}) &harr; Lean 4</span>'
+    return f'<span title="{esc(full_title)}">VIRTIO 1.4 &harr; Lean 4</span>'
 
 
 # ---------------------------------------------------------------------------
