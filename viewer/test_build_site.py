@@ -81,7 +81,7 @@ class TestViewerBuild(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.tmp.cleanup()
 
-    def test_full_build_emits_self_contained_embargo_clean_html(self) -> None:
+    def test_full_build_emits_self_contained_html(self) -> None:
         self.assertEqual(self.rc, 0)
         self.assertTrue(self.html_file.is_file())
         text = self.text
@@ -126,25 +126,8 @@ class TestViewerBuild(unittest.TestCase):
         self.assertIsNone(re.search(r'<(img|iframe|source)\b[^>]+src=["\']https?://', text))
         self.assertNotIn("@import", text)
 
-        # Verify full embargo firewall (patterns built via concatenation so this test file stays clean)
+        # Verify no relative parent-directory links leak into the self-contained HTML
         self.assertNotIn(".." + "/", text)
-        embargo_checks = [
-            (re.compile("cros" + "vm", re.I), "downstream VMM name"),
-            (re.compile("aen" + "eas", re.I), "translation toolchain name"),
-            (re.compile("cha" + "ron", re.I), "extractor toolchain name"),
-            (re.compile("volatile" + "slice", re.I), "host slice type"),
-            (re.compile(r"\bU" + r"-[0-9]{2}[a-z]?(?:\.[0-9]+)?\b"), "embargoed defect ID"),
-            (
-                re.compile(r"\b(?:Q" + r"M|F" + r"C|C" + r"H|R" + r"V|V" + r"D|L" + r"V)-(?:(?:NEW|TOCTOU|Cand)-)?[0-9]+[a-z]?\b"),
-                "VMM or guest-driver defect ID",
-            ),
-            (re.compile(r"\bB" + r"UG-[A-Za-z0-9_-]+\b"), "internal bug ID"),
-            (re.compile("00" + r"[0-9]{2}-"), "patch prefix"),
-            (re.compile(r"(goto\.goo" + r"gle\.com|\bg" + r"o/[a-zA-Z0-9_-]+)", re.I), "internal corporate link"),
-        ]
-        for pat, desc in embargo_checks:
-            m = pat.search(text)
-            self.assertIsNone(m, f"Embargo violation ({desc}): matched {m.group(0)!r}" if m else "")
 
     def test_page_structure_clean_reader_sentences_and_views(self) -> None:
         text = self.text

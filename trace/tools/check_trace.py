@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Fail-closed OASIS VIRTIO 1.4 <-> LeanVirtio traceability verifier (Rules R1-R12).
+"""Fail-closed OASIS VIRTIO 1.4 <-> LeanVirtio traceability verifier (Rules R1-R13).
 
 Validates:
   R1 (Pin)          : Pinned OASIS files in third_party/virtio-spec/ match trace/build/sentences.json.
@@ -30,7 +30,7 @@ Validates:
   R6 (Resolution)   : Every `§x.y...` section citation across Lean files, docstrings,
                       README, and trace/requirements/ resolves in the OASIS section table.
   R7 (Ambiguities)  : Bidirectional consistency between `[[requirements]]` and
-                      `[ambiguities]` (`AMB-01`..`AMB-03`, `AMB-07`).
+                      `[ambiguities]` (`AMB-01`..`AMB-03`, `AMB-07`, etc.).
   R8 (Alignment)    : Every `[[requirements.alignments]]` entry resolves: the sentence
                       belongs to the requirement, an optional `oasis_span` occurs exactly
                       once, and the Lean target is either a bound declaration, a field
@@ -42,14 +42,16 @@ Validates:
                       to the pinned sentence text via `oasis_tex.plain_text`.
   R10 (Glossary)    : Every `[[glossary]]` entry names an exported Lean declaration and a
                       term that occurs in the pinned OASIS text.
-  R11 (Flows)       : Every unlocked `[[flows]]` protocol/algorithm walkthrough resolves
-                      valid `sentence_ids`, operational `declarations`, `theorems` /
-                      `witnesses` / `defects`, `related_requirements`, and step-level
-                      `[[flows.alignments]]` with explicit `perspective` tags and optional
-                      `status`, `[[flows.unaligned]]` reasons, and `[[flows.state_map]]`
-                      OASIS-term <-> Lean-symbol pairs.
+  R11 (Flows)       : Every `[[flows]]` protocol/algorithm walkthrough resolves valid
+                      `sentence_ids`, operational `declarations`, `theorems` / `witnesses` /
+                      `defects`, `related_requirements`, and step-level `[[flows.alignments]]`
+                      with explicit `perspective` tags and optional `status`,
+                      `[[flows.unaligned]]` reasons, and `[[flows.state_map]]` OASIS-term <->
+                      Lean-symbol pairs.
   R12 (Coverage)    : Every unit in a flow's `sentence_ids` is aligned, is a sentence of a
                       normative requirement, or carries a `[[flows.unaligned]]` reason.
+  R13 (Temporal)    : Temporal/causal flow-ordering closure over sequential protocol steps
+                      in `[[flows]]` (enforced via `spec_structural_audit.check_temporal_flow_closure`).
 
 Emits `trace/build/trace.json` and optionally writes/checks deterministic Markdown
 traceability tables (`--write-docs` / `--check-docs`).

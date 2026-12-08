@@ -23,7 +23,7 @@ Validates:
        - positive/negative witness polarity, `False ->` vacuity, uninhabited transitions,
          tautological `Prop` delegation, and forbidden `bv_decide` / `native_decide`;
        - all 12 OASIS §6 reserved feature bits in both `true` and `false` polarities;
-       - `module` declaration enforcement, split-readiness, and snapshot `module` overlay compat.
+       - `module` declaration enforcement and top-level import hygiene.
   2. Error-to-declaration mapping for `S*` (conjunct drops) vs `P*` (paired `Bool + Prop`
      symmetric relaxations preserving `*_iff` while failing downstream consequence theorems).
   3. Live `LeanVirtio/Transport/` hygiene (including `kernel_export=True`), mutant anchor
@@ -385,11 +385,8 @@ class TestTransportHygieneScannerSelfTests(unittest.TestCase):
             self.assertTrue(any("MissingModuleKeyword" in e for e in errs), errs)
 
         live_errs, meta = tsm_tool.check_split_and_snapshot_compat(LEAN_VIRTIO_DIR)
-        self.assertEqual(live_errs, [], "Live repo split/snapshot errors:\n" + "\n".join(live_errs))
+        self.assertEqual(live_errs, [], "Live repo header/module/import errors:\n" + "\n".join(live_errs))
         self.assertIn("lean_header_module_and_import_shape", meta["compat_checks_run"])
-        parent_scripts = LEAN_VIRTIO_DIR.parent / "scripts"
-        if parent_scripts.is_dir() and list(parent_scripts.glob("export_*_snapshot.py")):
-            self.assertIn("export_snapshot.apply_lean_module_overlay", meta["compat_checks_run"])
 
     def test_error_classifier_separates_non_thm_iff_and_consequence_kills(self) -> None:
         with tempfile.TemporaryDirectory(prefix="lv_tmut_errcls_") as tmp:

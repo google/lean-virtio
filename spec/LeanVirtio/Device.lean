@@ -15,12 +15,13 @@ limitations under the License.
 -/
 
 /-
-# LeanVirtio Device Specification Umbrella (Spec-Only, Phase 3)
+# LeanVirtio Device Specification Umbrella (Spec-Only)
 
 Lightweight umbrella importing the OASIS VIRTIO 1.4 Chapter 5 device-layer
-framework (`Device.Common`), §5.4 Entropy Device (`Device.Entropy`), generic
-transport-bridged device execution (`Device.Bridged`), and PCI/MMIO bridged
-Entropy instantiation (`Device.EntropyBridged`) without proof modules.
+framework (`Device.Common`), §5.3 Console Device (`Device.Console`), §5.4 Entropy
+Device (`Device.Entropy`), generic transport-bridged device execution
+(`Device.Bridged`), and PCI/MMIO bridged device instantiations
+(`Device.EntropyBridged`, `Device.ConsoleBridged`) without proof modules.
 -/
 
 module

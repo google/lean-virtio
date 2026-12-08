@@ -21,7 +21,8 @@ Full top-level umbrella importing all OASIS VIRTIO 1.4 specifications,
 strong characterization proofs, and ambiguity/non-vacuity witnesses.
 
 Consumers that only need the executable/declarative specifications (such as
-the differential oracle) should import `LeanVirtio.Virtqueue` directly.
+the differential oracle) should import the spec-only umbrellas
+`LeanVirtio.Virtqueue`, `LeanVirtio.Transport`, and `LeanVirtio.Device` directly.
 -/
 module
 

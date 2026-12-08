@@ -47,7 +47,7 @@ code is renamed and cannot be audited.
 
 Where a correspondence is not machine-derivable, it is written down by a human as **explicit
 data** (`trace/requirements/*.toml`) and then **validated fail-closed** (`check_trace.py`, rules
-R8–R11). The build fails on a dangling or ambiguous claim; it never guesses.
+R8–R13). The build fails on a dangling or ambiguous claim; it never guesses.
 
 ### P-2. Two representations, not three
 
@@ -91,7 +91,7 @@ Presentation work must therefore:
 
 - never add or move `@[oasis]` attributes merely for viewer layout;
 - never change Lean specification sources for presentation (the enrichment lives in a separate
-  module, `TraceExportEnrich.lean`, and only *reads* the environment);
+  module, `spec/Tooling/TraceExport/Enrich.lean`, and only *reads* the environment);
 - put human-written correspondence data in dedicated TOML sub-tables (`alignments`, `flows`,
   `glossary`).
 
@@ -134,7 +134,7 @@ The decision was to add a **sentence-to-clause alignment layer** with two proper
 
 Measuring a real review of §2.7.13 (*Supplying Buffers to the Device*) in the first walkthrough
 view showed that reusing the requirement-card layout and data model for procedures failed in
-three ways. The notes record of the measurement has the numbers; the causes were:
+three ways:
 
 1. **No vertical correspondence.** The OASIS pane listed every unit of the walkthrough and the
    Lean pane stacked excerpts, theorems and complete declarations. The excerpt for the step being
@@ -177,20 +177,20 @@ The decisions:
 
 | Decision | Chosen | Rejected | Why |
 | :--- | :--- | :--- | :--- |
-| Where alignment data lives | `[[requirements.alignments]]` in `trace/requirements/*.toml` | `@[oasis]` attributes on field projections; a term-level macro wrapping sub-expressions | Both change Lean sources; the attribute variant changes the locked bindings; the macro variant leaks wrapper syntax into the verbatim source display. |
+| Where alignment data lives | `[[requirements.alignments]]` in `trace/requirements/*.toml` | `@[oasis]` attributes on field projections; a term-level macro wrapping sub-expressions | Both change Lean sources; the attribute variant changes the normative bindings; the macro variant leaks wrapper syntax into the verbatim source display. |
 | How branch targets are located | `.ilean` usage ranges with the enclosing declaration name | Kernel `typeDeps`/`valueDeps`; substring search for the constant name | Kernel dependencies of a structurally recursive function point only at its internal auxiliary (`walkSplitChain._f`), so the body constants are invisible. Substring search is a heuristic (and `WriteFollowedByRead` occurs on three lines of the file). |
 | How statement tokens get hover links | `ppExprWithInfos` term info (head constant of the tagged term; local variables clear the tag) | Lexical matching of short names against a dictionary | Short names collide with local binders (`isWrite`, `len`, `size`) and with sibling projections (`SplitDesc.toRange` vs `PackedDesc.toRange`). |
-| How source snippets get hover links | `.ilean` usages inside the declaration | Re-elaborating the modules at export time; adding a documentation library as a lake dependency | Re-elaboration multiplies export time; a new dependency breaks the zero-dependency, offline-buildable split package. The `.ilean` files are produced by the normal build for free. |
+| How source snippets get hover links | `.ilean` usages inside the declaration | Re-elaborating the modules at export time; adding a documentation library as a lake dependency | Re-elaboration multiplies export time; a new dependency breaks the zero-dependency, offline-buildable standalone package. The `.ilean` files are produced by the normal build for free. |
 | Which constants get links | Only constants present in `symbol_index` | Every referenced constant | Standard-library constants (`Bool`, `And.left`, …) have no entry to show; linking them would produce dead links. |
 | Equivalence wording | Only when the theorem's conclusion (after the binder telescope) is an `Iff` application | "Refinement theorem present ⇒ equivalent" | A clear majority of refinement theorems are one-directional soundness lemmas; showing ⇔ for them would overstate the assurance. |
-| Layout-preserving OASIS tables / code | Separate `display_html` whose `plain_text` must equal the pinned sentence text (R9) | Changing the sentence inventory; stripping tags for comparison | The inventory is hashed into the lock. Plain tag stripping leaves HTML entities (`&gt;`) in the 13 code units containing `<`, `>` or `&`, so parity must go through the same `plain_text` normaliser that produced the inventory. |
+| Layout-preserving OASIS tables / code | Separate `display_html` whose `plain_text` must equal the pinned sentence text (R9) | Changing the sentence inventory; stripping tags for comparison | The inventory is hashed as part of the R1 pin check. Plain tag stripping leaves HTML entities (`&gt;`) in the 13 code units containing `<`, `>` or `&`, so parity must go through the same `plain_text` normaliser that produced the inventory. |
 | Prose units | Left as pinned text | Re-rendering prose from LaTeX with `<sup>`, `<code>` etc. | The HTML-side sentence splitter can diverge from the plain-text splitter on future specification revisions; tables and code carry almost all of the readability gain. |
 | Example values | `whnf` of parameter-less sample constants, shown only when the result is a constructor application; function-typed samples shown as source | Evaluating function-typed samples over a chosen domain | A domain choice is arbitrary and a hand-written evaluator is a third representation. |
 | Counterexample tables | `Eq`/`Ne`-conjuncts of ambiguity theorems (`f a₁ … aₙ = / ≠ v`, rendered with clickable `.lk-sym` function links and explicit `op` column) plus syntax-highlighted leading `have` bindings | Only `have` bindings or unhighlighted plain text | Only one of the ambiguity theorems uses `have`; others apply functions directly or assert `Ne` (`≠`) inequalities. |
 | Symbol detail UI | Inline peek box under the current declaration | Slide-over drawer covering the Lean column | The drawer destroys the side-by-side comparison the page exists for. |
 | Dependency visualisation | Per-card assurance strip | Global dependency-graph tab | A whole-project graph needs layout code and has little audit value; the per-card strip answers the auditor's question directly. |
 | Card layout & detail hierarchy | Single unified layout: eye-level aligned clause slices (with `"phrase" ↔ Target`), unfolded full primary Lean declarations (header attributes stripped), and folded secondary metadata/drawers | Separate Audit / Engineer / Lean density modes or a mode showing only paraphrases | A single hierarchy lets readers verify 1-to-1 clause mappings and read full surrounding structures simultaneously without toggling modes or hiding formal statements (P-2). |
-| Descriptive protocol & algorithmic prose | `[[flows]]` walkthroughs validated fail-closed by R11, rendered in a dedicated `Walkthroughs` view and inline inside `Full OASIS Text`, pairing operational `driver-step` / `device-step` / `coupled-step` functions with round-trip & soundness theorems, kernel-reduced `trace_steps` execution tables, OASIS defect counterexamples, and downstream normative `[[requirements]]` | Adding `@[oasis]` tags on operational driver/device code; placing bare `def`s beside sentences without perspective tags or soundness anchors | Adding `@[oasis]` tags on non-normative operational code violates P-4. Bare operational `def`s without explicit producer/consumer perspective tags and round-trip theorems cannot be audited against protocol digest sentences or multi-sentence walkthrough loops. |
+| Descriptive protocol & algorithmic prose | `[[flows]]` walkthroughs validated fail-closed by R11–R13, rendered in a dedicated `Walkthroughs` tab and inline inside `Verbatim OASIS`, pairing operational `driver-step` / `device-step` / `coupled-step` functions with round-trip & soundness theorems, kernel-reduced `trace_steps` execution tables, OASIS defect counterexamples, and downstream normative `[[requirements]]` | Adding `@[oasis]` tags on operational driver/device code; placing bare `def`s beside sentences without perspective tags or soundness anchors | Adding `@[oasis]` tags on non-normative operational code violates P-4. Bare operational `def`s without explicit producer/consumer perspective tags and round-trip theorems cannot be audited against protocol digest sentences or multi-sentence walkthrough loops. |
 | Navigation | Inline expansion in the full-text view, bidirectional requirement ↔ walkthrough chips, URL-persisted filters, deep links per sentence | Switching views and resetting filters on every chip click | Loses the reader's place and context (split-attention). |
 | Walkthrough card layout | Step rows: one OASIS unit beside its Lean lines; units sharing the same lines share a row; evidence and complete declarations full-width below | Two long side-by-side panes (the requirement-card layout); a third, always-visible column with the complete source | Two panes give no vertical correspondence once a card spans several screens. A third column leaves too little width for code; with rows a click needs no scrolling, and the complete declaration is one explicit jump away. |
 | Extent of a branch excerpt | The claimed lines, plus one dimmed context line on each side; the claim is widened only by explicit `end_line_text` / `all_usages` data | Inferring the enclosing `if … then … else` or `| pat =>` block from indentation or keywords | Block inference is a heuristic (P-1) and silently changes what is claimed when code is reformatted. Dimming separates context from claim. |
@@ -206,14 +206,14 @@ The decisions:
 | Terminology & clean reading chrome | Hybrid UI labels pairing plain-English concepts with Lean terms (`Spec rule (Prop)`, `Executable check (decision)`, `Refinement & equivalence theorems`, `Examples & witnesses`), and role-aware granular `shape_kind` badges inside `role == "refinement"` ONLY (keeping `⇔ equivalence` strictly for kernel `Iff` and suppressing shape badges on witness/ambiguity theorems), with zero administrative stamps (`Needs attention`, `ANCHORED CLAIM`, `UNLOCKED`, `KERNEL-REDUCED`, `KERNEL-CHECKED`, `partial N/M`, `declaration-level`, lock badges, or polarity badges `¬ violation` / `✗ rejected` / `✓ requires`) | Lean-only jargon in headings, showing `→ soundness lemma` on closed counterexamples, or repeating provenance/audit/polarity badges on every drawer, clause, and table | Non-Lean reviewers can orient immediately while Lean readers keep exact terminology and read specification clauses, alignment notes, and tables without visual badge clutter. |
 | Keyboard & screen-reader parity | Focusable empty `<button class="ln-gutter">` on interactive walkthrough gutters (keeping `<code>` textContent byte-identical to clean Lean source), sticky `.oasis-sticky` / `.flow-sticky` prose panes (degrading to static on narrow screens), responsive slide-out sidebar drawer (`<= 1160px`), and non-destructive `CSS.highlights` search highlighting | Adding visible text inside gutter buttons, leaving wide cards stacked at `1100px`, or mutating `<code>` DOM nodes with `<mark>` during text search | Preserves the `strip_tags(code) == clean_source` invariant while keeping keyboard navigation, side-by-side comparison, and search highlighting intact across desktop and laptop viewports. |
 | Execution-trace delta readability & multi-run witnesses | Kernel-exported structured `state_fields` (`[{k, v}]` + `outcome_head`, P1) compared by exact field key across consecutive steps (highlighting added/mutated `.sf-changed` fields and dimming unchanged `.sf-same` fields at WCAG AA `>= 4.5:1`), plus multi-run `trace_runs` sub-headers (`Run i/N · runner (K steps)`) with per-run delta reset | Regex-parsing pretty-printed `{ k := v }` strings in Python/JS, using low `opacity` for dimmed fields, or dropping secondary runs from multi-transport witnesses | Respects P-1 (zero heuristics), keeps dimmed fields accessible in both themes, and exposes every run of coupled PCI + MMIO witnesses. |
-| Axiom provenance & ambiguity anchoring | Compact `Classical.choice` micro-badge in declaration headers, tooltips and peeks only when `"Classical.choice"` is in `axioms`; explicit `[ambiguities.AMB-xx]` `declarations`, `oasis_issue_slug`, and `linked_flows` (falling back to role scraping only when absent), plus a dedicated **Walkthrough Specification Defects** section in `#view-ambs` and **Coupled walkthroughs** (`related_flows`) chips | Scraping all roles from shared requirements on `AMB-xx` cards or hiding walkthrough counterexamples outside the Walkthroughs tab | Surfaces non-constructive axiom dependencies without per-declaration badge clutter, eliminates cross-contamination on `AMB-01` while populating `AMB-13..20`, and unifies all specification defects in one audit view. |
+| Axiom provenance & ambiguity anchoring | Compact `Classical.choice` micro-badge in declaration headers, tooltips and peeks only when `"Classical.choice"` is in `axioms`; explicit `[ambiguities.AMB-xx]` `declarations`, `oasis_issue_slug`, and `linked_flows` (falling back to role scraping only when absent), plus a dedicated **Walkthrough Specification Defects** section in `#view-ambs` and **Coupled walkthroughs** (`related_flows`) chips | Scraping all roles from shared requirements on `AMB-xx` cards or hiding walkthrough counterexamples outside the Walkthroughs tab | Surfaces non-constructive axiom dependencies without per-declaration badge clutter, eliminates cross-contamination on `AMB-01` while populating downstream `AMB-*` cards, and unifies all specification defects in one audit view. |
 | Bundle compaction (`symbol-index` v2) | Versioned string-interned `#symbol-index` JSON (`{"_v": 2, "_s": [...], "d": {...}}`) interning repeated symbol/file/requirement/axiom strings as integer indices, omitting same-line `end_line` in `refs` tuples, and omitting redundant defaults — transparently decoded alongside legacy v1 plain dicts at boot | Embedding raw repeated fully-qualified constant strings on every `.ilean` ref or splitting into external JSON assets | Cuts `#symbol-index` JSON size by >30% (~1.5 MB saved) while preserving P-5 (single self-contained HTML file) and v1 backward compatibility. |
 
 ## 5. Prior work and what was borrowed
 
 Most of the presentation techniques are transferred from existing work; the contribution of
 this viewer is to realise them under the constraints of §2 (no heuristics, no third
-representation, lock neutrality, one self-contained file). The table names the sources.
+representation, presentation neutrality, one self-contained file). The table names the sources.
 
 | Source | Technique borrowed | Where it appears |
 | :--- | :--- | :--- |
@@ -223,9 +223,9 @@ representation, lock neutrality, one self-contained file). The table names the s
 | **NASA FRET** (D. Giannakopoulou et al., IST 2021; A. Mavridou et al., RE 2020) and **EARS** (A. Mavin et al., RE 2009) | Requirements decomposed into coloured fields (scope / condition / component / response); a "Semantics" pane with a generated paraphrase, a diagram and simulation | Structured card header (actor · modality · feature gate · section); template wording generated only from the term shape; example, instance and vector tables |
 | **nl2spec** (M. Cosler et al., CAV 2023); **JISET / ESMeta** (J. Park et al., ASE 2020, PLDI 2023) | Sub-translation tables aligning natural-language phrases with sub-formulas; synchronized highlighting of a specification step and its mechanized counterpart | Alignment markers ①②… with bidirectional highlighting between the OASIS phrase and the Lean field or branch |
 | **WebAssembly SpecTec** (D. Youn et al., PLDI 2024) | One formal source generates both the formal rules and the prose; prose is never an independent source of truth | Principle P-2; ⇔ / → wording derived from the `Iff` shape of the kernel term |
-| **Sail / asciidoctor-sail** (RISC-V ISA manual), **Arm ASL** pseudocode pages, **ecmarkup** (ECMA-262) and test262 `esid`, **Catala** (D. Merigoux et al., ICFP 2021) | Formal code transcluded by name into the normative document; stable per-clause / per-step anchors; literate interleaving of law text and code | Inline Lean expansion in the Full OASIS Text view; `#sent-…` deep links; table / code units rendered in place |
+| **Sail / asciidoctor-sail** (RISC-V ISA manual), **Arm ASL** pseudocode pages, **ecmarkup** (ECMA-262) and test262 `esid`, **Catala** (D. Merigoux et al., ICFP 2021) | Formal code transcluded by name into the normative document; stable per-clause / per-step anchors; literate interleaving of law text and code | Inline Lean expansion in the `Verbatim OASIS` tab; `#sent-…` deep links; table / code units rendered in place |
 | **Alloy** instance visualisation (D. Jackson; N. Danas et al., SEFM 2017), A. Gerdes et al., "Understanding Formal Specifications through Good Examples" (Erlang Workshop 2018), C. Newcombe et al., "How Amazon Web Services Uses Formal Methods" (CACM 2015) | Concrete instances, counterexamples and traces are the most effective comprehension and persuasion device for non-experts | Kernel-reduced example values, counterexample tables of the ambiguity theorems, executable-oracle test vectors |
-| Traceability research: O. Gotel and A. Finkelstein (RE 1994), Y. Li and W. Maalej (REFSQ 2012: matrices for overview, graphs for relations, hyperlinks for navigation), J. Cleland-Huang et al. (FOSE 2014); DO-178C / DO-333 bidirectional tracing | Link granularity is a design variable; coarse links raise audit cost; trace both requirement → code and code → requirement | Sentence-level alignments, coverage counters in the banner, "This declaration formalizes" reverse links, untraced-predicate diagnostics |
+| Traceability research: O. Gotel and A. Finkelstein (RE 1994), Y. Li and W. Maalej (REFSQ 2012: matrices for overview, graphs for relations, hyperlinks for navigation), J. Cleland-Huang et al. (FOSE 2014); DO-178C / DO-333 bidirectional tracing | Link granularity is a design variable; coarse links raise audit cost; trace both requirement → code and code → requirement | Sentence-level alignments, `"Also formalizes"` / `"This declaration formalizes"` reverse links, untraced-predicate diagnostics |
 | Cognitive-load research: split-attention effect (P. Chandler and J. Sweller, 1991), focus+context (G. Furnas, 1986) | Keep related information spatially together; focus without losing context | Inline peek instead of a drawer; inline expansion instead of view switching; filter-preserving navigation |
 | **AWS Cedar** (OOPSLA 2024) | An executable Lean specification as the ground truth, with plain-English properties pointing at named theorems and differential testing as evidence | Pairing of each requirement with named theorems, witnesses and oracle vectors |
 
@@ -235,7 +235,7 @@ What is specific to this viewer rather than borrowed:
   enclosing declaration (kernel dependencies of structurally recursive functions point only at
   the internal auxiliary, and text search is a heuristic).
 - Verifying layout-preserving OASIS display by normalising it with the same `plain_text`
-  function that produced the pinned sentence inventory (R9), so the lock stays untouched.
+  function that produced the pinned sentence inventory (R9), without mutating the inventory.
 - The four provenance classes (P0–P3) separated structurally, with primary formal declarations
   always unfolded and secondary prose/signatures folded cleanly below.
 - Deciding the "equivalence" wording from the `Iff` shape of the kernel term after the binder
@@ -245,17 +245,17 @@ Not borrowed: learned models that paraphrase or score informal–formal alignmen
 back-translation faithfulness scoring). They may help an offline review, but using them as the
 displayed basis for judgement would widen the human trusted computing base. Also not borrowed:
 documentation-generator libraries as build dependencies or re-elaboration of the sources at
-export time, which would break the zero-dependency, offline-buildable split package.
+export time, which would break the zero-dependency, offline-buildable standalone package.
 
 ## 6. Data flow
 
 ```
 third_party/virtio-spec/*.tex, *.h, *.c ──oasis_tex.py──▶ trace/build/sentences.json (generated, hashed)
                                       └────────────────▶ display_html for table/code units (R9)
-LeanVirtio (Virtqueue & Transport specs + proofs) ──lake build──▶ .olean + .ilean reference tables
-          └──lake exe trace_export──────▶ export.json  (locked hashes + enrichment fields)
-trace/requirements/*.toml (dispositions [locked fields] + alignments + flows + glossary [unlocked])
-          └──check_trace.py (R1–R12)────▶ trace.json schema 2
+LeanVirtio (Virtqueue, Transport & Device specs + proofs) ──lake build──▶ .olean + .ilean reference tables
+          └──lake exe trace_export──────▶ export.json  (kernel hashes + enrichment fields)
+trace/requirements/*.toml (dispositions [normative fields] + alignments + flows + glossary)
+          └──check_trace.py (R1–R13)────▶ trace.json schema 2
                                            (requirements + flows + alignment + evidence,
                                             per-flow unit_status / coverage / state_map,
                                             symbol_index, sentences_display, sentences_ordinals,
@@ -274,21 +274,19 @@ only lays out validated data.
   `in_decl` + constant target for branches. Run `check_trace.py`; R8 tells you precisely why an
   entry is rejected (foreign sentence, non-unique span, unknown target, zero or several usages,
   theorem `in_decl`, unrelated parent structure).
-- **Add a protocol or algorithm walkthrough**: append an unlocked `[[flows]]` entry
+- **Add a protocol or algorithm walkthrough**: append a `[[flows]]` entry
   (`<domain>.flow.*` across Virtqueue domains `split`, `packed`, Transport domains `lifecycle`,
-  `config`, `bridge`, `pci`, `mmio`, or any future domain) with `kind` (e.g. `"protocol"`,
+  `config`, `bridge`, `pci`, `mmio`, Device domains `console`, `entropy`, or any future domain) with `kind` (e.g. `"protocol"`,
   `"algorithm"`, or any custom flow kind — filter pills are generated dynamically), `actor`,
   `sentence_ids`, `declarations` (operational functions / data structures), `theorems` (required
   round-trip / soundness / equivalence theorems referencing `declarations`), optional `witnesses`
-  (closed trace executions such as `runSplitCoupledTrace`, `runPackedCoupledTrace`,
-  `runLifecycleTrace`, `runPciTrace`, `runMmioTrace`, `runPciBridgedTrace`, or
-  `runMmioBridgedTrace` producing kernel-reduced `trace_steps` tables), optional `defects`
+  (closed trace executions across Virtqueue, Transport, and Device domains producing kernel-reduced `trace_steps` tables), optional `defects`
   (OASIS counterexamples), `related_requirements`, and `[[flows.alignments]]` (each carrying an
   explicit `perspective`). R11 checks all anchors and rejects unknown TOML keys fail-closed
-  without altering normative `@[oasis]` bindings. R12 then requires every unit in `sentence_ids` to be
+  without altering normative `@[oasis]` bindings. R12 requires every unit in `sentence_ids` to be
   aligned, owned by a requirement, or listed in `[[flows.unaligned]]` (`status = "narrative" |
   "not-modelled" | "subsumed"`, a `note` for the last two, `by = "<aligned sentence id>"` for
-  `subsumed`).
+  `subsumed`), and R13 checks temporal/causal flow-ordering closure.
 - **Claim more than one line**: on a branch alignment add `end_line_text = "<verbatim line>"`
   (unique inside `in_decl`, at or below the usage line) to claim a contiguous range, or
   `all_usages = N` (instead of `line_text`) to claim all `N` usage sites of the target.
@@ -303,8 +301,8 @@ only lays out validated data.
   `heading`/`summary`, `trigger_decls`, optional `ambiguity_ids`/`domains`/`sections`, `fields`,
   and `columns`); the legacy singular `policy_matrix` remains supported for `ChainPolicy`.
 - **Add a test-vector suite**: add `lean_decl` (or `lean_decls`) to the suite JSON under
-  `vectors/`; the viewer attaches the table to each named declaration.
-- **Add a new enrichment field**: implement it in `TraceExportEnrich.lean` as a pure function of
+  `trace/vectors/`; the viewer attaches the table to each named declaration.
+- **Add a new enrichment field**: implement it in `spec/Tooling/TraceExport/Enrich.lean` as a pure function of
   the environment, pass it through `check_trace.py` (`ENRICH_FIELDS`), and make the renderer
   treat it as optional. Never derive it from source text.
 - **Do not**: add `@[oasis]` attributes for presentation, add a lake dependency, fetch anything
@@ -315,8 +313,8 @@ only lays out validated data.
 - Alignment coverage is incremental: in the initial Virtqueue corpus (92 required sentences),
   alignment coverage started at 28 and reached all 75 in-scope required sentences (leaving only
   out-of-scope sentences without alignments). Additional specification layers (such as
-  Transport) extend alignment coverage incrementally; any unaligned sentences fall back to
-  declaration-level cards marked *coarse*.
+  Transport and Chapter 5 Devices) extend alignment coverage incrementally; any unaligned sentences fall back to
+  declaration-level rendering without clause-level highlights.
 - Alignments and glossary entries are human claims; the build checks their anchors, not their
   meaning. Review them like code. The same holds for walkthrough `status` values, unaligned
   reasons and state-correspondence pairs: R12 guarantees that every unit is classified, not that

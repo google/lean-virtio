@@ -52,25 +52,25 @@ name = "LeanVirtioVirtqueue"
 srcDir = "spec"
 roots = ["LeanVirtio.Virtqueue"]
 
-# Phase 2 Transport State Machine specification (spec-only lightweight umbrella).
+# Transport State Machine specification (spec-only lightweight umbrella).
 [[lean_lib]]
 name = "LeanVirtioTransport"
 srcDir = "spec"
 roots = ["LeanVirtio.Transport"]
 
-# Phase 2 Transport State Machine proofs and paired witnesses.
+# Transport State Machine proofs and paired witnesses.
 [[lean_lib]]
 name = "LeanVirtioTransportProofs"
 srcDir = "spec"
 roots = ["LeanVirtio.Transport.Proofs"]
 
-# Phase 3 Device Specification (spec-only lightweight umbrella).
+# Device Specification (spec-only lightweight umbrella).
 [[lean_lib]]
 name = "LeanVirtioDevice"
 srcDir = "spec"
 roots = ["LeanVirtio.Device"]
 
-# Phase 3 Device Specification proofs and paired witnesses.
+# Device Specification proofs and paired witnesses.
 [[lean_lib]]
 name = "LeanVirtioDeviceProofs"
 srcDir = "spec"

@@ -2,8 +2,11 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 [![Specification](https://img.shields.io/badge/OASIS-VIRTIO%201.4%20CS01-orange.svg)](https://docs.oasis-open.org/virtio/virtio/v1.4/virtio-v1.4.html)
+[![Spec Viewer](https://img.shields.io/badge/Spec%20Viewer-GitHub%20Pages-blue.svg)](https://google.github.io/lean-virtio/)
 
 **LeanVirtio** provides a standalone, machine-checked declarative and executable formal specification of the [OASIS VIRTIO 1.4 CS01](https://docs.oasis-open.org/virtio/virtio/v1.4/virtio-v1.4.html) Virtqueue, Transport, and Chapter 5 Device layers in Lean 4, together with an executable test oracle derived directly from the specification.
+
+Browse the interactive **[Side-by-Side Specification Viewer](https://google.github.io/lean-virtio/)** (paired OASIS prose, aligned Lean clauses, execution traces, and ambiguity counterexamples) without installing Lean locally.
 
 It formalizes:
 1. **Split Virtqueues (§2.7)**: ring layout, descriptor chains, used-ring completion, and event suppression.
@@ -12,11 +15,14 @@ It formalizes:
 4. **Device-queue consumer contracts (§2.7.4, §2.8.4)**: message framing independence, memory-access confinement, and `used.len` accounting.
 5. **Driver and device virtqueue state machines (§2.7.13–§2.7.14, §2.8.21–§2.8.22)**: separate Driver and Device models that communicate only through shared rings, with closed-loop safety and liveness proofs.
 6. **RC11 weak-memory model and ordering contracts (§2.7.13, §2.8.21)**: a standalone RC11 memory model with litmus proofs, and the barrier requirements of the Split and Packed rings.
-7. **Modern Transport (§2.1–§2.6, §2.9, §3.1–§3.4, §4.1–§4.2, §6)**: device lifecycle, §3.4 Device Suspend/Resume (`VIRTIO_F_SUSPEND`), feature negotiation, configuration space, PCI and MMIO transports, and end-to-end bridged virtqueue execution.
+7. **Modern Transport (§2.1–§2.6, §2.9, §2.11, §3.1–§3.4, §4.1–§4.2, §6)**: device lifecycle, §3.4 Device Suspend/Resume (`VIRTIO_F_SUSPEND`), feature negotiation, configuration space, PCI and MMIO transports, and end-to-end bridged virtqueue execution.
 8. **Chapter 5 devices (§5.3 Console, §5.4 Entropy)**: a reusable device framework and transport-bridged device runtime, instantiated for the Console and Entropy devices.
 9. **Specification ambiguities**: machine-checked counterexamples for under-specified or defective OASIS requirements.
 
 Each specification comes with paired executable (`Bool`) and declarative (`Prop`) definitions, `iff` equivalences, invariant theorems, and constructive positive and negative witnesses. Every normative OASIS sentence is traced to Lean declarations in `trace/requirements/`.
+
+- **Proof hygiene**: Zero external Lake dependencies (pure Lean 4 standard library), `0 sorry`, and standard Lean axioms only (`propext`, `Quot.sound`, `Classical.choice`).
+- **Scope at a glance**: 100 Lean modules, 132 OASIS requirements (386 required sentences), 21 protocol walkthroughs, and 26 machine-checked specification ambiguity counterexamples.
 
 ---
 
@@ -32,7 +38,7 @@ Each specification comes with paired executable (`Bool`) and declarative (`Prop`
 
 ## Building & Traceability Audit
 
-The Lean toolchain version is pinned in `lean-toolchain` (`lakefile.toml` sets `srcDir = "spec"`).
+**Prerequisites:** [`elan`](https://github.com/leanprover/elan) (the Lean toolchain is pinned in `lean-toolchain` to `leanprover/lean4:v4.35.0`) and **Python 3.11+** (uses stdlib `tomllib`). `lakefile.toml` sets `srcDir = "spec"`.
 
 ```bash
 # 0. Initialize the pinned OASIS VIRTIO 1.4 CS01 specification submodule
@@ -41,10 +47,12 @@ git submodule update --init
 # 1. Build specifications, proofs, oracle, and reflection exporter
 lake build
 
-# 2. Run oracle self-tests
+# 2. Run oracle and RC11 litmus self-tests
+lake exe lean_virtio_oracle --help
 lake exe lean_virtio_oracle --self-test
+lake exe rc11_litmus
 
-# 3. Generate the sentence inventory, export kernel metadata, and verify traceability
+# 3. Generate the sentence inventory, export kernel metadata, and verify traceability (R1-R13)
 lake exe trace_export --out trace/build/export.json
 python3 -B trace/tools/oasis_tex.py --write
 python3 -B trace/tools/oasis_tex.py --check
@@ -53,11 +61,9 @@ python3 -B trace/tools/spec_structural_audit.py
 
 # 4. Run traceability, oracle, clean-room simulator, AST mutation, & viewer test suites
 python3 -B -m unittest discover -s tests -v
-python3 -B trace/tools/transport_spec_mutation.py --validate-only
-python3 -B trace/tools/device_spec_mutation.py --validate-only
 python3 -B -m unittest discover -s viewer -v
 
-# 5. Build the self-contained Side-by-Side Specification Audit Viewer (dist/index.html)
+# 5. Build the self-contained Side-by-Side Specification Viewer (dist/index.html)
 python3 -B viewer/build_site.py
 ```
 
@@ -65,9 +71,36 @@ Each layer is cross-checked by a clean-room independent simulator, oracle vector
 
 ---
 
+## Using `LeanVirtio` as a Lean 4 Dependency
+
+`lean_virtio` has zero external Lake dependencies and uses Lean 4's `module` system (`leanprover/lean4:v4.35.0`). Add it to your `lakefile.toml`:
+
+```toml
+[[require]]
+name = "lean_virtio"
+git = "https://github.com/google/lean-virtio"
+rev = "main"
+```
+
+| Import | Contents |
+| :--- | :--- |
+| `LeanVirtio` | Full umbrella: all specifications, proofs, witnesses, and RC11 memory model |
+| `LeanVirtio.Virtqueue` | Spec-only umbrella: Split/Packed queues, state machines, consumer contracts, ordering |
+| `LeanVirtio.Transport` | Spec-only umbrella: lifecycle, §3.4 suspend/resume, config space, PCI/MMIO, bridged runtime |
+| `LeanVirtio.Device` | Spec-only umbrella: reusable device framework, §5.3 Console, §5.4 Entropy |
+| `LeanVirtio.Memory.RC11.{Basic,Relations,Consistency,Litmus,Robustness}` | Standalone RC11 weak-memory model and Shasha–Snir robustness proofs |
+| `LeanVirtio.{Virtqueue,Transport,Device}.Proofs` | Declarative/executable `iff` equivalences, invariants, and witnesses |
+
+---
+
 ## Differential Conformance Testing
 
-The compiled oracle (`lean_virtio_oracle`) reads pipe-delimited commands on standard input and writes one result per line, emitting `ERR|...` on malformed input. `lake exe lean_virtio_oracle --help` lists every supported command, and `trace/vectors/` holds language-neutral test vectors with expected results.
+The compiled oracle (`lean_virtio_oracle`) reads one command per line from standard input and writes one result per line (`RES|...` / `OK` on success, `ERR|...` on malformed input). It exposes four command families:
+
+- **Virtqueue, Transport, and Device commands** (pipe-delimited `|`): e.g. `VIRTQ_NEED_EVENT`, `SPLIT_*`, `PACKED_*`, `CONSUMER_*`, `TRANSPORT_*`, `DEVICE_ENTROPY_*`, `DEVICE_CONSOLE_*`.
+- **Stateful Inspector Session commands** (space-delimited): `SESSION_INIT`, `SESSION_INIT_PACKED`, `SESSION_RESET`, `SESSION_FREE`, `SESSION_STEP`, `SESSION_STEP_PACKED`, and `CLAUSE_CATALOG`.
+
+Run `lake exe lean_virtio_oracle --help` for the full command synopsis; `trace/vectors/` holds language-neutral JSON test vectors with expected results.
 
 ```bash
 # Query virtq_need_event (event_idx = 65533, new_idx = 3, old_idx = 65530)

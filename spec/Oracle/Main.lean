@@ -62,7 +62,7 @@ import all Oracle.Device.Schema
 public section
 
 def printHelp : IO Unit := do
-  IO.println "lean-virtio-oracle: Standalone OASIS VIRTIO 1.4 Specification Differential Oracle"
+  IO.println "lean_virtio_oracle: Standalone OASIS VIRTIO 1.4 Specification Differential Oracle"
   IO.println "Usage: lean_virtio_oracle [OPTIONS]"
   IO.println ""
   IO.println "Options:"
@@ -91,7 +91,7 @@ partial def main (args : List String) : IO UInt32 := do
     printHelp
     return 0
   if args.contains "--version" || args.contains "-v" then
-    IO.println "lean-virtio-oracle 1.4.0 (OASIS VIRTIO 1.4 Machine-Checked Specification)"
+    IO.println "lean_virtio_oracle 1.4.0 (OASIS VIRTIO 1.4 Machine-Checked Specification)"
     return 0
   if args.contains "--self-test" then
     let rc0 ← LeanVirtio.Oracle.runDeviceSelfTest

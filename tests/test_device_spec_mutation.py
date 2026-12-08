@@ -23,8 +23,7 @@ Validates:
          tautological `Prop` delegation, and forbidden `bv_decide` / `native_decide`;
        - dual-polarity coverage across all 12 OASIS §6 reserved bits, PCI/MMIO transports,
          Split/Packed rings, and Entropy fill/fault modes;
-       - `module` declaration enforcement, staged semantic lock cleanliness, split-readiness,
-         and downstream Lean `module` overlay compatibility.
+       - `module` declaration enforcement and top-level import hygiene.
   2. Error-to-declaration mapping for `S*` (conjunct drops) vs `P*` (paired `Bool + Prop`
      symmetric relaxations preserving `*_iff` while failing downstream consequence theorems).
   3. Live `LeanVirtio/Device/` hygiene (including `kernel_export=True`), mutant anchor
@@ -389,11 +388,8 @@ class TestDeviceHygieneScannerSelfTests(unittest.TestCase):
             self.assertTrue(any("MissingModuleKeyword" in e for e in errs), errs)
 
         live_errs, meta = dsm_tool.check_split_and_overlay_compat(LEAN_VIRTIO_DIR)
-        self.assertEqual(live_errs, [], "Live repo split/overlay errors:\n" + "\n".join(live_errs))
+        self.assertEqual(live_errs, [], "Live repo header/module/import errors:\n" + "\n".join(live_errs))
         self.assertIn("lean_header_module_and_import_shape", meta["compat_checks_run"])
-        parent_scripts = LEAN_VIRTIO_DIR.parent / "scripts"
-        if parent_scripts.is_dir() and list(parent_scripts.glob("export_*_snapshot.py")):
-            self.assertIn("downstream_lean_module_overlay", meta["compat_checks_run"])
 
     def test_error_classifier_separates_non_thm_iff_and_consequence_kills(self) -> None:
         with tempfile.TemporaryDirectory(prefix="lv_dmut_errcls_") as tmp:

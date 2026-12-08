@@ -29,18 +29,28 @@ This project follows
 
 All submissions, including submissions by project members, require review. We
 use GitHub pull requests for this purpose. Consult
-[GitHub Help](https://help.github.com/articles/about-pull-requests/) for more
+[GitHub Docs](https://docs.github.com/en/pull-requests) for more
 information on using pull requests.
+
+### Lean 4 & traceability conventions
+
+- `lakefile.toml` enforces `autoImplicit = false` and `warningAsError = true`.
+- Files under `spec/` use Lean 4's `module` system (`module`, `public import`,
+  and `public section` where definitions are part of the public API).
+- See [`viewer/DESIGN.md`](viewer/DESIGN.md) §7 before adding sentence-to-clause
+  alignments, walkthroughs, glossary terms, or test vectors.
 
 ### Verification before submitting
 
-Please run the full build, traceability, and viewer test suite
+Please run the full build, traceability, and viewer test suite (matching CI)
 before opening a pull request:
 
 ```bash
 git submodule update --init
 lake build
+lake exe lean_virtio_oracle --help
 lake exe lean_virtio_oracle --self-test
+lake exe rc11_litmus
 lake exe trace_export --out trace/build/export.json
 python3 -B trace/tools/oasis_tex.py --write
 python3 -B trace/tools/oasis_tex.py --check

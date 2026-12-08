@@ -15,14 +15,17 @@ limitations under the License.
 -/
 
 /-
-# Device Specification Differential Oracle Evaluator & Self-Tests (§5.4 Entropy)
+# Device Specification Differential Oracle Evaluator & Self-Tests (§5.3 Console, §5.4 Entropy)
 
 Fail-closed command parsers, protocol evaluators calling `LeanVirtio.Device.*` directly
-with zero specification duplication, and built-in self-tests for all 3 OASIS VIRTIO 1.4
-§5.4 Entropy Device commands:
+with zero specification duplication, and built-in self-tests for all 6 OASIS VIRTIO 1.4
+Chapter 5 Device commands:
 - `DEVICE_ENTROPY_CONFIG`
 - `DEVICE_ENTROPY_REQUEST`
 - `DEVICE_ENTROPY_TRACE`
+- `DEVICE_CONSOLE_CONFIG`
+- `DEVICE_CONSOLE_CONTROL`
+- `DEVICE_CONSOLE_TRACE`
 -/
 
 module
@@ -860,7 +863,7 @@ def dispatchDeviceLine? (trimmed : String) : Option String :=
       | .ok out    => some out
       | .error err => some (fmtParseErr err)
 
-/-- Built-in self-test suite for all 3 `DEVICE_ENTROPY_*` commands. -/
+/-- Built-in self-test suite for all 6 `DEVICE_ENTROPY_*` and `DEVICE_CONSOLE_*` commands. -/
 def runDeviceSelfTest : IO UInt32 := do
   let eval (ln : String) : String := (dispatchDeviceLine? ln).getD "ERR|NO_DISPATCH"
   let twinA := eval "DEVICE_ENTROPY_REQUEST|-|0x20000,8|deadbeef|4|exec"

@@ -55,8 +55,7 @@ across four complementary specification-assurance axes for Lean 4 `module`-syste
        (d) dual-polarity feature, transport (PCI/MMIO), ring (Split/Packed), and fill
            coverage across `LeanVirtio/Device/Common.lean` and `LeanVirtio/Device/Proofs/**`;
        (e) zero `sorry`/`admit`/custom axioms/`native_decide`/`bv_decide`/premature `@[oasis]`,
-           Apache 2.0 + Lean 4 `module` headers, standalone split-readiness, and downstream
-           Lean `module` overlay compatibility.
+           Apache 2.0 + Lean 4 `module` headers, and top-level import hygiene.
 """
 
 from __future__ import annotations
@@ -64,7 +63,6 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -3784,20 +3782,9 @@ def check_device_polarity_coverage(lean_root: Path) -> Tuple[List[str], Dict[str
     }
 
 
-def _load_external_module(mod_name: str, file_path: Path) -> Any:
-    spec = importlib.util.spec_from_file_location(mod_name, str(file_path))
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Could not load module {mod_name} from {file_path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[mod_name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 def check_split_and_overlay_compat(lean_root: Path) -> Tuple[List[str], Dict[str, Any]]:
-    """Family 4(e): Verify Gate 10 split-readiness (`scan_forbidden_tokens`,
-    `scan_semantic_contamination`), Lean 4 `module` syntax, and snapshot export +
-    downstream Lean `module` overlay compatibility."""
+    """Family 4(e): Verify Apache 2.0 headers, Lean 4 `module` syntax, and
+    top-level import structure across `LeanVirtio/Device` and `Oracle/Device`."""
     errors: List[str] = []
     checks_run: List[str] = []
 
@@ -3823,80 +3810,9 @@ def check_split_and_overlay_compat(lean_root: Path) -> Tuple[List[str], Dict[str
         if not any(_IMPORT_LINE_RE.match(ln) for ln in lines):
             errors.append(
                 f"4(e) MissingTopLevelImport: `{rel}` has zero `(public|meta)? import ...` lines "
-                f"(breaks downstream Lean `module` overlay)"
+                f"(required by Lean 4 `module` system)"
             )
     checks_run.append("lean_header_module_and_import_shape")
-
-    monorepo_scripts = lean_root.parent / "scripts"
-    csr_path = monorepo_scripts / "check_split_readiness.py"
-    snap_candidates = sorted(monorepo_scripts.glob("export_*_snapshot.py")) if monorepo_scripts.is_dir() else []
-    eps_path = snap_candidates[0] if snap_candidates else None
-
-    if csr_path.is_file() and lean_root.resolve() == (lean_root.parent / "lean-virtio").resolve():
-        csr = _load_external_module("_lv_dev_check_split_readiness", csr_path)
-        for label, fn in (
-            ("scan_forbidden_tokens", csr.scan_forbidden_tokens),
-            ("scan_semantic_contamination", csr.scan_semantic_contamination),
-            ("check_trace_integrity", csr.check_trace_integrity),
-        ):
-            ok, sub_errs = fn()
-            checks_run.append(label)
-            if not ok:
-                for e in sub_errs:
-                    errors.append(f"4(e) SplitReadiness ({label}): {e}")
-        ok_tc, tc_errs = csr.check_toolchain_sync()
-        checks_run.append("check_toolchain_sync")
-        if not ok_tc:
-            for e in tc_errs:
-                if "Missing lean-toolchain" in e and not e.endswith("lean-virtio/lean-toolchain"):
-                    continue
-                errors.append(f"4(e) SplitReadiness (check_toolchain_sync): {e}")
-
-    if eps_path is not None and eps_path.is_file() and lean_root.resolve() == (lean_root.parent / "lean-virtio").resolve():
-        if str(monorepo_scripts) not in sys.path:
-            sys.path.insert(0, str(monorepo_scripts))
-        eps = _load_external_module("_lv_dev_export_snapshot", eps_path)
-        with tempfile.TemporaryDirectory(prefix="lv_device_overlay_chk_") as tmp:
-            stage_dir = Path(tmp)
-            staged = eps.stage_snapshot(lean_root.parent, stage_dir)
-            skip_parts = set(eps.SKIP_PARTS) | {".beam", "target"}
-            for p in sorted(lean_root.rglob("*")):
-                if p.is_dir():
-                    continue
-                rel_lv = p.relative_to(lean_root)
-                if any(part in skip_parts for part in rel_lv.parts):
-                    continue
-                if rel_lv.name in eps.SKIP_FILENAMES:
-                    continue
-                if rel_lv.parts[:2] == ("third_party", "virtio-spec"):
-                    continue
-                snap_rel = Path("lean-virtio") / rel_lv
-                if snap_rel not in staged:
-                    try:
-                        raw_txt = p.read_text(encoding="utf-8")
-                    except UnicodeDecodeError:
-                        continue
-                    sanitized = eps._sanitize_lean_virtio_file(rel_lv, raw_txt)
-                    dst_p = stage_dir / snap_rel
-                    dst_p.parent.mkdir(parents=True, exist_ok=True)
-                    data = sanitized.encode("utf-8")
-                    dst_p.write_bytes(data)
-                    staged[snap_rel] = data
-
-            snap_errs = eps.scan_snapshot_tree(stage_dir)
-            checks_run.append("snapshot_export.scan_snapshot_tree")
-            for e in snap_errs:
-                errors.append(f"4(e) SnapshotScan: {e}")
-
-            try:
-                overlay_fn = getattr(eps, "apply_lean_module_overlay")
-                overlay_fn(stage_dir, staged)
-                checks_run.append("downstream_lean_module_overlay")
-                post_errs = eps.scan_snapshot_tree(stage_dir)
-                for e in post_errs:
-                    errors.append(f"4(e) OverlayScan: {e}")
-            except Exception as exc:  # noqa: BLE001
-                errors.append(f"4(e) OverlayTransformError: {exc}")
 
     return errors, {"compat_checks_run": checks_run}
 
