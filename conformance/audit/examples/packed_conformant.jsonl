@@ -1,0 +1,6 @@
+{"type": "header", "format": "lv-trace-v1", "transport": "pci", "device_features": "0x500000000", "driver_features": "0x500000000", "ram": [["0x0", "0x100000"]], "queues": [{"index": 0, "max_size": 8, "size": 8, "desc": "0x1000", "driver": "0x2000", "device": "0x3000", "layout": "packed"}], "producer": "synthetic reference device (example, queue-only trace)"}
+{"type": "note", "text": "queue-only trace: ring configuration comes from the header, no register events"}
+{"type": "packed", "queue": 0, "event_off_wrap": 0, "event_flags": 0, "descs": [{"slot": 0, "addr": "0x4000", "len": 64, "id": 0, "flags": "0x82"}], "used": [{"id": 0, "len": 16}], "dirty": [["0x4000", 16]], "irq": true}
+{"type": "packed", "queue": 0, "event_off_wrap": 0, "event_flags": 0, "descs": [{"slot": 1, "addr": "0x5000", "len": 32, "id": 1, "flags": "0x81"}, {"slot": 2, "addr": "0x6000", "len": 64, "id": 1, "flags": "0x82"}], "used": [{"id": 1, "len": 48}], "dirty": [["0x6000", 48]], "irq": true}
+{"type": "packed", "queue": 0, "event_off_wrap": 0, "event_flags": 1, "descs": [{"slot": 3, "addr": "0x7000", "len": 32, "id": 2, "flags": "0x82"}], "used": [{"id": 2, "len": 32}], "dirty": [["0x7000", 32]], "irq": false}
+{"type": "packed", "queue": 0, "event_off_wrap": 0, "event_flags": 0, "descs": [], "used": [], "dirty": [], "irq": false}

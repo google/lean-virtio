@@ -1,0 +1,66 @@
+{
+  "_license": "Copyright 2026 Google LLC. Licensed under the Apache License, Version 2.0.",
+  "format": "lv-convert-rules-v1",
+  "comment": "Generic example: maps the synthetic log in example_device.log to lv-trace-v1. Copy and adapt the regexes to your own log format.",
+  "values": {
+    "dir": {"rd": "r", "wr": "w"},
+    "irq": {"yes": true, "no": false}
+  },
+  "rules": [
+    {
+      "name": "probe-header",
+      "match": "vdev\\d+: probe transport=(?P<transport>pci|mmio) features=(?P<features>0x[0-9a-fA-F]+) ram=(?P<rbase>0x[0-9a-fA-F]+)\\+(?P<rlen>0x[0-9a-fA-F]+) qmax=(?P<qmax>\\d+) devid=(?P<devid>\\d+)",
+      "header": {
+        "transport": "{transport}",
+        "device_features": "{features}",
+        "ram": [["{rbase}", "{rlen}"]],
+        "queues": [{"index": 0, "max_size": "{qmax}"}],
+        "mmio": {"device_id": "{devid}"},
+        "producer": "convert_log.py example rules"
+      }
+    },
+    {
+      "name": "mmio-register",
+      "match": "vdev\\d+: mmio (?P<dir>rd|wr) off=(?P<off>0x[0-9a-fA-F]+) w=(?P<width>\\d) val=(?P<value>0x[0-9a-fA-F]+)",
+      "emit": {"type": "reg", "space": "mmio", "dir": "{dir}", "off": "{off}", "width": "{width}", "value": "{value}"}
+    },
+    {
+      "name": "service-begin",
+      "match": "vdev\\d+: vq(?P<q>\\d+) service begin avail_idx=(?P<idx>\\d+) flags=(?P<flags>0x[0-9a-fA-F]+) used_event=(?P<ue>\\d+)",
+      "key": "{q}",
+      "begin": {"type": "split", "queue": "{q}", "avail_idx": "{idx}", "avail_flags": "{flags}", "used_event": "{ue}"}
+    },
+    {
+      "name": "avail-slot",
+      "match": "vdev\\d+: vq(?P<q>\\d+) avail\\[(?P<slot>\\d+)\\] = (?P<head>\\d+)",
+      "key": "{q}",
+      "append": {"avail_ring": {"slot": "{slot}", "head": "{head}"}}
+    },
+    {
+      "name": "descriptor",
+      "match": "vdev\\d+: vq(?P<q>\\d+) (?P<kind>desc|indirect)\\[(?P<idx>\\d+)\\] addr=(?P<addr>0x[0-9a-fA-F]+) len=(?P<len>\\d+) flags=(?P<flags>0x[0-9a-fA-F]+) next=(?P<next>\\d+)",
+      "key": "{q}",
+      "values": {"kind": {"desc": "descs", "indirect": "indirect"}},
+      "append": {"{kind}": {"idx": "{idx}", "addr": "{addr}", "len": "{len}", "flags": "{flags}", "next": "{next}"}}
+    },
+    {
+      "name": "dma-write",
+      "match": "vdev\\d+: vq(?P<q>\\d+) dma write gpa=(?P<gpa>0x[0-9a-fA-F]+) len=(?P<len>\\d+)",
+      "key": "{q}",
+      "append": {"dirty": ["{gpa}", "{len}"]}
+    },
+    {
+      "name": "used-element",
+      "match": "vdev\\d+: vq(?P<q>\\d+) used id=(?P<id>\\d+) len=(?P<len>\\d+)",
+      "key": "{q}",
+      "append": {"used": {"id": "{id}", "len": "{len}"}}
+    },
+    {
+      "name": "service-end",
+      "match": "vdev\\d+: vq(?P<q>\\d+) service end irq=(?P<irq>yes|no)",
+      "key": "{q}",
+      "set": {"irq": "{irq}"},
+      "end": true
+    }
+  ]
+}

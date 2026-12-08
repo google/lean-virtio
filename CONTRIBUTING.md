@@ -57,6 +57,7 @@ python3 -B trace/tools/oasis_tex.py --check
 python3 -B trace/tools/check_trace.py
 python3 -B trace/tools/spec_structural_audit.py
 python3 -B -m unittest discover -s tests -v
+python3 -B conformance/run_tests.py --require-oracle --oracle .lake/build/bin/lean_virtio_oracle
 python3 -B -m unittest discover -s viewer -v
 python3 -B viewer/build_site.py
 ```

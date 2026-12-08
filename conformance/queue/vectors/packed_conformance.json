@@ -1,0 +1,3203 @@
+{
+  "format_version": 2,
+  "suite": "packed_conformance",
+  "spec_section": "OASIS VIRTIO 1.4 \u00a72.8 (Packed Virtqueues)",
+  "lean_decl": "LeanVirtio.stepPackedQueue",
+  "vector_count": 18,
+  "vectors": [
+    {
+      "id": "vq_packed_01_single_wo_enable_q8",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 8,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAAyQAAAAABCAAAAAAgBQAAAAACHQAAAAgAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACxUAAAALAAAAAAABAQAAAABAAAAAAQAAAAgCAAAA",
+      "vtrace_sha256": "89d2022f463e3b47d1e9df187789f0810df7ba0754590b875a3c086275523cbe",
+      "clause_ids": [
+        30,
+        31,
+        36,
+        37,
+        38,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.wrap.counter_and_avail_used_bits",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 11,
+                  "max_writable_len": 64,
+                  "canonical_used_len": 64
+                }
+              ],
+              "write_confinement": [
+                [
+                  36864,
+                  64
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 11,
+                  "max_writable_len": 64,
+                  "canonical_used_len": 64
+                }
+              ],
+              "write_confinement": [
+                [
+                  36864,
+                  64
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 0,
+          "writable_capacity": 64,
+          "canonical_used_elems": [
+            [
+              11,
+              64
+            ]
+          ],
+          "response_stream_fnv1a64": "0x0b44843644bb1625"
+        },
+        "guest": {
+          "final_used_idx": 1,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              11,
+              64
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.1 & \u00a72.8.10: Packed single writable descriptor with RING_EVENT_FLAGS_ENABLE (MUST notify)"
+    },
+    {
+      "id": "vq_packed_02_two_slot_rw_sg",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 16,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAAygAAAAABCAAAAAAgBQAAAAACHQAAABAAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACy4AAAAVAAAAAAABAgAAAAAQAAAAAAABAAABAgAAARAAYm98iZajsL3P3On2AxAdKgAIAgAAAA==",
+      "vtrace_sha256": "37546643359bef4ea10da57616257a3968cd6c96f11de41b554b71daa8c7315f",
+      "clause_ids": [
+        30,
+        36,
+        37,
+        38,
+        44,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 21,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  513
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 21,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  513
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 16,
+          "writable_capacity": 513,
+          "canonical_used_elems": [
+            [
+              21,
+              513
+            ]
+          ],
+          "response_stream_fnv1a64": "0x743f922288be42e1"
+        },
+        "guest": {
+          "final_used_idx": 2,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              21,
+              513
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.6 & \u00a72.8.17: Packed 2-slot F_NEXT scatter-gather chain carrying Buffer ID on tail slot"
+    },
+    {
+      "id": "vq_packed_03_three_slot_rw_mmio",
+      "ring": "packed",
+      "transport": "mmio_v2",
+      "device_kind": "queue_only",
+      "queue_size": 16,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEA/hIAABAAywAAAAABCAAAAAAgBQAAAAACHQAAABAAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACzcAAAAfAAAAAAABAwAAAAAQAAAAAAABAAAAAgAAAQAEAAABAAAAARAAY3B9ipeksb7Q3er3BBEeKwAIAgAAAA==",
+      "vtrace_sha256": "acdfe5f6d64e03a6b1e9b3879a19c9ba4dc07385d0c11a49e196e52a459edb0f",
+      "clause_ids": [
+        30,
+        36,
+        37,
+        38,
+        44,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 31,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  512
+                ],
+                [
+                  37888,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 31,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  512
+                ],
+                [
+                  37888,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 16,
+          "writable_capacity": 513,
+          "canonical_used_elems": [
+            [
+              31,
+              513
+            ]
+          ],
+          "response_stream_fnv1a64": "0x4c8308a7c30fed2e"
+        },
+        "guest": {
+          "final_used_idx": 3,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              31,
+              513
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.6 & \u00a74.2.2: Packed 3-slot scatter-gather chain over MMIO v2 transport"
+    },
+    {
+      "id": "vq_packed_04_four_slot_ro_heavy",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 32,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAAzAAAAAABCAAAAAAgBQAAAAACHQAAACAAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAAC0ACAAApAAAAAAABBAAAAAAQAAAAAIAAAAAAAQAAAAACAAAAAQAAAAAEAAABAAAAARACRFFea3iFkp+xvsvY5fL/DB4rOEVSX2x5i5ilsr/M2eb4BRIfLDlGU2Vyf4yZprPA0t/s+QYTIC0/TFlmc4CNmqy5xtPg7foHGSYzQE1aZ3SGk6CtusfU4fNaDRonNEFOYG16h5ShrrvN2uf0AQ4bKDpHVGFue4iVp7TBztvo9QIUIS47SFVib4GOm6i1ws/c7vsIFSIvPElbaHWCj5yptsjV4u/8CRYjNUJPXGl2g5Cir7zJ1uPw/Q8cKTZDUF1qfImWo7C9ytfp9gMQHSo3RFZjcH2Kl6Sxw9Dd6vcEER4wPUpXZHF+i52qt8TR3uv4ChckMT5LWGV3hJGeq7jF0uTx/gsYJTI/UV5reIWSn6y+y9jl8v8MGSs4RVJfbHmGmKWyv8zZ5vMFEh8sOUZTYHJ/jJmms8DN3+z5BhMgLTpMWWZzgI2ap7nG0+Dt+gcUJjNATVpndIGToK26x9Th7loNGic0QU5bbXqHlKGuu8ja5/QBDhsoNUdUYW57iJWitMHO2+j1Ag8hLjtIVWJvfI6bqLXCz9zp+wgVIi88SVZodYKPnKm2w9Xi7/wJFiMwQk9caXaDkJ2vvMnW4/D9ChwpNkNQXWp3iZajsL3K1+T2AxAdKjdEUWNwfYqXpLG+0N3q9wQRHis9SldkcX6LmKq3xNHe6/gFFyQxPktYZXKEkZ6ruMXS3/H+CxglMj9MAAgCAAAA",
+      "vtrace_sha256": "79c56ba563fe4759e27e632be2dc1e26f3ed9c4fc02d01f916769169de504e8a",
+      "clause_ids": [
+        30,
+        36,
+        37,
+        38,
+        44,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 41,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  37888,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 41,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  37888,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 528,
+          "writable_capacity": 1,
+          "canonical_used_elems": [
+            [
+              41,
+              1
+            ]
+          ],
+          "response_stream_fnv1a64": "0xaf63d54c8601e0a7"
+        },
+        "guest": {
+          "final_used_idx": 4,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              41,
+              1
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.17: Packed 4-slot chain (3 readable + 1 writable tail byte)"
+    },
+    {
+      "id": "vq_packed_05_non_pow2_q3",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 3,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAAzQAAAAABCAAAAAAgBQAAAAACHQAAAAMAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACy4AAAA3AAAAAAABAgAAAAAQAAAAAIAAAAABAAAAARAAZXJ/jJmms8DS3+z5BhMgLQAIAgAAAA==",
+      "vtrace_sha256": "ce3091dffc6dce402de00b3d5b3ec58db1b9121a5f34b82d95f7be897322a11d",
+      "clause_ids": [
+        30,
+        36,
+        37,
+        38,
+        44,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 55,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 55,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 16,
+          "writable_capacity": 1,
+          "canonical_used_elems": [
+            [
+              55,
+              1
+            ]
+          ],
+          "response_stream_fnv1a64": "0xaf63b44c8601a894"
+        },
+        "guest": {
+          "final_used_idx": 2,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              55,
+              1
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.4: Packed non-power-of-two queue_size=3 cooperative 2-slot request"
+    },
+    {
+      "id": "vq_packed_06_non_pow2_q5",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 5,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAAzgAAAAABCAAAAAAgBQAAAAACHQAAAAUAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACy4AAAA4AAAAAAABAgAAAAAQAAAAAIAAAAABAAAAARAAZnOAjZqntMHT4O36BxQhLgAIAgAAAA==",
+      "vtrace_sha256": "c12ef91f8ddf7862d4e2758c32045f7abaa3654b83ab6cde8d307889ba6cd121",
+      "clause_ids": [
+        30,
+        36,
+        37,
+        38,
+        44,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 56,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 56,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 16,
+          "writable_capacity": 1,
+          "canonical_used_elems": [
+            [
+              56,
+              1
+            ]
+          ],
+          "response_stream_fnv1a64": "0xaf63b74c8601adad"
+        },
+        "guest": {
+          "final_used_idx": 2,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              56,
+              1
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.4: Packed non-power-of-two queue_size=5 cooperative 2-slot request"
+    },
+    {
+      "id": "vq_packed_07_non_pow2_q7",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 7,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAAzwAAAAABCAAAAAAgBQAAAAACHQAAAAcAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACy4AAAA5AAAAAAABAgAAAAAQAAAAAIAAAAABAAAAARAAZ3SBjpuotcLU4e77CBUiLwAIAgAAAA==",
+      "vtrace_sha256": "60abffa29e72bd74909b3b7b160b6865d339037c8ab49e6bc1625f46520bed33",
+      "clause_ids": [
+        30,
+        36,
+        37,
+        38,
+        44,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 57,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 57,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 16,
+          "writable_capacity": 1,
+          "canonical_used_elems": [
+            [
+              57,
+              1
+            ]
+          ],
+          "response_stream_fnv1a64": "0xaf63b64c8601abfa"
+        },
+        "guest": {
+          "final_used_idx": 2,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              57,
+              1
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.4: Packed non-power-of-two queue_size=7 cooperative 2-slot request"
+    },
+    {
+      "id": "vq_packed_08_non_pow2_q17",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 17,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAA0AAAAAABCAAAAAAgBQAAAAACHQAAABEAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACy4AAAA6AAAAAAABAgAAAAAQAAAAAIAAAAABAAAAARAAaHWCj5yptsPV4u/8CRYjMAAIAgAAAA==",
+      "vtrace_sha256": "e1d268f237321dccc74d6fb71e5096041d1512d78f36e113122b2f6f14372479",
+      "clause_ids": [
+        30,
+        36,
+        37,
+        38,
+        44,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 58,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 58,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 16,
+          "writable_capacity": 1,
+          "canonical_used_elems": [
+            [
+              58,
+              1
+            ]
+          ],
+          "response_stream_fnv1a64": "0xaf63a94c860195e3"
+        },
+        "guest": {
+          "final_used_idx": 2,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              58,
+              1
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.4: Packed non-power-of-two queue_size=17 cooperative 2-slot request"
+    },
+    {
+      "id": "vq_packed_09_wrap_counter_flip_q3_s5",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 3,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAA0QAAAAABCAAAAAAgBQAAAAACHQAAAAMAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACxUAAABkAAAAAAABAQAAAAAgAAAAAQAAAAgCAAAAAAsVAAAAZQAAAAAAAQEAAQAAIAAAAAEAAAAIAgAAAAALFQAAAGYAAAAAAAEBAAIAACAAAAABAAAACAIAAAAACxUAAABnAAAAAAABAQADAAAgAAAAAQAAAAgCAAAAAAsVAAAAaAAAAAAAAQEABAAAIAAAAAEAAAAIAgAAAA==",
+      "vtrace_sha256": "b783fc6c65d8ffcdb258683000895d0c625fa007abaa20ca0d9ccea75bebf92c",
+      "clause_ids": [
+        30,
+        31,
+        36,
+        37,
+        38,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.wrap.counter_and_avail_used_bits",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 100,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  36864,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 1,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 101,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 2,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 102,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  37376,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 3,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 103,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  37632,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 4,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 104,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  37888,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 100,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  36864,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 1,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 101,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 2,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 102,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  37376,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 3,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 103,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  37632,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 4,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 104,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  37888,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 5,
+          "expected_pops": 5,
+          "readable_bytes_len": 0,
+          "writable_capacity": 160,
+          "canonical_used_elems": [
+            [
+              100,
+              32
+            ],
+            [
+              101,
+              32
+            ],
+            [
+              102,
+              32
+            ],
+            [
+              103,
+              32
+            ],
+            [
+              104,
+              32
+            ]
+          ],
+          "response_stream_fnv1a64": "0xa471be2aa3514ee5"
+        },
+        "guest": {
+          "final_used_idx": 2,
+          "packed_wrap_counter": false,
+          "used_elements": [
+            [
+              100,
+              32
+            ],
+            [
+              101,
+              32
+            ],
+            [
+              102,
+              32
+            ],
+            [
+              103,
+              32
+            ],
+            [
+              104,
+              32
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.1 & \u00a72.8.13: Packed size=3 ring wrapping across 5 kicks (wrap true -> false -> true)"
+    },
+    {
+      "id": "vq_packed_10_chained_wrap_boundary_q4",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 4,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAA0gAAAAABCAAAAAAgBQAAAAACHQAAAAQAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACy4AAAB4AAAAAAABAgAAAAAQAAAAAIAAAAABAAAAARAAcH2Kl6Sxvsvd6vcEER4rOAAIAgAAAAALLgAAAHkAAAAAAAECAAIAABAAAAAAgAIAAAEAAAABEABxfouYpbK/zN7r+AUSHyw5AAgCAAAAAAsuAAAAegAAAAAAAQIABAAAEAAAAACABAAAAQAAAAEQAHJ/jJmms8DN3+z5BhMgLToACAIAAAA=",
+      "vtrace_sha256": "4f05fffd15208122b71fc92374fe0421d2261592edde5c34db2b88a786b231a9",
+      "clause_ids": [
+        30,
+        36,
+        37,
+        38,
+        44,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 120,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 1,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 121,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  37504,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 2,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 122,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  38016,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 120,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 1,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 121,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  37504,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 2,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 122,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  38016,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 3,
+          "expected_pops": 3,
+          "readable_bytes_len": 48,
+          "writable_capacity": 3,
+          "canonical_used_elems": [
+            [
+              120,
+              1
+            ],
+            [
+              121,
+              1
+            ],
+            [
+              122,
+              1
+            ]
+          ],
+          "response_stream_fnv1a64": "0xe71f8a17e2fd91b4"
+        },
+        "guest": {
+          "final_used_idx": 2,
+          "packed_wrap_counter": false,
+          "used_elements": [
+            [
+              120,
+              1
+            ],
+            [
+              121,
+              1
+            ],
+            [
+              122,
+              1
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.1 & \u00a72.8.6: Packed size=4 ring completing three 2-slot chains across wrap boundary"
+    },
+    {
+      "id": "vq_packed_11_straddle_wrap_mid_chain_q3",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 3,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAA0wAAAAABCAAAAAAgBQAAAAACHQAAAAMAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACy4AAACCAAAAAAABAgAAAAAQAAAAAIAAAAABAAAAARAAdYKPnKm2w9Di7/wJFiMwPQAIAgAAAAALLgAAAIMAAAAAAAECAAIAABAAAAAAgAIAAAEAAAABEAB2g5CdqrfE0ePw/QoXJDE+AAgCAAAA",
+      "vtrace_sha256": "ce4de81b91f8b513e0a564c4b91151b8376005dcc77b26635cfb4f99b546837f",
+      "clause_ids": [
+        30,
+        36,
+        37,
+        38,
+        44,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 130,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 1,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 131,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  37504,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 130,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            },
+            {
+              "step_index": 1,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 131,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  37504,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 2,
+          "expected_pops": 2,
+          "readable_bytes_len": 32,
+          "writable_capacity": 2,
+          "canonical_used_elems": [
+            [
+              130,
+              1
+            ],
+            [
+              131,
+              1
+            ]
+          ],
+          "response_stream_fnv1a64": "0x07dd7c07b4a31b8a"
+        },
+        "guest": {
+          "final_used_idx": 1,
+          "packed_wrap_counter": false,
+          "used_elements": [
+            [
+              130,
+              1
+            ],
+            [
+              131,
+              1
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.1 & \u00a72.8.21.3: Packed 2-slot F_NEXT chain straddling slot 2 (wrap=1) -> slot 0 (wrap=0)"
+    },
+    {
+      "id": "vq_packed_12_batch_two_chains_one_kick",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 8,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAA1AAAAAABCAAAAAAgBQAAAAACHQAAAAgAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACxUAAACMAAAAAAABAQAAAAAgAAAAAQAAAAsVAAAAjQAAAAAAAQGAAAAAMAAAAAEAAAAIAgAAAA==",
+      "vtrace_sha256": "a98384d316cb5a9efed4a2668b571d138442c9ed4690788964b9877fa6b996a2",
+      "clause_ids": [
+        30,
+        31,
+        36,
+        37,
+        38,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.wrap.counter_and_avail_used_bits",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 140,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                },
+                {
+                  "id": 141,
+                  "max_writable_len": 48,
+                  "canonical_used_len": 48
+                }
+              ],
+              "write_confinement": [
+                [
+                  36864,
+                  32
+                ],
+                [
+                  36992,
+                  48
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 140,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                },
+                {
+                  "id": 141,
+                  "max_writable_len": 48,
+                  "canonical_used_len": 48
+                }
+              ],
+              "write_confinement": [
+                [
+                  36864,
+                  32
+                ],
+                [
+                  36992,
+                  48
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 2,
+          "readable_bytes_len": 0,
+          "writable_capacity": 80,
+          "canonical_used_elems": [
+            [
+              140,
+              32
+            ],
+            [
+              141,
+              48
+            ]
+          ],
+          "response_stream_fnv1a64": "0x7b44862b20c76e05"
+        },
+        "guest": {
+          "final_used_idx": 2,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              140,
+              32
+            ],
+            [
+              141,
+              48
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.12: Packed batched publication of 2 chains completed in a single kick"
+    },
+    {
+      "id": "vq_packed_13_desc_event_linear_must",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 8,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAA1QAAAAABCAAAAAAgBQAAAAACHQAAAAgAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACy4AAACWAAACAAABAgAAAAAQAAAAAIAAAAABAAAAARAAd4SRnqu4xdLk8f4LGCUyPwAIAgAAAA==",
+      "vtrace_sha256": "f1df45c0bfe16c1dd35f66f22e1728245b473f7ad31322db9501c44f36a15699",
+      "clause_ids": [
+        30,
+        35,
+        36,
+        37,
+        38,
+        44
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.notify.event_suppression_protocol",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 150,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression_protocol"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 150,
+                  "max_writable_len": 1,
+                  "canonical_used_len": 1
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression_protocol"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 16,
+          "writable_capacity": 1,
+          "canonical_used_elems": [
+            [
+              150,
+              1
+            ]
+          ],
+          "response_stream_fnv1a64": "0xaf63a64c860190ca"
+        },
+        "guest": {
+          "final_used_idx": 2,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              150,
+              1
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.10.1: Packed RING_EVENT_FLAGS_DESC crossing (off=0, wrap=1) on slots 0..2 triggers MUST IRQ"
+    },
+    {
+      "id": "vq_packed_14_desc_event_second_slot_must",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 8,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x520000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAA1gAAAAABCAAAAAAgBQAAAAACHQAAAAgAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACzcAAACXAAACAQABAwAAAAAQAAAAAIAAAAAAAgAAAQAEAAABAAAAARAAeIWSn6y5xtPl8v8MGSYzQAAIAgAAAA==",
+      "vtrace_sha256": "13118a556e3dbc05d53225901207a03d7dce666108030b1c632b1c2564270e84",
+      "clause_ids": [
+        30,
+        35,
+        36,
+        37,
+        38,
+        44
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.notify.event_suppression_protocol",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 151,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  512
+                ],
+                [
+                  37888,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression_protocol"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 151,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  36992,
+                  512
+                ],
+                [
+                  37888,
+                  1
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression_protocol"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 16,
+          "writable_capacity": 513,
+          "canonical_used_elems": [
+            [
+              151,
+              513
+            ]
+          ],
+          "response_stream_fnv1a64": "0x96e828f31a3104b3"
+        },
+        "guest": {
+          "final_used_idx": 3,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              151,
+              513
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.10.1: Packed 3-slot chain advancing used cursor 0->3 crosses event slot (off=1, wrap=1) -> MUST IRQ"
+    },
+    {
+      "id": "vq_packed_15_indirect_two_entry_rw",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 8,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "INDIRECT_DESC",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x530000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAA1wAAAAABCAAAAAAwBQAAAAACHQAAAAgAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACy4AAACgAAEAAAABAgAAAAAQAAAAAAABAAABAgAAARAAeYaToK26x9Tm81oNGic0QQAIAgAAAA==",
+      "vtrace_sha256": "41d2b6bdbe58229607cd71cfe98fa257911fb422d30dbc8c48a6c6b01d9784dd",
+      "clause_ids": [
+        30,
+        36,
+        37,
+        38,
+        49,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.indirect.table_and_chaining_rules",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 160,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  513
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.indirect.table_and_chaining_rules",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 160,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  513
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.indirect.table_and_chaining_rules",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 16,
+          "writable_capacity": 513,
+          "canonical_used_elems": [
+            [
+              160,
+              513
+            ]
+          ],
+          "response_stream_fnv1a64": "0x6b4543828381b000"
+        },
+        "guest": {
+          "final_used_idx": 1,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              160,
+              513
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.7 & \u00a72.8.19: Packed 1-level F_INDIRECT table with 2 entries (16B RO + 513B WO)"
+    },
+    {
+      "id": "vq_packed_16_indirect_four_entry_sg",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 16,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "INDIRECT_DESC",
+        "EVENT_IDX",
+        "RING_PACKED"
+      ],
+      "features_u64": "0x530000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAA2AAAAAABCAAAAAAwBQAAAAACHQAAABAAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAAC0AAAAChAAEAAAABBAAAAAAIAAAAAEAAAAAIAAAAAAABAAAAAQAAAYACAAABAQAAARAAeoeUoa67yNXn9AEOGyg1QgAIAgAAAA==",
+      "vtrace_sha256": "399d302d1a6263be1508388bdc0f713419b5e51b457136748af0dfb46ad2128c",
+      "clause_ids": [
+        30,
+        36,
+        37,
+        38,
+        49,
+        55
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.ring.processing_and_completion_order",
+        "packed.desc.no_write_readable",
+        "packed.indirect.table_and_chaining_rules",
+        "packed.notify.event_suppression.enable"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 161,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  256
+                ],
+                [
+                  37504,
+                  257
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.indirect.table_and_chaining_rules",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 161,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  256
+                ],
+                [
+                  37504,
+                  257
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.indirect.table_and_chaining_rules",
+                "packed.desc.no_write_readable",
+                "packed.ring.processing_and_completion_order",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 16,
+          "writable_capacity": 513,
+          "canonical_used_elems": [
+            [
+              161,
+              513
+            ]
+          ],
+          "response_stream_fnv1a64": "0x84b628e9bf057219"
+        },
+        "guest": {
+          "final_used_idx": 1,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              161,
+              513
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.7 & \u00a72.8.19: Packed 1-level F_INDIRECT scatter-gather table with 4 entries"
+    },
+    {
+      "id": "vq_packed_17_in_order_single_chain",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 8,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED",
+        "IN_ORDER"
+      ],
+      "features_u64": "0xd20000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAA2QAAAAABCAAAAAAgDQAAAAACHQAAAAgAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACy4AAAAAAAAAAAABAgAAAAAQAAAAAAABAAABAgAAARAAe4iVoq+8ydbo9QIPHCk2QwAIAgAAAA==",
+      "vtrace_sha256": "c7eb63a96e5e350d86cebd48bf541ecd35345c2ea7f7fddb0baef8a2d930b3ba",
+      "clause_ids": [
+        30,
+        36,
+        38,
+        44,
+        55,
+        59
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.layout.alignment_and_size",
+        "packed.desc.no_write_readable",
+        "packed.sg.writable_after_readable",
+        "packed.notify.event_suppression.enable",
+        "packed.ring.in_order_batch"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 0,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  513
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.in_order_batch",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 0,
+                  "max_writable_len": 513,
+                  "canonical_used_len": 513
+                }
+              ],
+              "write_confinement": [
+                [
+                  37120,
+                  513
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.sg.writable_after_readable",
+                "packed.desc.no_write_readable",
+                "packed.ring.in_order_batch",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 1,
+          "readable_bytes_len": 16,
+          "writable_capacity": 513,
+          "canonical_used_elems": [
+            [
+              0,
+              513
+            ]
+          ],
+          "response_stream_fnv1a64": "0xa05bbb499b46bc66"
+        },
+        "guest": {
+          "final_used_idx": 2,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              0,
+              513
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.8: Packed VIRTIO_F_IN_ORDER 2-slot chain completion"
+    },
+    {
+      "id": "vq_packed_18_in_order_two_chain_batch",
+      "ring": "packed",
+      "transport": "modern_pci",
+      "device_kind": "queue_only",
+      "queue_size": 8,
+      "ram_size": 1048576,
+      "ring_layout": {
+        "desc_gpa": 4096,
+        "driver_gpa": 8192,
+        "device_gpa": 12288
+      },
+      "features": [
+        "VERSION_1",
+        "EVENT_IDX",
+        "RING_PACKED",
+        "IN_ORDER"
+      ],
+      "features_u64": "0xd20000000",
+      "consumer_split_offset": 0,
+      "vtrace_b64": "VlRSMQEB/hIAABAA2gAAAAABCAAAAAAgDQAAAAACHQAAAAgAABAAAAAAAAAAIAAAAAAAAAAwAAAAAAAAAQADAAAACxUAAAAAAAAAAAABAQAAAAAgAAAAAQAAAAsVAAAAAQAAAAAAAQGAAAAAIAAAAAEAAAAIAgAAAA==",
+      "vtrace_sha256": "11578bd8e431084f4cf1ce303aed0f1ed9e584724b8ca2b7d900661137047972",
+      "clause_ids": [
+        30,
+        31,
+        36,
+        38,
+        55,
+        59
+      ],
+      "clauses": [
+        "packed.feature.ring_packed",
+        "packed.wrap.counter_and_avail_used_bits",
+        "packed.layout.alignment_and_size",
+        "packed.desc.no_write_readable",
+        "packed.notify.event_suppression.enable",
+        "packed.ring.in_order_batch"
+      ],
+      "allowed_outcomes": {
+        "amb01_permissive": {
+          "policy_flags": "0x06",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 0,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                },
+                {
+                  "id": 1,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  36864,
+                  32
+                ],
+                [
+                  36992,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.in_order_batch",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        },
+        "oasis_strict": {
+          "policy_flags": "0x03",
+          "steps": [
+            {
+              "step_index": 0,
+              "allowed_verdicts": [
+                "OK"
+              ],
+              "expected_completions": [
+                {
+                  "id": 0,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                },
+                {
+                  "id": 1,
+                  "max_writable_len": 32,
+                  "canonical_used_len": 32
+                }
+              ],
+              "write_confinement": [
+                [
+                  36864,
+                  32
+                ],
+                [
+                  36992,
+                  32
+                ]
+              ],
+              "notify_obligation": "MUST",
+              "allowed_irq": [
+                true
+              ],
+              "allowed_needs_reset": [
+                false
+              ],
+              "clauses": [
+                "packed.wrap.counter_and_avail_used_bits",
+                "packed.desc.no_write_readable",
+                "packed.ring.in_order_batch",
+                "packed.notify.event_suppression.enable"
+              ]
+            }
+          ]
+        }
+      },
+      "projections": {
+        "queue_api": {
+          "total_kicks": 1,
+          "expected_pops": 2,
+          "readable_bytes_len": 0,
+          "writable_capacity": 64,
+          "canonical_used_elems": [
+            [
+              0,
+              32
+            ],
+            [
+              1,
+              32
+            ]
+          ],
+          "response_stream_fnv1a64": "0x68067de1babeeea5"
+        },
+        "guest": {
+          "final_used_idx": 2,
+          "packed_wrap_counter": true,
+          "used_elements": [
+            [
+              0,
+              32
+            ],
+            [
+              1,
+              32
+            ]
+          ],
+          "needs_reset": false,
+          "final_notify_obligation": "MUST",
+          "allowed_final_irq": [
+            true
+          ]
+        }
+      },
+      "note": "OASIS \u00a72.8.8: Packed VIRTIO_F_IN_ORDER two-chain batch completion"
+    }
+  ]
+}

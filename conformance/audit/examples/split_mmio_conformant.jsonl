@@ -1,0 +1,40 @@
+{"type": "header", "format": "lv-trace-v1", "transport": "mmio", "device_features": "0x100000000", "ram": [["0x0", "0x100000"]], "queues": [{"index": 0, "max_size": 8}], "mmio": {"device_id": 4}, "producer": "synthetic reference device (example)"}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x000", "width": 4, "value": "0x74726976"}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x004", "width": 4, "value": 2}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x008", "width": 4, "value": 4}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x070", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x070", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x070", "width": 4, "value": 3}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x014", "width": 4, "value": 0}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x010", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x014", "width": 4, "value": 1}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x010", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x024", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x020", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x024", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x020", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x070", "width": 4, "value": 11}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x070", "width": 4, "value": 11}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x030", "width": 4, "value": 0}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x034", "width": 4, "value": 8}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x038", "width": 4, "value": 8}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x080", "width": 4, "value": "0x1000"}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x084", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x090", "width": 4, "value": "0x2000"}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x094", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x0a0", "width": 4, "value": "0x3000"}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x0a4", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x044", "width": 4, "value": 1}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x044", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x070", "width": 4, "value": 15}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x070", "width": 4, "value": 15}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x050", "width": 4, "value": 0}
+{"type": "split", "queue": 0, "avail_flags": 0, "avail_idx": 1, "descs": [{"idx": 0, "addr": "0x4000", "len": 64, "flags": 2, "next": 0}], "avail_ring": [{"slot": 0, "head": 0}], "used": [{"id": 0, "len": 16}], "dirty": [["0x4000", 16]], "irq": true}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x060", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x064", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x050", "width": 4, "value": 0}
+{"type": "split", "queue": 0, "avail_flags": 0, "avail_idx": 3, "descs": [{"idx": 1, "addr": "0x5000", "len": 32, "flags": 1, "next": 2}, {"idx": 2, "addr": "0x6000", "len": 128, "flags": 2, "next": 0}, {"idx": 3, "addr": "0x7000", "len": 64, "flags": 2, "next": 0}], "avail_ring": [{"slot": 1, "head": 1}, {"slot": 2, "head": 3}], "used": [{"id": 1, "len": 100}, {"id": 3, "len": 64}], "dirty": [["0x6000", 100], ["0x7000", 64]], "irq": true}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x060", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x064", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "mmio", "off": "0x070", "width": 4, "value": 0}
+{"type": "reg", "dir": "r", "space": "mmio", "off": "0x070", "width": 4, "value": 0}

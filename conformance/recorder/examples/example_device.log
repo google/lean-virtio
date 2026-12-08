@@ -1,0 +1,103 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Synthetic example log of a fictional device ("vdev0"); input for convert_log.py
+# with example_rules.json. Lines that match no rule (like these) are ignored.
+[    0.000037] vdev0: probe transport=mmio features=0x110000000 ram=0x0+0x100000 qmax=8 devid=4
+[    0.000074] vdev0: mmio rd off=0x000 w=4 val=0x74726976
+[    0.000111] vdev0: mmio rd off=0x004 w=4 val=0x2
+[    0.000148] vdev0: mmio rd off=0x008 w=4 val=0x4
+[    0.000185] vdev0: mmio wr off=0x070 w=4 val=0x0
+[    0.000222] vdev0: reset requested by driver
+[    0.000259] vdev0: mmio wr off=0x070 w=4 val=0x1
+[    0.000296] vdev0: mmio wr off=0x070 w=4 val=0x3
+[    0.000333] vdev0: mmio wr off=0x014 w=4 val=0x0
+[    0.000370] vdev0: mmio rd off=0x010 w=4 val=0x10000000
+[    0.000407] vdev0: mmio wr off=0x014 w=4 val=0x1
+[    0.000444] vdev0: mmio rd off=0x010 w=4 val=0x1
+[    0.000481] vdev0: mmio wr off=0x024 w=4 val=0x0
+[    0.000518] vdev0: mmio wr off=0x020 w=4 val=0x10000000
+[    0.000555] vdev0: mmio wr off=0x024 w=4 val=0x1
+[    0.000592] vdev0: mmio wr off=0x020 w=4 val=0x1
+[    0.000629] vdev0: mmio wr off=0x070 w=4 val=0xb
+[    0.000666] vdev0: mmio rd off=0x070 w=4 val=0xb
+[    0.000703] vdev0: mmio wr off=0x030 w=4 val=0x0
+[    0.000740] vdev0: mmio rd off=0x044 w=4 val=0x0
+[    0.000777] vdev0: mmio rd off=0x034 w=4 val=0x8
+[    0.000814] vdev0: mmio wr off=0x038 w=4 val=0x8
+[    0.000851] vdev0: mmio wr off=0x080 w=4 val=0x1000
+[    0.000888] vdev0: mmio wr off=0x084 w=4 val=0x0
+[    0.000925] vdev0: mmio wr off=0x090 w=4 val=0x2000
+[    0.000962] vdev0: mmio wr off=0x094 w=4 val=0x0
+[    0.000999] vdev0: mmio wr off=0x0a0 w=4 val=0x3000
+[    0.001036] vdev0: mmio wr off=0x0a4 w=4 val=0x0
+[    0.001073] vdev0: mmio wr off=0x044 w=4 val=0x1
+[    0.001110] vdev0: mmio wr off=0x070 w=4 val=0xf
+[    0.001147] vdev0: driver ok, device live
+[    0.001184] vdev0: mmio wr off=0x050 w=4 val=0x0
+[    0.001221] vdev0: vq0 service begin avail_idx=2 flags=0x0 used_event=0
+[    0.001258] vdev0: vq0 avail[0] = 0
+[    0.001295] vdev0: vq0 avail[1] = 2
+[    0.001332] vdev0: vq0 desc[0] addr=0x10000 len=16 flags=0x1 next=1
+[    0.001369] vdev0: vq0 desc[1] addr=0x10010 len=16 flags=0x2 next=2
+[    0.001406] vdev0: vq0 desc[2] addr=0x10020 len=14 flags=0x1 next=3
+[    0.001443] vdev0: vq0 desc[3] addr=0x10030 len=32 flags=0x2 next=4
+[    0.001480] vdev0: vq0 dma write gpa=0x10010 len=16
+[    0.001517] vdev0: vq0 dma write gpa=0x10030 len=14
+[    0.001554] vdev0: vq0 used id=0 len=16
+[    0.001591] vdev0: vq0 used id=2 len=14
+[    0.001628] vdev0: vq0 service end irq=yes
+[    0.001665] vdev0: mmio rd off=0x060 w=4 val=0x1
+[    0.001702] vdev0: mmio wr off=0x064 w=4 val=0x1
+[    0.001739] vdev0: mmio wr off=0x050 w=4 val=0x0
+[    0.001776] vdev0: vq0 service begin avail_idx=3 flags=0x0 used_event=0
+[    0.001813] vdev0: vq0 avail[2] = 4
+[    0.001850] vdev0: vq0 desc[4] addr=0x10050 len=14 flags=0x1 next=5
+[    0.001887] vdev0: vq0 desc[5] addr=0x10060 len=4 flags=0x3 next=6
+[    0.001924] vdev0: vq0 desc[6] addr=0x10070 len=12 flags=0x2 next=7
+[    0.001961] vdev0: vq0 dma write gpa=0x10060 len=4
+[    0.001998] vdev0: vq0 dma write gpa=0x10070 len=10
+[    0.002035] vdev0: vq0 used id=4 len=14
+[    0.002072] vdev0: vq0 service end irq=yes
+[    0.002109] vdev0: mmio rd off=0x060 w=4 val=0x1
+[    0.002146] vdev0: mmio wr off=0x064 w=4 val=0x1
+[    0.002183] vdev0: mmio wr off=0x050 w=4 val=0x0
+[    0.002220] vdev0: vq0 service begin avail_idx=4 flags=0x0 used_event=0
+[    0.002257] vdev0: vq0 avail[3] = 7
+[    0.002294] vdev0: vq0 desc[7] addr=0x4000 len=32 flags=0x4 next=0
+[    0.002331] vdev0: vq0 indirect[0] addr=0x10080 len=10 flags=0x1 next=1
+[    0.002368] vdev0: vq0 indirect[1] addr=0x10090 len=10 flags=0x2 next=0
+[    0.002405] vdev0: vq0 dma write gpa=0x10090 len=10
+[    0.002442] vdev0: vq0 used id=7 len=10
+[    0.002479] vdev0: vq0 service end irq=yes
+[    0.002516] vdev0: mmio rd off=0x060 w=4 val=0x1
+[    0.002553] vdev0: mmio wr off=0x064 w=4 val=0x1
+[    0.002590] vdev0: mmio wr off=0x050 w=4 val=0x0
+[    0.002627] vdev0: vq0 service begin avail_idx=5 flags=0x1 used_event=0
+[    0.002664] vdev0: vq0 avail[4] = 0
+[    0.002701] vdev0: vq0 desc[0] addr=0x100a0 len=5 flags=0x1 next=1
+[    0.002738] vdev0: vq0 desc[1] addr=0x100b0 len=8 flags=0x2 next=2
+[    0.002775] vdev0: vq0 dma write gpa=0x100b0 len=5
+[    0.002812] vdev0: vq0 used id=0 len=5
+[    0.002849] vdev0: vq0 service end irq=no
+[    0.002886] vdev0: mmio wr off=0x050 w=4 val=0x0
+[    0.002923] vdev0: vq0 service begin avail_idx=6 flags=0x0 used_event=0
+[    0.002960] vdev0: vq0 avail[5] = 2
+[    0.002997] vdev0: vq0 desc[2] addr=0x100c0 len=8 flags=0x2 next=3
+[    0.003034] vdev0: vq0 used id=2 len=0
+[    0.003071] vdev0: vq0 service end irq=yes
+[    0.003108] vdev0: mmio rd off=0x060 w=4 val=0x1
+[    0.003145] vdev0: mmio wr off=0x064 w=4 val=0x1
+[    0.003182] vdev0: mmio wr off=0x070 w=4 val=0x0
+[    0.003219] vdev0: reset requested by driver

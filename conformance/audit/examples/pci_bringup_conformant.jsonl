@@ -1,0 +1,55 @@
+{"type": "header", "format": "lv-trace-v1", "transport": "pci", "device_features": "0x120000000", "ram": [["0x0", "0x100000"]], "queues": [{"index": 0, "max_size": 8}, {"index": 1, "max_size": 8}], "pci": {"msix": true, "msix_vectors": 3}, "producer": "synthetic reference device (example, PCI bring-up)"}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x14", "width": 1, "value": 0}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x14", "width": 1, "value": 0}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x14", "width": 1, "value": 1}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x14", "width": 1, "value": 3}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x12", "width": 2, "value": 2}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x00", "width": 4, "value": 0}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x04", "width": 4, "value": "0x20000000"}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x00", "width": 4, "value": 1}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x04", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x08", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x0c", "width": 4, "value": "0x20000000"}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x08", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x0c", "width": 4, "value": 1}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x14", "width": 1, "value": 11}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x14", "width": 1, "value": 11}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x10", "width": 2, "value": 0}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x10", "width": 2, "value": 0}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x16", "width": 2, "value": 0}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x18", "width": 2, "value": 8}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x18", "width": 2, "value": 8}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x1a", "width": 2, "value": 1}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x1a", "width": 2, "value": 1}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x20", "width": 4, "value": "0x1000"}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x24", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x28", "width": 4, "value": "0x2000"}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x2c", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x30", "width": 4, "value": "0x3000"}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x34", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x1c", "width": 2, "value": 1}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x1c", "width": 2, "value": 1}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x16", "width": 2, "value": 1}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x18", "width": 2, "value": 8}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x18", "width": 2, "value": 8}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x1a", "width": 2, "value": 2}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x1a", "width": 2, "value": 2}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x20", "width": 4, "value": "0x5000"}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x24", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x28", "width": 4, "value": "0x6000"}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x2c", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x30", "width": 4, "value": "0x7000"}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x34", "width": 4, "value": 0}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x1c", "width": 2, "value": 1}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x1c", "width": 2, "value": 1}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x14", "width": 1, "value": 15}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x14", "width": 1, "value": 15}
+{"type": "reg", "dir": "w", "space": "notify", "off": 0, "width": 2, "value": 0}
+{"type": "split", "queue": 0, "avail_flags": 0, "avail_idx": 1, "used_event": 0, "descs": [{"idx": 0, "addr": "0x10000", "len": 256, "flags": 2, "next": 0}], "avail_ring": [{"slot": 0, "head": 0}], "used": [{"id": 0, "len": 64}], "dirty": [["0x10000", 64]], "irq": true}
+{"type": "reg", "dir": "r", "space": "isr", "value": 0}
+{"type": "reg", "dir": "w", "space": "notify", "off": 0, "width": 2, "value": 0}
+{"type": "split", "queue": 0, "avail_flags": 0, "avail_idx": 2, "used_event": 5, "descs": [{"idx": 1, "addr": "0x11000", "len": 256, "flags": 2, "next": 0}], "avail_ring": [{"slot": 1, "head": 1}], "used": [{"id": 1, "len": 32}], "dirty": [["0x11000", 32]], "irq": false}
+{"type": "dev", "event": "config_change", "off": 0, "data": "01000000"}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x15", "width": 1, "value": 1}
+{"type": "reg", "dir": "w", "space": "common", "off": "0x14", "width": 1, "value": 0}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x14", "width": 1, "value": 0}
