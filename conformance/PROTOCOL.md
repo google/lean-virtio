@@ -206,18 +206,17 @@ fields, and treat any `ERR` prefix as a harness error.
 
 **Identifying a binary.** `lean_virtio_oracle --version` reports the OASIS
 specification version the oracle implements (`1.4.0`), not the suite release.
-Record the release tag (e.g. `v0.1.0`, which is part of the asset name
-`lean_virtio_oracle-<tag>-<platform>`, or the source commit for local builds)
-and the `--version` line next to your results.
+Record the release tag or source commit (`git rev-parse HEAD`) and the
+`--version` line next to your results.
 
 ## 5. Obtaining the oracle
 
-- **Prebuilt (no Lean install).** Tagged releases (`v*`) attach
-  `lean_virtio_oracle-<tag>-linux-x86_64` (and, best effort,
-  `lean_virtio_oracle-<tag>-linux-aarch64`), each with a `.sha256` file, to
-  the GitHub Release. No macOS or Windows binaries are published. Verify with `sha256sum -c`, mark the file executable,
-  and point the tools at it with `--oracle PATH` or
-  `LEAN_VIRTIO_ORACLE=PATH`.
-- **From source.** `lake build lean_virtio_oracle` produces
+- **From source.** Install [`elan`](https://github.com/leanprover/elan) (the
+  Lean toolchain is pinned in `lean-toolchain`) and run
+  `lake build lean_virtio_oracle`. This produces
   `.lake/build/bin/lean_virtio_oracle`, which is the default path for every
   tool in `conformance/`.
+- **Relocating a built binary.** Prebuilt binaries are not currently published
+  as GitHub Release assets. Once built from source, `lean_virtio_oracle` is a
+  standalone executable that can be copied to hosts without Lean and passed to
+  the tools with `--oracle PATH` or `LEAN_VIRTIO_ORACLE=PATH`.

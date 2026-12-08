@@ -32,7 +32,7 @@ Each specification comes with paired executable (`Bool`) and declarative (`Prop`
 - `trace/` — Sentence-exhaustive OASIS traceability ledgers (`requirements/`), language-neutral example & oracle vectors (`vectors/`), structural allowlist (`spec_audit_allowlist.toml`), and validation / AST mutation tools (`tools/`).
 - `tests/` — Traceability, oracle, clean-room independent simulator, and AST mutation test suites (`python3 -B -m unittest discover -s tests -v`).
 - `viewer/` — Zero-heuristic Side-by-Side Specification Book HTML generator (`viewer/build_site.py` → `dist/index.html`).
-- `conformance/` — **LeanVirtio Conformance Suite**: Lean-free VIRTIO 1.4 offline trace auditing (`recorder/`, `audit/`, `explain/`), callback-driven queue conformance runner & vectors (`queue/`), and the versioned oracle line-protocol contract (`PROTOCOL.md`). Test with `python3 -B conformance/run_tests.py`.
+- `conformance/` — **LeanVirtio Conformance Suite**: standalone C99/Python VIRTIO 1.4 offline trace auditing (`recorder/`, `audit/`, `explain/`), Lean-free callback-driven queue conformance runner & vectors (`queue/`), and the versioned oracle line-protocol contract (`PROTOCOL.md`). Test with `python3 -B conformance/run_tests.py`.
 - `third_party/virtio-spec/` — Pinned upstream [OASIS VIRTIO 1.4 CS01](https://github.com/oasis-tcs/virtio-spec) LaTeX/C specification git submodule.
 
 ---
@@ -115,7 +115,7 @@ The line protocol (framing, `ERR|` errors, command families, and stability polic
 
 ## LeanVirtio Conformance Suite
 
-[`conformance/`](conformance/README.md) provides Lean-free VIRTIO 1.4 conformance testing and offline trace auditing with OASIS clause citations, SARIF diagnostics, and compliance scorecards. It requires only Python 3.11+ (stdlib) and, for the C components, a C99 compiler. Download a prebuilt `lean_virtio_oracle` binary from a tagged GitHub Release (`linux-x86_64`, best-effort `linux-aarch64`, each with a `.sha256`), or build one with `lake build lean_virtio_oracle`.
+[`conformance/`](conformance/README.md) provides VIRTIO 1.4 conformance testing and offline trace auditing with OASIS clause citations, SARIF diagnostics, and compliance scorecards. The suite tools themselves require only Python 3.11+ (stdlib) and, for the C components, a C99 compiler — the device or VMM under test never links against Lean. The **Queue Conformance Runner** (`queue/`), trace **Recorder** (`recorder/`), and **Clause Explainer** (`explain/`) are completely Lean-free; the **Offline Trace Auditor** (`audit/`) invokes `lean_virtio_oracle`, built from source with `lake build lean_virtio_oracle` (prebuilt release binaries are not currently published).
 
 It ships two complementary workflows:
 
@@ -131,7 +131,7 @@ python3 -B conformance/audit/lv_audit.py audit --explain conformance/audit/examp
 python3 -B conformance/run_tests.py   # run the conformance suite's own tests
 ```
 
-See [`conformance/README.md`](conformance/README.md) for the 5-minute quickstart.
+See [`conformance/README.md`](conformance/README.md) for the quickstart.
 
 ---
 

@@ -37,8 +37,7 @@ library, and the device never links against Lean.
 ## Quickstart (60 seconds)
 
 Run these from the repository root. The audit steps need the oracle binary
-(`lake build lean_virtio_oracle`, or a downloaded release asset; see
-`--oracle` / `LEAN_VIRTIO_ORACLE`).
+(`lake build lean_virtio_oracle`; see `--oracle` / `LEAN_VIRTIO_ORACLE`).
 
 ```bash
 cc -std=c99 -Wall -Werror -I conformance/recorder \

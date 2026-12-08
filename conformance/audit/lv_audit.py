@@ -1071,8 +1071,8 @@ class Oracle:
     def __init__(self, path: Path):
         if not path.is_file() or not os.access(path, os.X_OK):
             raise OracleError(f"oracle binary not found or not executable: {path} "
-                              "(build it with `lake build lean_virtio_oracle`, download the "
-                              "release asset, or pass --oracle / set LEAN_VIRTIO_ORACLE)")
+                              "(build it with `lake build lean_virtio_oracle`, "
+                              "or pass --oracle / set LEAN_VIRTIO_ORACLE)")
         self.path = path
         self.requests = 0
         try:

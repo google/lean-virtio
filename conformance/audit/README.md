@@ -31,7 +31,7 @@ with clause and requirement citations.
 ## Quickstart
 
 From the repository root, with the oracle built (`lake build lean_virtio_oracle`)
-or downloaded as a release asset:
+or pointed to via `--oracle` / `$LEAN_VIRTIO_ORACLE`:
 
 ```bash
 python3 conformance/audit/lv_audit.py validate conformance/audit/examples/split_mmio_conformant.jsonl

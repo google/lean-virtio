@@ -5,6 +5,6 @@
 __pycache__/
 *.pyc
 .DS_Store
-# Release assets (prebuilt oracle binaries are never committed)
+# Local oracle build copies (compiled binaries are never committed)
 /release/
 lean_virtio_oracle-*

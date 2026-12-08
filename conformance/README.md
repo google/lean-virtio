@@ -16,14 +16,22 @@ limitations under the License.
 
 # LeanVirtio Conformance Suite
 
-`conformance/` provides **Lean-free** VIRTIO 1.4 CS01 conformance testing and
-offline trace auditing with OASIS clause citations, SARIF diagnostics, and
-compliance scorecards. VMM, device, and driver authors can check an
-implementation against the machine-checked specification in this repository
-without installing Lean.
+`conformance/` provides VIRTIO 1.4 CS01 conformance testing and offline trace
+auditing with OASIS clause citations, SARIF diagnostics, and compliance
+scorecards. All suite tools use Python 3.11+ (stdlib only; `tomllib` is
+required) or C99 with no external dependencies, and the device or VMM under
+test never links against Lean.
 
-All tools use Python 3.11+ (stdlib only; `tomllib` is required) or C99 with no
-external dependencies.
+- **Lean-free components** (no Lean installation required): the **Queue
+  Conformance Runner** (`queue/`), trace **Recorder** (`recorder/`), and
+  **Clause Explainer** (`explain/` catalog and citation lookups).
+- **Oracle-backed components**: the **Offline Trace Auditor**
+  (`audit/lv_audit.py`) and trace-based scorecards (`explain/scorecard.py` on
+  raw traces) invoke a compiled `lean_virtio_oracle` binary built from source
+  with `lake build lean_virtio_oracle`. Prebuilt release binaries are not
+  currently published; once built, the standalone oracle binary can be copied
+  to Lean-free hosts or CI runners and referenced with `--oracle` or
+  `LEAN_VIRTIO_ORACLE`.
 
 ## Two workflows
 
@@ -37,7 +45,7 @@ All oracle-backed tools find `lean_virtio_oracle` the same way: `--oracle PATH`,
 then the `LEAN_VIRTIO_ORACLE` environment variable, then
 `<repo>/.lake/build/bin/lean_virtio_oracle`.
 
-## 5-minute quickstart (no Lean install)
+## Quickstart
 
 ### 0. Get the sources with the pinned OASIS spec (30 seconds)
 
@@ -53,39 +61,26 @@ git clone --recursive https://github.com/google/lean-virtio.git && cd lean-virti
 git submodule update --init
 ```
 
-### 1. Get the oracle (about 1 minute)
+### 1. Build the oracle (for Offline Trace Auditing)
 
-**Option A, prebuilt release asset.** Each `v*` release tag attaches a
-`linux-x86_64` binary, plus a best-effort `linux-aarch64` binary, to its GitHub
-Release, each with a `.sha256` file. On `linux-x86_64`, binaries dynamically
-link against glibc 2.17 or newer (via the Lean toolchain's glibc compatibility
-stub); `linux-aarch64` requires glibc 2.27 or newer (check the release workflow
-log for the exact `readelf -V` glibc floor). No macOS or Windows binaries are
-published; on those hosts use Option B.
+Skip this step if you only need the Lean-free **Queue Conformance Runner**
+(step 4) or **Clause Explainer** catalog (`lv_explain.py` in step 3).
 
-```bash
-TAG=v0.1.0            # the release you want
-PLATFORM=linux-x86_64 # or linux-aarch64
-ASSET="lean_virtio_oracle-$TAG-$PLATFORM"
-BASE=https://github.com/google/lean-virtio/releases/download/$TAG
-curl -fsSLO "$BASE/$ASSET"
-curl -fsSLO "$BASE/$ASSET.sha256"
-sha256sum -c "$ASSET.sha256"
-chmod +x "$ASSET"
-export LEAN_VIRTIO_ORACLE="$PWD/$ASSET"
-```
-
-The asset name identifies the release tag. `lean_virtio_oracle --version`
-reports the OASIS specification version the oracle implements (`1.4.0`), not
-the suite release tag. Record the asset name next to your results (see
-[`PROTOCOL.md`](PROTOCOL.md) §4).
-
-**Option B, build it yourself** (any host with
-[`elan`](https://github.com/leanprover/elan); the first build takes a while):
+Prebuilt `lean_virtio_oracle` binaries are not currently distributed via GitHub
+Releases. Build the oracle from source with
+[`elan`](https://github.com/leanprover/elan) (the Lean toolchain is pinned in
+`lean-toolchain`; the first build takes a while):
 
 ```bash
 lake build lean_virtio_oracle      # -> .lake/build/bin/lean_virtio_oracle
 ```
+
+Once built, the standalone binary can be copied to machines or CI runners
+without Lean installed and passed via `--oracle PATH` or
+`LEAN_VIRTIO_ORACLE=PATH`. Note that `lean_virtio_oracle --version` reports
+the OASIS specification version the oracle implements (`1.4.0`), not the suite
+release tag; record the release tag or `git rev-parse HEAD` next to your
+results (see [`PROTOCOL.md`](PROTOCOL.md) §4).
 
 Smoke test:
 
