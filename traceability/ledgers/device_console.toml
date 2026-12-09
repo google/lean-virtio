@@ -21,7 +21,7 @@
 schema_version = 1
 
 # ==============================================================================
-# §5.3 Console Ambiguities & Clarification Notes (`[ambiguities]`, AMB-CON-01..05)
+# §5.3 Console Ambiguities & Clarification Notes (`[ambiguities]`, AMB-CON-01..06)
 # ==============================================================================
 
 [ambiguities.AMB-CON-01]
@@ -48,9 +48,9 @@ linked_flows = [
 title = "Pre-Init emerg_wr Write Exception vs. General §3.1.1 / §2.5 Lifecycle Gates"
 sections = ["§2.5", "§3.1.1", "§5.3.4", "§5.3.5", "§5.3.5.1"]
 summary = "The console emergency write register (`emerg_wr`) must be writable even before device initialization, virtqueue setup, or feature negotiation—an explicit exception to the general §3.1.1 / §2.5 lifecycle rules."
-spec_gap = "General initialization rules (§3.1.1, §2.5) forbid drivers from writing device configuration space or expecting device operation before feature negotiation (`FEATURES_OK`) and `DRIVER_OK`. However, §5.3.4 and §5.3.5.1 explicitly require the console device to accept writes to `emerg_wr` (offset `0x08`) even on an unconfigured device without initializing virtqueues or acknowledging `VIRTIO_CONSOLE_F_EMERG_WRITE`, so early boot/crash loggers can emit characters."
+spec_gap = "General initialization rules (§3.1.1 step 4) forbid drivers from writing device configuration space before `FEATURES_OK` (while §2.5.2 only mandates pre-`FEATURES_OK` reads) and treat the device as live only after `DRIVER_OK` (§3.1.1 step 8). However, §5.3.4 and §5.3.5.1 explicitly require the console device to accept writes to `emerg_wr` (offset `0x08`) even on an unconfigured device—without initializing virtqueues or acknowledging `VIRTIO_CONSOLE_F_EMERG_WRITE`—so early boot and crash loggers can emit characters."
 impact = "A generic transport layer that unconditionally gates all device-specific config writes on `FEATURES_OK` or `DRIVER_OK` will break early-boot emergency console output."
-resolution = "The console transport steps (`consoleEmergWriteAllowed`, `stepConsolePciEmergWrite`, `stepConsoleMmioEmergWrite`) carve out a tightly scoped pre-init exception strictly for `emerg_wr` when the device offers `VIRTIO_CONSOLE_F_EMERG_WRITE`, while keeping all other configuration registers and virtqueue lifecycle gates unchanged."
+resolution = "The formal model carves out a tightly scoped pre-init exception strictly for 4-byte or 1-byte writes to `emerg_wr` (offset `0x08`) whenever the device offers `VIRTIO_CONSOLE_F_EMERG_WRITE` and is not suspended (`consoleEmergWriteAllowed`, `stepConsolePciEmergWrite`, `stepConsoleMmioEmergWrite`), while keeping all other configuration registers and virtqueue lifecycle gates unchanged."
 linked_requirements = [
   "console.emerg.allow_unconfigured_write",
 ]
@@ -74,7 +74,7 @@ sections = ["§5.3.6.1", "§5.3.6.2"]
 summary = "§5.3.6.1 forbids readable buffers in `receiveq` and writable buffers in `transmitq` as driver rules, without specifying how the device reacts to violations or whether zero-length descriptors in the wrong direction violate the rule."
 spec_gap = "§5.3.6.1 normatively prohibits drivers from placing device-readable descriptors in `receiveq` (or `control receiveq`) and device-writable descriptors in `transmitq` (or `control transmitq`). Like §5.4.6.1 for Entropy, it omits device-side error handling—whether to fault (`DEVICE_NEEDS_RESET`) or complete with `used.len = 0`—and does not clarify whether a `len = 0` descriptor with the forbidden direction flag counts as a violation."
 impact = "Different VMMs either fault the console device, silently drop/complete the chain with `used.len = 0`, or ignore the misplaced descriptors, causing inconsistent failure behavior across hypervisors."
-resolution = "`ConsolePolicy` (`dirViolationPolicy`, `zeroLenDirIsViolation`) explicitly parameterizes both device reaction and zero-length directional checks, defaulting to strict OASIS fault rejection (`DEVICE_NEEDS_RESET`) on any directional violation across both data and control queues."
+resolution = "The formal model parameterizes both the device reaction (fault with `DEVICE_NEEDS_RESET` vs. complete with `used.len = 0`) and whether zero-length descriptors in the forbidden direction count as violations (`ConsolePolicy`: `dirViolationPolicy`, `zeroLenDirIsViolation`), defaulting to strict fault rejection on any directional violation across both data and control queues."
 linked_requirements = [
   "console.data.no_readable_in_receiveq",
   "console.data.no_writable_in_transmitq",
@@ -96,11 +96,11 @@ linked_flows = [
 
 [ambiguities.AMB-CON-04]
 title = "Zero-Writable-Capacity Chains on Console receiveq and control receiveq"
-sections = ["§5.3.6", "§5.3.6.1"]
+sections = ["§5.3", "§5.3.6", "§5.3.6.1", "§5.3.6.2"]
 summary = "OASIS does not specify whether a `receiveq` or `control receiveq` descriptor chain with zero total writable bytes should fault the device or complete immediately with `used.len = 0`."
-spec_gap = "§5.3.6 describes placing empty (device-writable) buffers into `receiveq` and `control receiveq` so the device can deliver incoming console data or control events. However, it never specifies what happens when a driver posts a chain whose device-writable descriptors sum to 0 bytes (`writableCap = 0`), leaving the device unable to deliver any bytes into that buffer."
+spec_gap = "§5.3 and §5.3.6.2 describe placing empty (device-writable) buffers into `receiveq` and `control receiveq` so the device can deliver incoming console data or control events. However, OASIS never specifies how the device should react when a driver posts a chain whose device-writable descriptors total 0 bytes, leaving the device unable to write any payload."
 impact = "If a device completes a 0-byte receive buffer with `used.len = 0` without faulting, a buggy driver that repeatedly posts 0-byte buffers can spin in an infinite receive loop; conversely, a device that stalls waiting for space blocks all subsequent port/control traffic."
-resolution = "`ConsolePolicy.rejectZeroWritableCap` and `ConsoleReceiveqRequestValid.has_writable_cap` parameterize zero-capacity receive chains, defaulting to strict fault rejection (`DEVICE_NEEDS_RESET`) while preserving any pending queued control messages."
+resolution = "The declarative valid-request predicate unconditionally requires positive writable capacity (`ConsoleReceiveqRequestValid.has_writable_cap`), while the runtime chain handler parameterizes zero-capacity receive chains via `ConsolePolicy.rejectZeroWritableCap`—defaulting to strict fault rejection (`DEVICE_NEEDS_RESET`) without draining pending data or queued control messages."
 linked_requirements = [
   "console.data.no_readable_in_receiveq",
 ]
@@ -116,11 +116,11 @@ linked_flows = [
 
 [ambiguities.AMB-CON-05]
 title = "Short Control-Queue Buffers on control receiveq and control transmitq"
-sections = ["§5.3.6.2", "§5.3.6.2.1"]
+sections = ["§5.3.6.2"]
 summary = "§5.3.6.2 defines an 8-byte `virtio_console_control` header plus variable payloads (`RESIZE`, `PORT_NAME`), but leaves device recovery unspecified when a control buffer is too short to hold the message."
 spec_gap = "Control messages consist of an 8-byte `struct virtio_console_control` header plus optional trailing payload (4 bytes for `VIRTIO_CONSOLE_RESIZE`, variable UTF-8 string for `VIRTIO_CONSOLE_PORT_NAME`). OASIS does not specify how the device should recover when (1) `control transmitq` delivers fewer than 8 bytes (a truncated header) or (2) `control receiveq` provides fewer writable bytes than the next queued device-to-driver control message."
 impact = "Silently truncating or dropping a pending `control receiveq` message (such as `DEVICE_ADD` or `PORT_OPEN`) permanently desynchronizes the driver's and device's port state tables, while silently ignoring a truncated `control transmitq` message hides driver framing bugs."
-resolution = "`decodeConsoleControlHeader?` and `decodeConsoleControlMsg?` reject short `control transmitq` buffers, and `handleConsoleChain` faults the device on short `control receiveq` buffers *without* popping or silently dropping the queued `pendingControlRx` message."
+resolution = "Short or malformed `control transmitq` messages fail control decoding and fault the device (`decodeConsoleControlHeader?`, `decodeConsoleControlMsg?`, `handleConsoleChain`), and short `control receiveq` buffers likewise fault the device without popping or silently dropping the queued outgoing control message (`pendingControlRx`)."
 linked_requirements = [
   "console.multiport.device_add_unique_and_bounded",
 ]
@@ -140,7 +140,7 @@ sections = ["§5.3.5", "§5.3.6.2"]
 summary = "The multiport control handshake order (`DEVICE_READY` → `DEVICE_ADD` → `PORT_READY` → per-port options → data I/O) is described only in non-RFC-2119 prose, without explicit rejection rules for out-of-order events."
 spec_gap = "§5.3.5 item 3 and §5.3.6.2 walk through the multiport bring-up sequence (`DEVICE_READY(1)` from driver → `DEVICE_ADD(id)` from device → `PORT_READY(id, 1)` from driver → per-port metadata/state events `CONSOLE_PORT`, `RESIZE`, `PORT_OPEN`, `PORT_NAME`), but phrase this ordering in descriptive prose without RFC 2119 `MUST` keywords or error rules for premature events (e.g., `RESIZE` on a non-console port, or data-plane I/O before `PORT_OPEN`)."
 impact = "Without strict causal ordering, a device emitting `DEVICE_ADD` before `DEVICE_READY(1)` or `PORT_NAME`/`RESIZE` before `PORT_READY(1)` races with driver port-table allocation, causing dropped control messages or lost ports; sending data on a closed/unready port drops or misroutes guest I/O."
-resolution = "`ConsoleDeviceControlEmitValid`, `consoleDeviceControlEmitCheck`, `applyConsoleDriverControl`, and `handleConsoleChain` strictly enforce the full causal handshake: rejecting `DEVICE_ADD` before `DEVICE_READY(1)`, per-port options before `PORT_READY(1)`, `RESIZE` on non-console ports, and data-plane I/O on closed or unready ports."
+resolution = "The formal model enforces the full causal handshake: control-plane transitions (`ConsoleDeviceControlEmitValid`, `consoleDeviceControlEmitCheck`, `applyConsoleDriverControl`) reject `DEVICE_ADD` before `DEVICE_READY(1)`, per-port options before `PORT_READY(1)`, and `RESIZE` on non-console ports, while data-plane chains (`handleConsoleChain`) on closed or unready ports complete as no-ops (`used.len = 0`) without consuming queued RX data or accepting TX bytes."
 linked_requirements = [
   "console.multiport.init_handshake_order",
 ]

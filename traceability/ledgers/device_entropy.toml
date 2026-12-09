@@ -26,11 +26,11 @@ schema_version = 1
 
 [ambiguities.AMB-ENT-01]
 title = "Device Reaction to Forbidden Device-Readable Buffers and Zero-Length Readable Descriptors"
-sections = ["§2.7.5.1", "§5.4.6.1", "§5.4.6.2"]
-summary = "§5.4.6.1 forbids drivers from placing device-readable buffers in `requestq`, but leaves unspecified how the device should react when one appears or whether a zero-length (`len = 0`) readable descriptor counts as a violation."
-spec_gap = "§5.4.6.1 states as a driver normative requirement that the driver MUST NOT place device-readable buffers in `requestq`. However, §5.4.6.2 defines no corresponding device-side error behavior when a non-compliant driver submits readable descriptors (fault with `DEVICE_NEEDS_RESET`, complete with `used.len = 0`, or ignore the readable part and fill only writable descriptors), nor does it specify whether a 0-byte readable descriptor violates the rule."
-impact = "VMM implementations diverge: some fault the device via `DEVICE_NEEDS_RESET`, some silently return `used.len = 0`, and others skip readable descriptors and write to any trailing writable descriptors. Drivers or fuzzers trigger completely different recovery paths across VMMs."
-resolution = "`EntropyPolicy` (`readablePolicy`, `zeroLenReadableIsViolation`) parameterizes all three device reactions and zero-length handling, defaulting to strict OASIS fault rejection (`DEVICE_NEEDS_RESET`) while unconditionally preserving the §2.7.5.1 invariant that the device never writes to device-readable guest memory."
+sections = ["§2.7.5.1", "§2.8.15", "§5.4.6.1", "§5.4.6.2"]
+summary = "§5.4.6.1 forbids drivers from placing device-readable buffers in `requestq`, but leaves unspecified how the device should react when one appears or whether a zero-length (`len = 0`) non-indirect descriptor without `VIRTQ_DESC_F_WRITE` counts as a violation."
+spec_gap = "§5.4.6.1 states as a driver normative requirement that the driver MUST NOT place device-readable buffers in `requestq`. However, §5.4.6.2 defines no corresponding device-side error behavior when a non-compliant driver submits readable descriptors (fault with `DEVICE_NEEDS_RESET`, complete with `used.len = 0`, or ignore the readable part and fill only writable descriptors), nor does it specify whether a 0-byte non-indirect readable descriptor violates the rule."
+impact = "VMM implementations diverge: some fault the device via `DEVICE_NEEDS_RESET`, some silently return `used.len = 0` (contradicting §5.4.6.2's 'one or more random bytes' requirement), and others skip readable descriptors and write to any trailing writable descriptors. Drivers or fuzzers trigger completely different recovery paths across VMMs."
+resolution = "The model parameterizes all three device reactions and zero-length readable handling (`EntropyPolicy`: `readablePolicy`, `zeroLenReadableIsViolation`), defaulting to strict fault rejection (`DEVICE_NEEDS_RESET`) and treating zero-length readable descriptors as violations (`zeroLenReadableIsViolation = true`), while preserving the §2.7.5.1 / §2.8.15 invariant that the device never writes to disjoint device-readable guest memory."
 linked_requirements = [
   "entropy.op.no_readable_buffers",
 ]
@@ -50,11 +50,11 @@ linked_flows = [
 
 [ambiguities.AMB-ENT-02]
 title = "Mutual Unsatisfiability of Zero-Writable-Capacity Chains (1 <= used.len <= 0)"
-sections = ["§2.7.8.2", "§5.4.6.1", "§5.4.6.2"]
-summary = "If a driver submits a `requestq` chain with zero total writable bytes, the device cannot satisfy both §5.4.6.2 (write at least 1 byte) and §2.7.8.2 (never write more bytes than writable capacity)."
-spec_gap = "§5.4.6.1 forbids device-readable buffers on `requestq`, but never requires the driver to provide at least 1 byte of device-writable capacity (e.g., a single writable descriptor with `len = 0` satisfies §5.4.6.1). Meanwhile, §5.4.6.2 requires the device to write at least one byte (`1 <= used.len`), and §2.7.8.2 caps writes at total writable capacity (`used.len <= 0`), creating the unsatisfiable constraint `1 <= used.len <= 0`."
-impact = "A device receiving a zero-writable-capacity chain has no spec-compliant completion value: returning `used.len = 0` violates §5.4.6.2, returning `used.len >= 1` violates §2.7.8.2, and hanging without completing stalls the queue."
-resolution = "`T_entropy_AMB_ENT_02_zero_writable_cap_unsatisfiable` formally proves that no valid device response exists when `writableCap = 0`. `EntropyDriverRequestValid.has_writable_cap` strengthens the driver precondition to require `writableCap >= 1`, and `EntropyZeroCapPolicy` parameterizes device handling (defaulting to strict fault rejection)."
+sections = ["§2.7.8.2", "§2.8.4", "§5.4.6.1", "§5.4.6.2"]
+summary = "If a driver submits a `requestq` chain with zero total writable bytes, the device cannot satisfy both §5.4.6.2 (write at least 1 byte) and §2.7.8.2 / §2.8.4 (never write more bytes than writable capacity)."
+spec_gap = "§5.4.6.1 forbids device-readable buffers on `requestq`, but never requires the driver to provide at least 1 byte of device-writable capacity (e.g., a single writable descriptor with `len = 0` satisfies §5.4.6.1). Meanwhile, §5.4.6.2 requires the device to write at least one byte (`1 <= used.len`), and §2.7.8.2 / §2.8.4 cap writes at total writable capacity (`used.len <= 0`), creating the unsatisfiable constraint `1 <= used.len <= 0`."
+impact = "A device receiving a zero-writable-capacity chain has no spec-compliant completion value: returning `used.len = 0` violates §5.4.6.2, returning `used.len >= 1` violates §2.7.8.2 / §2.8.4, and hanging without completing stalls the queue."
+resolution = "The formal model proves that no valid device response exists when total device-writable capacity is 0 (`T_entropy_AMB_ENT_02_zero_writable_cap_unsatisfiable`). The driver precondition requires at least 1 writable byte (`EntropyDriverRequestValid.has_writable_cap`), and `EntropyZeroCapPolicy` parameterizes device handling between faulting with `DEVICE_NEEDS_RESET` (default) and completing with `used.len = 0`."
 linked_requirements = [
   "entropy.op.no_readable_buffers",
   "entropy.op.place_random_bytes_and_partial_fill",
@@ -75,9 +75,9 @@ linked_flows = [
 title = "§5.4.6 Complete-Fill Prose Contradiction vs. §5.4.6.2 Normative Partial-Fill Permission"
 sections = ["§2.7.8.3", "§5.4.6", "§5.4.6.1", "§5.4.6.2"]
 summary = "Descriptive prose in §5.4.6 claims the device will completely fill the buffer with random data, contradicting §5.4.6.2's normative rule allowing the device to write fewer bytes than the buffer length."
-spec_gap = "The introductory prose of §5.4.6 ('Device Operation') states that the buffer 'will be completely filled by random data by the device'. Immediately below, the normative Device Requirements in §5.4.6.2 state that the device 'MAY use less than the entire buffer length' (as long as it writes at least 1 byte) and §2.7.8.3 requires drivers to consult `used.len`."
+spec_gap = "The introductory prose of §5.4.6 ('Device Operation') states that the buffer 'will be completely filled by random data by the device'. Immediately below, §5.4.6.2 normatively allows the device to 'use less than the entire buffer length' (as long as it writes at least 1 byte), §5.4.6.1 requires the driver to examine the length written by the device, and §2.7.8.3 forbids making assumptions about bytes beyond `used.len`."
 impact = "A driver author relying on the §5.4.6 prose who ignores `used.len` and consumes the entire buffer will mix uninitialized or stale guest memory into the kernel entropy pool, silently weakening cryptographic randomness."
-resolution = "Normative §5.4.6.2 overrides the descriptive prose: `EntropyDeviceResponseValid` permits any partial fill `1 <= len <= writableCap`, and `EntropyDriverConsumeValid` / `entropyDriverConsumeBytes` enforce that drivers consume strictly the first `used.len` bytes."
+resolution = "Normative §5.4.6.2 overrides the descriptive prose: the response predicate (`EntropyDeviceResponseValid`) permits any partial fill of at least 1 byte up to the writable buffer length (and `< 2^32`), while driver consumption (`EntropyDriverConsumeValid`, `entropyDriverConsumeBytes`) enforces consuming strictly the first `used.len` bytes and ignoring trailing unwritten bytes."
 linked_requirements = [
   "entropy.op.driver_examine_written_len",
   "entropy.op.place_random_bytes_and_partial_fill",
@@ -99,7 +99,7 @@ sections = ["§2.7.8", "§2.8.3", "§2.8.4", "§5.4.6.2"]
 summary = "§5.4.6.2 does not explicitly recall that `used.len` is a 32-bit field (`< 2^32`) or that Packed Virtqueue devices must set `VIRTQ_DESC_F_WRITE` on the used descriptor for the driver to honor `Element Length`."
 spec_gap = "A multi-descriptor scatter-gather chain can sum to `>= 2^32` writable bytes, yet Split `virtq_used_elem.len` (§2.7.8) and Packed `Element Length` (§2.8.4) are 32-bit (`le32`) fields that cannot represent `>= 2^32` bytes. Furthermore, under Packed Virtqueues (§2.8.3–§2.8.4), drivers ignore `Element Length` unless `VIRTQ_DESC_F_WRITE` is set on the returned used descriptor—a cross-layer requirement not reiterated in §5.4.6.2."
 impact = "Filling `>= 2^32` bytes wraps the 32-bit length field modulo `2^32` (potentially reporting `used.len = 0` or a truncated count), and omitting `VIRTQ_DESC_F_WRITE` on a Packed used descriptor causes the driver to ignore the returned random bytes."
-resolution = "`EntropyDeviceResponseValid.fits_u32` and `entropyTargetFillLen` strictly bound device fills below `2^32` (`U32_MOD`), and the Packed completion path requires `VIRTQ_DESC_F_WRITE` to be set on every used entropy descriptor."
+resolution = "The formal model strictly bounds device fills below `2^32` (`EntropyDeviceResponseValid.fits_u32`, `entropyTargetFillLen`, `U32_MOD`), and `T_entropy_response_bounds_and_consumer_sound` proves every valid response writes at least 1 byte—requiring `VIRTQ_DESC_F_WRITE` on every written Packed used descriptor per §2.8.3–§2.8.4."
 linked_requirements = [
   "entropy.op.place_random_bytes_and_partial_fill",
 ]
@@ -117,10 +117,10 @@ linked_flows = [
 [ambiguities.AMB-ENT-05]
 title = "Prohibiting VIRTIO_F_IN_ORDER Batch-Skipping on Partial Entropy Fills"
 sections = ["§2.7.9", "§2.8.8", "§5.4.6.2"]
-summary = "With `VIRTIO_F_IN_ORDER` negotiated, batch-skipping intermediate used-ring entries assumes each skipped buffer was completely filled—which is unsafe when an entropy device performs a partial fill."
-spec_gap = "§2.7.9 and §2.8.8 allow a device using `VIRTIO_F_IN_ORDER` to report a single used entry for a batch of completed buffers, omitting intermediate `used.len` fields on the assumption that skipped buffers were filled to their full writable length. §5.4.6.2 allows partial entropy fills (`1 <= len < writableCap`) without explicitly warning that partially filled entropy buffers cannot be batch-skipped."
-impact = "If an entropy device batch-skips a partially filled buffer under `VIRTIO_F_IN_ORDER`, the driver has no `used.len` for that buffer and assumes all `writableCap` bytes are random—silently feeding unwritten trailing memory into the guest's entropy pool."
-resolution = "`EntropyInOrderBatchSkipOk` and `entropyInOrderBatchSkipAllowed` restrict `VIRTIO_F_IN_ORDER` batch-skipping strictly to complete fills (`1 <= bytesWritten == writableCap < 2^32`). Any partial fill must emit its own explicit used-ring entry with the exact `used.len`."
+summary = "With `VIRTIO_F_IN_ORDER` negotiated, batch-skipping intermediate used-ring entries (or Packed used descriptors) assumes each skipped buffer was completely filled—which is unsafe when an entropy device performs a partial fill."
+spec_gap = "§2.7.9 and §2.8.8 allow a device using `VIRTIO_F_IN_ORDER` to report a single used entry for a batch of completed buffers, omitting intermediate length fields on the assumption that skipped buffers were filled to their full writable capacity. §5.4.6.2 allows partial entropy fills (fewer bytes than the writable capacity) without warning that partially filled entropy buffers cannot be batch-skipped."
+impact = "If an entropy device batch-skips a partially filled buffer under `VIRTIO_F_IN_ORDER`, the driver has no explicit written length for that buffer and assumes the entire writable buffer contains random data—silently feeding unwritten trailing memory into the guest's entropy pool."
+resolution = "`VIRTIO_F_IN_ORDER` batch-skipping is restricted strictly to complete fills (`1 <= bytesWritten == writable capacity < 2^32`, enforced by `EntropyInOrderBatchSkipOk` / `entropyInOrderBatchSkipAllowed`). Any partial fill must emit its own explicit used-ring entry (or Packed used descriptor) with the exact written length."
 linked_requirements = [
   "entropy.op.place_random_bytes_and_partial_fill",
 ]
@@ -138,10 +138,10 @@ linked_flows = [
 [ambiguities.AMB-ENT-06]
 title = "Zero-Byte Configuration Space vs. DEVICE_NEEDS_RESET Notifications and ADMIN_VQ Indexing"
 sections = ["§2.1.2", "§2.2", "§4.1.4.3.1", "§4.1.4.6", "§5.4.2", "§5.4.3", "§5.4.4"]
-summary = "The Entropy device defines 0 bytes of device-specific configuration space, 0 device-specific features, and 1 regular queue (`requestq`), without clarifying how `DEVICE_NEEDS_RESET` config interrupts or `VIRTIO_F_ADMIN_VQ` interact with this minimal profile."
-spec_gap = "§5.4.2–§5.4.4 specify a single virtqueue (index 0: `requestq`), no device-specific feature bits, and no device-specific configuration fields (`configSize = 0`). The section does not clarify (1) that §2.1.2 configuration-change interrupts are still required to signal `DEVICE_NEEDS_RESET` even though config space is 0 bytes, (2) that all reads/writes to device-specific config space are out of bounds, or (3) that any optional `VIRTIO_F_ADMIN_VQ` would index past queue 0."
-impact = "Implementers may mistakenly omit configuration-change interrupt delivery on a 0-byte config-space device (preventing drivers from noticing `DEVICE_NEEDS_RESET`), or misconfigure `num_queues` / config-space bounds checks."
-resolution = "`entropyProfile` fixes the static device profile (`numRegularQueues = 1`, `deviceFeatureMask = 0`, `configSize = 0`), rejecting all device-specific config reads/writes and out-of-range regular queue indices while preserving transport-level `DEVICE_NEEDS_RESET` status-change notifications."
+summary = "The Entropy device defines 0 bytes of device-specific configuration space, 0 device-specific features, and 1 regular queue (`requestq`), without clarifying how `DEVICE_NEEDS_RESET` configuration-change notifications or `VIRTIO_F_ADMIN_VQ` interact with this minimal profile."
+spec_gap = "§5.4.2–§5.4.4 specify a single virtqueue (index 0: `requestq`), no device-specific feature bits (only generic and transport-reserved §2.2/§6 bits apply), and no device-specific configuration fields (0-byte minimum layout, allowing optional transport capabilities like PCI `VIRTIO_PCI_CAP_DEVICE_CFG` per §4.1.4.6 to be omitted). The section does not clarify (1) that §2.1.2 device configuration change notifications are still mandatory when `DRIVER_OK` is set and the device sets `DEVICE_NEEDS_RESET`, (2) that all driver config reads/writes and device config updates or `config_generation` changes are forbidden, or (3) that any optional `VIRTIO_F_ADMIN_VQ` queues do not displace queue 0 (on PCI, `admin_queue_index >= num_queues >= 1` per §4.1.4.3.1)."
+impact = "Implementers may mistakenly omit device configuration change notifications on a 0-byte config-space device (preventing drivers from noticing `DEVICE_NEEDS_RESET`), allow out-of-bounds config accesses/updates, or misconfigure `num_queues` / `admin_queue_index` bounds."
+resolution = "The static Entropy device profile (`entropyProfile`: `minQueues = 1`, `maxQueues = some 1`, `definedDeviceFeatures = 0`, `minConfigSpaceSize = 0`, `hasConfigSpace = false`) rejects all device-specific feature bits, rejects all device-specific config reads/writes/updates (keeping `config_generation` invariant), and restricts regular queues to index 0 (placing any PCI admin queue at `admin_queue_index >= 1`) while preserving `DRIVER_OK`-gated device configuration change notifications for `DEVICE_NEEDS_RESET`."
 linked_requirements = [
   "entropy.profile.id_and_single_requestq",
   "entropy.profile.no_features_and_empty_config",
