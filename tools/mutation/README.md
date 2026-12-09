@@ -16,7 +16,19 @@ limitations under the License.
 
 # Out-of-Tree Lean Specification Mutation Suites
 
-`tools/mutation/` contains standalone CLI engines that mutate `LeanVirtio/Spec/` in isolated temporary copies (never modifying tracked files) and verify that `LeanVirtio/Proofs/` and `lean_virtio_oracle` kill every non-equivalent specification relaxation.
+`tools/mutation/` tests the **strength** of `LeanVirtio/Spec/` and `LeanVirtio/Proofs/`.
+A formal specification can compile and prove all its theorems while still being
+too weak (for example, accidentally dropping a precondition or making a proof
+vacuously true). These engines intentionally weaken `LeanVirtio/Spec/` in
+isolated temporary copies (never modifying tracked files) and verify that
+`LeanVirtio/Proofs/` and `lean_virtio_oracle` reject every non-equivalent
+relaxation.
+
+## Mutation Families
+
+- **`S*` (Single-conjunct drops):** Removes one conjunct from a specification predicate to confirm the proof/witness suite catches the weakened rule.
+- **`P*` (Paired `Bool` + `Prop` relaxations):** Weakens both the executable check and declarative spec together so the equivalence theorem still holds, verifying that witnesses and oracle tests catch the regression.
+- **`M*` (Behavioral / oracle scenarios):** Injects realistic protocol bugs (e.g. notifying on zero used elements) and checks that the compiled oracle or reference tests detect them.
 
 ## Engines
 

@@ -23,7 +23,7 @@ This page specifies the JSON documents that `conformance/auditor/explain/` produ
 - `lv_explain.py` writes the citation catalog (`lv-explain-catalog-v1`) and
   per-finding explanations (`lv-explain-v1`).
 
-A future Spec-Book Viewer overlay can join these documents to the viewer with the
+A future Specification Viewer overlay can join these documents to the viewer with the
 stable `viewer_anchor` fragments described in §4. No viewer change is needed to use the
 JSON today.
 

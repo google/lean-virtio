@@ -18,6 +18,18 @@ limitations under the License.
 
 `traceability/` owns the machine-checked mapping between the pinned OASIS VIRTIO 1.4 CS01 specification (`third_party/virtio-spec/`) and the Lean 4 formalization (`LeanVirtio/`).
 
+## Pipeline Overview
+
+```text
+third_party/virtio-spec/*.tex,.h,.c ──oasis_tex.py──────▶ build/sentences.json
+LeanVirtio/ (with @[oasis] tags)    ──lake exe trace_export─▶ build/export.json
+traceability/ledgers/*.toml         ──────────┐
+                                              ▼
+                                      check_trace.py (R1–R13) ──▶ build/trace.json
+                                                                      │
+                                              tools/viewer/build_site.py ──▶ dist/index.html
+```
+
 ## Layout
 
 - `ledgers/` — Hand-written TOML ledgers (`virtqueue.toml`, `transport.toml`, `device_console.toml`, `device_entropy.toml`).
