@@ -1,4 +1,4 @@
-# LeanVirtio: A Lean 4 Formal Specification and Conformance Suite for VIRTIO 1.4
+# LeanVirtio: An Executable Formal Specification of VIRTIO 1.4 in Lean 4
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 [![Specification](https://img.shields.io/badge/OASIS-VIRTIO%201.4%20CS01-orange.svg)](https://docs.oasis-open.org/virtio/virtio/v1.4/virtio-v1.4.html)
