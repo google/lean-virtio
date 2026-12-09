@@ -887,6 +887,13 @@ class TestViewerBuild(unittest.TestCase):
         self.assertNotIn('class="atlas-audit-row"', body)
         for absent_nav in ("overview", "attention", "all-ambs", "all-flows", "all-reqs", "all-oasis"):
             self.assertNotIn(f'data-book-nav="{absent_nav}"', body)
+        # Single top-of-sidebar "All Sections" entry maps to __search__ and sits before Chapter 2.
+        self.assertRegex(
+            body,
+            r'<nav class="book-tree" id="book-tree"[^>]*>\s*'
+            r'<button type="button" class="book-nav-btn book-nav-all" data-book-nav="__search__"[^>]*>'
+            r'<span class="nav-sec">All</span><span class="nav-title">All Sections</span></button>',
+        )
         self.assertIn('id="cmdk-trigger"', body)
         self.assertIn('id="cmdk-modal"', body)
         self.assertIn('id="book-section-header"', body)

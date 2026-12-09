@@ -716,6 +716,18 @@ limitations under the License.
       color: var(--accent-fg);
     }
     details.book-branch { margin: 0.1rem 0; }
+    .book-nav-btn.book-nav-all {
+      font-weight: 600;
+      margin-bottom: 0.35rem;
+      padding-bottom: 0.34rem;
+      border-bottom: 1px solid var(--border);
+      border-radius: 6px 6px 2px 2px;
+    }
+    .book-nav-btn.book-nav-all[aria-current="page"],
+    .book-nav-btn.book-nav-all.active {
+      border-radius: 6px;
+      border-bottom-color: transparent;
+    }
     .book-tree > details.book-branch + details.book-branch,
     .book-tree > details.book-branch + .book-nav-btn {
       margin-top: 0.34rem;
@@ -4029,7 +4041,7 @@ limitations under the License.
           b.removeAttribute("aria-current");
           b.classList.remove("active", "scope-parent", "scroll-current");
         });
-        if (!isSectionNode(nodeId)) return;
+        if (!isValidNode(nodeId)) return;
         var activeBtn = sidebarEl.querySelector('.book-nav-btn[data-book-nav="' + CSS.escape(nodeId) + '"]');
         if (!activeBtn) return;
         activeBtn.setAttribute("aria-current", "page");
@@ -4350,7 +4362,7 @@ limitations under the License.
         });
         if (!targetNodeId || !isSectionNode(targetNodeId)) return;
 
-        var scopeBtn = isSectionNode(state.node)
+        var scopeBtn = isValidNode(state.node)
           ? sidebarEl.querySelector('.book-nav-btn[data-book-nav="' + CSS.escape(state.node) + '"]')
           : null;
         if (targetNodeId === state.node) return;
@@ -4441,7 +4453,9 @@ limitations under the License.
             ? tab
             : defaultTabForNode(targetNode);
         } else {
-          activeView = (tab && VIEWS.indexOf(tab) !== -1) ? tab : "oasis";
+          activeView = (tab && VIEWS.indexOf(tab) !== -1)
+            ? tab
+            : (VIEWS.indexOf(state.tab) !== -1 ? state.tab : "oasis");
         }
         state.tab = activeView;
 

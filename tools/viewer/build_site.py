@@ -4204,8 +4204,16 @@ def render_book_nav(book: BookModel) -> str:
             )
         return btn
 
+    all_btn = (
+        '<button type="button" class="book-nav-btn book-nav-all" '
+        'data-book-nav="__search__" data-sec-range="All" '
+        'title="Show all OASIS chapters and sections together in the current tab">'
+        '<span class="nav-sec">All</span>'
+        '<span class="nav-title">All Sections</span>'
+        "</button>"
+    )
     tree_inner = "".join(_render_tree_node(ch_id, 0) for ch_id in book.chapters)
-    tree_html = f'<nav class="book-tree" id="book-tree" aria-label="OASIS specification chapters">{tree_inner}</nav>'
+    tree_html = f'<nav class="book-tree" id="book-tree" aria-label="OASIS specification chapters">{all_btn}{tree_inner}</nav>'
     return f"{tools_html}{tree_html}"
 
 
