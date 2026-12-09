@@ -22,7 +22,7 @@ Re-exports the `O(#intervals)` guest physical address interval containment evalu
 pre-transition 3-valued Split notification obligation (`SplitNotifyObligation3`,
 `splitStatefulNotifyObligation`) from `Oracle.Virtqueue.FastEval`, and proves:
 1. Exact equivalence to the locked `LeanVirtio.consumerAccessTraceCheck` and
-   `LeanVirtio.ConsumerAccessTraceValid` in `LeanVirtio/Virtqueue/Consumer/Contracts.lean`.
+   `LeanVirtio.ConsumerAccessTraceValid` in `LeanVirtio/Spec/Virtqueue/Consumer/Contracts.lean`.
 2. Exact correspondence to `LeanVirtio.splitStatefulShouldNotify`,
    `LeanVirtio.splitUsedNotifyObligation`, and `LeanVirtio.stepSplitQueue`.
 -/
@@ -276,7 +276,7 @@ theorem consumerMemOpCheckFast_eq_consumerMemOpCheck
   rw [← consumerMemOpCheckFast_ofConsumerMemOp_eq, FastConsumerMemOp.ofConsumerMemOp_toConsumerMemOp]
 
 /-- Formal trace-level equivalence connecting `consumerAccessTraceCheckFast` on projected operations
-    directly to the locked `consumerAccessTraceCheck` in `LeanVirtio/Virtqueue/Consumer/Contracts.lean`. -/
+    directly to the locked `consumerAccessTraceCheck` in `LeanVirtio/Spec/Virtqueue/Consumer/Contracts.lean`. -/
 theorem consumerAccessTraceCheckFast_ofConsumerMemOps_eq
     (readable writable : List GuestRange) (ops : List ConsumerMemOp) :
     consumerAccessTraceCheckFast readable writable (ops.map FastConsumerMemOp.ofConsumerMemOp) =
@@ -301,7 +301,7 @@ theorem consumerAccessTraceCheckFast_eq_consumerAccessTraceCheck
       consumerMemOpCheckFast_eq_consumerMemOpCheck _ _ _ fillByte, ih]
 
 /-- Bidirectional `iff` between `consumerAccessTraceCheckFast` and declarative
-    `ConsumerAccessTraceValid` in `LeanVirtio/Virtqueue/Consumer/Contracts.lean`. -/
+    `ConsumerAccessTraceValid` in `LeanVirtio/Spec/Virtqueue/Consumer/Contracts.lean`. -/
 theorem consumerAccessTraceCheckFast_iff_valid
     (readable writable : List GuestRange) (fops : List FastConsumerMemOp) (fillByte : UInt8 := 0) :
     consumerAccessTraceCheckFast readable writable fops = true ↔

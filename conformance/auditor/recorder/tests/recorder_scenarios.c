@@ -767,6 +767,26 @@ static int scenario_oom_and_ferror(void) {
     return rc_ro == -1 ? 0 : 1;
 }
 
+/* Regression: mask register values to the access width (e.g. MMIO SHMLenLow
+ * returning (uint64_t)-1 on a 4-byte read must emit 0xffffffff, not u64 max). */
+static int scenario_reg_width_mask(FILE *out) {
+    lv_rec_range r = {0u, RAM_SIZE};
+    uint16_t maxs[1] = {8u};
+    lv_rec_config cfg;
+    lv_rec *rec;
+    base_cfg(&cfg, out, &r, maxs, 1u, F_VERSION_1);
+    cfg.transport = LV_REC_MMIO;
+    if ((rec = lv_rec_open(&cfg)) == NULL) return 2;
+
+    lv_rec_reg_access(rec, 1, 0x070u, 4u, 0u);
+    lv_rec_reg_access(rec, 1, 0x0ACu, 4u, 0u);                  /* SHMSel = 0 */
+    lv_rec_reg_access(rec, 0, 0x0B0u, 4u, (uint64_t)-1);        /* SHMLenLow -> 0xffffffff */
+    lv_rec_reg_access(rec, 0, 0x0B4u, 4u, (uint64_t)-1);        /* SHMLenHigh -> 0xffffffff */
+    lv_rec_reg_access(rec, 0, 0x100u, 1u, 0xDEADBEEF000000A5ull); /* 1B config read -> 0xa5 */
+    lv_rec_reg_access(rec, 0, 0x102u, 2u, 0xDEADBEEF00001234ull); /* 2B config read -> 0x1234 */
+    return lv_rec_close(rec) == 0 ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
     const char *name = argc > 1 ? argv[1] : "";
     const char *out_path = NULL;
@@ -818,6 +838,8 @@ int main(int argc, char **argv) {
         rc = scenario_wrap_and_indirect(out);
     } else if (strcmp(name, "packed-loop-guard") == 0) {
         rc = scenario_packed_loop_guard(out);
+    } else if (strcmp(name, "reg-width-mask") == 0) {
+        rc = scenario_reg_width_mask(out);
     } else {
         fprintf(stderr, "unknown scenario '%s'\n", name);
         rc = 2;

@@ -37,11 +37,13 @@ automatically walks descriptor tables (including indirect chains), snapshots
 buffers, diffs dirty byte spans, and streams `lv-trace-v1` JSONL directly to a
 file.
 
-> **Start with `virtio-rng-pci`.** It has 1 queue, services buffers
-> synchronously inside `handle_output`, and exercises the full modern PCI
-> bring-up + queue path as soon as a Linux guest boots. Once that trace audits
-> cleanly, expand to multi-queue or asynchronous devices (`virtio-blk-pci`,
-> `virtio-net-pci`, etc.).
+> **Start with `virtio-rng-pci`.** It has 1 queue and exercises the full modern
+> PCI bring-up + queue path as soon as a Linux guest boots. Note that QEMU's
+> default `rng-builtin` backend completes entropy requests **asynchronously** in
+> a bottom half (`hw/virtio/virtio-rng.c:chr_read()`), so Step 4 shows how to
+> bracket both the generic kick path and `chr_read()`. Once that trace audits
+> cleanly, expand to multi-queue devices (`virtio-blk-pci`, `virtio-net-pci`,
+> etc.).
 
 ## Step 1: Add `lv_trace_recorder.h` to QEMU's build
 
@@ -96,13 +98,17 @@ static int lv_qemu_read_guest(void *ctx, uint64_t gpa, void *buf, size_t len)
 Open the recorder once the device is plugged (for PCI: at the end of
 `virtio_pci_device_plugged()` in `hw/virtio/virtio-pci.c`, after
 `vdev->host_features` and queues are finalized; close it in
-`virtio_pci_device_unplugged()`). Filter by `vdev->device_id` (e.g.
+`virtio_pci_device_unplugged()` for hot-unplug, or register a
+`qemu_add_exit_notifier()` if you want `lv_rec_close()` to run on normal guest
+`poweroff` — `LV_REC_F_FLUSH_EACH` ensures every record is already flushed even
+when `poweroff` exits QEMU directly). Filter by `vdev->device_id` (e.g.
 `VIRTIO_ID_RNG`) so you get one clean trace file per device:
 
 ```c
 /* Example: open a recorder for virtio-rng-pci when LV_TRACE_OUT is set. */
 const char *path = getenv("LV_TRACE_OUT");
 if (path && vdev->device_id == VIRTIO_ID_RNG && virtio_pci_modern(proxy)) {
+    VirtioDeviceClass *vdc = VIRTIO_DEVICE_GET_CLASS(vdev);
     uint16_t max_sizes[LV_REC_MAX_QUEUES];
     unsigned nq = (unsigned)virtio_get_num_queues(vdev);
     for (unsigned i = 0; i < nq && i < LV_REC_MAX_QUEUES; i++) {
@@ -115,24 +121,32 @@ if (path && vdev->device_id == VIRTIO_ID_RNG && virtio_pci_modern(proxy)) {
         { .base = 0x0, .len = 0x40000000ULL }, /* e.g. 1 GiB guest RAM */
     };
 
+    /* Mask out legacy-only bits (VIRTIO_F_NOTIFY_ON_EMPTY, VIRTIO_F_ANY_LAYOUT,
+     * VIRTIO_F_BAD_FEATURE) so the header matches what virtio_pci_common_read()
+     * actually exposes on VIRTIO_PCI_COMMON_DF. */
+    uint64_t modern_features = vdev->host_features & ~vdc->legacy_features;
+
     FILE *fp = fopen(path, "wb");
     lv_rec_config cfg = {
-        .transport        = LV_REC_PCI,
-        .device_features  = vdev->host_features,
-        .ram              = ram,
-        .n_ram            = 1,
-        .queue_max_sizes  = max_sizes,
-        .n_queues         = nq,
-        .read_guest       = lv_qemu_read_guest,
-        .guest_ctx        = vdev,
-        .out              = fp,
-        .producer         = "qemu-virtio-pci",
-        .flags            = LV_REC_F_FLUSH_EACH,
-        .pci_msix         = msix_present(&proxy->pci_dev),
-        .pci_msix_vectors = proxy->nvectors,
+        .transport          = LV_REC_PCI,
+        .device_features    = modern_features,
+        /* On QEMU 10+ with 128-bit features, also set:
+         * .device_features_hi = vdev->host_features_ex[1], */
+        .ram                = ram,
+        .n_ram              = 1,
+        .queue_max_sizes    = max_sizes,
+        .n_queues           = nq,
+        .read_guest         = lv_qemu_read_guest,
+        .guest_ctx          = vdev,
+        .out                = fp,
+        .producer           = "qemu-virtio-pci",
+        .flags              = LV_REC_F_FLUSH_EACH,
+        .pci_msix           = msix_present(&proxy->pci_dev),
+        .pci_msix_vectors   = proxy->nvectors,
     };
-    /* Store `lv_rec_open(&cfg)` and an initialized `QemuMutex` on `vdev`
-     * (or in a small VirtIODevice* -> state lookup table). */
+    /* Store `lv_rec_open(&cfg)`, an initialized `QemuMutex`, and a per-queue
+     * `bool lv_irq_sent[LV_REC_MAX_QUEUES]` array on `vdev` (or in a small
+     * VirtIODevice* -> state lookup table). */
 }
 ```
 
@@ -161,25 +175,40 @@ in QEMU's transport handlers:
 
 ### Modern MMIO (`hw/virtio/virtio-mmio.c`)
 
-For `virtio-mmio` (e.g. `qemu-system-aarch64 -machine virt`), open the recorder
-with `.transport = LV_REC_MMIO` and `.mmio_device_id = vdev->device_id`, then
-hook just two functions:
+For `virtio-mmio` (e.g. `qemu-system-aarch64 -machine virt`), note two QEMU
+details before hooking:
 
-- `virtio_mmio_read()`: call `lv_rec_reg_access(rec, 0, offset, size, val)` on
-  the returned value (for `offset < VIRTIO_MMIO_CONFIG` and config reads).
-- `virtio_mmio_write()`: call `lv_rec_reg_access(rec, 1, offset, size, value)`
-  before dispatching the write.
+1. **Where to open the recorder:** `virtio-mmio` only registers
+   `k->pre_plugged` (which runs *before* `vdc->get_features` in
+   `hw/virtio/virtio-bus.c`), not `k->device_plugged`. Open the recorder with
+   `.transport = LV_REC_MMIO`, `.mmio_device_id = vdev->device_id`, and
+   `.device_features = vdev->host_features & ~vdc->legacy_features` either by
+   adding a `k->device_plugged` callback in `virtio_mmio_bus_class_init()` or at
+   the end of `virtio_bus_device_plugged()` when `proxy` is a non-legacy
+   `VirtIOMMIOProxy`.
+2. **Preserve `offset` and wrap early returns:** Both `virtio_mmio_read()` and
+   `virtio_mmio_write()` mutate `offset -= VIRTIO_MMIO_CONFIG;` in place for
+   device-config accesses, and `virtio_mmio_read()` has ~25 early `return`
+   statements. Keep the original `offset` and wrap the read body in a small
+   helper so every return path logs with the unmodified MMIO offset:
+   - `virtio_mmio_read()`: rename the existing body to `virtio_mmio_read_inner()`,
+     call `uint64_t val = virtio_mmio_read_inner(opaque, offset, size);`, then
+     `lv_rec_reg_access(rec, 0, offset, size, val);` (when `vdev != NULL`).
+   - `virtio_mmio_write()`: call `lv_rec_reg_access(rec, 1, offset, size, value);`
+     right after `if (!vdev) return;` and *before* `if (offset >= VIRTIO_MMIO_CONFIG)`.
 
-## Step 4: Hook queue service and interrupts (`hw/virtio/virtio.c`)
+## Step 4: Hook queue service and interrupts (`hw/virtio/virtio.c` & async backends)
 
 1. **Bracket queue servicing** in both `virtio_queue_notify_vq()` and
    `virtio_queue_notify()` around `vq->handle_output(vdev, vq)`:
 
    ```c
-   unsigned q = (unsigned)(vq - vdev->vq);
+   unsigned q = virtio_get_queue_index(vq);
 
    qemu_mutex_lock(&vdev->lv_lock);
-   vdev->lv_irq_sent = false;
+   if (q < LV_REC_MAX_QUEUES) {
+       vdev->lv_irq_sent[q] = false;
+   }
    if (vdev->lv_rec) {
        lv_rec_queue_begin(vdev->lv_rec, q);
    }
@@ -189,7 +218,8 @@ hook just two functions:
 
    qemu_mutex_lock(&vdev->lv_lock);
    if (vdev->lv_rec) {
-       lv_rec_queue_end(vdev->lv_rec, q, vdev->lv_irq_sent, vdev->broken);
+       bool irq = q < LV_REC_MAX_QUEUES && vdev->lv_irq_sent[q];
+       lv_rec_queue_end(vdev->lv_rec, q, irq, vdev->broken);
    }
    qemu_mutex_unlock(&vdev->lv_lock);
    ```
@@ -198,21 +228,58 @@ hook just two functions:
    `virtio_should_notify(vdev, vq)` returns true, next to `virtio_irq(vq)`):
 
    ```c
+   unsigned q = virtio_get_queue_index(vq);
    qemu_mutex_lock(&vdev->lv_lock);
-   vdev->lv_irq_sent = true;
+   if (q < LV_REC_MAX_QUEUES) {
+       vdev->lv_irq_sent[q] = true;
+   }
    qemu_mutex_unlock(&vdev->lv_lock);
    ```
 
-   - **Asynchronous completions** (e.g. `virtio-blk` / `virtio-net` completing
-     I/O in a BH or worker callback outside `handle_output`): bracket the
-     completion path with `lv_rec_queue_begin(rec, q)` /
-     `lv_rec_queue_end(rec, q, irq_sent, vdev->broken)` as well. The recorder
-     tracks in-flight chains across steps automatically (see
-     [`recorder/README.md`](recorder/README.md#integration-patterns) #6).
+3. **Bracket asynchronous completions (required for `virtio-rng-pci`):**
+   QEMU's `virtio-rng` uses `rng-builtin` by default, whose `handle_input` only
+   schedules a `QEMUBH` (`rng_builtin_receive_entropy_bh`). The actual
+   `virtqueue_pop` → `iov_from_buf` → `virtqueue_push` → `virtio_notify` loop
+   runs later in `chr_read()` (`hw/virtio/virtio-rng.c`). Bracket that
+   completion loop as well (the recorder tracks in-flight chains across steps
+   automatically; see [`recorder/README.md`](recorder/README.md#integration-patterns) #6):
+
+   ```c
+   /* In hw/virtio/virtio-rng.c:chr_read(), around the while (offset < size)
+    * loop + virtio_notify(vdev, vrng->vq): */
+   unsigned q = virtio_get_queue_index(vrng->vq);
+   qemu_mutex_lock(&vdev->lv_lock);
+   if (q < LV_REC_MAX_QUEUES) {
+       vdev->lv_irq_sent[q] = false;
+   }
+   if (vdev->lv_rec) {
+       lv_rec_queue_begin(vdev->lv_rec, q);
+   }
+   qemu_mutex_unlock(&vdev->lv_lock);
+
+   /* existing while (offset < size) { virtqueue_pop / iov_from_buf / virtqueue_push }
+    * and virtio_notify(vdev, vrng->vq); */
+
+   qemu_mutex_lock(&vdev->lv_lock);
+   if (vdev->lv_rec) {
+       bool irq = q < LV_REC_MAX_QUEUES && vdev->lv_irq_sent[q];
+       lv_rec_queue_end(vdev->lv_rec, q, irq, vdev->broken);
+   }
+   qemu_mutex_unlock(&vdev->lv_lock);
+   ```
+
+   - **Other asynchronous devices** (`virtio-blk`, `virtio-net`, etc.): apply
+     the same `begin`/`end` bracket around their BH / worker completion paths.
    - **Peek without pop**: if a device inspects the queue without popping any
      buffers, call `lv_rec_queue_abort(rec, q)` instead of `lv_rec_queue_end`.
    - **Config change interrupts**: optionally call `lv_rec_config_change()` in
      `virtio_notify_config()`.
+   - **SMP/KVM notification race**: because `virtio_irq()` injects the guest
+     interrupt before `lv_rec_queue_end()` runs, an SMP guest can occasionally
+     read ISR or reuse a completed buffer before `end` finishes diffing. Start
+     with `-smp 1` (default) for clean initial traces, or call
+     `lv_rec_queue_end()` before injecting the interrupt / switch to
+     `lv_rec_note_write()` + `LV_REC_F_NO_DIFF`.
 
 ## Step 5: Build and run QEMU
 
@@ -246,8 +313,9 @@ LV_TRACE_OUT=/tmp/qemu-rng-mmio.jsonl \
     -device virtio-rng-device
 ```
 
-Inside the guest, trigger device activity and shut down cleanly (so
-`lv_rec_close()` flushes the trace):
+Inside the guest, trigger device activity and shut down cleanly (`LV_REC_F_FLUSH_EACH`
+flushes every record as it is written; add a `qemu_add_exit_notifier()` if you
+also want `lv_rec_close()` invoked on `poweroff`):
 
 ```bash
 # Inside the guest:

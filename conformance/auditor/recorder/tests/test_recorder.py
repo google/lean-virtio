@@ -734,7 +734,7 @@ class RecorderScenarios(unittest.TestCase):
             "lastq-abort", "lastq-end", "stray-note", "utf8", "packed-ffff",
             "qreset-gate", "dev-events", "limits", "packed-write-flag", "end-read-fail",
             "packed-desync", "null-api", "producer-copy", "shadow-pci", "shadow-mmio",
-            "wrap-and-indirect", "packed-loop-guard", "oom-ferror",
+            "wrap-and-indirect", "packed-loop-guard", "oom-ferror", "reg-width-mask",
         )
         for name in all_names:
             with self.subTest(name):
@@ -754,6 +754,21 @@ class RecorderScenarios(unittest.TestCase):
                 )
                 for bad in bad_tokens:
                     self.assertNotIn(bad, res.stderr)
+
+    def test_reg_width_masking(self) -> None:
+        """Register values are masked to access width (e.g. MMIO SHMLenLow returning (uint64_t)-1)."""
+        p = self.run_scenario("reg-width-mask")
+        res = validate(p)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        recs = [r for r in read_trace(p) if r["type"] == "reg"]
+        vals = [(int(r["off"], 0), r["width"], int(r["value"], 0)) for r in recs]
+        self.assertIn((0x0B0, 4, 0xFFFFFFFF), vals)
+        self.assertIn((0x0B4, 4, 0xFFFFFFFF), vals)
+        self.assertIn((0x100, 1, 0xA5), vals)
+        self.assertIn((0x102, 2, 0x1234), vals)
+        if HAVE_ORACLE and LV_AUDIT.is_file():
+            res = audit(p)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     def test_header_compiles_as_cxx(self) -> None:
         cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")

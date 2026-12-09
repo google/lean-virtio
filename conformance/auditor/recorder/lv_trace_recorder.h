@@ -1211,6 +1211,16 @@ void lv_rec_reg_access_ex(lv_rec *rec, int space, int is_write, uint32_t offset,
                           unsigned width, uint64_t value) {
     static const char *const names[] = {"common", "device", "isr", "notify", "mmio"};
     if (rec == NULL || space < 0 || space > LV_REC_SPACE_MMIO) return;
+    /* Mask value to the bus access width (e.g. a 32-bit MMIO read returning
+     * (uint64_t)-1 for non-existent SHM regions must emit 0xffffffff, not
+     * 0xffffffffffffffff). Invalid widths are left untouched for validation. */
+    if (space == LV_REC_SPACE_ISR || width == 1u) {
+        value &= 0xFFull;
+    } else if (width == 2u) {
+        value &= 0xFFFFull;
+    } else if (width == 4u) {
+        value &= 0xFFFFFFFFull;
+    }
     lv__header(rec);
     lv__printf(rec, "{\"type\":\"reg\",\"dir\":\"%s\",\"space\":\"%s\"", is_write ? "w" : "r",
                names[space]);

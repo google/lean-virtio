@@ -19,7 +19,7 @@ limitations under the License.
 
 Connects activated PCI (`Pci.lean`) and MMIO (`Mmio.lean`) transport virtqueues directly to the
 Phase 1a stateful Split (`SplitDevState`, `stepSplitQueue`) and Packed (`PackedDevState`,
-`stepPackedQueue`) transition machines via `ActiveQueueRuntime` (`Bridge.lean`):
+`stepPackedQueue`) transition machines via `ActiveQueueRuntime` (`QueueSlot.lean`):
 1. Queue activation (`queue_enable = 1` on PCI; `QueueReady = 1` on MMIO) instantiates
    `initActiveQueueRuntime` (or resumes suspended cursors on MMIO after `QueueReady = 0`).
 2. Steady-state execution is gated by `canStepBridgedQueue` (`isDeviceLive`, `0 < q.maxSize`,
