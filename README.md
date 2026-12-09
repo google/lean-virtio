@@ -1,38 +1,19 @@
-# LeanVirtio: OASIS VIRTIO 1.4 Machine-Checked Formal Specification & Test Oracle
+# LeanVirtio: A Lean 4 Formal Specification and Conformance Suite for VIRTIO 1.4
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 [![Specification](https://img.shields.io/badge/OASIS-VIRTIO%201.4%20CS01-orange.svg)](https://docs.oasis-open.org/virtio/virtio/v1.4/virtio-v1.4.html)
 [![Spec Viewer](https://img.shields.io/badge/Spec%20Viewer-GitHub%20Pages-blue.svg)](https://google.github.io/lean-virtio/)
 
-**LeanVirtio** provides a standalone, machine-checked declarative and executable formal specification of the [OASIS VIRTIO 1.4 CS01](https://docs.oasis-open.org/virtio/virtio/v1.4/virtio-v1.4.html) Virtqueue, Transport, and Chapter 5 Device layers in Lean 4, together with an executable test oracle derived directly from the specification.
+**LeanVirtio** provides a standalone, machine-checked declarative and executable formal specification of the [OASIS VIRTIO 1.4 CS01](https://docs.oasis-open.org/virtio/virtio/v1.4/virtio-v1.4.html) Virtqueue, Transport, and Device layers in Lean 4, together with an executable test oracle derived directly from the specification.
 
 Browse the interactive **[Side-by-Side Specification Viewer](https://google.github.io/lean-virtio/)** (paired OASIS prose, aligned Lean clauses, execution traces, and ambiguity counterexamples) without installing Lean locally.
 
-It formalizes:
-1. **Split Virtqueues (§2.7)**: ring layout, descriptor chains, used-ring completion, and event suppression.
-2. **Packed Virtqueues (§2.8)**: ring layout, wrap counters, descriptor chains, and event suppression.
-3. **Notification obligations (§2.7.7, §2.7.10, §2.8.10)**: `MUST` / `SHOULD NOT` / `MAY` notification rules with and without `VIRTIO_F_EVENT_IDX`.
-4. **Device-queue consumer contracts (§2.7.4, §2.8.4)**: message framing independence, memory-access confinement, and `used.len` accounting.
-5. **Driver and device virtqueue state machines (§2.7.13–§2.7.14, §2.8.21–§2.8.22)**: separate Driver and Device models that communicate only through shared rings, with closed-loop safety and liveness proofs.
-6. **RC11 weak-memory model and ordering contracts (§2.7.13, §2.8.21)**: a standalone RC11 memory model with litmus proofs, and the barrier requirements of the Split and Packed rings.
-7. **Modern Transport (§2.1–§2.6, §2.9, §2.11, §3.1–§3.4, §4.1–§4.2, §6)**: device lifecycle, §3.4 Device Suspend/Resume (`VIRTIO_F_SUSPEND`), feature negotiation, configuration space, PCI and MMIO transports, and end-to-end bridged virtqueue execution.
-8. **Chapter 5 devices (§5.3 Console, §5.4 Entropy)**: a reusable device framework and transport-bridged device runtime, instantiated for the Console and Entropy devices.
-9. **Specification ambiguities**: machine-checked counterexamples for under-specified or defective OASIS requirements.
-
-Each specification comes with paired executable (`Bool`) and declarative (`Prop`) definitions, `iff` equivalences, invariant theorems, and constructive positive and negative witnesses. Every normative OASIS sentence is traced to Lean declarations in `trace/requirements/`.
-
-- **Proof hygiene**: Zero external Lake dependencies (pure Lean 4 standard library), `0 sorry`, and standard Lean axioms only (`propext`, `Quot.sound`, `Classical.choice`).
-- **Scope at a glance**: 100 Lean modules, 132 OASIS requirements (386 required sentences), 21 protocol walkthroughs, and 26 machine-checked specification ambiguity counterexamples.
-
----
-
 ## Repository Layout
 
-- `spec/` — Pure Lean 4 source (`srcDir = "spec"`): OASIS VIRTIO 1.4 CS01 specifications & proofs (`LeanVirtio/`), executable CLI test oracle (`Oracle/`), and reflection & RC11 litmus tooling (`Tooling/`).
-- `trace/` — Sentence-exhaustive OASIS traceability ledgers (`requirements/`), language-neutral example & oracle vectors (`vectors/`), structural allowlist (`spec_audit_allowlist.toml`), and validation / AST mutation tools (`tools/`).
-- `tests/` — Traceability, oracle, clean-room independent simulator, and AST mutation test suites (`python3 -B -m unittest discover -s tests -v`).
-- `viewer/` — Zero-heuristic Side-by-Side Specification Book HTML generator (`viewer/build_site.py` → `dist/index.html`).
-- `conformance/` — **LeanVirtio Conformance Suite**: standalone C99/Python VIRTIO 1.4 offline trace auditing (`recorder/`, `audit/`, `explain/`), Lean-free callback-driven queue conformance runner & vectors (`queue/`), and the versioned oracle line-protocol contract (`PROTOCOL.md`). Test with `python3 -B conformance/run_tests.py`.
+- `spec/` — Specifications & proofs and executable CLI test oracle.
+- `trace/` — Sentence-exhaustive OASIS traceability ledgers, etc.
+- `viewer/` — Side-by-Side Specification Book HTML generator.
+- `conformance/` — VIRTIO offline trace auditing.
 - `third_party/virtio-spec/` — Pinned upstream [OASIS VIRTIO 1.4 CS01](https://github.com/oasis-tcs/virtio-spec) LaTeX/C specification git submodule.
 
 ---
@@ -91,25 +72,6 @@ rev = "main"
 | `LeanVirtio.Device` | Spec-only umbrella: reusable device framework, §5.3 Console, §5.4 Entropy |
 | `LeanVirtio.Memory.RC11.{Basic,Relations,Consistency,Litmus,Robustness}` | Standalone RC11 weak-memory model and Shasha–Snir robustness proofs |
 | `LeanVirtio.{Virtqueue,Transport,Device}.Proofs` | Declarative/executable `iff` equivalences, invariants, and witnesses |
-
----
-
-## Differential Conformance Testing
-
-The compiled oracle (`lean_virtio_oracle`) reads one command per line from standard input and writes one result per line (`RES|...` / `OK` on success, `ERR|...` on malformed input). It exposes four command families:
-
-- **Virtqueue, Transport, and Device commands** (pipe-delimited `|`): e.g. `VIRTQ_NEED_EVENT`, `SPLIT_*`, `PACKED_*`, `CONSUMER_*`, `TRANSPORT_*`, `DEVICE_ENTROPY_*`, `DEVICE_CONSOLE_*`.
-- **Stateful Inspector Session commands** (space-delimited): `SESSION_INIT`, `SESSION_INIT_PACKED`, `SESSION_RESET`, `SESSION_FREE`, `SESSION_STEP`, `SESSION_STEP_PACKED`, and `CLAUSE_CATALOG`.
-
-Run `lake exe lean_virtio_oracle --help` for the full command synopsis; `trace/vectors/` holds language-neutral JSON test vectors with expected results.
-
-```bash
-# Query virtq_need_event (event_idx = 65533, new_idx = 3, old_idx = 65530)
-echo "VIRTQ_NEED_EVENT|65533|3|65530" | lake exe lean_virtio_oracle
-# Output: RES|1
-```
-
-The line protocol (framing, `ERR|` errors, command families, and stability policy for v0.1.x) is specified in [`conformance/PROTOCOL.md`](conformance/PROTOCOL.md).
 
 ---
 
