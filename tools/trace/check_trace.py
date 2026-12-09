@@ -777,9 +777,11 @@ def _load_ilean_refs_cached(
     lean_root_str: str,
     ilean_sig: tuple[tuple[str, int, int], ...],
     src_sig: tuple[tuple[str, int, int], ...],
+    active_modules: frozenset[str] | None = None,
 ) -> tuple[list[str], dict[str, list[dict[str, Any]]]]:
     del src_sig
     lean_root = Path(lean_root_str)
+    src_root = _spec_src_root(lean_root)
     errors: list[str] = []
     usages: dict[str, list[dict[str, Any]]] = {}
     for path_str, _, _ in ilean_sig:
@@ -797,7 +799,12 @@ def _load_ilean_refs_cached(
         module = str(data.get("module", ""))
         if module.split(".")[0] != "LeanVirtio":
             continue
-        src_lines = _get_file_lines(_spec_src_root(lean_root) / _module_to_rel_path(module))
+        if active_modules is not None and module not in active_modules:
+            continue
+        src_path = src_root / _module_to_rel_path(module)
+        if not src_path.is_file():
+            continue
+        src_lines = _get_file_lines(src_path)
         for key, info in data.get("references", {}).items():
             const: str | None = None
             if key.startswith("{"):
@@ -834,18 +841,34 @@ def _load_ilean_refs_cached(
     return errors, usages
 
 
-def _load_ilean_refs(lean_root: Path) -> tuple[list[str], dict[str, list[dict[str, Any]]]]:
+def _load_ilean_refs(
+    lean_root: Path,
+    active_modules: frozenset[str] | None = None,
+) -> tuple[list[str], dict[str, list[dict[str, Any]]]]:
     """Load `.ilean` reference tables written by `lake build`.
+
+    Skips orphaned `.ilean` artifacts left behind under `.lake/build/lib/lean` after
+    `.lean` modules are moved, renamed, or deleted (missing `.lean` source file, or
+    outside `active_modules` when supplied).
 
     Returns (errors, usages) with usages[const] = [{module, line, col, end_line, end_col, parent}]
     where `line`/`end_line` are 1-based file lines and columns are 0-based code points.
     """
     ilean_root = lean_root / ".lake" / "build" / "lib" / "lean"
-    files = sorted(p for p in ilean_root.rglob("*.ilean")) if ilean_root.is_dir() else []
+    src_root = _spec_src_root(lean_root)
+    all_files = sorted(p for p in ilean_root.rglob("*.ilean")) if ilean_root.is_dir() else []
+    files: list[Path] = []
+    for p in all_files:
+        rel_mod = p.relative_to(ilean_root).with_suffix("")
+        mod_name = ".".join(rel_mod.parts)
+        if active_modules is not None and mod_name not in active_modules:
+            continue
+        if not (src_root / f"{rel_mod}.lean").is_file():
+            continue
+        files.append(p)
     if not files:
         return [f"R8 (Alignment): no `.ilean` reference tables under {ilean_root} (run `lake build` first)"], {}
     ilean_sig = tuple((str(p.resolve()), st.st_mtime_ns, st.st_size) for p in files for st in (p.stat(),))
-    src_root = _spec_src_root(lean_root)
     src_files = sorted(
         p
         for sub in ("LeanVirtio.lean",)
@@ -857,7 +880,7 @@ def _load_ilean_refs(lean_root: Path) -> tuple[list[str], dict[str, list[dict[st
         for p in (src_root / d).rglob("*.lean")
     )
     src_sig = tuple((str(p.resolve()), st.st_mtime_ns, st.st_size) for p in src_files for st in (p.stat(),))
-    errs, usages = _load_ilean_refs_cached(str(lean_root.resolve()), ilean_sig, src_sig)
+    errs, usages = _load_ilean_refs_cached(str(lean_root.resolve()), ilean_sig, src_sig, active_modules)
     return list(errs), usages
 
 
@@ -892,12 +915,19 @@ def _first_paragraph(doc: str | None) -> str:
 
 
 def _build_refs_by_parent(
-    usages: dict[str, list[dict[str, Any]]], index_members: set[str]
+    usages: dict[str, list[dict[str, Any]]],
+    index_members: set[str],
+    by_name: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     by_parent: dict[str, list[dict[str, Any]]] = {}
     for const in index_members:
         for u in usages.get(const, ()):
-            by_parent.setdefault(u["parent"], []).append(
+            parent = u["parent"]
+            if by_name is not None and parent in by_name:
+                parent_mod = by_name[parent].get("module")
+                if parent_mod and u["module"] != parent_mod:
+                    continue
+            by_parent.setdefault(parent, []).append(
                 {"c": const, "line": u["line"], "col": u["col"], "end_line": u["end_line"], "end_col": u["end_col"]}
             )
     for lst in by_parent.values():
@@ -1095,7 +1125,11 @@ def _check_alignments(
             if by_name[in_decl].get("kind") not in {"defn", "opaque"}:
                 errors.append(f"{where}: in_decl `{in_decl}` must be a `def` (theorem bodies are proofs, not specification text)")
                 continue
-            hits = [u for u in usages.get(target, []) if u["parent"] == in_decl]
+            in_decl_mod = by_name[in_decl].get("module")
+            hits = [
+                u for u in usages.get(target, [])
+                if u["parent"] == in_decl and (not in_decl_mod or u["module"] == in_decl_mod)
+            ]
             if not hits:
                 errors.append(f"{where}: no usage of `{target}` inside `{in_decl}` in the .ilean reference table")
                 continue
@@ -2333,7 +2367,8 @@ def _verify_all_impl(
                 )
 
     # --- R8 / R9 / R10 / R11 inputs: .ilean references, symbol index, rich display, glossary, flows ---
-    ilean_errors, usages = _load_ilean_refs(lean_root)
+    active_modules = frozenset(d["module"] for d in by_name.values() if d.get("module")) or None
+    ilean_errors, usages = _load_ilean_refs(lean_root, active_modules=active_modules)
     errors.extend(ilean_errors)
     bound_decls = sorted({d for rm in tags_by_req.values() for ds in rm.values() for d in ds})
     resolved_flows, flow_covered_sentences, flow_roots = _check_flows(
@@ -2414,7 +2449,7 @@ def _verify_all_impl(
         sorted(set(bound_decls) | flow_roots | r3b_roots | amb_decl_roots),
         by_name,
     )
-    refs_by_parent = _build_refs_by_parent(usages, index_members)
+    refs_by_parent = _build_refs_by_parent(usages, index_members, by_name=by_name)
     for fobj in resolved_flows:
         role_names = fobj.pop("_role_names")
         res_froles: dict[str, list[dict[str, Any]]] = {}

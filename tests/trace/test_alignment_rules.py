@@ -833,6 +833,69 @@ class TestAlignmentRules(unittest.TestCase):
         check_trace._check_rich_display(self.oasis_dir, tampered, errs2)
         self.assertTrue(any("R9 (Display)" in e and sid in e for e in errs2), errs2)
 
+    def test_orphan_and_inactive_ilean_files_are_ignored(self) -> None:
+        """Stale `.ilean` artifacts from moved/deleted modules must not double usage counts."""
+        real_ilean_root = LEAN_VIRTIO_DIR / ".lake" / "build" / "lib" / "lean"
+        split_ilean = real_ilean_root / "LeanVirtio" / "Spec" / "Virtqueue" / "Split.ilean"
+        self.assertTrue(split_ilean.is_file(), f"missing {split_ilean}")
+
+        with tempfile.TemporaryDirectory(prefix="test-orphan-ilean-") as tmp:
+            fake_root = Path(tmp) / "pkg"
+            fake_root.mkdir()
+            shutil.copy2(LEAN_VIRTIO_DIR / "LeanVirtio.lean", fake_root / "LeanVirtio.lean")
+            shutil.copy2(LEAN_VIRTIO_DIR / "README.md", fake_root / "README.md")
+            src_lv = fake_root / "LeanVirtio"
+            shutil.copytree(LEAN_VIRTIO_DIR / "LeanVirtio", src_lv)
+
+            fake_ilean_root = fake_root / ".lake" / "build" / "lib" / "lean"
+            for p in real_ilean_root.rglob("*.ilean"):
+                dst = fake_ilean_root / p.relative_to(real_ilean_root)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.symlink_to(p)
+
+            # 1. Orphan `.ilean` from a moved/deleted module sharing the same declaration names.
+            split_data = json.loads(split_ilean.read_text(encoding="utf-8"))
+            orphan_data = {**split_data, "module": "LeanVirtio.Legacy.MovedSplit"}
+            orphan_path = fake_ilean_root / "LeanVirtio" / "Legacy" / "MovedSplit.ilean"
+            orphan_path.parent.mkdir(parents=True, exist_ok=True)
+            orphan_path.write_text(json.dumps(orphan_data), encoding="utf-8")
+
+            # 2. Orphan `.ilean` with an incompatible version number (no `.lean` file).
+            bad_ver_path = fake_ilean_root / "LeanVirtio" / "Legacy" / "OldVersion.ilean"
+            bad_ver_path.write_text(json.dumps({"version": 999, "module": "LeanVirtio.Legacy.OldVersion"}), encoding="utf-8")
+
+            # 3. Inactive `.ilean` whose `.lean` exists on disk, but is not exported in export.json.
+            (src_lv / "InactiveScratch.lean").write_text("-- inactive scratch\n", encoding="utf-8")
+            inactive_data = {**split_data, "module": "LeanVirtio.InactiveScratch"}
+            (fake_ilean_root / "LeanVirtio" / "InactiveScratch.ilean").write_text(
+                json.dumps(inactive_data), encoding="utf-8"
+            )
+
+            # Full verify_all passes with zero errors despite all three stale `.ilean` files.
+            errs, payload = check_trace.verify_all(
+                lean_root=fake_root,
+                oasis_dir=self.oasis_dir,
+                sentences_path=self.sentences_path,
+                requirements_path=self.requirements_path,
+                export_path=self.export_path,
+            )
+            self.assertEqual(errs, [], f"Expected zero errors with stale .ilean artifacts, got: {errs[:10]}")
+            req = next(r for r in payload["requirements"] if r["id"] == "split.desc.indirect_negotiated")
+            hit = next(a for a in req["alignment"] if a["decl"] == "LeanVirtio.SplitIndirectError.unnegotiatedIndirect")
+            self.assertEqual(hit["file_rel"], "LeanVirtio/Spec/Virtqueue/Split.lean")
+
+            # Even without active_modules, `_load_ilean_refs` skips orphan `.ilean` files missing `.lean`.
+            (src_lv / "InactiveScratch.lean").unlink()
+            (fake_ilean_root / "LeanVirtio" / "InactiveScratch.ilean").unlink()
+            ilean_errs, usages = check_trace._load_ilean_refs(fake_root)
+            self.assertEqual(ilean_errs, [])
+            hits = [
+                u for u in usages.get("LeanVirtio.SplitIndirectError.unnegotiatedIndirect", [])
+                if u["parent"] == "LeanVirtio.walkSplitChainWithIndirect"
+            ]
+            self.assertEqual(len(hits), 1)
+            self.assertEqual(hits[0]["module"], "LeanVirtio.Spec.Virtqueue.Split")
+
 
 if __name__ == "__main__":
     unittest.main()
