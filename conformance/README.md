@@ -33,5 +33,5 @@ The stdin/stdout oracle line protocol used by oracle-backed conformance tools is
 See [`auditor/README.md`](auditor/README.md) for setup, recording hooks, SARIF/scorecard generation, and examples, or run all conformance tests via the repository test runner:
 
 ```bash
-python3 -B run_tests.py -s conformance/auditor/recorder -s conformance/auditor/audit -s conformance/auditor/explain --require-oracle
+python3 -B run_tests.py -s conformance/auditor --require-oracle
 ```

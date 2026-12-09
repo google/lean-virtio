@@ -32,7 +32,7 @@ results for any real device. The mutated trace yields the single `violated` requ
 `split.used.len_and_write_bounds` (§2.7.8.2), so the verdict at the top of `scorecard.md`
 and `scorecard.html` is `FAIL`.
 
-To generate the demo scorecard with Spec-Book Viewer links (this needs the oracle), run:
+To generate the demo scorecard with Specification Viewer links (this needs the oracle), run:
 
 ```bash
 python3 -B conformance/auditor/explain/scorecard.py conformance/auditor/audit/examples/*.jsonl \

@@ -211,7 +211,7 @@ that step**.
   `SUSPEND` or MMIO `QueueReady = 0` preserves its session and ring cursors.
 - **Queue-service gate.** When the trace records the transport from a device status
   write on, every service record is checked against the replayed transport state first
-  (matching `canStepBridgedQueue` in `BridgedRuntime.lean`). A record that consumes or
+  (matching `canStepBridgedQueue` in `LeanVirtio/Spec/Transport/Runtime.lean`). A record that consumes or
   completes buffers, writes guest memory or notifies while:
   - `DEVICE_NEEDS_RESET` or `FAILED` is latched in device status is a device `error`
     (`queue_service_after_needs_reset` / `queue_service_after_failed`,

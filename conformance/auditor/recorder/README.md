@@ -28,7 +28,7 @@ You can produce a trace in three ways:
 | Path | What you change in the device | Files |
 |---|---|---|
 | **C header** | About 10 lines: one callback and five calls | [`lv_trace_recorder.h`](lv_trace_recorder.h) |
-| **Zero-code** | Nothing, if the device already logs register and queue activity as text. You write a regex rule file instead. | [`convert_log.py`](convert_log.py) |
+| **Zero-code** | Nothing, if the device already logs register and queue activity as text. You write a regex rule file instead. | [`convert_log.py`](convert_log.py) ([guide](LOG_CONVERTER.md)) |
 | **By hand** | Emit the JSON records yourself | `conformance/auditor/audit/TRACE_FORMAT.md` |
 
 The header uses only C99, the converter only the Python 3.11+ standard
@@ -44,11 +44,11 @@ cc -std=c99 -Wall -Werror -I conformance/auditor/recorder \
    conformance/auditor/recorder/examples/toy_device.c -o /tmp/toy_device
 
 /tmp/toy_device -o /tmp/toy.jsonl              # conformant split queue over PCI
-python3 conformance/auditor/audit/lv_audit.py audit /tmp/toy.jsonl
+python3 -B conformance/auditor/audit/lv_audit.py audit /tmp/toy.jsonl
 # lv-audit: CONFORMANT - 36 record(s), 35 transport step(s), 5 queue step(s); ...
 
 /tmp/toy_device --bug -o /tmp/toy_bug.jsonl    # the toy over-reports used.len
-python3 conformance/auditor/audit/lv_audit.py audit /tmp/toy_bug.jsonl --explain
+python3 -B conformance/auditor/audit/lv_audit.py audit /tmp/toy_bug.jsonl --explain
 # ...: error: [split.used.len_and_write_bounds §2.7.8.2] (device) queue 0: used element
 #      id=0 reports len=32, larger than the device-writable capacity 16 of that buffer
 ```
@@ -391,74 +391,17 @@ wrapper, explicit `close()` flush helper, custom `write` sink, and Cargo
 
 ## Zero-Code Path: `convert_log.py`
 
-If the device already logs register accesses and queue activity, map the log
-lines to `lv-trace-v1` records with a rule file. You do not need to change
-the device. Note that existing device logs rarely capture full descriptor
-chains, ring cursors, and written byte spans, so in practice this path is best
-suited to **transport-layer** audits (register accesses plus `used_irq`);
-prefer `lv_trace_recorder.h` when you also want queue-layer auditing:
-
-```bash
-python3 conformance/auditor/recorder/convert_log.py \
-    conformance/auditor/recorder/examples/example_rules.json \
-    conformance/auditor/recorder/examples/example_device.log -o /tmp/from_log.jsonl --stats
-python3 conformance/auditor/audit/lv_audit.py audit /tmp/from_log.jsonl
-```
-
-A rule file is JSON or TOML, and the converter needs Python 3.11+. Each rule
-is a Python regex with named groups plus one action:
-
-| Action | Effect |
-|---|---|
-| `"emit": {...}` | Write one record now, for example a `reg` record per register log line. |
-| `"header": {...}` | Build the header from a log line, merged over the optional static `"header"` object. |
-| `"begin": {...}` | Start a pending record (for example a `split` service step) under `"key"` (for example `"{q}"`). |
-| `"append": {"<list field>": item}` | Append to a list field of the pending record (`descs`, `avail_ring`, `used`, `dirty`, ...). The field name may itself be a template. |
-| `"set": {...}` | Merge fields into the pending record. |
-| `"end": true` | Write the pending record. |
-
-Template rules:
-
-- A template string that is exactly `"{name}"` becomes the value of group
-  `name`. Decimal text becomes an integer and `true`/`false` become booleans;
-  any other text stays a string, and `0x` hex strings are valid
-  `lv-trace-v1` integers.
-- `"values"` maps raw log text to JSON values, for example
-  `{"irq": {"yes": true, "no": false}}`. Each group maps to an object.
-- Fields whose group did not participate in the match are omitted.
-- The first matching rule wins, and lines that match no rule are ignored.
-- Logs are read as UTF-8, and undecodable bytes become U+FFFD.
-
-The converter treats these as problems. Each one prints a warning and makes
-`--strict` exit 1:
-
-- a matched line whose rule cannot be applied, for example a template that
-  names an unknown group, or `append`/`set`/`end` without a pending record.
-  The line produces no output and is counted as `dropped` in `--stats`;
-- a pending record that had no end rule;
-- **no log line matched any rule, or no record besides the header was
-  produced.** This is what a log-format change looks like. Without the
-  check, it would pass as an empty but `CONFORMANT` trace. Use `--strict` in
-  CI.
-
-Exit codes:
-
-- `0`: success;
-- `1`: problems, with `--strict`;
-- `2`: a bad rule file, an unreadable or non-UTF-8 rule file, a missing
-  input, or an I/O error. This includes malformed JSON or TOML, a non-object
-  `values` entry, and a non-string `match`.
-
-The example log is a synthetic log of a fictional device. It describes the
-same session as `toy_device --mmio`, and the tests check that both paths
-produce equivalent traces.
+If your device already emits structured text logs for register accesses, you can
+convert them to `lv-trace-v1` with a regex rule file instead of adding C hooks.
+See [`LOG_CONVERTER.md`](LOG_CONVERTER.md) for the rule-file format, template
+semantics, and `--strict` CI diagnostics.
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `lv_trace_recorder.h` | Single-header C99 recorder (stb style). |
-| `convert_log.py` | Rule-based text log to `lv-trace-v1` converter. |
+| `convert_log.py` | Rule-based text log to `lv-trace-v1` converter ([`LOG_CONVERTER.md`](LOG_CONVERTER.md)). |
 | `examples/toy_device.c` | Minimal synthetic device instrumented with the header (PCI or MMIO, split or packed, optional `--bug`, `--lazy` for `lv_rec_queue_abort`, `--ring-reset` and `--suspend` for the optional device events). |
 | `examples/rust_ffi_skeleton.rs` | Zero-dependency Rust FFI binding (`#[repr(C)]` structs with layout/offset guards, `Send + Sync` + `Mutex` wrapper, `close()`, Cargo `build.rs` snippet, and runnable trace demo). |
 | `examples/example_rules.json`, `examples/example_device.log` | Generic example rule file and log. |

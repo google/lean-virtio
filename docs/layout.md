@@ -103,14 +103,15 @@ lean-virtio/
 │
 ├── tools/                        # Standalone developer CLIs with co-located docs & tests/
 │   ├── viewer/                   # build_site.py, template.html, README.md, DESIGN.md, tests/
-│   ├── lint/                     # spec_structure.py (S1-S5), allowlist.toml, tests/
+│   ├── lint/                     # spec_structure.py (S1-S5), allowlist.toml, README.md, tests/
 │   └── mutation/                 # transport.py, device.py, relaxation.py, README.md, tests/
 │
 ├── conformance/                  # VIRTIO 1.4 conformance tooling
 │   ├── README.md                 # Conformance overview; points to auditor/
 │   └── auditor/
 │       ├── README.md             # Offline Trace Auditor quickstart
-│       ├── recorder/             # C99 recorder (lv_trace_recorder.h) + convert_log.py + examples/ + tests/
+│       ├── QEMU_GUIDE.md         # End-to-end QEMU instrumentation walkthrough
+│       ├── recorder/             # C99 recorder (lv_trace_recorder.h), convert_log.py (LOG_CONVERTER.md), examples/, tests/
 │       ├── audit/                # lv_audit.py, lv-trace-v1 schema, TRACE_FORMAT.md, examples/, tests/
 │       └── explain/              # lv_explain.py, scorecard.py, SCORECARD_FORMAT.md, examples/, tests/
 │
@@ -133,7 +134,7 @@ lean-virtio/
    specification definitions (plus minimal `Decidable` / termination obligations required to elaborate
    those definitions). All equivalence (`*_iff`), safety, confinement, and liveness theorems live in
    `LeanVirtio/Proofs/`, mirroring `Spec/` 1:1.
-3. **Per-Device Symmetry (Rule S4)**:
+3. **Per-Device Symmetry ([Rule S4](../tools/lint/README.md#rules-s1s5))**:
    Every concrete device `<Dev>` under `LeanVirtio/Spec/Device/<Dev>/` provides:
    - `LeanVirtio/Spec/Device/<Dev>/Protocol.lean` and `Runtime.lean`
    - `LeanVirtio/Proofs/Device/<Dev>/Protocol.lean` and `Runtime.lean`

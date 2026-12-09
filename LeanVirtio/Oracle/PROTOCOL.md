@@ -65,7 +65,10 @@ one subprocess open per run.
 
 ### 2.1 Two grammar families
 
-The oracle hosts two request grammars, distinguished by the first token.
+The oracle hosts two request grammars, distinguished by the first token:
+
+- Use **Pipe commands** for stateless, one-shot checks (layout validation, single-step arithmetic, transport/device trace replay, or unit test vectors).
+- Use **Session commands** (`SESSION_*`) when auditing a sequence of virtqueue service steps against persistent shadow ring state (as `lv_audit.py` does).
 
 | Family | Request shape | Success response | Error response |
 |---|---|---|---|

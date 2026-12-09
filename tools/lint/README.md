@@ -1,0 +1,52 @@
+<!--
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+
+# Structural Specification Linter (`tools/lint/`)
+
+`spec_structure.py` audits `LeanVirtio/Spec/` for **structural blind spots** —
+specification fields, flags, or device modules that compile cleanly in Lean 4
+but silently fail to constrain behavior (for example, a config knob that no
+executable check reads, or a boolean state flag that is written but never
+tested).
+
+It consumes kernel-exact field-liveness data from `build/export.json`
+(`lake exe trace_export`), `build/sentences.json`, `traceability/ledgers/`,
+and [`allowlist.toml`](allowlist.toml), failing closed on any violation.
+
+## Rules (S1–S5)
+
+| Rule | Name | What it enforces |
+| :--- | :--- | :--- |
+| **S1** | Zero Dead Knobs | Every field on `*Config`, `*Policy`, `*Profile`, or `*Features` structs must be used by executable spec logic (`execSemantic = true`). Never allowlistable. |
+| **S2a** | Zero Ghost State Flags | Every `Bool` field on an active `*State` or `*World` struct must be `execSemantic = true` (prevents write-only readiness/open flags). Never allowlistable. |
+| **S2b** | Complete Field Accounting | Every other non-`execSemantic` field must appear in `allowlist.toml` with a valid category (`observable_*`, `diagnostic_output`, `result_output`, `ring_register_shadow`, `legacy_superseded`), and observable/output fields must actually be read in a Lean proof or `LeanVirtio/Oracle/`. |
+| **S3** | No Stale Allowlist | Every entry in `allowlist.toml` must match an existing non-`execSemantic` field in `build/export.json`. |
+| **S4** | Per-Device Symmetry | Every concrete device `<Dev>` under `LeanVirtio/Spec/Device/` must provide mirrored `Spec/`, `Proofs/`, and `Proofs/Witnesses/` modules (`S4a`), non-zero `S*`/`P*`/`M*` mutants in `tools/mutation/device.py` (`S4b`), 100% constructor theorem coverage in `Protocol.lean` (`S4c`), and both `hasReadableDesc` and `hasWritableDesc` in `DeviceProtocol.handleChain` (`S4d`). |
+| **S5** | Temporal Flow Closure | Every temporal/causal ordering sentence (e.g. `"before"`, `"only after"`, `"in response to"`) in a `kind = "protocol"` walkthrough in `traceability/ledgers/*.toml` must be backed by a negative witness, an ambiguity counterexample, or an explicit `order_witness`. |
+
+## Usage & Testing
+
+```bash
+# Generate prerequisites (from the repository root)
+lake exe trace_export --out build/export.json
+python3 -B traceability/oasis_tex.py --write
+
+# Run the structural linter (S1-S5)
+python3 -B tools/lint/spec_structure.py
+
+# Run the linter's own unit tests
+python3 -B -m unittest discover -s tools/lint/tests -v
+```
