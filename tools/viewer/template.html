@@ -2207,7 +2207,45 @@ limitations under the License.
       background: var(--bridge-bg);
       border: 1px solid var(--bridge);
     }
-    .amb-summary { font-size: 0.9rem; line-height: 1.6; max-width: 70rem; margin: 0.35rem 0 0.55rem; }
+    .amb-summary { font-size: 0.92rem; line-height: 1.62; max-width: 70rem; margin: 0.35rem 0 0.6rem; }
+    .amb-details {
+      margin: 0.45rem 0 0.7rem;
+      padding: 0.55rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface-alt);
+      max-width: 70rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+    .amb-detail-row {
+      display: grid;
+      grid-template-columns: 11.5rem minmax(0, 1fr);
+      gap: 0.2rem 0.8rem;
+      align-items: baseline;
+    }
+    .amb-detail-row + .amb-detail-row {
+      padding-top: 0.42rem;
+      border-top: 1px solid var(--border);
+    }
+    .amb-detail-row dt {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--fg-muted);
+      margin: 0;
+    }
+    .amb-detail-row dd {
+      margin: 0;
+      font-size: 0.87rem;
+      line-height: 1.58;
+      color: var(--fg);
+    }
+    @media (max-width: 720px) {
+      .amb-detail-row { grid-template-columns: 1fr; }
+    }
     .amb-links { margin-bottom: 0.6rem; }
     .amb-links-lbl {
       font-size: 0.66rem;

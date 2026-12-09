@@ -39,7 +39,10 @@ schema_version = 1
 title = "Zero-Length Read-Only Descriptors After Device-Writable Descriptors"
 sections = ["§2.7.4.2", "§2.7.5.1", "§2.7.5.2"]
 oasis_issue_slug = "01-zero-length-descriptor-order"
-summary = "OASIS mandates placing writable descriptors after readable ones without specifying whether a `len = 0` read-only descriptor after a writable descriptor violates framing (`ChainPolicy.zeroLenReadAfterWriteIsViolation`)."
+summary = "OASIS requires drivers to place all device-writable descriptors after all device-readable descriptors in a chain, but does not clarify whether a zero-length (`len = 0`) descriptor counts toward this ordering rule."
+spec_gap = "§2.7.4.2 and §2.7.5.1 state that a driver MUST place any device-writable descriptor elements after any device-readable descriptor elements. However, the specification never states whether a descriptor with `len = 0` (which carries no payload bytes) triggers a read/write ordering violation—for example, a writable 16-byte descriptor followed by a 0-byte read-only descriptor, or symmetrically a 0-byte writable descriptor followed by a 16-byte readable descriptor."
+impact = "Strict devices treat descriptor flags (`VIRTQ_DESC_F_WRITE`) as authoritative regardless of `len` and reject such chains as framing errors, whereas permissive devices skip zero-length descriptors before checking read/write order. A driver or fuzzer emitting 0-byte padding/sentinel descriptors will work on permissive VMMs and fault on strict ones."
+resolution = "Formalized via `ChainPolicy.zeroLenReadAfterWriteIsViolation` (`ChainPolicy.oasis`). Strict mode (`true`, default) rejects any read-after-write flag transition regardless of `len`; permissive mode (`false`) ignores `len = 0` descriptors when checking read/write ordering, with divergence theorems proving the exact conditions where the two interpretations disagree."
 linked_requirements = [
   "split.framing.writable_after_readable",
   "split.desc.no_write_readable",
@@ -66,7 +69,10 @@ linked_flows = [
 title = "Single-Wrap Branch vs. Unrestricted Modular Arithmetic on Non-Power-of-Two Rings"
 sections = ["§2.7", "§2.8.1"]
 oasis_issue_slug = "04-packed-non-power-of-two-index-arithmetic"
-summary = "Packed rings allow non-power-of-two sizes where a free-running 16-bit counter modulo size drifts on 2^16 wrap, whereas `PackedIndex.advanceClosed` computes exact modular advance (`n <= size` toggles wrap once)."
+summary = "Unlike Split Virtqueues (which require power-of-two ring sizes), Packed Virtqueues allow arbitrary ring sizes, causing naive free-running 16-bit index counters (`idx % size`) to drift whenever the 16-bit counter wraps at 65,536."
+spec_gap = "§2.7 mandates power-of-two queue sizes for Split Virtqueues (so `(idx mod 2^16) mod size == idx mod size` holds automatically), whereas §2.8.1 allows Packed Virtqueue sizes that are not powers of two. The spec shows single-wrap advancement (`if idx >= size then idx -= size; wrap ^= 1`), but does not explicitly warn that reusing a Split-style free-running `uint16_t` index reduced modulo `size` breaks when `size` does not divide `2^16` (e.g., `size = 3`: `65536 mod 3 = 1`, while `(65536 mod 2^16) mod 3 = 0`)."
+impact = "Any driver or VMM that tracks Packed ring positions using a wrapping `uint16_t` counter and computes `slot = counter % size` silently jumps to the wrong descriptor slot and desynchronizes its wrap counter after 65,536 descriptors, leading to stalled queues or corrupted descriptor reads."
+resolution = "The formal model proves that `freeRunningMod16` matches exact modular slot indexing if and only if `size` is a power of two (dividing `2^16`). `PackedIndex.advanceClosed` uses exact modular arithmetic (`(idx + count) % size` with wrap-counter parity tracking), guaranteeing drift-free operation for all valid Packed ring sizes."
 linked_requirements = [
   "split.layout.queue_size_power_of_two",
   "packed.wrap.counter_and_avail_used_bits",
@@ -87,7 +93,10 @@ linked_flows = [
 title = "Mid-Chain Unavailable Descriptor Handling in Packed Scatter-Gather Lists"
 sections = ["§2.8.6", "§2.8.17"]
 oasis_issue_slug = "05-packed-mid-chain-unavailable"
-summary = "When a Packed descriptor has `VIRTQ_DESC_F_NEXT` set and the subsequent descriptor is unavailable (`step > 0`), treating it as empty masks a framing violation."
+summary = "In a Packed Virtqueue, if a descriptor has `VIRTQ_DESC_F_NEXT` set but the following descriptor is marked unavailable, OASIS does not specify whether the device should treat the ring as empty or report a framing error."
+spec_gap = "§2.8.6 and §2.8.17 require the driver to write and make available all trailing descriptors of a scatter-gather chain *before* flipping the `AVAIL` flag of the first descriptor. However, the specification does not define device behavior when a buggy driver or missing memory barrier exposes an available head descriptor (`step = 0`) with `VIRTQ_DESC_F_NEXT` set whose continuation descriptor (`step > 0`) still has the previous wrap polarity (unavailable)."
+impact = "If a device handles any unavailable descriptor uniformly by returning 'queue empty' (`none`), it silently masks a malformed or torn scatter-gather chain—potentially leaving the ring wedged or retrying a broken chain indefinitely—instead of detecting the protocol violation."
+resolution = "The formal model contrasts two interpretations: returning `ok none` (quiet empty) vs. raising `.MidChainUnavailable` whenever `step > 0`. `walkPackedChain` implements strict framing: an unavailable descriptor at `step = 0` means the queue is legitimately empty, while an unavailable continuation at `step > 0` is rejected as a framing error."
 linked_requirements = [
   "packed.sg.mid_chain_unavailability",
 ]
@@ -107,7 +116,10 @@ linked_flows = [
 title = "Ring-Part Non-Overlap, Buffer-vs-Buffer, and Buffer-vs-Ring Aliasing in Virtqueues"
 sections = ["§2.7.1", "§2.7.5.1", "§2.7.8", "§2.8.11", "§2.8.15"]
 oasis_issue_slug = "10-buffer-and-ring-aliasing"
-summary = "OASIS neither forbids pairwise overlap among the three virtqueue ring parts at queue layout setup (enforced in `VqConfig.splitWF` / `VqConfig.packedWF` via `splitAreasDisjoint` / `packedAreasDisjoint`) nor forbids descriptor buffers from aliasing readable/writable peer buffers or ring structures (`overlapping_readable_writable_accepted`, `writable_aliases_descriptor_table_accepted`, `readable_aliases_used_ring_accepted`)."
+summary = "OASIS never explicitly prohibits virtqueue ring regions from overlapping each other, nor prohibits descriptor data buffers from aliasing other buffers or the virtqueue rings themselves."
+spec_gap = "§2.7.1 and §2.8.11 specify alignment and size rules for the Descriptor Table, Driver Area (Available Ring), and Device Area (Used Ring), while §2.7.5.1 and §2.8.15 forbid devices from writing to device-readable buffers or the descriptor table. Yet the spec omits explicit disjointness rules: (1) whether the three ring areas must be pairwise byte-disjoint at queue setup, and (2) whether a device-writable buffer is allowed to overlap a device-readable buffer or a ring area in guest physical memory."
+impact = "Overlapping ring areas allow writes to the Used Ring to corrupt the Descriptor Table or Available Ring in flight. Similarly, a malicious or buggy guest can supply a device-writable buffer that aliases a readable buffer or the descriptor table itself, causing a compliant device writing to that buffer to violate read-only / descriptor-table write-confinement invariants."
+resolution = "Queue layout well-formedness (`splitWF` / `packedWF`) enforces pairwise byte-disjointness of all three ring areas (`splitAreasDisjoint` / `packedAreasDisjoint`). For data buffers, `ConsumerMemOpValid` and `ConsumerAccessTraceValid` explicitly reject device writes that touch any readable buffer or ring structure, while constructive witnesses document that pure descriptor-chain syntax alone does not catch guest-supplied buffer aliasing."
 linked_requirements = [
   "split.layout.alignment_and_contiguity",
   "split.desc.no_write_readable",
@@ -149,7 +161,10 @@ sections = [
   "§2.8.21.3.1",
 ]
 oasis_issue_slug = "17-device-side-memory-barriers"
-summary = "OASIS VIRTIO 1.4 states normative `MUST` memory-barrier requirements for the driver (§2.7.13.3.1, §2.7.13.4.1, §2.8.21.1.1, §2.8.21.3.1) but leaves the symmetric device-side acquire, release, and full SC ordering barriers implicit outside non-normative examples; `SplitDeviceOrderingSpec` and `PackedDeviceOrderingSpec` capture the reference device discipline, paired with negative witnesses when any device barrier is omitted or placed before the suppression store."
+summary = "OASIS states normative `MUST` memory-barrier requirements for drivers, but leaves the symmetric device-side acquire, release, and full sequential-consistency (SC) barriers unstated in normative clauses."
+spec_gap = "Driver requirements in §2.7.13.3.1, §2.7.13.4.1, §2.8.21.1.1, and §2.8.21.3.1 normatively mandate write/release and full memory barriers when publishing descriptors or checking notifications. However, the symmetric device-side barriers—acquire after reading `avail->idx` / descriptor flags, release before updating `used->idx` / used flags, and full SC between writing `used->idx` (or event suppression) and reading the driver's suppression flags (or `avail->idx`)—are omitted from normative device requirements."
+impact = "On weakly ordered architectures (ARM64, RISC-V, PowerPC), a device implementation that omits these barriers can read stale descriptor/payload data, publish `used->idx` before payload writes become visible to the guest, or lose doorbell kicks / interrupts due to store-load reordering across the event-suppression protocol."
+resolution = "`SplitDeviceOrderingSpec` and `PackedDeviceOrderingSpec` formalize the complete symmetric device-side barrier discipline (acquire, release, and full SC ordering). Positive theorems prove the reference device discipline is safe, while negative witnesses demonstrate concrete stale-read and lost-kick/lost-IRQ counterexamples whenever any barrier is omitted or misordered."
 linked_requirements = [
   "split.ordering.memory_barriers",
   "packed.ordering.memory_barriers",
@@ -179,7 +194,10 @@ linked_flows = [
 title = "Missing Read/Acquire Barrier in Non-Normative Split Used-Ring Consumer Pseudocode"
 sections = ["§2.7.8.3", "§2.7.14", "§2.8.22"]
 oasis_issue_slug = "18-split-used-ring-example-missing-read-barrier"
-summary = "The Split Virtqueue notification pseudocode (§2.7.14) omits an explicit read/acquire barrier after `used->idx` before reading `used->ring[id]` and device-writable payload buffers (unlike §2.7.8.3 / §2.8.22), and the notification-enabling loop omits the full SC barrier before re-reading `used->idx`; `SplitDriverUsedReadOrdered` and `SplitDriverIrqEnableOrdered` require both (`neg_split_drv_missing_acq_stale_used_ring`, `neg_split_drv_missing_sc_lost_irq`)."
+summary = "The non-normative Split Virtqueue driver pseudocode in §2.7.14 omits both the read/acquire barrier after reading `used->idx` and the full memory barrier when re-enabling interrupts."
+spec_gap = "In §2.7.14 ('Receiving Used Buffers From The Device'), the example C loop reads `used->idx` and immediately reads `used->ring[id]` and the returned buffer payload without an intervening read/acquire barrier (unlike §2.7.8.3 and the Packed example in §2.8.22). Additionally, when re-enabling device notifications (`avail->flags` / `used_event`), the loop re-reads `used->idx` without a full store-load (SC) barrier separating the suppression store from the `used->idx` load."
+impact = "Drivers written by copying the §2.7.14 example suffer from two classic weak-memory concurrency bugs on ARM64/RISC-V: (1) reading stale `used->ring` entries or uninitialized payload bytes despite observing an updated `used->idx`, and (2) permanently missing a completion interrupt (lost wakeup / hang) when the store enabling interrupts reorders past the re-check of `used->idx`."
+resolution = "`SplitDriverUsedReadOrdered` requires an acquire barrier between loading `used->idx` and reading `used->ring`/payload data, and `SplitDriverIrqEnableOrdered` requires a full SC barrier between enabling notifications and re-checking `used->idx`. Negative witnesses prove that omitting either barrier admits stale used-ring reads or lost interrupts."
 linked_requirements = [
   "split.ordering.memory_barriers",
 ]
