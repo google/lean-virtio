@@ -27,7 +27,10 @@ schema_version = 1
 title = "PCI Post-Enable Virtqueue Immutability and queue_size Upper Bound"
 sections = ["§4.1.4.3", "§4.1.4.3.1", "§4.1.4.3.2", "§4.1.5.1.3", "§4.2.2.2"]
 oasis_issue_slug = "19-pci-post-enable-immutability-and-queue-size-bound"
-summary = "Unlike MMIO §4.2.2.2, PCI §4.1.4.3.1-§4.1.4.3.2 omit normative prohibitions on (1) writing `queue_size`, `queue_desc`, `queue_driver`, or `queue_device` after `queue_enable = 1` and (2) writing a `queue_size` greater than the device's reset maximum. `QueueSlotConfig.canMutateConfig`, `QueueSlotConfig.sizeValueValid`, `PciCommonWriteValid`, `T_pci_post_enable_immutable`, and `T_pci_resize_safety_bounds` enforce both invariants."
+summary = "Unlike MMIO, the PCI transport normative sections omit explicit prohibitions on mutating virtqueue addresses/size after `queue_enable = 1` and on writing a `queue_size` larger than the device's reset maximum."
+spec_gap = "MMIO §4.2.2.2 explicitly forbids accessing queue registers while `QueueReady` is non-zero and forbids writing `QueueSize > QueueSizeMax` (`0x034`). In contrast, PCI §4.1.4.3.1 (Device Requirements) and §4.1.4.3.2 (Driver Requirements) omit both normative rules: they neither forbid writing `queue_size`, `queue_desc`, `queue_driver`, or `queue_device` while `queue_enable` is non-zero, nor enforce an upper bound against writing `queue_size` larger than the device's reset value."
+impact = "Mutating ring addresses or size on a live virtqueue causes active DMA races and out-of-bounds ring accesses; writing a `queue_size` larger than the device's reset maximum exceeds the device's internal queue capacity and risks buffer overflows or undefined behavior if a VMM does not clamp or reject the write."
+resolution = "The PCI transport model enforces both invariants symmetrically with MMIO: writes to queue configuration fields are rejected whenever `queue_enable = 1` (`QueueSlotConfig.canMutateConfig`, requiring a device or per-queue reset first), and any `queue_size` exceeding the device's static reset maximum is rejected (`QueueSlotConfig.sizeValueValid`)."
 linked_requirements = [
   "pci.common.queue_size_and_enable",
   "pci.common.post_enable_immutability_and_max_size",
@@ -48,7 +51,10 @@ linked_flows = [
 title = "VIRTIO_F_NOTIF_CONFIG_DATA Unsupported on Virtio Over MMIO"
 sections = ["§2.2.1", "§2.2.2", "§4.1.4.3", "§4.1.5.2", "§4.2.2", "§4.2.3.3", "§4.2.5", "§6", "§6.1", "§6.2"]
 oasis_issue_slug = "20-mmio-forbid-notif-config-data-feature"
-summary = "Virtio Over MMIO defines no register supplying per-virtqueue notification configuration data and fixes `QueueNotify` (`0x050`) to `vq_index`, yet §4.2.5 lists only `VIRTIO_F_ADMIN_VQ` as reserved for future use and §6.1 unconditionally states a driver SHOULD accept `VIRTIO_F_NOTIF_CONFIG_DATA` if offered. `allowedFeaturesMask`, `T_mmio_forbids_pci_only_features`, and `decodeDriverNotify_mmio_forbids_notifConfigData` restrict `VIRTIO_F_NOTIF_CONFIG_DATA` to PCI."
+summary = "Virtio Over MMIO has no register to advertise per-queue notification data, yet §4.2.5 fails to exclude `VIRTIO_F_NOTIF_CONFIG_DATA` and §6.1 unconditionally tells drivers to accept it if offered."
+spec_gap = "On PCI (§4.1.4.3 / §4.1.5.2), `VIRTIO_F_NOTIF_CONFIG_DATA` (bit 39) lets the device supply an arbitrary `queue_notif_config_data` value (offset `0x38`) that the driver writes to the doorbell. Virtio Over MMIO defines no such register and hardwires `QueueNotify` (`0x050`) to use `vq_index` (§4.2.2, §4.2.3.3). However, MMIO §4.2.5 only lists `VIRTIO_F_ADMIN_VQ` as reserved for future use, §6.2 does not forbid offering bit 39 on unsupported transports, and §6.1 states unconditionally that a driver SHOULD accept `VIRTIO_F_NOTIF_CONFIG_DATA` if offered."
+impact = "If an MMIO device mistakenly offers `VIRTIO_F_NOTIF_CONFIG_DATA` and a driver accepts it per §6.1, there is no defined wire encoding for `QueueNotify`, causing broken doorbells and stalled I/O."
+resolution = "The transport model restricts `VIRTIO_F_NOTIF_CONFIG_DATA` (alongside `VIRTIO_F_ADMIN_VQ` and `VIRTIO_F_SR_IOV`) to PCI only (`allowedFeaturesMask`). MMIO feature negotiation rejects offering or accepting `VIRTIO_F_NOTIF_CONFIG_DATA`, and MMIO driver notifications require standard `vq_index` encoding (`DriverNotifyEncodedOk`)."
 linked_requirements = [
   "lifecycle.features.driver_subset_and_deps",
   "lifecycle.features.device_offered_and_features_ok",
@@ -71,7 +77,10 @@ linked_flows = [
 title = "MMIO QueueReady = 0 Stop/Re-Enable Semantics vs. VIRTIO_F_RING_RESET"
 sections = ["§2.6.1", "§2.6.1.1.1", "§3.3.1", "§4.1.4.3.2", "§4.2.2", "§4.2.2.1", "§4.2.2.2"]
 oasis_issue_slug = "21-mmio-queue-ready-stop-vs-ring-reset"
-summary = "MMIO §4.2.2.1-§4.2.2.2 allow stopping a queue via `QueueReady = 0` alongside per-queue `VIRTIO_F_RING_RESET` (`QueueReset = 1`) without specifying whether `QueueReady = 0` preserves or resets internal available/used cursors or permits post-`DRIVER_OK` reconfiguration without `VIRTIO_F_RING_RESET`. `stepMmioBridged` and `bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_siblings` distinguish `QueueReady = 0` (cursor-preserving stop) from `QueueReset = 1` (full per-queue state reset)."
+summary = "MMIO allows stopping a queue by writing `QueueReady = 0` alongside per-queue `VIRTIO_F_RING_RESET` (`QueueReset = 1`), without clarifying whether `QueueReady = 0` preserves or resets internal ring cursors."
+spec_gap = "MMIO §4.2.2.1–§4.2.2.2 permit writing `0` to `QueueReady` to stop a virtqueue, while §2.6.1 introduces `VIRTIO_F_RING_RESET` (`QueueReset = 1`) for resetting individual virtqueues. The spec does not clarify whether stopping via `QueueReady = 0` preserves the device's internal available/used indices and wrap counters (pause/resume) or resets them to initial values (index `0`, Packed wrap counter `1` per §2.6.1.1.1), nor whether a driver without `VIRTIO_F_RING_RESET` may re-enable or reconfigure `QueueSize` and ring addresses on a stopped queue after `DRIVER_OK` without resetting the device."
+impact = "If a driver assumes `QueueReady = 0` resets ring indices while the VMM preserves them (or vice versa), re-enabling the queue causes immediate index/wrap-counter desynchronization, reprocessing old descriptors or hanging permanently."
+resolution = "The MMIO transport model cleanly separates the two mechanisms: `QueueReady = 0` acts as a **cursor-preserving stop** (pausing queue execution without resetting internal split/packed cursors), whereas `QueueReset = 1` (requiring `VIRTIO_F_RING_RESET`) performs a **full per-queue state reset** while leaving sibling queues unaffected. After `DRIVER_OK`, re-enabling or reconfiguring a stopped queue requires `VIRTIO_F_RING_RESET` (or a full device reset)."
 linked_requirements = [
   "mmio.queue.size_ready_and_post_enable_immutability",
   "mmio.queue.stop_vs_ring_reset",
@@ -93,7 +102,10 @@ linked_flows = [
 title = "Invalid Virtqueue Configuration Timing, MMIO QueueSize Parity, and 32-Bit Control Register Bounds"
 sections = ["§2.1", "§2.6", "§4.1.3.1", "§4.1.4.3.1", "§4.1.4.3.2", "§4.2.2", "§4.2.2.1", "§4.2.2.2"]
 oasis_issue_slug = "22-transport-invalid-queue-config-and-mmio-register-bounds"
-summary = "MMIO §4.2.2.1-§4.2.2.2 omit non-Packed power-of-two `QueueSizeMax`/`QueueSize` rules and explicit full-32-bit validation prohibiting upper-bit truncation on `Status`, `QueueSel`, `QueueSize`, and `QueueReady`, while PCI and MMIO leave unspecified whether 64-bit ring addresses are validated per 32-bit half-write or at enable time. `assembleAddr64`, `QueueSlotConfig.canEnable`, `T_mmio_no_32bit_truncation_*`, and the PCI/MMIO enable-time Virtqueue layout well-formedness theorems stage split writes order-independently and validate full values and layouts at enable time."
+summary = "OASIS leaves unspecified when 64-bit split ring-address writes are validated (per half-write vs. at enable time), omits power-of-two `QueueSize` parity on MMIO, and lacks explicit bans on truncating upper bits of 32-bit MMIO control registers."
+spec_gap = "Three transport-configuration gaps occur together: (1) 64-bit virtqueue addresses are written via separate 32-bit low/high registers, but neither PCI nor MMIO specifies whether intermediate half-written addresses may be transiently unaligned/out-of-RAM before `queue_enable`/`QueueReady = 1` (or how a device must refuse to enable rather than silently falling back to GPA `0x0`); (2) MMIO §4.2.2.1–§4.2.2.2 omit both the Split Virtqueue power-of-two constraint and Packed non-zero constraint on `QueueSizeMax`/`QueueSize`; and (3) MMIO omits explicit full-32-bit validation prohibiting upper-bit truncation on `Status`, `QueueSel`, `QueueSize`, and `QueueReady` as well as strict binary `0`/`1` bounds on `QueueReady` (and `queue_enable = 1` on PCI)."
+impact = "Validating addresses on each 32-bit half-write breaks drivers that write `High` before `Low` (or update an existing address across two writes). Conversely, silently truncating upper bits (e.g., accepting `Status = 0x100` as `0x0` reset, or `QueueSel = 0x10000` as queue `0`) hides driver bugs and can trigger unintended device resets or cross-queue corruption."
+resolution = "Split 32-bit address halves are staged order-independently (`assembleAddr64`) and validated as complete, aligned, disjoint virtqueue layouts at enable time (`QueueSlotConfig.canEnable`). Full 32-bit register bounds are enforced without truncation, and strict binary `QueueReady` (`0`/`1`), PCI `queue_enable = 1`, Packed non-zero, and Split power-of-two size rules apply uniformly across PCI and MMIO."
 linked_requirements = [
   "bridge.addr64.split_32bit_reassembly",
   "pci.common.queue_size_and_enable",
@@ -121,7 +133,10 @@ linked_flows = [
 title = "PCI admin_queue_index and admin_queue_num Omitted from Read-Only Normative Prohibition"
 sections = ["§4.1.4.3", "§4.1.4.3.1", "§4.1.4.3.2"]
 oasis_issue_slug = "23-pci-admin-queue-fields-read-only-normative"
-summary = "In `struct virtio_pci_common_cfg` (§4.1.4.3), `admin_queue_index` (`0x3C`) and `admin_queue_num` (`0x3E`) are commented read-only for the driver, yet §4.1.4.3.2 omits both fields from its normative driver write-prohibition list. `PciCommonWriteValid`, `stepPciWriteCommon`, and `T_pci_admin_vq_bounds_and_readonly` reject writes to all seven read-only common configuration fields including `0x3C` and `0x3E`."
+summary = "The PCI common configuration struct comments `admin_queue_index` and `admin_queue_num` as read-only for the driver, but the normative driver requirements list in §4.1.4.3.2 forgets to include them."
+spec_gap = "In `struct virtio_pci_common_cfg` (§4.1.4.3), `admin_queue_index` (offset `0x3C`) and `admin_queue_num` (offset `0x3E`) are annotated `/* read-only for driver */` just like `num_queues`, `config_generation`, and `queue_notify_off`. However, §4.1.4.3.2 ('Driver Requirements: Common configuration structure layout') enumerates the fields a driver MUST NOT write and omits both administration-queue fields."
+impact = "A literal reading of §4.1.4.3.2 alone would fail to forbid driver writes to `0x3C` and `0x3E`, creating inconsistency between struct comments, driver conformance tests, and VMM register handlers."
+resolution = "The PCI transport model enforces read-only protection across all seven driver-read-only fields of `virtio_pci_common_cfg`—including `admin_queue_index` (`0x3C`) and `admin_queue_num` (`0x3E`)—rejecting any driver write to them (`PciCommonWriteValid`, `stepPciWriteCommon`)."
 linked_requirements = [
   "pci.common.readonly_fields",
   "pci.common.admin_vq_bounds",
@@ -142,7 +157,10 @@ linked_flows = [
 title = "Transport and Virtqueue Reset Errata: Maximum Queue Size Wording and MMIO Register Typos"
 sections = ["§2.6.1.2.1", "§4.2.2", "§4.2.2.1"]
 oasis_issue_slug = "24-transport-editorial-errata-queue-size-and-mmio-typos"
-summary = "Three specification errata appear in §2.6.1.2.1 (`like the maximum queue size` instead of driver-configurable `queue size`, whereas `maxSize` is read-only), §4.2.2 (`QueueDriverlLow` typo for `QueueDriverLow`), and §4.2.2.1 (stray capital `The device MUST`). `QueueSlotConfig.resetQueueOnly` preserves static `maxSize` while resetting configurable `size`, and `MMIO_REG_QUEUE_DRIVER_LOW` defines the canonical `0x090` register."
+summary = "Three errata in OASIS VIRTIO 1.4 misstate which queue-size field is re-configured after virtqueue reset and introduce two MMIO text typos (including misspelling `QueueDriverLow`)."
+spec_gap = "Three concrete text defects exist in the OASIS source: (1) §2.6.1.2.1 requires the device to observe any driver-changed queue configuration 'like the maximum queue size', whereas the maximum queue size (`QueueSizeMax` on MMIO / reset `queue_size` on PCI) is a read-only device capability and only the driver-selected `queue size` is configurable; (2) §4.2.2 misspells `QueueDriverLow` (`0x090`) as `QueueDriverlLow`; and (3) §4.2.2.1 contains a stray capitalized `'The'` after a comma (`', The device MUST'`)."
+impact = "Implementers reading §2.6.1.2.1 literally might attempt to make the device's maximum queue size mutable on reset, breaking queue capacity bounds; automated code generators or register-table parsers matching §4.2.2 verbatim can fail on the `QueueDriverlLow` typo."
+resolution = "Per-queue reset preserves the device's static read-only maximum queue size while resetting the driver-configurable queue size and ring addresses (`QueueSlotConfig.resetQueueOnly`), and the MMIO register map uses the canonical `QueueDriverLow` offset `0x090` (`MMIO_REG_QUEUE_DRIVER_LOW`)."
 linked_requirements = [
   "bridge.queue.reenable_new_config",
   "mmio.regs.width_align_direction_and_selectors",
@@ -163,7 +181,10 @@ linked_flows = [
 title = "Feature Bits 41 and 42 Allocation Conflict Between §2.2 and §6 (VIRTIO_F_ADMIN_VQ vs. Device-Specific)"
 sections = ["§2.2", "§6"]
 oasis_issue_slug = "25-feature-bits-41-42-section-2-2-vs-6-conflict"
-summary = "OASIS VIRTIO 1.4 CS01 §2.2 allocates feature bits `0 to 23, 41, 42 and 50 to 127` as device-specific and `24 to 40, and 43` as reserved, directly contradicting Chapter 6 which defines `VIRTIO_F_ADMIN_VQ (41)` as a device-independent PCI-only reserved feature bit (historically bit 41 was `VIRTIO_NET_F_GUEST_RSC4` and bit 42 was `VIRTIO_NET_F_GUEST_RSC6`, both legacy). `allowedFeaturesMask` retains bit 41 as PCI-only reserved (`VIRTIO_F_ADMIN_VQ`), excludes legacy bit 42 from modern negotiation, and includes bit 43 (`VIRTIO_F_SUSPEND`) as a transport-independent reserved feature."
+summary = "§2.2 classifies feature bits 41 and 42 as device-specific, directly contradicting Chapter 6 which defines bit 41 as the device-independent reserved feature `VIRTIO_F_ADMIN_VQ`."
+spec_gap = "OASIS VIRTIO 1.4 CS01 §2.2 allocates feature bits `0..23, 41, 42, 50..127` to device-specific features and `24..40, 43` to reserved transport/general features. This directly contradicts Chapter 6, which defines bit 41 as `VIRTIO_F_ADMIN_VQ` (a device-independent, PCI-only reserved feature bit). Historically, bits 41 and 42 belonged to legacy `virtio-net` (`VIRTIO_NET_F_GUEST_RSC4` / `GUEST_RSC6`), and §2.2 was not updated when bit 41 was reassigned."
+impact = "A device or feature-mask validator following §2.2 literally would treat bit 41 as device-specific rather than reserved, either rejecting `VIRTIO_F_ADMIN_VQ` on modern devices or colliding with device-specific bitmasks."
+resolution = "The feature-allocation model (`allowedFeaturesMask`) follows Chapter 6 as authoritative: bit 41 (`VIRTIO_F_ADMIN_VQ`) is a PCI-only reserved feature bit, legacy bit 42 is excluded from modern feature negotiation, and bit 43 (`VIRTIO_F_SUSPEND`) is a transport-independent reserved feature."
 linked_requirements = [
   "lifecycle.features.driver_subset_and_deps",
   "lifecycle.features.device_offered_and_features_ok",
@@ -184,7 +205,10 @@ linked_flows = [
 title = "Device Suspend (§3.4) Configuration-Space Contradiction, Unnegotiated SUSPEND Behavior, Conformance Omission, and Errata"
 sections = ["§3.4.1", "§3.4.2", "§6", "§7"]
 oasis_issue_slug = "26-device-suspend-config-space-and-unnegotiated-clarification"
-summary = "OASIS VIRTIO 1.4 CS01 §3.4.2 unconditionally forbids a suspended device from modifying any fields in its Configuration Space while immediately specifying deferred configuration-change notifications for changes that occur during suspension; omits device behavior when `SUSPEND` is written after `DRIVER_OK` without `VIRTIO_F_SUSPEND` negotiated; omits both §3.4.1 and §3.4.2 from Chapter 7 Conformance (`conformance.tex`); and contains editorial typos (`device_status`, stray trailing quote in §3.4.1, and `by set the SUSPEND bit` in §6). `validateStatusWrite`, `stepLifecycle`, `stepPci`, and `stepMmio` reject unnegotiated `SUSPEND`, block driver config writes while suspended, and stage device config updates in `pendingConfigSpace` (deferring both exposure and config-change IRQ delivery) until resume completes."
+summary = "The new VIRTIO 1.4 Device Suspend section (§3.4) contradicts itself on configuration-space changes while suspended, leaves unnegotiated `SUSPEND` writes after `DRIVER_OK` unspecified, and omits §3.4 from Chapter 7 Conformance."
+spec_gap = "Four defects appear in §3.4 (Device Suspend): (1) §3.4.2 unconditionally forbids a suspended device from modifying any fields in its Configuration Space (which on PCI even includes `device_status`), yet in the very next requirement specifies that config changes occurring during suspension must defer their configuration-change notifications until resume; (2) §3.4.2 does not state what a device must do if the driver writes `SUSPEND` *after* `DRIVER_OK` when `VIRTIO_F_SUSPEND` was not negotiated; (3) both §3.4.1 and §3.4.2 are omitted from Chapter 7 Conformance (`conformance.tex`); and (4) minor editorial typos appear (`device_status`, a stray quote in §3.4.1, and `by set the SUSPEND bit` in §6)."
+impact = "Without reconciling (1), a VMM cannot simultaneously freeze guest-visible config space and handle host-side config updates (e.g., link-down or resize) during live migration/suspend. Without clarifying (2), drivers and devices diverge on whether an unnegotiated `SUSPEND` write is ignored or treated as an error."
+resolution = "The lifecycle and transport models flag unnegotiated `SUSPEND` writes as invalid and leave `status` unchanged—ignoring the transition as proposed in the OASIS clarification (`validateStatusWrite`)—block driver config writes while suspended, and reconcile the config-space contradiction by staging host-side config updates internally (`pendingConfigSpace`) across suspending/suspended/resuming states, keeping guest-visible configuration space frozen until atomically exposing updates and deferred config-change IRQs upon resume."
 linked_requirements = [
   "lifecycle.suspend.driver_preconditions_and_handshake",
   "lifecycle.suspend.device_preinit_and_unnegotiated_ignore",

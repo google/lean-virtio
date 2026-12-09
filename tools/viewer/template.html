@@ -716,6 +716,18 @@ limitations under the License.
       color: var(--accent-fg);
     }
     details.book-branch { margin: 0.1rem 0; }
+    .book-nav-btn.book-nav-all {
+      font-weight: 600;
+      margin-bottom: 0.35rem;
+      padding-bottom: 0.34rem;
+      border-bottom: 1px solid var(--border);
+      border-radius: 6px 6px 2px 2px;
+    }
+    .book-nav-btn.book-nav-all[aria-current="page"],
+    .book-nav-btn.book-nav-all.active {
+      border-radius: 6px;
+      border-bottom-color: transparent;
+    }
     .book-tree > details.book-branch + details.book-branch,
     .book-tree > details.book-branch + .book-nav-btn {
       margin-top: 0.34rem;
@@ -2207,7 +2219,45 @@ limitations under the License.
       background: var(--bridge-bg);
       border: 1px solid var(--bridge);
     }
-    .amb-summary { font-size: 0.9rem; line-height: 1.6; max-width: 70rem; margin: 0.35rem 0 0.55rem; }
+    .amb-summary { font-size: 0.92rem; line-height: 1.62; max-width: 70rem; margin: 0.35rem 0 0.6rem; }
+    .amb-details {
+      margin: 0.45rem 0 0.7rem;
+      padding: 0.55rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface-alt);
+      max-width: 70rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+    .amb-detail-row {
+      display: grid;
+      grid-template-columns: 11.5rem minmax(0, 1fr);
+      gap: 0.2rem 0.8rem;
+      align-items: baseline;
+    }
+    .amb-detail-row + .amb-detail-row {
+      padding-top: 0.42rem;
+      border-top: 1px solid var(--border);
+    }
+    .amb-detail-row dt {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--fg-muted);
+      margin: 0;
+    }
+    .amb-detail-row dd {
+      margin: 0;
+      font-size: 0.87rem;
+      line-height: 1.58;
+      color: var(--fg);
+    }
+    @media (max-width: 720px) {
+      .amb-detail-row { grid-template-columns: 1fr; }
+    }
     .amb-links { margin-bottom: 0.6rem; }
     .amb-links-lbl {
       font-size: 0.66rem;
@@ -3991,7 +4041,7 @@ limitations under the License.
           b.removeAttribute("aria-current");
           b.classList.remove("active", "scope-parent", "scroll-current");
         });
-        if (!isSectionNode(nodeId)) return;
+        if (!isValidNode(nodeId)) return;
         var activeBtn = sidebarEl.querySelector('.book-nav-btn[data-book-nav="' + CSS.escape(nodeId) + '"]');
         if (!activeBtn) return;
         activeBtn.setAttribute("aria-current", "page");
@@ -4312,7 +4362,7 @@ limitations under the License.
         });
         if (!targetNodeId || !isSectionNode(targetNodeId)) return;
 
-        var scopeBtn = isSectionNode(state.node)
+        var scopeBtn = isValidNode(state.node)
           ? sidebarEl.querySelector('.book-nav-btn[data-book-nav="' + CSS.escape(state.node) + '"]')
           : null;
         if (targetNodeId === state.node) return;
@@ -4403,7 +4453,9 @@ limitations under the License.
             ? tab
             : defaultTabForNode(targetNode);
         } else {
-          activeView = (tab && VIEWS.indexOf(tab) !== -1) ? tab : "oasis";
+          activeView = (tab && VIEWS.indexOf(tab) !== -1)
+            ? tab
+            : (VIEWS.indexOf(state.tab) !== -1 ? state.tab : "oasis");
         }
         state.tab = activeView;
 

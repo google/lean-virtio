@@ -4204,8 +4204,16 @@ def render_book_nav(book: BookModel) -> str:
             )
         return btn
 
+    all_btn = (
+        '<button type="button" class="book-nav-btn book-nav-all" '
+        'data-book-nav="__search__" data-sec-range="All" '
+        'title="Show all OASIS chapters and sections together in the current tab">'
+        '<span class="nav-sec">All</span>'
+        '<span class="nav-title">All Sections</span>'
+        "</button>"
+    )
     tree_inner = "".join(_render_tree_node(ch_id, 0) for ch_id in book.chapters)
-    tree_html = f'<nav class="book-tree" id="book-tree" aria-label="OASIS specification chapters">{tree_inner}</nav>'
+    tree_html = f'<nav class="book-tree" id="book-tree" aria-label="OASIS specification chapters">{all_btn}{tree_inner}</nav>'
     return f"{tools_html}{tree_html}"
 
 
@@ -4588,9 +4596,33 @@ def render_ambiguities_view(
                             seen_names.add(d["name"])
                             amb_decls.append((role, d))
 
-        decl_html = "".join(
+        decl_boxes_html = "".join(
             _render_decl_box(d, ctx, role=role, tables_first=(role == "ambiguity")) for role, d in amb_decls
         )
+        if decl_boxes_html:
+            decl_html = (
+                f'<details class="role-fold amb-lean-fold" id="{esc(aid)}-lean">'
+                f'<summary>Lean formalization &amp; witnesses <span class="count">{len(amb_decls)}</span></summary>'
+                f'<div class="fold-body">{decl_boxes_html}</div>'
+                f"</details>"
+            )
+        else:
+            decl_html = ""
+        detail_rows: list[str] = []
+        for fld, lbl in (
+            ("spec_gap", "Spec Gap / Contradiction"),
+            ("impact", "Practical Impact"),
+            ("resolution", "Formalization & Policy"),
+        ):
+            val = str(amb.get(fld) or "").strip()
+            if val:
+                detail_rows.append(
+                    f'<div class="amb-detail-row">'
+                    f'<dt>{esc(lbl)}</dt>'
+                    f'<dd>{_render_doc_inline(val)}</dd>'
+                    f"</div>"
+                )
+        details_html = f'<dl class="amb-details">{"".join(detail_rows)}</dl>' if detail_rows else ""
         sec_chips = "".join(f'<span class="sec-chip">{esc(str(s))}</span>' for s in (amb.get("sections") or []))
         issue_slug = str(amb.get("oasis_issue_slug") or "").strip()
         slug_badge = (
@@ -4613,7 +4645,8 @@ def render_ambiguities_view(
             f'data-sec-groups="{esc(" ".join(asecs))}"{amb_book_attrs}>'
             f'<h3>{esc(amb_id)} &mdash; {render_prose(amb["title"])}</h3>'
             f"{amb_struct}"
-            f'<p class="amb-summary">{render_prose(amb["summary"])}</p>'
+            f'<p class="amb-summary">{_render_doc_inline(amb["summary"])}</p>'
+            f"{details_html}"
             f"{links_html}"
             f"{decl_html}"
             f"</div>"
@@ -4681,6 +4714,12 @@ def render_ambiguities_view(
                 else ""
             )
             decl_box = _render_decl_box(d, ctx, role="ambiguity", tables_first=True)
+            decl_fold = (
+                f'<details class="role-fold amb-lean-fold" id="{esc(daid)}-lean">'
+                f'<summary>Lean counterexample <span class="count">1</span></summary>'
+                f'<div class="fold-body">{decl_box}</div>'
+                f"</details>"
+            )
             if book is not None:
                 def_book_attrs = book.defect_attrs(daid)
             else:
@@ -4692,7 +4731,7 @@ def render_ambiguities_view(
                 f'data-layers="{esc(" ".join(wd["layers"]))}" '
                 f'data-sec-groups="{esc(" ".join(wd["sec_groups"]))}"{def_book_attrs}>'
                 f'<h3><span class="st-badge st-defect">⚠ OASIS defect</span> <code>{esc(short_nm)}</code></h3>'
-                f"{meta_html}{summary_html}{jumps_html}{decl_box}"
+                f"{meta_html}{summary_html}{jumps_html}{decl_fold}"
                 f"</div>"
             )
             sec_tag = wd["sections"][0] if wd["sections"] else ""

@@ -809,6 +809,26 @@ class TestViewerBuild(unittest.TestCase):
             blk = block_m.group(1)
             decls_rendered = re.findall(r'<div class="decl-box" data-decl="([^"]+)"', blk)
             self.assertEqual(decls_rendered, amb["declarations"], amb_id)
+            if amb["declarations"]:
+                # All Lean declarations on AMB cards are collapsed by default inside `.amb-lean-fold`.
+                fold_m = re.search(
+                    rf'<details class="role-fold amb-lean-fold" id="amb-{amb_id.lower()}-lean">(.*?)</details>\s*</div>\s*$',
+                    blk,
+                    re.S,
+                )
+                self.assertIsNotNone(fold_m, f"{amb_id}: expected collapsed amb-lean-fold")
+                before_fold = blk[: fold_m.start()]
+                self.assertNotIn('<div class="decl-box"', before_fold, amb_id)
+                self.assertEqual(
+                    re.findall(r'<div class="decl-box" data-decl="([^"]+)"', fold_m.group(1)),
+                    amb["declarations"],
+                    amb_id,
+                )
+            # Structured explanation rows render for all AMBs.
+            self.assertIn('<dl class="amb-details">', blk, amb_id)
+            self.assertIn("<dt>Spec Gap / Contradiction</dt>", blk, amb_id)
+            self.assertIn("<dt>Practical Impact</dt>", blk, amb_id)
+            self.assertIn("<dt>Formalization &amp; Policy</dt>", blk, amb_id)
             if amb.get("oasis_issue_slug"):
                 self.assertIn(f'class="issue-slug-badge"', blk, amb_id)
                 self.assertIn(amb["oasis_issue_slug"], blk, amb_id)
@@ -822,9 +842,17 @@ class TestViewerBuild(unittest.TestCase):
         for daid, dname in wt_cards:
             card_m = re.search(rf'<div class="sec-block amb-defect-card" id="{re.escape(daid)}"[^>]*>(.*?)(?=<div class="sec-block\b|\Z)', ambs_section, re.S)
             self.assertIsNotNone(card_m, dname)
-            self.assertIn('<table class="example-table counterexample">', card_m.group(1), dname)
-            self.assertIn('<details class="stmt-fold">', card_m.group(1), dname)
-            self.assertIn('class="flow-chip badge kind-', card_m.group(1), dname)
+            card_html = card_m.group(1)
+            fold_m = re.search(
+                rf'<details class="role-fold amb-lean-fold" id="{re.escape(daid)}-lean">(.*)</details>\s*</div>',
+                card_html,
+                re.S,
+            )
+            self.assertIsNotNone(fold_m, f"{dname}: expected collapsed amb-lean-fold")
+            self.assertNotIn('<div class="decl-box"', card_html[: fold_m.start()], dname)
+            self.assertIn('<table class="example-table counterexample">', fold_m.group(1), dname)
+            self.assertIn('<details class="stmt-fold">', fold_m.group(1), dname)
+            self.assertIn('class="flow-chip badge kind-', card_html, dname)
         # Walkthrough Specification Defects are indexed in #book-index Cmd+K items pointing to real section nodes.
         book_m = re.search(r'<script id="book-index" type="application/json">(.*?)</script>', self.text, re.S)
         self.assertIsNotNone(book_m)
@@ -859,6 +887,13 @@ class TestViewerBuild(unittest.TestCase):
         self.assertNotIn('class="atlas-audit-row"', body)
         for absent_nav in ("overview", "attention", "all-ambs", "all-flows", "all-reqs", "all-oasis"):
             self.assertNotIn(f'data-book-nav="{absent_nav}"', body)
+        # Single top-of-sidebar "All Sections" entry maps to __search__ and sits before Chapter 2.
+        self.assertRegex(
+            body,
+            r'<nav class="book-tree" id="book-tree"[^>]*>\s*'
+            r'<button type="button" class="book-nav-btn book-nav-all" data-book-nav="__search__"[^>]*>'
+            r'<span class="nav-sec">All</span><span class="nav-title">All Sections</span></button>',
+        )
         self.assertIn('id="cmdk-trigger"', body)
         self.assertIn('id="cmdk-modal"', body)
         self.assertIn('id="book-section-header"', body)
