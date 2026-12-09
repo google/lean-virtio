@@ -77,24 +77,19 @@ jobs:
         run: |
           lake build
 
-      - name: Self-test oracle and RC11 litmus executables
+      - name: Self-test oracle executable
         run: |
           lake exe lean_virtio_oracle --help
           lake exe lean_virtio_oracle --self-test
-          lake exe rc11_litmus
 
-      - name: Verify OASIS traceability (R1-R13), kernel hygiene, and test suites
+      - name: Verify OASIS traceability (R1-R13), structural lint (S1-S5), and all test suites
         run: |
           lake exe trace_export --out build/export.json
-          python3 -B tools/trace/oasis_tex.py --write
-          python3 -B tools/trace/oasis_tex.py --check
-          python3 -B tools/trace/check_trace.py
-          python3 -B tools/audit/spec_structural_audit.py
-          python3 -B tests/run_tests.py
-
-      - name: Conformance suite tests
-        run: |
-          python3 -B conformance/run_tests.py --require-oracle --oracle .lake/build/bin/lean_virtio_oracle
+          python3 -B traceability/oasis_tex.py --write
+          python3 -B traceability/oasis_tex.py --check
+          python3 -B traceability/check_trace.py
+          python3 -B tools/lint/spec_structure.py
+          python3 -B run_tests.py --require-oracle --oracle .lake/build/bin/lean_virtio_oracle
 
       - name: Spec viewer build
         run: |

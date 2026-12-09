@@ -23,7 +23,8 @@ Master index of all 26 formalized OASIS VIRTIO 1.4 CS01 specification ambiguitie
 - `LeanVirtio.Ambiguities.Console`: `AMB-CON-01`..`AMB-CON-06`
 - `LeanVirtio.Ambiguities.Entropy`: `AMB-ENT-01`..`AMB-ENT-06`
 
-See `docs/ambiguities.md` for the human-readable catalog.
+See `traceability/ledgers/*.toml` and the Side-by-Side Specification Viewer for the
+human-readable ambiguity catalog.
 -/
 
 module

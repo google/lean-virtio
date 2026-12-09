@@ -20,8 +20,7 @@ limitations under the License.
 Defines the wire protocol commands for evaluating OASIS VIRTIO 1.4 Chapter 5
 device-layer specifications — starting with §5.4 Entropy Device configuration,
 explicit request/response conformance & byte-memory execution, and bridged
-PCI/MMIO Split/Packed lifecycle traces — via `lean_virtio_oracle` and
-`liblean_virtio_ffi.so`.
+PCI/MMIO Split/Packed lifecycle traces — via `lean_virtio_oracle`.
 -/
 
 module

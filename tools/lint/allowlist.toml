@@ -1,0 +1,233 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Allowlist for non-execSemantic structure fields audited by `tools/lint/spec_structure.py`.
+#
+# HARD STRUCTURAL BANS (never allowlistable):
+#   1. Rule S1: Any field on `*Config`, `*Policy`, `*Profile`, or `*Features` MUST be execSemantic.
+#   2. Rule S2a: Any `Bool` field on an active `*State` or `*World` struct MUST be execSemantic
+#      (prevents write-only protocol readiness/open/role flags that never gate behavior).
+#   3. Rule S2b: Any `observable_*`, `diagnostic_output`, or `result_output` field MUST be
+#      observed in a Lean proof/witness (`proofTypeUsed = true`) or in `LeanVirtio/Oracle/**/*.lean`.
+#   4. Rule S3: Every entry here MUST match a real non-execSemantic field in `export.json`.
+
+schema_version = 1
+
+# --- Virtqueue observable counters, diagnostics, results, and ring shadows ---
+
+[[allow]]
+proj = "LeanVirtio.PackedCoupledWorld.completedSlots"
+category = "observable_counter"
+justification = "Monotonic audit counter of completed Packed descriptor slots asserted in coupled proofs."
+
+[[allow]]
+proj = "LeanVirtio.PackedCoupledWorld.consumedSlots"
+category = "observable_counter"
+justification = "Monotonic audit counter of driver-consumed Packed descriptor slots asserted in coupled proofs."
+
+[[allow]]
+proj = "LeanVirtio.PackedCoupledWorld.poppedSlots"
+category = "observable_counter"
+justification = "Monotonic audit counter of device-popped Packed descriptor slots asserted in coupled proofs."
+
+[[allow]]
+proj = "LeanVirtio.PackedCoupledWorld.publishedSlots"
+category = "observable_counter"
+justification = "Monotonic audit counter of driver-published Packed descriptor slots asserted in coupled proofs."
+
+[[allow]]
+proj = "LeanVirtio.SplitCoupledWorld.totalCompleted"
+category = "observable_counter"
+justification = "Monotonic audit counter of completed Split requests asserted in coupled proofs."
+
+[[allow]]
+proj = "LeanVirtio.SplitCoupledWorld.totalConsumed"
+category = "observable_counter"
+justification = "Monotonic audit counter of driver-consumed Split requests asserted in coupled proofs."
+
+[[allow]]
+proj = "LeanVirtio.SplitCoupledWorld.totalPopped"
+category = "observable_counter"
+justification = "Monotonic audit counter of device-popped Split requests asserted in coupled proofs."
+
+[[allow]]
+proj = "LeanVirtio.SplitCoupledWorld.totalPublished"
+category = "observable_counter"
+justification = "Monotonic audit counter of driver-published Split requests asserted in coupled proofs."
+
+[[allow]]
+proj = "LeanVirtio.PackedWorkerSimState.poppedSlots"
+category = "observable_counter"
+justification = "Audit counter of popped slots in Packed worker simulation proofs."
+
+[[allow]]
+proj = "LeanVirtio.PackedWorkerSimState.unpoppedSlots"
+category = "observable_counter"
+justification = "Audit counter of unpopped slots in Packed worker simulation proofs."
+
+[[allow]]
+proj = "LeanVirtio.SplitWorkerSimState.poppedCount"
+category = "observable_counter"
+justification = "Audit counter of popped requests in Split worker simulation proofs."
+
+[[allow]]
+proj = "LeanVirtio.PackedDevState.faultReason"
+category = "diagnostic_output"
+justification = "Structured diagnostic reason recorded alongside `needsReset := true` and asserted in fault witnesses."
+
+[[allow]]
+proj = "LeanVirtio.SplitDevState.faultReason"
+category = "diagnostic_output"
+justification = "Structured diagnostic reason recorded alongside `needsReset := true` and asserted in fault witnesses."
+
+[[allow]]
+proj = "LeanVirtio.ValidatedChain.totalBytes"
+category = "result_output"
+justification = "Total byte length computed during Split chain validation and asserted in chain proofs."
+
+[[allow]]
+proj = "LeanVirtio.ValidatedPackedChain.totalBytes"
+category = "result_output"
+justification = "Total byte length computed during Packed chain validation and asserted in chain proofs."
+
+[[allow]]
+proj = "LeanVirtio.PackedDrvActiveReq.writableCap"
+category = "observable_metadata"
+justification = "Driver-recorded writable capacity metadata for active Packed requests asserted in driver proofs."
+
+[[allow]]
+proj = "LeanVirtio.SplitDrvActiveReq.writableCap"
+category = "observable_metadata"
+justification = "Driver-recorded writable capacity metadata for active Split requests asserted in driver proofs."
+
+[[allow]]
+proj = "LeanVirtio.PackedInFlightReq.headSlot"
+category = "ring_register_shadow"
+justification = "In-flight request head-slot metadata recorded on pop alongside `slotCount` and `id`."
+
+[[allow]]
+proj = "LeanVirtio.SplitInFlightReq.stepsVisited"
+category = "ring_register_shadow"
+justification = "In-flight request descriptor-step count metadata recorded on pop."
+
+[[allow]]
+proj = "LeanVirtio.SplitDevState.usedFlags"
+category = "ring_register_shadow"
+justification = "Shadow of the Split used ring `flags` field written by `.updateEventIdx`."
+
+[[allow]]
+proj = "LeanVirtio.SplitDevState.availEvent"
+category = "ring_register_shadow"
+justification = "Shadow of the Split used ring `avail_event` field written by `.updateEventIdx`."
+
+[[allow]]
+proj = "LeanVirtio.SplitDrvState.activeHeads"
+category = "legacy_superseded"
+justification = "Locked legacy helper struct superseded by `SplitDriverState` in `Spec/Virtqueue/StateMachine/Driver.lean`."
+
+[[allow]]
+proj = "LeanVirtio.SplitDrvState.availFlags"
+category = "legacy_superseded"
+justification = "Locked legacy helper struct superseded by `SplitDriverState` in `Spec/Virtqueue/StateMachine/Driver.lean`."
+
+[[allow]]
+proj = "LeanVirtio.SplitDrvState.availIdx"
+category = "legacy_superseded"
+justification = "Locked legacy helper struct superseded by `SplitDriverState` in `Spec/Virtqueue/StateMachine/Driver.lean`."
+
+[[allow]]
+proj = "LeanVirtio.SplitDrvState.cfg"
+category = "legacy_superseded"
+justification = "Locked legacy helper struct superseded by `SplitDriverState` in `Spec/Virtqueue/StateMachine/Driver.lean`."
+
+[[allow]]
+proj = "LeanVirtio.SplitDrvState.usedEvent"
+category = "legacy_superseded"
+justification = "Locked legacy helper struct superseded by `SplitDriverState` in `Spec/Virtqueue/StateMachine/Driver.lean`."
+
+# --- Transport observable event logs ---
+
+[[allow]]
+proj = "LeanVirtio.Transport.PciState.msixDelivered"
+category = "observable_log"
+justification = "Monotonic observable log of delivered MSI-X vectors asserted in PCI interrupt proofs."
+
+# --- Device (§5.4 Entropy) observable counters and execution results ---
+
+[[allow]]
+proj = "LeanVirtio.Device.EntropyState.requestsServed"
+category = "observable_counter"
+justification = "Monotonic counter of served entropy requests asserted in Entropy proofs and oracle."
+
+[[allow]]
+proj = "LeanVirtio.Device.EntropyState.totalBytesServed"
+category = "observable_counter"
+justification = "Monotonic counter of served entropy bytes asserted in Entropy proofs and oracle."
+
+[[allow]]
+proj = "LeanVirtio.Device.EntropyExplicitExecResult.devRespOk"
+category = "result_output"
+justification = "Boolean status output of `execEntropyExplicit` asserted in coupled Entropy proofs."
+
+[[allow]]
+proj = "LeanVirtio.Device.EntropyExplicitExecResult.drvReqOk"
+category = "result_output"
+justification = "Boolean status output of `execEntropyExplicit` asserted in coupled Entropy proofs."
+
+[[allow]]
+proj = "LeanVirtio.Device.EntropyExplicitExecResult.received"
+category = "result_output"
+justification = "Payload byte list output of `execEntropyExplicit` asserted in coupled Entropy proofs."
+
+# --- Device (§5.3 Console) observable logs, counters, and per-port metadata ---
+
+[[allow]]
+proj = "LeanVirtio.Device.ConsolePortState.cols"
+category = "observable_metadata"
+justification = "Per-port column geometry updated by `VIRTIO_CONSOLE_RESIZE` and asserted in Console witnesses."
+
+[[allow]]
+proj = "LeanVirtio.Device.ConsolePortState.rows"
+category = "observable_metadata"
+justification = "Per-port row geometry updated by `VIRTIO_CONSOLE_RESIZE` and asserted in Console witnesses."
+
+[[allow]]
+proj = "LeanVirtio.Device.ConsolePortState.name"
+category = "observable_metadata"
+justification = "Per-port UTF-8 name bytes updated by `VIRTIO_CONSOLE_PORT_NAME` and asserted in Console witnesses."
+
+[[allow]]
+proj = "LeanVirtio.Device.ConsolePortState.txLog"
+category = "observable_log"
+justification = "Observable guest-to-host byte log appended on `transmitq(p)` and asserted in Console proofs."
+
+[[allow]]
+proj = "LeanVirtio.Device.ConsoleState.emergLog"
+category = "observable_log"
+justification = "Observable emergency-write byte log appended on `emerg_wr` and asserted in Console proofs."
+
+[[allow]]
+proj = "LeanVirtio.Device.ConsoleState.requestsServed"
+category = "observable_counter"
+justification = "Monotonic counter of served Console chains asserted in Console proofs."
+
+[[allow]]
+proj = "LeanVirtio.Device.ConsoleState.rxBytesServed"
+category = "observable_counter"
+justification = "Monotonic counter of host-to-guest bytes delivered on `receiveq` and asserted in Console proofs."
+
+[[allow]]
+proj = "LeanVirtio.Device.ConsoleState.txBytesConsumed"
+category = "observable_counter"
+justification = "Monotonic counter of guest-to-host bytes consumed on `transmitq` and asserted in Console proofs."

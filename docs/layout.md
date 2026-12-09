@@ -29,6 +29,7 @@ lean-virtio/
 ├── README.md                     # Overview, quick start, links into docs/
 ├── CONTRIBUTING.md  LICENSE
 ├── lakefile.toml  lean-toolchain  lake-manifest.json
+├── run_tests.py                  # Unified runner discovering tests/*/ and **/tests/
 │
 ├── LeanVirtio.lean               # Full umbrella: Spec + Proofs + Ambiguities + RC11
 ├── LeanVirtio/
@@ -72,48 +73,50 @@ lean-virtio/
 │   │       └── Device/{Console,Entropy}.lean
 │   │
 │   ├── Ambiguities.lean          # Master index of all 26 OASIS ambiguities
-│   ├── Ambiguities/              # Layer-scoped ambiguity modules (matching requirements/*.toml)
+│   ├── Ambiguities/              # Layer-scoped ambiguity modules (matching traceability/ledgers/*.toml)
 │   │   ├── Virtqueue.lean        # AMB-01, 02, 03, 07, 13, 14
 │   │   ├── Transport.lean        # AMB-15 .. AMB-22
 │   │   ├── Console.lean          # AMB-CON-01 .. AMB-CON-06
 │   │   └── Entropy.lean          # AMB-ENT-01 .. AMB-ENT-06
 │   │
-│   ├── RC11/                     # Generic RC11 weak-memory model (Lahav et al.)
+│   ├── RC11/                     # Generic RC11 weak-memory model + build-time #guard litmus verdicts
 │   │   └── Basic.lean  Relations.lean  Consistency.lean  Litmus.lean  Robustness.lean
 │   ├── Trace/Attr.lean           # Precompiled @[oasis] / @[oasis_condition] attribute (meta)
 │   │
 │   ├── Oracle/                   # Executable test oracle (mirrors Spec/ layers; not in LeanVirtio.lean)
+│   │   ├── PROTOCOL.md           # Versioned oracle stdin/stdout line-protocol contract
 │   │   ├── Main.lean
 │   │   └── Virtqueue/  Transport/  Device/
-│   └── Tools/                    # Lean reflection & litmus executables (not in LeanVirtio.lean)
-│       ├── TraceExport/
-│       └── Litmus/
+│   └── Tools/                    # Lean reflection executable (not in LeanVirtio.lean)
+│       └── TraceExport/
 │
-├── requirements/                 # Sentence-exhaustive OASIS ledgers & structural allowlist
-│   ├── virtqueue.toml  transport.toml  device_console.toml  device_entropy.toml
-│   └── spec_audit_allowlist.toml
-├── vectors/                      # Language-neutral JSON test vectors for lean_virtio_oracle
+├── traceability/                 # OASIS ↔ Lean mapping: ledgers, extractor, checker, & tests
+│   ├── README.md                 # Ledger schema, rules R1-R13, outputs
+│   ├── ledgers/                  # virtqueue.toml, transport.toml, device_console.toml, device_entropy.toml
+│   ├── oasis_tex.py              # third_party/virtio-spec -> build/sentences.json
+│   ├── check_trace.py            # ledgers + sentences + trace_export -> build/trace.json
+│   └── tests/
 │
-├── conformance/                  # Offline Trace Auditor & Clause Explainer (Lean-free recorder/explainer)
-│   ├── README.md  PROTOCOL.md  run_tests.py
-│   ├── recorder/                 # C99 recorder (lv_trace_recorder.h) + convert_log.py
-│   ├── audit/                    # lv_audit.py, lv-trace-v1 schema, TRACE_FORMAT.md, examples
-│   └── explain/                  # lv_explain.py, scorecard.py, SCORECARD_FORMAT.md
+├── tests/                        # Pure tests of the Lean library (no standalone CLIs)
+│   ├── oracle/                   # test_{vectors,transport,console,entropy}.py + vectors/*.json
+│   └── reference/                # Independent Python reference evaluators/simulators & evaluator mutation
 │
-├── tools/                        # Python dev tooling, grouped by purpose
-│   ├── trace/                    # check_trace.py, oasis_tex.py
-│   ├── mutation/                 # spec_relaxation / transport / device AST mutators
-│   ├── audit/                    # spec_structural_audit.py, check_rc11_litmus.py
-│   └── viewer/                   # build_site.py, template.html, README.md
-├── tests/                        # Core Python test suites + unified runner
-│   ├── run_tests.py
-│   ├── oracle/  reference_sim/  mutation/  trace/  viewer/
+├── tools/                        # Standalone developer CLIs with co-located docs & tests/
+│   ├── viewer/                   # build_site.py, template.html, README.md, DESIGN.md, tests/
+│   ├── lint/                     # spec_structure.py (S1-S5), allowlist.toml, tests/
+│   └── mutation/                 # transport.py, device.py, relaxation.py, README.md, tests/
 │
-├── docs/
+├── conformance/                  # VIRTIO 1.4 conformance tooling
+│   ├── README.md                 # Conformance overview; points to auditor/
+│   └── auditor/
+│       ├── README.md             # Offline Trace Auditor quickstart
+│       ├── recorder/             # C99 recorder (lv_trace_recorder.h) + convert_log.py + examples/ + tests/
+│       ├── audit/                # lv_audit.py, lv-trace-v1 schema, TRACE_FORMAT.md, examples/, tests/
+│       └── explain/              # lv_explain.py, scorecard.py, SCORECARD_FORMAT.md, examples/, tests/
+│
+├── docs/                         # Cross-cutting docs only
 │   ├── layout.md                 # This document
-│   ├── oasis-coverage.md         # OASIS section -> Lean module map
-│   ├── ambiguities.md            # Human-readable ambiguity catalog
-│   └── viewer-design.md          # Side-by-Side Spec Viewer design record
+│   └── oasis-coverage.md         # OASIS section -> Lean module map
 │
 ├── build/                        # Generated (gitignored): export.json, sentences.json, trace.json
 ├── dist/                         # Generated (gitignored): Spec Viewer index.html

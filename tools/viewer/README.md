@@ -2,7 +2,7 @@
 
 This directory implements the zero-heuristic **LeanVirtio Specification Viewer** (`build_site.py` -> `dist/index.html`) for `lean-virtio`.
 
-The design principles, decisions and rejected alternatives behind it are recorded in `docs/viewer-design.md`.
+The design principles, decisions and rejected alternatives behind it are recorded in [`DESIGN.md`](DESIGN.md).
 
 ## Usage & Testing
 
@@ -15,7 +15,7 @@ python3 -B tools/viewer/build_site.py
 python3 -B tools/viewer/build_site.py --refresh
 
 # Run viewer unit & full-build tests
-python3 -B -m unittest discover -s tests/viewer -v
+python3 -B -m unittest discover -s tools/viewer/tests -v
 ```
 
 ## Architecture
@@ -23,12 +23,12 @@ python3 -B -m unittest discover -s tests/viewer -v
 Unlike heuristic post-hoc viewers that match substrings or infer coverage categories by regex, `tools/viewer/build_site.py` is a pure renderer over machine-checked compiler reflection artifacts:
 
 1. **Deterministic OASIS Sentence Inventory (`build/sentences.json`)**:
-   - Generated at build time by `tools/trace/oasis_tex.py --write` from the SHA-256-pinned `third_party/virtio-spec/` git submodule (OASIS VIRTIO 1.4 LaTeX `.tex` chapters and `.h`/`.c` definition files across Virtqueue, Transport, and Chapter 5 Device layers).
+   - Generated at build time by `traceability/oasis_tex.py --write` from the SHA-256-pinned `third_party/virtio-spec/` git submodule (OASIS VIRTIO 1.4 LaTeX `.tex` chapters and `.h`/`.c` definition files across Virtqueue, Transport, and Chapter 5 Device layers).
    - Preserves exact OASIS section numbers (Virtqueue `§2.7`–`§2.8`, Transport `§2.1`–`§2.6`, `§2.9`, `§2.11`, `§3.1`–`§3.4`, `§4.1` PCI, `§4.2` MMIO, `§6`, Chapter 5 Devices, and appendices), nested list condition contexts (`context`), and RFC 2119 modalities across all extracted units.
 2. **Kernel Environment Reflection (`lake exe trace_export` -> `build/export.json`)**:
    - Reads `@[oasis "<req.id>" <role>]` and `@[oasis_condition "<FEATURE>"]` attributes directly from Lean's compiled `Environment` along with source declaration ranges, types, `type_hash`, and kernel axiom footprints.
    - Exports elaborator-derived presentation data (normalized into `trace.json` keys by `check_trace.py`): namespace-aware short-printed signatures, punctuation-free statement tokens tagged with the constant they denote, kernel theorem shapes, kernel-reduced literals of witness constants, `have`/`Eq`/`Ne` decompositions of counterexample theorems, kernel-reduced step-by-step execution traces (`trace_steps` + `trace_runs`) across Virtqueue, Transport, and Chapter 5 Device witnesses, and `.ilean` usage ranges inside each declaration.
-3. **Fail-Closed Validation (`tools/trace/check_trace.py` -> `build/trace.json`)**:
+3. **Fail-Closed Validation (`traceability/check_trace.py` -> `build/trace.json`)**:
    - Enforces rules R1–R13: pinned OASIS inventory (R1), 100% required sentence coverage (R2), declarative `Prop` + `refinement` + `witness` role completeness (R3), feature-condition dependency reachability (R4), standard-3-axiom purity (R5), exact `§` section resolution (R6), bidirectional `AMB-*` ambiguity tracking across Virtqueue, Transport, and Chapter 5 Device clauses (R7), sentence-to-clause alignments (R8), layout-preserving table/code HTML parity (R9), glossary resolution (R10), protocol/algorithm walkthroughs (R11), per-unit walkthrough coverage (R12), and temporal/causal flow-ordering closure (R13).
    - Emits the validated payload containing per-flow `unit_status` / `coverage`, display-only `sentences_ordinals`, `symbol_index`, per-requirement `evidence`, kernel-reduced `policy_matrix` (renderer also accepts `policy_matrices`), and test `vectors`.
 4. **Pure HTML Rendering (`tools/viewer/build_site.py` + `tools/viewer/template.html`)**:

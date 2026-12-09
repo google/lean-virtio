@@ -20,7 +20,7 @@ limitations under the License.
 Maps stateful Split (§2.7) and Packed (§2.8) inspector outcomes, fault reasons,
 consumer write-confinement / `used.len` checks, and notification suppression branches
 to deterministic compact `u16` clause IDs `0 .. 63` (`0xFFFF` = empty slot) anchored
-directly in `trace/requirements/virtqueue.toml`.
+directly in `traceability/ledgers/virtqueue.toml`.
 -/
 
 module

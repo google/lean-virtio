@@ -18,7 +18,7 @@ limitations under the License.
 Machine-Checked OASIS Traceability Attributes (`@[oasis]` and `@[oasis_condition]`):
 Registers persistent environment extensions linking Lean declarations (declarative `Prop`
 definitions, executable decision procedures, `_iff` refinement theorems, non-vacuity witnesses,
-and ambiguity counterexamples) to requirement IDs in `trace/requirements.toml`.
+and ambiguity counterexamples) to requirement IDs in `traceability/ledgers/*.toml`.
 -/
 
 module

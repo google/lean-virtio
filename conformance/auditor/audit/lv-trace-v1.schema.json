@@ -1,0 +1,817 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/google/lean-virtio/conformance/auditor/audit/lv-trace-v1.schema.json",
+  "title": "lv-trace-v1 record",
+  "description": "Copyright 2026 Google LLC. Licensed under the Apache License, Version 2.0. Schema for ONE line of an lv-trace-v1 JSONL trace (see TRACE_FORMAT.md). The first line must be a header record; every later line is an event record. Cross-record rules (header first, queue indices declared in the header, value fits the access width, consecutive queue indices) are enforced by `lv_audit.py validate`.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/header"
+    },
+    {
+      "$ref": "#/$defs/reg"
+    },
+    {
+      "$ref": "#/$defs/dev"
+    },
+    {
+      "$ref": "#/$defs/split"
+    },
+    {
+      "$ref": "#/$defs/packed"
+    },
+    {
+      "$ref": "#/$defs/note"
+    }
+  ],
+  "$defs": {
+    "uint": {
+      "description": "Non-negative integer as a JSON number, or a decimal / 0x-hexadecimal string.",
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^(0[xX][0-9a-fA-F]+|[0-9]+)$"
+        }
+      ]
+    },
+    "pos_uint": {
+      "description": "Positive integer (>= 1) as a JSON number, or a decimal / 0x-hexadecimal string.",
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 1
+        },
+        {
+          "type": "string",
+          "pattern": "^(0[xX]0*[1-9a-fA-F][0-9a-fA-F]*|0*[1-9][0-9]*)$"
+        }
+      ]
+    },
+    "flag": {
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    "range": {
+      "oneOf": [
+        {
+          "type": "array",
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/uint"
+            },
+            {
+              "$ref": "#/$defs/uint"
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "object",
+          "properties": {
+            "addr": {
+              "$ref": "#/$defs/uint"
+            },
+            "len": {
+              "$ref": "#/$defs/uint"
+            }
+          },
+          "required": [
+            "addr",
+            "len"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ranges": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/range"
+      }
+    },
+    "header": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "header"
+        },
+        "format": {
+          "const": "lv-trace-v1"
+        },
+        "transport": {
+          "enum": [
+            "pci",
+            "mmio"
+          ]
+        },
+        "device_features": {
+          "$ref": "#/$defs/uint"
+        },
+        "driver_features": {
+          "$ref": "#/$defs/uint"
+        },
+        "ram": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ranges"
+            }
+          ],
+          "minItems": 1
+        },
+        "queues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "$ref": "#/$defs/uint"
+              },
+              "max_size": {
+                "$ref": "#/$defs/uint"
+              },
+              "size": {
+                "$ref": "#/$defs/pos_uint"
+              },
+              "desc": {
+                "$ref": "#/$defs/uint"
+              },
+              "driver": {
+                "$ref": "#/$defs/uint"
+              },
+              "device": {
+                "$ref": "#/$defs/uint"
+              },
+              "layout": {
+                "enum": [
+                  "split",
+                  "packed"
+                ]
+              }
+            },
+            "required": [
+              "index",
+              "max_size"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "pci": {
+          "type": "object",
+          "properties": {
+            "msix": {
+              "$ref": "#/$defs/flag"
+            },
+            "msix_vectors": {
+              "$ref": "#/$defs/uint"
+            }
+          },
+          "additionalProperties": false
+        },
+        "mmio": {
+          "type": "object",
+          "properties": {
+            "device_id": {
+              "$ref": "#/$defs/uint"
+            },
+            "shm_regions": {
+              "$ref": "#/$defs/ranges"
+            }
+          },
+          "additionalProperties": false
+        },
+        "policy": {
+          "type": "object",
+          "properties": {
+            "strict_oasis": {
+              "$ref": "#/$defs/flag"
+            },
+            "enforce_rw_order": {
+              "$ref": "#/$defs/flag"
+            },
+            "allow_zero_len_desc": {
+              "$ref": "#/$defs/flag",
+              "default": true,
+              "description": "OASIS VIRTIO 1.4 states no rule against zero-length descriptors; false is an opt-in strict policy."
+            },
+            "require_pow2": {
+              "$ref": "#/$defs/flag"
+            }
+          },
+          "additionalProperties": false
+        },
+        "producer": {
+          "type": "string"
+        },
+        "ts": true,
+        "seq": true
+      },
+      "required": [
+        "type",
+        "format",
+        "transport",
+        "device_features",
+        "ram",
+        "queues"
+      ],
+      "patternProperties": {
+        "^x_": true
+      },
+      "additionalProperties": false
+    },
+    "reg": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "reg"
+        },
+        "dir": {
+          "enum": [
+            "r",
+            "w"
+          ]
+        },
+        "space": {
+          "enum": [
+            "common",
+            "device",
+            "isr",
+            "notify",
+            "mmio"
+          ]
+        },
+        "off": {
+          "$ref": "#/$defs/uint"
+        },
+        "width": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "enum": [
+                1,
+                2,
+                4,
+                8
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:0[xX])?0*[1248]$"
+            }
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/uint"
+        },
+        "ts": true,
+        "seq": true
+      },
+      "required": [
+        "type",
+        "dir"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "dir": {
+                "const": "w"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "value"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "space": {
+                "const": "isr"
+              }
+            },
+            "required": [
+              "space"
+            ]
+          },
+          "then": {
+            "properties": {
+              "dir": {
+                "const": "r"
+              },
+              "width": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "const": 1
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?:0[xX])?0*1$"
+                  }
+                ]
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "off",
+              "width"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "space": {
+                "const": "notify"
+              }
+            },
+            "required": [
+              "space"
+            ]
+          },
+          "then": {
+            "properties": {
+              "dir": {
+                "const": "w"
+              }
+            }
+          }
+        }
+      ],
+      "patternProperties": {
+        "^x_": true
+      },
+      "additionalProperties": false
+    },
+    "dev": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "dev"
+        },
+        "event": {
+          "enum": [
+            "config_change",
+            "needs_reset",
+            "used_irq",
+            "queue_reset_done",
+            "suspend_done",
+            "resume_done"
+          ]
+        },
+        "off": {
+          "$ref": "#/$defs/uint"
+        },
+        "data": {
+          "type": "string",
+          "pattern": "^([0-9a-fA-F]{2})+$"
+        },
+        "queue": {
+          "$ref": "#/$defs/uint"
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "suspend_done / resume_done: the transition succeeded (default true)."
+        },
+        "ts": true,
+        "seq": true
+      },
+      "required": [
+        "type",
+        "event"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "config_change"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "off",
+              "data"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "queue"
+                  ]
+                },
+                {
+                  "required": [
+                    "ok"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "needs_reset"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "off"
+                  ]
+                },
+                {
+                  "required": [
+                    "data"
+                  ]
+                },
+                {
+                  "required": [
+                    "queue"
+                  ]
+                },
+                {
+                  "required": [
+                    "ok"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "enum": [
+                  "used_irq",
+                  "queue_reset_done"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "queue"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "off"
+                  ]
+                },
+                {
+                  "required": [
+                    "data"
+                  ]
+                },
+                {
+                  "required": [
+                    "ok"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "enum": [
+                  "suspend_done",
+                  "resume_done"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "off"
+                  ]
+                },
+                {
+                  "required": [
+                    "data"
+                  ]
+                },
+                {
+                  "required": [
+                    "queue"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "patternProperties": {
+        "^x_": true
+      },
+      "additionalProperties": false
+    },
+    "split_desc": {
+      "type": "object",
+      "properties": {
+        "idx": {
+          "$ref": "#/$defs/uint"
+        },
+        "addr": {
+          "$ref": "#/$defs/uint"
+        },
+        "len": {
+          "$ref": "#/$defs/uint"
+        },
+        "flags": {
+          "$ref": "#/$defs/uint"
+        },
+        "next": {
+          "$ref": "#/$defs/uint"
+        }
+      },
+      "required": [
+        "idx",
+        "addr",
+        "len",
+        "flags"
+      ],
+      "additionalProperties": false
+    },
+    "split": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "split"
+        },
+        "queue": {
+          "$ref": "#/$defs/uint"
+        },
+        "avail_flags": {
+          "$ref": "#/$defs/uint"
+        },
+        "avail_idx": {
+          "$ref": "#/$defs/uint"
+        },
+        "used_event": {
+          "$ref": "#/$defs/uint"
+        },
+        "descs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/split_desc"
+          }
+        },
+        "indirect": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/split_desc"
+          }
+        },
+        "avail_ring": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "slot": {
+                "$ref": "#/$defs/uint"
+              },
+              "head": {
+                "$ref": "#/$defs/uint"
+              }
+            },
+            "required": [
+              "slot",
+              "head"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "used": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/uint"
+              },
+              "len": {
+                "$ref": "#/$defs/uint"
+              }
+            },
+            "required": [
+              "id",
+              "len"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "dirty": {
+          "$ref": "#/$defs/ranges"
+        },
+        "irq": {
+          "$ref": "#/$defs/flag"
+        },
+        "needs_reset": {
+          "$ref": "#/$defs/flag"
+        },
+        "driver_violated": {
+          "$ref": "#/$defs/flag"
+        },
+        "ts": true,
+        "seq": true
+      },
+      "required": [
+        "type",
+        "queue",
+        "avail_idx"
+      ],
+      "patternProperties": {
+        "^x_": true
+      },
+      "additionalProperties": false
+    },
+    "packed": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "packed"
+        },
+        "queue": {
+          "$ref": "#/$defs/uint"
+        },
+        "event_off_wrap": {
+          "$ref": "#/$defs/uint"
+        },
+        "event_flags": {
+          "$ref": "#/$defs/uint"
+        },
+        "kick": {
+          "type": "object",
+          "properties": {
+            "off": {
+              "$ref": "#/$defs/uint"
+            },
+            "wrap": {
+              "$ref": "#/$defs/flag"
+            }
+          },
+          "required": [
+            "off"
+          ],
+          "additionalProperties": false
+        },
+        "descs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "slot": {
+                "$ref": "#/$defs/uint"
+              },
+              "addr": {
+                "$ref": "#/$defs/uint"
+              },
+              "len": {
+                "$ref": "#/$defs/uint"
+              },
+              "id": {
+                "$ref": "#/$defs/uint"
+              },
+              "flags": {
+                "$ref": "#/$defs/uint"
+              }
+            },
+            "required": [
+              "slot",
+              "addr",
+              "len",
+              "id",
+              "flags"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "indirect": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "slot": {
+                "$ref": "#/$defs/uint"
+              },
+              "idx": {
+                "$ref": "#/$defs/uint"
+              },
+              "addr": {
+                "$ref": "#/$defs/uint"
+              },
+              "len": {
+                "$ref": "#/$defs/uint"
+              },
+              "id": {
+                "$ref": "#/$defs/uint"
+              },
+              "flags": {
+                "$ref": "#/$defs/uint"
+              }
+            },
+            "required": [
+              "slot",
+              "idx",
+              "addr",
+              "len",
+              "flags"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "used": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/uint"
+              },
+              "len": {
+                "$ref": "#/$defs/uint"
+              },
+              "slots": {
+                "$ref": "#/$defs/pos_uint"
+              }
+            },
+            "required": [
+              "id",
+              "len"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "dirty": {
+          "$ref": "#/$defs/ranges"
+        },
+        "irq": {
+          "$ref": "#/$defs/flag"
+        },
+        "needs_reset": {
+          "$ref": "#/$defs/flag"
+        },
+        "driver_violated": {
+          "$ref": "#/$defs/flag"
+        },
+        "ts": true,
+        "seq": true
+      },
+      "required": [
+        "type",
+        "queue"
+      ],
+      "patternProperties": {
+        "^x_": true
+      },
+      "additionalProperties": false
+    },
+    "note": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "note"
+        },
+        "text": {
+          "type": "string",
+          "description": "Free-form text. A text starting with 'lv-rec:' reports a degraded recording (audited as a recorder.incomplete_trace warning)."
+        }
+      },
+      "required": [
+        "type"
+      ]
+    }
+  }
+}

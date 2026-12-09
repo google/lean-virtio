@@ -119,7 +119,7 @@ jobs:
         run: |
           lake build
           lake exe trace_export --out build/export.json
-          python3 -B tools/trace/oasis_tex.py --write
+          python3 -B traceability/oasis_tex.py --write
 
       - name: Build site
         run: |

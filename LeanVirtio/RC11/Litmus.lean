@@ -31,6 +31,11 @@ from Lahav et al., "Repairing Sequential Consistency in C/C++11" (PLDI 2017, Sec
 Allowed outcomes are certified by concrete `Graph.ofLists` witnesses proved via `decide`.
 Forbidden outcomes are proved universally across all candidate `(rf, mo, rmw)` assignments
 by constructing explicit consistency-violating cycles.
+
+At the end of this module, `evaluateCase` exhaustively enumerates all valid same-location
+`rf` assignments and per-location strict total `mo` linearizations for all 22 cases, and
+build-time `#guard` checks verify every `(NoNTA, Consistent, SC)` verdict against the
+reference RC11 table cross-checked with `herd7` 7.58 (`rc11.cat`) and `GenMC` v0.20.0.
 -/
 
 module
@@ -184,7 +189,7 @@ end Helpers
 
 /-! ## Litmus Case Specification & Common Events -/
 
-/-- Specification of an executable litmus test case for `rc11_litmus` enumeration. -/
+/-- Specification of an executable litmus test case for exhaustive `(rf, mo)` enumeration. -/
 structure LitmusCase where
   name : String
   events : List Event
@@ -1030,9 +1035,9 @@ def iriwScAccessesCase : LitmusCase :=
 
 end IRIW
 
-/-! ## Complete Litmus Suite Manifest -/
+/-! ## Complete Litmus Suite Manifest & Exhaustive `(rf, mo)` Enumerator -/
 
-/-- Canonical list of all RC11 litmus test cases validated by `rc11_litmus`. -/
+/-- Canonical list of all 22 RC11 litmus test cases checked at build time. -/
 def allLitmusCases : List LitmusCase :=
   [ sbCase
   , sbScFencesCase
@@ -1056,5 +1061,122 @@ def allLitmusCases : List LitmusCase :=
   , iriwRelAcqCase
   , iriwScFencesCase
   , iriwScAccessesCase ]
+
+end LeanVirtio.Memory.RC11.Litmus
+
+end
+
+public section
+
+namespace LeanVirtio.Memory.RC11.Litmus
+
+open LeanVirtio.Memory.RC11
+
+private def insertEverywhere {α : Type} (x : α) (xs : List α) : List (List α) :=
+  match xs with
+  | [] => [[x]]
+  | y :: ys => (x :: y :: ys) :: (insertEverywhere x ys).map (y :: ·)
+
+private def permutations {α : Type} (xs : List α) : List (List α) :=
+  match xs with
+  | [] => [[]]
+  | x :: rest => (permutations rest).flatMap (insertEverywhere x)
+
+private def listProduct {α : Type} (xss : List (List α)) : List (List α) :=
+  match xss with
+  | [] => [[]]
+  | xs :: rest => xs.flatMap fun x => (listProduct rest).map (x :: ·)
+
+private def strictOrderEdges (es : List Event) : List (Event × Event) :=
+  match es with
+  | [] => []
+  | x :: xs => xs.map (fun y => (x, y)) ++ strictOrderEdges xs
+
+private def dedupNats (ns : List Nat) : List Nat :=
+  match ns with
+  | [] => []
+  | x :: xs =>
+    let rest := dedupNats xs
+    if rest.contains x then rest else x :: rest
+
+/-- Distinct write locations occurring in `events`. -/
+def writeLocs (events : List Event) : List Nat :=
+  dedupNats <| events.filterMap fun e =>
+    if e.lab.isWrite then e.lab.loc? else none
+
+/-- Enumerates all same-location `rf` edge lists assigning one write to each read. -/
+def enumerateRf (events : List Event) : List (List (Event × Event)) :=
+  let writes := events.filter fun e => e.lab.isWrite
+  let reads := events.filter fun e => e.lab.isRead
+  let choices := reads.map fun r =>
+    (writes.filter fun w => w.sameLoc r).map fun w => (w, r)
+  listProduct choices
+
+/-- Enumerates all per-location strict total modification orders on `events`. -/
+def enumerateMo (events : List Event) : List (List (Event × Event)) :=
+  let writes := events.filter fun e => e.lab.isWrite
+  let locs := writeLocs events
+  let perLoc := locs.map fun loc =>
+    let ws := writes.filter fun w => w.lab.loc? == some loc
+    (permutations ws).map strictOrderEdges
+  (listProduct perLoc).map List.flatten
+
+/-- Checks whether every `(loc, reqW)` in `moMaxReq` is maximal in `moEdges`. -/
+def satisfiesMoMax (events : List Event) (moMaxReq : List (Nat × Event))
+    (moEdges : List (Event × Event)) : Bool :=
+  moMaxReq.all fun (loc, reqW) =>
+    events.all fun w' =>
+      !(w'.lab.isWrite && w'.lab.loc? == some loc && w' != reqW) ||
+      moEdges.contains (w', reqW)
+
+/-- Observed allowability verdicts for a litmus test across all valid `(rf, mo)` pairs. -/
+structure LitmusVerdict where
+  allowNoNTA : Bool
+  allowConsistent : Bool
+  allowSC : Bool
+  deriving DecidableEq, Repr
+
+/-- Exhaustively evaluates a `LitmusCase` across all valid `(rf, mo)` pairs matching `moMaxReq`. -/
+def evaluateCase (c : LitmusCase) : LitmusVerdict :=
+  let rfs := enumerateRf c.events
+  let mos := (enumerateMo c.events).filter (satisfiesMoMax c.events c.moMaxReq)
+  let anyMatches (pred : (rfEdges : List (Event × Event)) → (moEdges : List (Event × Event)) → Bool) : Bool :=
+    rfs.any fun rfEdges => mos.any fun moEdges => pred rfEdges moEdges
+  { allowNoNTA := anyMatches fun rf mo => checkListsConsistentNoNTA c.events rf mo c.rmwEdges
+    allowConsistent := anyMatches fun rf mo => checkListsConsistent c.events rf mo c.rmwEdges
+    allowSC := anyMatches fun rf mo => checkListsSCConsistent c.events rf mo c.rmwEdges }
+
+/-- Checks whether `evaluateCase c` matches the expected verdicts recorded on `c`. -/
+def checkLitmusCase (c : LitmusCase) : Bool :=
+  evaluateCase c ==
+    { allowNoNTA := c.expectNoNTA
+      allowConsistent := c.expectConsistent
+      allowSC := c.expectSC }
+
+/-! ## Build-Time Verdict Table (Reference: `herd7` 7.58 `rc11.cat` and `GenMC` v0.20.0) -/
+
+#guard evaluateCase sbCase == { allowNoNTA := true, allowConsistent := true, allowSC := false }
+#guard evaluateCase sbScFencesCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase sbScAccessesCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase mpCase == { allowNoNTA := true, allowConsistent := true, allowSC := false }
+#guard evaluateCase mpRelAcqCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase mpRelAcqFencesCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase lbCase == { allowNoNTA := true, allowConsistent := false, allowSC := false }
+#guard evaluateCase coRRCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase coWRCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase coRW1Case == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase coRW2AllowedCase == { allowNoNTA := true, allowConsistent := true, allowSC := true }
+#guard evaluateCase coRW2ForbiddenCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase twoPlusTwoWCase == { allowNoNTA := true, allowConsistent := true, allowSC := false }
+#guard evaluateCase twoPlusTwoWScFencesCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase rCase == { allowNoNTA := true, allowConsistent := true, allowSC := false }
+#guard evaluateCase rScFencesCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase sCase == { allowNoNTA := true, allowConsistent := true, allowSC := false }
+#guard evaluateCase sRelAcqCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase iriwCase == { allowNoNTA := true, allowConsistent := true, allowSC := false }
+#guard evaluateCase iriwRelAcqCase == { allowNoNTA := true, allowConsistent := true, allowSC := false }
+#guard evaluateCase iriwScFencesCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard evaluateCase iriwScAccessesCase == { allowNoNTA := false, allowConsistent := false, allowSC := false }
+#guard allLitmusCases.length == 22 && allLitmusCases.all checkLitmusCase
 
 end LeanVirtio.Memory.RC11.Litmus

@@ -16,8 +16,8 @@
 """Pure zero-heuristic HTML renderer for the LeanVirtio Specification Viewer.
 
 Inputs:
-  - `build/trace.json`     (produced & validated by `tools/trace/check_trace.py`)
-  - `build/sentences.json` (generated from `third_party/virtio-spec/` by `tools/trace/oasis_tex.py`)
+  - `build/trace.json`     (produced & validated by `traceability/check_trace.py`)
+  - `build/sentences.json` (generated from `third_party/virtio-spec/` by `traceability/oasis_tex.py`)
   - `tools/viewer/template.html` (self-contained HTML/CSS/JS skeleton)
 
 Output:
@@ -52,10 +52,10 @@ from typing import Any
 VIEWER_DIR = Path(__file__).resolve().parent
 PKG_DIR = VIEWER_DIR.parents[1]
 BUILD_DIR = PKG_DIR / "build"
-TOOLS_TRACE_DIR = PKG_DIR / "tools" / "trace"
-TOOLS_AUDIT_DIR = PKG_DIR / "tools" / "audit"
+TRACEABILITY_DIR = PKG_DIR / "traceability"
+TOOLS_LINT_DIR = PKG_DIR / "tools" / "lint"
 
-for _p in (TOOLS_TRACE_DIR, TOOLS_AUDIT_DIR):
+for _p in (TRACEABILITY_DIR, TOOLS_LINT_DIR):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
@@ -5063,7 +5063,10 @@ def render_footer_notices(
 
 
 def ensure_trace_payload(pkg_dir: Path = PKG_DIR, *, refresh: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
-    if (pkg_dir / "requirements").is_dir():
+    if (pkg_dir / "traceability" / "ledgers").is_dir():
+        build_dir = pkg_dir / "build"
+        requirements_path = pkg_dir / "traceability" / "ledgers"
+    elif (pkg_dir / "requirements").is_dir():
         build_dir = pkg_dir / "build"
         requirements_path = pkg_dir / "requirements"
     else:

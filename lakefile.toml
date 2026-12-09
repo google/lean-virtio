@@ -14,7 +14,7 @@
 
 name = "lean_virtio"
 version = "0.1.0"
-defaultTargets = ["LeanVirtio", "Oracle", "lean_virtio_oracle", "trace_export", "rc11_litmus"]
+defaultTargets = ["LeanVirtio", "Oracle", "lean_virtio_oracle", "trace_export"]
 
 [leanOptions]
 autoImplicit = false
@@ -127,7 +127,3 @@ root = "LeanVirtio.Oracle.Main"
 name = "trace_export"
 root = "LeanVirtio.Tools.TraceExport.Main"
 supportInterpreter = true
-
-[[lean_exe]]
-name = "rc11_litmus"
-root = "LeanVirtio.Tools.Litmus.Main"

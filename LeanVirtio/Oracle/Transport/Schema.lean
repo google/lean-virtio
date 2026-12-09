@@ -20,7 +20,7 @@ limitations under the License.
 Defines the wire protocol commands for evaluating OASIS VIRTIO 1.4 transport-layer
 lifecycle, PCI common-configuration, MMIO register traces, feature negotiation,
 driver notification decoding, and configuration-space snapshot traces via
-`lean_virtio_oracle` and `liblean_virtio_ffi.so`.
+`lean_virtio_oracle`.
 -/
 
 module

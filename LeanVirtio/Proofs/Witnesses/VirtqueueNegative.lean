@@ -16,7 +16,7 @@ limitations under the License.
 
 /-
 Constructive Minimal Single-Violation Negative Witnesses & Enforcement Witnesses:
-1. Pairs every in-scope normative `must` / `must_not` requirement in `trace/requirements.toml`
+1. Pairs every in-scope normative `must` / `must_not` requirement in `traceability/ledgers/*.toml`
    with constructive minimal single-violation negative witnesses (flipping one clause condition
    at a time relative to a valid baseline while keeping all other clauses satisfied).
 2. Provides constructive write-confinement positive and negative frame witnesses for the three
