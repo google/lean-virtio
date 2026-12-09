@@ -32,7 +32,8 @@ stock QEMU `-trace` output.
 
 Instead, add the single-header C99 recorder
 ([`recorder/lv_trace_recorder.h`](recorder/lv_trace_recorder.h)) directly into
-QEMU's `hw/virtio/` layer (~40 lines of glue code across 3 files). The recorder
+QEMU's `hw/virtio/` layer (a small `lv_qemu_trace.{h,c}` helper pair plus
+compact hooks in `hw/virtio/`). The recorder
 automatically walks descriptor tables (including indirect chains), snapshots
 buffers, diffs dirty byte spans, and streams `lv-trace-v1` JSONL directly to a
 file.
@@ -68,87 +69,173 @@ file.
 
 ## Step 2: Wire `read_guest` and recorder lifecycle
 
-Create a small shared header (e.g. `hw/virtio/lv_qemu_trace.h`) and
-`hw/virtio/lv_qemu_trace.c`. Each audited `VirtIODevice` gets one `lv_rec *`
-protected by a `QemuMutex` (because `lv_rec` is not thread-safe and QEMU may
-access registers from vCPU threads while servicing queues on the main loop or
-an IOThread).
+Create a small shared header (`hw/virtio/lv_qemu_trace.h`) and helper
+(`hw/virtio/lv_qemu_trace.c`), and store per-device recorder state on
+`VirtIODevice` protected by a `QemuMutex` (because `lv_rec` is not thread-safe
+and QEMU may access registers from vCPU threads while servicing queues on the
+main loop or an IOThread).
 
-```c
-/* hw/virtio/lv_qemu_trace.c */
-#include "qemu/osdep.h"
-#include "hw/virtio/virtio.h"
-#include "hw/virtio/virtio-pci.h"
-#include "system/memory.h"
+1. **Add per-device fields to `struct VirtIODevice`** in
+   `include/hw/virtio/virtio.h`:
 
-#define LV_REC_MAX_QUEUES 64
-#define LV_TRACE_RECORDER_IMPLEMENTATION
-#include "lv_trace_recorder.h"
+   ```c
+   /* Inside struct VirtIODevice (include/hw/virtio/virtio.h): */
+   struct lv_rec *lv_rec;
+   FILE *lv_fp;
+   QemuMutex lv_lock;
+   bool lv_irq_sent[64]; /* match LV_REC_MAX_QUEUES */
+   ```
 
-/* Recorder callback: reads guest memory through the device's own DMA
- * AddressSpace (so VIRTIO_F_ACCESS_PLATFORM / vIOMMU IOVAs translate too). */
-static int lv_qemu_read_guest(void *ctx, uint64_t gpa, void *buf, size_t len)
-{
-    VirtIODevice *vdev = ctx;
-    return address_space_read(vdev->dma_as, gpa, MEMTXATTRS_UNSPECIFIED,
-                              buf, len) == MEMTX_OK ? 0 : -1;
-}
-```
+   Initialize and destroy `vdev->lv_lock` unconditionally in
+   `hw/virtio/virtio.c` — **not** only when a device opens a recorder — because
+   Step 4 acquires `vdev->lv_lock` before checking `vdev->lv_rec` (do **not**
+   reset `vdev->lv_rec` in `virtio_reset()`):
 
-Open the recorder once the device is plugged (for PCI: at the end of
-`virtio_pci_device_plugged()` in `hw/virtio/virtio-pci.c`, after
-`vdev->host_features` and queues are finalized; close it in
-`virtio_pci_device_unplugged()` for hot-unplug, or register a
-`qemu_add_exit_notifier()` if you want `lv_rec_close()` to run on normal guest
-`poweroff` — `LV_REC_F_FLUSH_EACH` ensures every record is already flushed even
-when `poweroff` exits QEMU directly). Filter by `vdev->device_id` (e.g.
-`VIRTIO_ID_RNG`) so you get one clean trace file per device:
+   ```c
+   /* In virtio_init() (hw/virtio/virtio.c): */
+   qemu_mutex_init(&vdev->lv_lock);
+   vdev->lv_rec = NULL;
+   vdev->lv_fp = NULL;
 
-```c
-/* Example: open a recorder for virtio-rng-pci when LV_TRACE_OUT is set. */
-const char *path = getenv("LV_TRACE_OUT");
-if (path && vdev->device_id == VIRTIO_ID_RNG && virtio_pci_modern(proxy)) {
-    VirtioDeviceClass *vdc = VIRTIO_DEVICE_GET_CLASS(vdev);
-    uint16_t max_sizes[LV_REC_MAX_QUEUES];
-    unsigned nq = (unsigned)virtio_get_num_queues(vdev);
-    for (unsigned i = 0; i < nq && i < LV_REC_MAX_QUEUES; i++) {
-        max_sizes[i] = (uint16_t)virtio_queue_get_num(vdev, i);
-    }
+   /* In virtio_cleanup() (hw/virtio/virtio.c): */
+   lv_qemu_close(vdev);
+   qemu_mutex_destroy(&vdev->lv_lock);
+   ```
 
-    /* Describe guest RAM ranges visible to the device (adjust to your `-m`
-     * size / machine memory map, or populate via QEMU's MemoryRegion API). */
-    static const lv_rec_range ram[] = {
-        { .base = 0x0, .len = 0x40000000ULL }, /* e.g. 1 GiB guest RAM */
-    };
+2. **Create `hw/virtio/lv_qemu_trace.h`** (and `#include "lv_qemu_trace.h"` in
+   `hw/virtio/virtio.c`, `hw/virtio/virtio-pci.c`, and any hooked device file
+   such as `hw/virtio/virtio-rng.c`):
 
-    /* Mask out legacy-only bits (VIRTIO_F_NOTIFY_ON_EMPTY, VIRTIO_F_ANY_LAYOUT,
-     * VIRTIO_F_BAD_FEATURE) so the header matches what virtio_pci_common_read()
-     * actually exposes on VIRTIO_PCI_COMMON_DF. */
-    uint64_t modern_features = vdev->host_features & ~vdc->legacy_features;
+   ```c
+   /* hw/virtio/lv_qemu_trace.h */
+   #ifndef LV_QEMU_TRACE_H
+   #define LV_QEMU_TRACE_H
 
-    FILE *fp = fopen(path, "wb");
-    lv_rec_config cfg = {
-        .transport          = LV_REC_PCI,
-        .device_features    = modern_features,
-        /* On QEMU 10+ with 128-bit features, also set:
-         * .device_features_hi = vdev->host_features_ex[1], */
-        .ram                = ram,
-        .n_ram              = 1,
-        .queue_max_sizes    = max_sizes,
-        .n_queues           = nq,
-        .read_guest         = lv_qemu_read_guest,
-        .guest_ctx          = vdev,
-        .out                = fp,
-        .producer           = "qemu-virtio-pci",
-        .flags              = LV_REC_F_FLUSH_EACH,
-        .pci_msix           = msix_present(&proxy->pci_dev),
-        .pci_msix_vectors   = proxy->nvectors,
-    };
-    /* Store `lv_rec_open(&cfg)`, an initialized `QemuMutex`, and a per-queue
-     * `bool lv_irq_sent[LV_REC_MAX_QUEUES]` array on `vdev` (or in a small
-     * VirtIODevice* -> state lookup table). */
-}
-```
+   #define LV_REC_MAX_QUEUES 64
+   #include "lv_trace_recorder.h"
+
+   typedef struct VirtIOPCIProxy VirtIOPCIProxy;
+   typedef struct VirtIODevice VirtIODevice;
+
+   void lv_qemu_pci_open(VirtIOPCIProxy *proxy, VirtIODevice *vdev);
+   void lv_qemu_close(VirtIODevice *vdev);
+
+   #endif /* LV_QEMU_TRACE_H */
+   ```
+
+3. **Create `hw/virtio/lv_qemu_trace.c`** with the `read_guest` callback and
+   open/close helpers. Call `lv_qemu_pci_open(proxy, vdev)` at the end of
+   `virtio_pci_device_plugged()` in `hw/virtio/virtio-pci.c` (after
+   `vdev->host_features` and queues are finalized). For hot-unplug, call
+   `lv_qemu_close(vdev)` in `virtio_pci_device_unplugged()` (note that
+   `virtio_pci_device_unplugged()` does not have a local `vdev` variable, so
+   fetch it with `VirtIODevice *vdev = virtio_bus_get_device(&proxy->bus);` and
+   check `if (vdev)`). You can also register a `qemu_add_exit_notifier()` if
+   you want `lv_qemu_close()` to run on normal guest `poweroff`
+   (`LV_REC_F_FLUSH_EACH` ensures every record is already flushed even when
+   `poweroff` exits QEMU directly). Filter by `vdev->device_id` (e.g.
+   `VIRTIO_ID_RNG`) so you get one clean trace file per device:
+
+   ```c
+   /* hw/virtio/lv_qemu_trace.c */
+   #include "qemu/osdep.h"
+   #include "hw/virtio/virtio.h"
+   #include "hw/virtio/virtio-pci.h"
+   #include "hw/pci/msix.h"
+   #include "standard-headers/linux/virtio_ids.h"
+   #include "system/memory.h"
+
+   #define LV_REC_MAX_QUEUES 64
+   #define LV_TRACE_RECORDER_IMPLEMENTATION
+   #include "lv_trace_recorder.h"
+   #include "lv_qemu_trace.h"
+
+   /* Recorder callback: reads guest memory through the device's own DMA
+    * AddressSpace (so VIRTIO_F_ACCESS_PLATFORM / vIOMMU IOVAs translate too). */
+   static int lv_qemu_read_guest(void *ctx, uint64_t gpa, void *buf, size_t len)
+   {
+       VirtIODevice *vdev = ctx;
+       return address_space_read(vdev->dma_as, gpa, MEMTXATTRS_UNSPECIFIED,
+                                 buf, len) == MEMTX_OK ? 0 : -1;
+   }
+
+   void lv_qemu_pci_open(VirtIOPCIProxy *proxy, VirtIODevice *vdev)
+   {
+       const char *path = getenv("LV_TRACE_OUT");
+       if (!path || vdev->device_id != VIRTIO_ID_RNG || !virtio_pci_modern(proxy)) {
+           return;
+       }
+
+       VirtioDeviceClass *vdc = VIRTIO_DEVICE_GET_CLASS(vdev);
+       uint16_t max_sizes[LV_REC_MAX_QUEUES];
+       unsigned nq = (unsigned)virtio_get_num_queues(vdev);
+       for (unsigned i = 0; i < nq && i < LV_REC_MAX_QUEUES; i++) {
+           max_sizes[i] = (uint16_t)virtio_queue_get_num(vdev, i);
+       }
+
+       /* Describe guest RAM ranges visible to the device (adjust to your `-m`
+        * size / machine memory map, or populate via QEMU's MemoryRegion API). */
+       static const lv_rec_range ram[] = {
+           { .base = 0x0, .len = 0x40000000ULL }, /* e.g. 1 GiB guest RAM */
+       };
+
+       /* Mask out legacy-only bits (VIRTIO_F_NOTIFY_ON_EMPTY, VIRTIO_F_ANY_LAYOUT,
+        * VIRTIO_F_BAD_FEATURE) so the header matches what virtio_pci_common_read()
+        * actually exposes on VIRTIO_PCI_COMMON_DF. */
+       uint64_t modern_features = vdev->host_features & ~vdc->legacy_features;
+
+       FILE *fp = fopen(path, "wb");
+       if (!fp) {
+           return;
+       }
+       lv_rec_config cfg = {
+           .transport          = LV_REC_PCI,
+           .device_features    = modern_features,
+           /* On QEMU 10+ (128-bit features via VIRTIO_DECLARE_FEATURES), set
+            * this as well — required for devices that offer feature bits 64..127
+            * (such as virtio-net): */
+           .device_features_hi = vdev->host_features_ex[1],
+           .ram                = ram,
+           .n_ram              = 1,
+           .queue_max_sizes    = max_sizes,
+           .n_queues           = nq,
+           .read_guest         = lv_qemu_read_guest,
+           .guest_ctx          = vdev,
+           .out                = fp,
+           .producer           = "qemu-virtio-pci",
+           .flags              = LV_REC_F_FLUSH_EACH,
+           .pci_msix           = msix_present(&proxy->pci_dev),
+           .pci_msix_vectors   = proxy->nvectors,
+       };
+
+       qemu_mutex_lock(&vdev->lv_lock);
+       vdev->lv_rec = lv_rec_open(&cfg);
+       if (vdev->lv_rec) {
+           vdev->lv_fp = fp;
+       } else {
+           fclose(fp);
+       }
+       qemu_mutex_unlock(&vdev->lv_lock);
+   }
+
+   /* Note: lv_rec_close() flushes cfg.out but does not fclose() it. */
+   void lv_qemu_close(VirtIODevice *vdev)
+   {
+       qemu_mutex_lock(&vdev->lv_lock);
+       if (vdev->lv_rec) {
+           lv_rec_close(vdev->lv_rec);
+           vdev->lv_rec = NULL;
+       }
+       if (vdev->lv_fp) {
+           fclose(vdev->lv_fp);
+           vdev->lv_fp = NULL;
+       }
+       qemu_mutex_unlock(&vdev->lv_lock);
+   }
+   ```
+
+> **Note (QEMU < 10):** If you are building against QEMU 9.x or older (before
+> 128-bit features / `host_features_ex`), omit the `.device_features_hi` line.
 
 > **Tip (`ram` ranges):** On x86 `q35`/`pc` with `-m 512M` or `-m 1G`, guest RAM
 > starts at `0x0`. On `arm64 -machine virt`, RAM starts at `0x40000000`. If
@@ -171,7 +258,7 @@ in QEMU's transport handlers:
 | `virtio_pci_isr_read()` | Right before `return val;`: `lv_rec_reg_access_ex(rec, LV_REC_SPACE_ISR, 0, addr, size, val);` |
 | `virtio_pci_device_read()` | Right before `return val;`: `lv_rec_reg_access_ex(rec, LV_REC_SPACE_DEVICE, 0, addr, size, val);` |
 | `virtio_pci_device_write()` | Before `switch (size)`: `lv_rec_reg_access_ex(rec, LV_REC_SPACE_DEVICE, 1, addr, size, val);` |
-| `virtio_pci_notify_write()` *(optional)* | `lv_rec_reg_access_ex(rec, LV_REC_SPACE_NOTIFY, 1, addr, size, val);` |
+| `virtio_pci_notify_write()` *(optional)* | `lv_rec_reg_access_ex(rec, LV_REC_SPACE_NOTIFY, 1, addr, size, val);` (also hook `virtio_pci_notify_write_pio()` if using `modern-pio-notify=on`) |
 
 ### Modern MMIO (`hw/virtio/virtio-mmio.c`)
 
@@ -318,7 +405,8 @@ flushes every record as it is written; add a `qemu_add_exit_notifier()` if you
 also want `lv_rec_close()` invoked on `poweroff`):
 
 ```bash
-# Inside the guest:
+# Inside the guest (load virtio-rng first if built as a module in your kernel):
+modprobe virtio-rng 2>/dev/null || true
 dd if=/dev/hwrng of=/dev/null bs=64 count=8
 poweroff
 ```
@@ -328,6 +416,7 @@ poweroff
 | Flag | Why it matters |
 |---|---|
 | `disable-legacy=on` (PCI) / `force-legacy=false` (MMIO) | Required. `lv-audit` checks modern VIRTIO 1.x (`VIRTIO_F_VERSION_1`) only; legacy/transitional I/O-port PCI is out of scope. |
+| `-enable-kvm -cpu host` | Recommended on Linux x86 hosts with KVM. Faster boot and avoids hangs on recent distro kernels requiring x86-64-v2/v3 CPU features that QEMU's default CPU model does not expose. |
 | `packed=on` | Optional. Switches the device from split (§2.7) to packed (§2.8) virtqueues; `lv_trace_recorder.h` detects the negotiated feature automatically. |
 | `ioeventfd=off` | Optional. Forces kicks through `virtio_pci_notify_write()` so `LV_REC_SPACE_NOTIFY` records are also captured. With `ioeventfd=on`, `virtio_queue_notify_vq()` still runs and audits both transport and queue layers. |
 | `vhost=off` (for `virtio-net-pci`, etc.) | Required for queue auditing on devices that otherwise offload data paths to the host kernel or an external backend process. |
