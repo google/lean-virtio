@@ -48,7 +48,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .lake/build
-          key: ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'spec/**/*.lean') }}
+          key: ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'LeanVirtio.lean', 'LeanVirtio/**/*.lean') }}
           restore-keys: |
             ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}-
 
@@ -85,18 +85,17 @@ jobs:
 
       - name: Verify OASIS traceability (R1-R13), kernel hygiene, and test suites
         run: |
-          lake exe trace_export --out trace/build/export.json
-          python3 -B trace/tools/oasis_tex.py --write
-          python3 -B trace/tools/oasis_tex.py --check
-          python3 -B trace/tools/check_trace.py
-          python3 -B trace/tools/spec_structural_audit.py
-          python3 -B -m unittest discover -s tests -v
+          lake exe trace_export --out build/export.json
+          python3 -B tools/trace/oasis_tex.py --write
+          python3 -B tools/trace/oasis_tex.py --check
+          python3 -B tools/trace/check_trace.py
+          python3 -B tools/audit/spec_structural_audit.py
+          python3 -B tests/run_tests.py
 
       - name: Conformance suite tests
         run: |
           python3 -B conformance/run_tests.py --require-oracle --oracle .lake/build/bin/lean_virtio_oracle
 
-      - name: Spec viewer tests and build
+      - name: Spec viewer build
         run: |
-          python3 -B -m unittest discover -s viewer -v
-          python3 -B viewer/build_site.py
+          python3 -B tools/viewer/build_site.py

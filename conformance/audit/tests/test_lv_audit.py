@@ -1036,7 +1036,7 @@ class ZeroLenPolicyTests(_AuditCase):
         hdr = lv_audit.parse_header(dict(recs[0], policy={"allow_zero_len_desc": False}), 1)
         self.assertEqual(hdr.policy_flags & lv_audit.POLICY_ALLOW_ZERO_LEN_DESC, 0)
         # Session.lean decodes bit 2 as allowZeroLenDesc.
-        src = REPO_ROOT / "spec" / "Oracle" / "Virtqueue" / "Session.lean"
+        src = REPO_ROOT / "LeanVirtio" / "Oracle" / "Virtqueue" / "Session.lean"
         if src.is_file():
             self.assertIn("let allowZeroLen   := (bits &&& 4) != 0",
                           src.read_text(encoding="utf-8"))
@@ -1272,7 +1272,7 @@ class RobustnessTests(unittest.TestCase):
         """rev-simplicity M6: every requirement id lv_audit cites exists in the ledgers."""
         ledger = lv_audit.ledger_requirements()
         if not ledger:
-            self.skipTest("trace/requirements/*.toml not available")
+            self.skipTest("requirements/*.toml not available")
         ids: dict[str, str] = {}
         for off, (_n, rid, _c) in lv_audit.PCI_COMMON_REGS.items():
             ids[rid] = f"PCI_COMMON_REGS[{off:#x}]"
@@ -1834,7 +1834,7 @@ class RegressionValidationAndHardeningTests(unittest.TestCase):
                 lv_audit.parse_verdict(bad)
         # zero_len_standin_clause supports optional repo_root.
         fake_root = self.tmp / "custom_repo"
-        lean = fake_root / "spec" / "Oracle" / "Virtqueue" / "Session.lean"
+        lean = fake_root / "LeanVirtio" / "Oracle" / "Virtqueue" / "Session.lean"
         lean.parent.mkdir(parents=True)
         lean.write_text(
             "if fSub == 20 then 12 else splitFaultClauseId\n"

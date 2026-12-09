@@ -36,7 +36,7 @@ recorded unless they were passed in as input names.
 | Status | Meaning |
 |---|---|
 | `violated` | At least one oracle verdict attributes a violation to the item (see §3). |
-| `interpretation-dependent` | The item was exercised without a violation, but the verdict depends on an explicit ambiguity resolution or an `interpretation` disposition. The ambiguity resolution is an `ambiguity_ids` entry: an `AMB-*` record in `trace/requirements/*.toml`. |
+| `interpretation-dependent` | The item was exercised without a violation, but the verdict depends on an explicit ambiguity resolution or an `interpretation` disposition. The ambiguity resolution is an `ambiguity_ids` entry: an `AMB-*` record in `requirements/*.toml`. |
 | `conformant-exercised` | The item was exercised by at least one verdict and never violated. |
 | `not-observable-for-actor` | The requirement (or queue clause) binds the peer actor, so the audited subject cannot be judged against it. Example: a `driver` rule in a device trace. This holds even when the peer actor was seen breaking the rule: such findings move to `peer_actor_violations` (see §3, Subject-actor rule), so no evidence is lost. |
 | `unexercised` | No input contains evidence for the item. `reason` explains why when that can be derived, for example `out-of-scope disposition` or `no transport records in the inputs`. |
@@ -216,7 +216,7 @@ Queue verdicts are records with `layer: "queue"` and carry the oracle `VERDICT` 
   (`safety_or_contract_bug`), `lv_explain.violation_clauses()` decides which slots name
   the violation. The four slots are coverage attribution, not a list of broken rules. The
   rules are derived mechanically from the verdict record literals in
-  `spec/Oracle/Virtqueue/Session.lean`:
+  `LeanVirtio/Oracle/Virtqueue/Session.lean`:
   1. **Slot 0** counts when either of these holds:
      - The reason is a fault token. Slot 0 is then `splitFaultClauseId` or
        `packedFaultClauseId` of the fault.
@@ -339,7 +339,7 @@ status in `queue_clauses` and lists `candidates`. It never silently marks a requ
 
 ## 4. Viewer anchors
 
-The anchors mirror the deterministic helpers in `viewer/build_site.py`. They are URL
+The anchors mirror the deterministic helpers in `tools/viewer/build_site.py`. They are URL
 fragments; prefix them with `--viewer-base URL` or `LV_VIEWER_BASE` (validated to allow
 only `https://`, `http://`, or relative paths without a `:` scheme before the first `/`,
 `?`, or `#`, rejecting whitespace, control characters, and `)`) to get absolute links.
@@ -382,7 +382,7 @@ Every `sentences[]` entry has these keys:
 - `section_kind`
 - `unit_kind`: `prose`, `code` (C listing) or `table`; quotes prefer RFC 2119 prose, then
   other prose, and use listings / tables only when a citation has nothing else
-- `text`: the verbatim text from `trace/tools/oasis_tex.py`
+- `text`: the verbatim text from `tools/trace/oasis_tex.py`
 - `context`: the list lead-in
 - `rfc2119`
 - `required`

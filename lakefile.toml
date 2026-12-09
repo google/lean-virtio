@@ -24,87 +24,110 @@ warningAsError = true
 # lean-virtio builds with precompiled attribute macros without precompiling
 # every specification and proof module into native shared libraries.
 [[lean_lib]]
-name = "LeanVirtioCoreAttr"
-srcDir = "spec"
-roots = ["LeanVirtio.Core.Attr"]
+name = "LeanVirtioTraceAttr"
+roots = ["LeanVirtio.Trace.Attr"]
 precompileModules = true
 
 [[lean_lib]]
-name = "LeanVirtioCore"
-srcDir = "spec"
-roots = ["LeanVirtio.Core.Basic", "LeanVirtio.Core.Features"]
+name = "LeanVirtioSpecCore"
+roots = ["LeanVirtio.Spec.Basic", "LeanVirtio.Spec.Features"]
 
 # Generic RC11 weak-memory model library (Lahav et al., PLDI 2017).
 [[lean_lib]]
-name = "LeanVirtioMemoryRC11"
-srcDir = "spec"
-roots = ["LeanVirtio.Memory.RC11.Basic", "LeanVirtio.Memory.RC11.Relations", "LeanVirtio.Memory.RC11.Consistency", "LeanVirtio.Memory.RC11.Litmus", "LeanVirtio.Memory.RC11.Robustness"]
+name = "LeanVirtioRC11"
+roots = [
+  "LeanVirtio.RC11.Basic",
+  "LeanVirtio.RC11.Relations",
+  "LeanVirtio.RC11.Consistency",
+  "LeanVirtio.RC11.Litmus",
+  "LeanVirtio.RC11.Robustness",
+]
 
-# Virtqueue proofs and ambiguity/non-vacuity witnesses.
+# Layer-specific spec-only umbrellas (lightweight imports for oracle & VMM verifiers).
 [[lean_lib]]
-name = "LeanVirtioVirtqueueProofs"
-srcDir = "spec"
-roots = ["LeanVirtio.Core.Proofs", "LeanVirtio.Virtqueue.Proofs"]
+name = "LeanVirtioSpecVirtqueue"
+roots = ["LeanVirtio.Spec.Virtqueue"]
 
-# Spec-only lightweight umbrella (for differential oracle and VMM consumers).
 [[lean_lib]]
-name = "LeanVirtioVirtqueue"
-srcDir = "spec"
-roots = ["LeanVirtio.Virtqueue"]
+name = "LeanVirtioSpecTransport"
+roots = ["LeanVirtio.Spec.Transport"]
+globs = ["LeanVirtio.Spec.Lifecycle.+", "LeanVirtio.Spec.Transport.*"]
 
-# Transport State Machine specification (spec-only lightweight umbrella).
 [[lean_lib]]
-name = "LeanVirtioTransport"
-srcDir = "spec"
-roots = ["LeanVirtio.Transport"]
+name = "LeanVirtioSpecDevice"
+roots = ["LeanVirtio.Spec.Device"]
 
-# Transport State Machine proofs and paired witnesses.
+# Full spec-only umbrella (Trusted Spec Surface).
 [[lean_lib]]
-name = "LeanVirtioTransportProofs"
-srcDir = "spec"
-roots = ["LeanVirtio.Transport.Proofs"]
+name = "LeanVirtioSpec"
+roots = ["LeanVirtio.Spec"]
 
-# Device Specification (spec-only lightweight umbrella).
+# Layer-specific proof & witness libraries.
 [[lean_lib]]
-name = "LeanVirtioDevice"
-srcDir = "spec"
-roots = ["LeanVirtio.Device"]
+name = "LeanVirtioProofsVirtqueue"
+roots = ["LeanVirtio.Proofs.Basic", "LeanVirtio.Proofs.Virtqueue"]
 
-# Device Specification proofs and paired witnesses.
 [[lean_lib]]
-name = "LeanVirtioDeviceProofs"
-srcDir = "spec"
-roots = ["LeanVirtio.Device.Proofs"]
+name = "LeanVirtioProofsTransport"
+roots = ["LeanVirtio.Proofs.Transport"]
+globs = ["LeanVirtio.Proofs.Lifecycle", "LeanVirtio.Proofs.Transport.*"]
 
-# Full top-level umbrella.
+[[lean_lib]]
+name = "LeanVirtioProofsDevice"
+roots = ["LeanVirtio.Proofs.Device"]
+
+[[lean_lib]]
+name = "LeanVirtioProofs"
+roots = ["LeanVirtio.Proofs"]
+
+# Formalized OASIS VIRTIO 1.4 ambiguity index.
+[[lean_lib]]
+name = "LeanVirtioAmbiguities"
+roots = ["LeanVirtio.Ambiguities"]
+
+# Full top-level umbrella (Spec + Proofs + Ambiguities + RC11; excludes Oracle & Tools).
 [[lean_lib]]
 name = "LeanVirtio"
-srcDir = "spec"
 roots = ["LeanVirtio"]
+globs = [
+  "LeanVirtio",
+  "LeanVirtio.Trace.Attr",
+  "LeanVirtio.RC11.+",
+  "LeanVirtio.Spec.*",
+  "LeanVirtio.Proofs.*",
+  "LeanVirtio.Ambiguities.*",
+]
 
 [[lean_lib]]
 name = "Oracle"
-srcDir = "spec"
-roots = ["Oracle.Virtqueue.Schema", "Oracle.Virtqueue.FastEval", "Oracle.Virtqueue.Clauses", "Oracle.Virtqueue.FastContracts", "Oracle.Virtqueue.Filter", "Oracle.Virtqueue.Eval", "Oracle.Virtqueue.Session", "Oracle.Transport.Schema", "Oracle.Transport.Eval", "Oracle.Device.Schema", "Oracle.Device.Eval"]
+roots = [
+  "LeanVirtio.Oracle.Virtqueue.Schema",
+  "LeanVirtio.Oracle.Virtqueue.FastEval",
+  "LeanVirtio.Oracle.Virtqueue.Clauses",
+  "LeanVirtio.Oracle.Virtqueue.FastContracts",
+  "LeanVirtio.Oracle.Virtqueue.Filter",
+  "LeanVirtio.Oracle.Virtqueue.Eval",
+  "LeanVirtio.Oracle.Virtqueue.Session",
+  "LeanVirtio.Oracle.Transport.Schema",
+  "LeanVirtio.Oracle.Transport.Eval",
+  "LeanVirtio.Oracle.Device.Schema",
+  "LeanVirtio.Oracle.Device.Eval",
+]
 
 # Shared kernel-environment reflection, Merkle-DAG hashing, and viewer enrichment.
 [[lean_lib]]
 name = "ToolingTraceExport"
-srcDir = "spec"
-roots = ["Tooling.TraceExport.Core", "Tooling.TraceExport.Enrich"]
+roots = ["LeanVirtio.Tools.TraceExport.Core", "LeanVirtio.Tools.TraceExport.Enrich"]
 
 [[lean_exe]]
 name = "lean_virtio_oracle"
-srcDir = "spec"
-root = "Oracle.Main"
+root = "LeanVirtio.Oracle.Main"
 
 [[lean_exe]]
 name = "trace_export"
-srcDir = "spec"
-root = "Tooling.TraceExport.Main"
+root = "LeanVirtio.Tools.TraceExport.Main"
 supportInterpreter = true
 
 [[lean_exe]]
 name = "rc11_litmus"
-srcDir = "spec"
-root = "Tooling.Litmus.Main"
+root = "LeanVirtio.Tools.Litmus.Main"

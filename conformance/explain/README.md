@@ -32,12 +32,12 @@ Two Lean-free, stdlib-only Python 3.11+ tools in the **LeanVirtio Conformance Su
 Neither tool needs Lean, and neither needs the oracle to build the catalog. All data comes
 from files in this repository:
 
-- `spec/Oracle/Virtqueue/{Clauses,Session}.lean`: the clause catalog, fault and reason
+- `LeanVirtio/Oracle/Virtqueue/{Clauses,Session}.lean`: the clause catalog, fault and reason
   encodings, and verdict records
-- `spec/Oracle/{Transport,Device}/Eval.lean`: the error tags
-- `trace/requirements/*.toml`: requirements, sentence ids, and `AMB-*` records
+- `LeanVirtio/Oracle/{Transport,Device}/Eval.lean`: the error tags
+- `requirements/*.toml`: requirements, sentence ids, and `AMB-*` records
 - the pinned OASIS sources in `third_party/virtio-spec`, read through
-  `trace/tools/oasis_tex.py`. A generated `trace/build/sentences.json` is used when it
+  `tools/trace/oasis_tex.py`. A generated `build/sentences.json` is used when it
   exists. Otherwise the tool extracts sentences in-process and writes nothing. Without the
   submodule (e.g. a source tarball) the tools still run; citations then print
   `(OASIS sentence text unavailable; run 'git submodule update --init' ...)`.

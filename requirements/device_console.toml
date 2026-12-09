@@ -1,0 +1,1026 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Authoritative OASIS VIRTIO 1.4 §5.3 Console Device Requirement, Ambiguity, Glossary & Flow Registry.
+# Covers §5.3 (Console Device), §5.3.1-§5.3.6.4, §7.2.6 (Console Driver Conformance), and
+# §7.3.6 (Console Device Conformance).
+# Every required Console sentence in `build/sentences.json` (`required == true`) MUST be
+# mapped to at least one `[[requirements]]` entry (fail-closed R2 check).
+
+schema_version = 1
+
+# ==============================================================================
+# §5.3 Console Ambiguities & Clarification Notes (`[ambiguities]`, AMB-CON-01..05)
+# ==============================================================================
+
+[ambiguities.AMB-CON-01]
+title = "VIRTIO_CONSOLE_PORT_ADD Prose Typo vs. Canonical VIRTIO_CONSOLE_DEVICE_ADD (1)"
+sections = ["§5.3.6", "§5.3.6.2", "§5.3.6.2.1"]
+summary = "Prose in §5.3.6 and §5.3.6.2 refers to `VIRTIO_CONSOLE_PORT_ADD`, which is not defined in the event table; the canonical wire event for creating/hot-plugging a port is `VIRTIO_CONSOLE_DEVICE_ADD (1)`. `VIRTIO_CONSOLE_DEVICE_ADD`, `ConsoleControlEvent.deviceAdd`, and `emitConsoleDeviceControl` use event code `1` consistently."
+linked_requirements = [
+  "console.multiport.device_add_unique_and_bounded",
+]
+declarations = [
+  "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_ADD",
+  "LeanVirtio.Device.ConsoleControlEvent",
+  "LeanVirtio.Device.emitConsoleDeviceControl",
+  "LeanVirtio.Device.T_console_device_add_rejects_duplicate_and_oob",
+]
+linked_flows = [
+  "console.flow.multiport_control_lifecycle",
+]
+
+[ambiguities.AMB-CON-02]
+title = "Pre-Init emerg_wr Write Exception vs. General §3.1.1 / §2.5 Lifecycle Gates"
+sections = ["§2.5", "§3.1.1", "§5.3.4", "§5.3.5", "§5.3.5.1"]
+summary = "§5.3.4 and §5.3.5.1 require the device to allow writes to `emerg_wr` even on an unconfigured device without initializing virtqueues or acknowledging `VIRTIO_CONSOLE_F_EMERG_WRITE`, carving out an explicit exception to §3.1.1/§2.5. `consoleEmergWriteAllowed`, `stepConsolePciEmergWrite`, `stepConsoleMmioEmergWrite`, and `T_console_*_emergWrite_pre_init_sound` formalize this pre-init carve-out while preserving transport and port invariants."
+linked_requirements = [
+  "console.emerg.allow_unconfigured_write",
+]
+declarations = [
+  "LeanVirtio.Device.consoleEmergWriteAllowed",
+  "LeanVirtio.Device.consoleEmergWrByte",
+  "LeanVirtio.Device.stepConsolePciEmergWrite",
+  "LeanVirtio.Device.stepConsoleMmioEmergWrite",
+  "LeanVirtio.Device.T_console_pci_emergWrite_pre_init_sound",
+  "LeanVirtio.Device.T_console_mmio_emergWrite_pre_init_sound",
+  "LeanVirtio.Device.Witnesses.pos_console_emerg_write_pre_init_pci_and_mmio",
+  "LeanVirtio.Device.Witnesses.neg_console_emerg_write_without_feature_or_bad_offset_rejected",
+]
+linked_flows = [
+  "console.flow.init_config_and_emerg_write",
+]
+
+[ambiguities.AMB-CON-03]
+title = "Device Reaction to Directional Violations and Zero-Length Descriptors on Console Queues"
+sections = ["§5.3.6.1", "§5.3.6.2"]
+summary = "§5.3.6.1 prohibits device-readable buffers in `receiveq` and device-writable buffers in `transmitq` as driver normative requirements, without specifying whether a device faults (`DEVICE_NEEDS_RESET`) or completes with `used.len = 0`, nor whether a zero-length descriptor in the forbidden direction violates the rule. `ConsolePolicy` (`dirViolationPolicy`, `zeroLenDirIsViolation`) parameterizes both choices with strict OASIS defaults."
+linked_requirements = [
+  "console.data.no_readable_in_receiveq",
+  "console.data.no_writable_in_transmitq",
+]
+declarations = [
+  "LeanVirtio.Device.ConsoleDirViolationPolicy",
+  "LeanVirtio.Device.ConsolePolicy",
+  "LeanVirtio.Device.ConsoleReceiveqRequestValid",
+  "LeanVirtio.Device.ConsoleTransmitqRequestValid",
+  "LeanVirtio.Device.handleConsoleChain",
+  "LeanVirtio.Device.T_console_receiveq_rejects_readable_strict",
+  "LeanVirtio.Device.T_console_transmitq_rejects_writable_strict",
+  "LeanVirtio.Device.T_console_control_directional_rejection_strict",
+  "LeanVirtio.Device.Witnesses.neg_console_receiveq_readable_and_transmitq_writable_fault",
+]
+linked_flows = [
+  "console.flow.data_plane_rx_tx",
+]
+
+[ambiguities.AMB-CON-04]
+title = "Zero-Writable-Capacity Chains on Console receiveq and control receiveq"
+sections = ["§5.3.6", "§5.3.6.1"]
+summary = "§5.3.6 states empty buffers are placed in `receiveq` for incoming data, but does not state whether a chain with zero total device-writable bytes faults or completes with `used.len = 0`. `ConsolePolicy.rejectZeroWritableCap` and `ConsoleReceiveqRequestValid.has_writable_cap` parameterize this behavior, defaulting to strict fault rejection."
+linked_requirements = [
+  "console.data.no_readable_in_receiveq",
+]
+declarations = [
+  "LeanVirtio.Device.ConsolePolicy",
+  "LeanVirtio.Device.ConsoleReceiveqRequestValid",
+  "LeanVirtio.Device.handleConsoleChain",
+  "LeanVirtio.Device.Witnesses.neg_console_short_control_rx_and_zero_writable_cap_fault",
+]
+linked_flows = [
+  "console.flow.data_plane_rx_tx",
+]
+
+[ambiguities.AMB-CON-05]
+title = "Short Control-Queue Buffers on control receiveq and control transmitq"
+sections = ["§5.3.6.2", "§5.3.6.2.1"]
+summary = "§5.3.6.2 specifies the 8-byte `struct virtio_console_control` header plus variable payloads for `RESIZE` and `PORT_NAME`, without specifying device recovery when `control transmitq` delivers fewer than 8 bytes or `control receiveq` provides fewer writable bytes than the next pending control message. `handleConsoleChain` faults without silently dropping the queued `pendingControlRx` message."
+linked_requirements = [
+  "console.multiport.device_add_unique_and_bounded",
+]
+declarations = [
+  "LeanVirtio.Device.decodeConsoleControlHeader?",
+  "LeanVirtio.Device.decodeConsoleControlMsg?",
+  "LeanVirtio.Device.handleConsoleChain",
+  "LeanVirtio.Device.Witnesses.neg_console_short_control_rx_and_zero_writable_cap_fault",
+]
+linked_flows = [
+  "console.flow.multiport_control_lifecycle",
+]
+
+[ambiguities.AMB-CON-06]
+title = "Multiport Control-Protocol Initialization Ordering (§5.3.5 Item 3 & §5.3.6.2)"
+sections = ["§5.3.5", "§5.3.6.2"]
+summary = "§5.3.5 item 3 and §5.3.6.2 specify the multiport handshake order (`DEVICE_READY(1)` -> `DEVICE_ADD(id)` -> `PORT_READY(id, 1)` -> per-port configuration options `CONSOLE_PORT`, `RESIZE`, `PORT_OPEN`, `PORT_NAME`) in descriptive prose without RFC 2119 MUST keywords. `ConsoleDeviceControlEmitValid`, `consoleDeviceControlEmitCheck`, `applyConsoleDriverControl`, and `handleConsoleChain` strictly enforce this causal ordering, rejecting premature port additions, premature per-port options before `PORT_READY(1)`, `RESIZE` on non-console ports, and data-plane I/O on closed/unready ports."
+linked_requirements = [
+  "console.multiport.init_handshake_order",
+]
+declarations = [
+  "LeanVirtio.Device.ConsoleDeviceControlEmitValid",
+  "LeanVirtio.Device.consoleDeviceControlEmitCheck",
+  "LeanVirtio.Device.consolePortDriverReady",
+  "LeanVirtio.Device.consolePortIsReadyConsole",
+  "LeanVirtio.Device.T_console_device_add_requires_device_ready",
+  "LeanVirtio.Device.T_console_per_port_options_require_port_ready",
+  "LeanVirtio.Device.T_console_resize_requires_console_port",
+  "LeanVirtio.Device.T_console_data_plane_requires_port_open",
+  "LeanVirtio.Device.Witnesses.neg_console_device_add_before_device_ready_rejected",
+  "LeanVirtio.Device.Witnesses.neg_console_port_options_before_port_ready_rejected",
+  "LeanVirtio.Device.Witnesses.neg_console_resize_on_non_console_port_rejected",
+]
+linked_flows = [
+  "console.flow.init_config_and_emerg_write",
+  "console.flow.multiport_control_lifecycle",
+]
+
+# ==============================================================================
+# §5.3 Console Requirements (`[[requirements]]`)
+# ==============================================================================
+
+[[requirements]]
+id = "console.ports.one_or_more_and_queues"
+title = "Console Device ID (3), One or More Ports, and Virtqueue Index Mapping"
+actor = "device"
+modality = "may"
+disposition = "formalized"
+feature_gate = ""
+sentence_ids = [
+  "device-types/console/description.tex:console-device#a3c06179",
+  "device-types/console/description.tex:device-id#bc2d02f5",
+  "device-types/console/description.tex:virtqueues#1a26d94c",
+]
+summary = "A Console Device (Device ID `3`, modern PCI ID `0x1043`, transitional `0x1003`) MAY have one or more ports. Port 0 `receiveq(0)` (`0`) and `transmitq(0)` (`1`) always exist; `control receiveq` (`2`), `control transmitq` (`3`), and `receiveq(p)`/`transmitq(p)` (`2*(p+1)`, `2*(p+1)+1` for `p >= 1`) exist iff `VIRTIO_CONSOLE_F_MULTIPORT` is set, giving `2` or `2 * max_nr_ports + 2` total queues."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:console-device#a3c06179"
+oasis_span = "one or more ports"
+lean_target = "LeanVirtio.Device.consoleNumQueues"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:device-id#bc2d02f5"
+oasis_span = "3"
+lean_target = "LeanVirtio.Device.VIRTIO_DEV_ID_CONSOLE"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:virtqueues#1a26d94c"
+oasis_span = "other queues only exist if VIRTIO_CONSOLE_F_MULTIPORT is set"
+lean_target = "LeanVirtio.Device.consoleQueueValid"
+polarity = "direct"
+
+[[requirements]]
+id = "console.features.bits_and_config_layout"
+title = "Console Feature Bits (0..2) and 12-Byte virtio_console_config Layout"
+actor = "invariant"
+modality = "descriptive"
+disposition = "formalized"
+feature_gate = ""
+sentence_ids = [
+  "device-types/console/description.tex:feature-bits#74c1e31f",
+  "device-types/console/description.tex:feature-bits#c8953f9f",
+  "device-types/console/description.tex:feature-bits#5a7b2b90",
+  "device-types/console/description.tex:feature-bits#8cf08293",
+  "device-types/console/description.tex:device-configuration-layout#41da617d",
+]
+summary = "Defines the exact three §5.3.3 device-specific feature bits (`VIRTIO_CONSOLE_F_SIZE` = 0, `VIRTIO_CONSOLE_F_MULTIPORT` = 1, `VIRTIO_CONSOLE_F_EMERG_WRITE` = 2), rejects all undefined device-specific bits and PCI-only features on MMIO, and specifies exact little-endian encoding/decoding of the 12-byte `struct virtio_console_config` (`cols`, `rows`, `max_nr_ports`, `emerg_wr`)."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:device-configuration-layout#41da617d"
+oasis_span = "struct virtio_console_config"
+lean_target = "LeanVirtio.Device.ConsoleConfigSpace"
+polarity = "direct"
+
+[[requirements]]
+id = "console.emerg.allow_unconfigured_write"
+title = "Allow emerg_wr Write Even on an Unconfigured Device"
+actor = "device"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_CONSOLE_F_EMERG_WRITE"
+ambiguity_ids = ["AMB-CON-02"]
+positive_witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_emerg_write_pre_init_pci_and_mmio",
+]
+negative_witnesses = [
+  "LeanVirtio.Device.Witnesses.neg_console_emerg_write_without_feature_or_bad_offset_rejected",
+]
+sentence_ids = [
+  "device-types/console/description.tex:dev-device-initialization#b6f36c04",
+]
+summary = "When `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered, the device MUST permit writes to `emerg_wr` (offset `8`, width `4` or `1`) even on an unconfigured device (`status = 0`, before feature acknowledgement or virtqueue setup), while rejecting writes when the feature is not offered or at invalid offsets/widths."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:dev-device-initialization#b6f36c04"
+oasis_span = "allow a write to emerg_wr, even on an unconfigured device"
+lean_target = "LeanVirtio.Device.consoleEmergWriteAllowed"
+polarity = "direct"
+
+[[requirements]]
+id = "console.emerg.transmit_lower_byte"
+title = "Transmit Lower Byte Written to emerg_wr"
+actor = "device"
+modality = "should"
+disposition = "formalized"
+feature_gate = "VIRTIO_CONSOLE_F_EMERG_WRITE"
+sentence_ids = [
+  "device-types/console/description.tex:dev-device-initialization#3f1bf7a7",
+]
+summary = "Upon a permitted `emerg_wr` write, the device extracts the lower byte (`val.toNat % 256`) via `consoleEmergWrByte` and appends it to `emergLog` without mutating guest RAM or violating transport/port invariants."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:dev-device-initialization#3f1bf7a7"
+oasis_span = "lower byte written to emerg_wr"
+lean_target = "LeanVirtio.Device.consoleEmergWrByte"
+polarity = "direct"
+
+[[requirements]]
+id = "console.data.no_readable_in_receiveq"
+title = "Driver MUST NOT Put Device-Readable Buffers in a receiveq"
+actor = "driver"
+modality = "must_not"
+disposition = "formalized"
+feature_gate = ""
+ambiguity_ids = ["AMB-CON-03", "AMB-CON-04"]
+positive_witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_pci_single_port_rx_tx_and_reset",
+]
+negative_witnesses = [
+  "LeanVirtio.Device.Witnesses.neg_console_receiveq_readable_and_transmitq_writable_fault",
+  "LeanVirtio.Device.Witnesses.neg_console_short_control_rx_and_zero_writable_cap_fault",
+]
+sentence_ids = [
+  "device-types/console/description.tex:drv-device-operation#52cae124",
+]
+summary = "`ConsoleReceiveqRequestValid` and `consoleReceiveqRequestCheck` prohibit device-readable buffers in `receiveq` (and require positive writable capacity under strict policy). `T_console_receiveq_rejects_readable_strict` proves strict `handleConsoleChain` faults with `.forbiddenReadableBuffers` without mutating guest RAM."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:drv-device-operation#52cae124"
+oasis_span = "MUST NOT put a device-readable buffer in a receiveq"
+lean_target = "LeanVirtio.Device.ConsoleReceiveqRequestValid"
+polarity = "positive-guard"
+note = "Positive validity predicate requiring `readable = []` (strict) or zero readable bytes."
+
+[[requirements]]
+id = "console.data.no_writable_in_transmitq"
+title = "Driver MUST NOT Put Device-Writable Buffers in a transmitq"
+actor = "driver"
+modality = "must_not"
+disposition = "formalized"
+feature_gate = ""
+ambiguity_ids = ["AMB-CON-03"]
+positive_witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_directional_requests_accepted",
+]
+negative_witnesses = [
+  "LeanVirtio.Device.Witnesses.neg_console_receiveq_readable_and_transmitq_writable_fault",
+  "LeanVirtio.Device.Witnesses.neg_console_zero_len_writable_on_transmitq_and_control_tx_fault",
+]
+sentence_ids = [
+  "device-types/console/description.tex:drv-device-operation#a4ae2e81",
+]
+summary = "`ConsoleTransmitqRequestValid` and `consoleTransmitqRequestCheck` prohibit device-writable buffers in `transmitq`. `T_console_transmitq_rejects_writable_strict` proves strict `handleConsoleChain` faults with `.forbiddenWritableBuffers`, and `T_console_transmitq_step_compliant` proves valid TX chains complete with `used.len = 0`."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:drv-device-operation#a4ae2e81"
+oasis_span = "MUST NOT put a device-writable buffer in a transmitq"
+lean_target = "LeanVirtio.Device.ConsoleTransmitqRequestValid"
+polarity = "positive-guard"
+note = "Positive validity predicate requiring `writable = []` (strict) or zero writable bytes."
+
+[[requirements]]
+id = "console.multiport.multiple_console_ports"
+title = "Multiple Ports MAY Be Nominated as Console Ports"
+actor = "device"
+modality = "may"
+disposition = "formalized"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+sentence_ids = [
+  "device-types/console/description.tex:multiport-device-operation#9be2f9f2",
+]
+summary = "Each `ConsolePortState` carries an independent `isConsole` flag, allowing zero, one, or multiple ports to be nominated via `VIRTIO_CONSOLE_CONSOLE_PORT` while preserving `ConsolePortLifecycleInv`."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#9be2f9f2"
+oasis_span = "more than one console port"
+lean_target = "LeanVirtio.Device.ConsolePortState"
+polarity = "direct"
+
+[[requirements]]
+id = "console.multiport.device_add_unique_and_bounded"
+title = "VIRTIO_CONSOLE_DEVICE_ADD MUST NOT Specify Existing or Out-of-Bounds Port"
+actor = "device"
+modality = "must_not"
+disposition = "formalized"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+ambiguity_ids = ["AMB-CON-01", "AMB-CON-05"]
+positive_witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_mmio_multiport_control_lifecycle_and_port1_io",
+]
+negative_witnesses = [
+  "LeanVirtio.Device.Witnesses.neg_console_multiport_duplicate_add_oob_and_missing_remove_rejected",
+  "LeanVirtio.Device.Witnesses.neg_console_short_control_rx_and_zero_writable_cap_fault",
+]
+sentence_ids = [
+  "device-types/console/description.tex:dev-multiport-device-operation#0880b524",
+]
+summary = "`ConsoleDeviceControlEmitValid` and `emitConsoleDeviceControl` reject `VIRTIO_CONSOLE_DEVICE_ADD(id)` whenever `id >= max_nr_ports` or port `id` already exists (`T_console_device_add_rejects_duplicate_and_oob`), preserving `ConsolePortLifecycleInv` (bounds + `Nodup`)."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:dev-multiport-device-operation#0880b524"
+oasis_span = "MUST NOT specify a port which exists in a VIRTIO_CONSOLE_DEVICE_ADD message, nor a port which is equal or greater than max_nr_ports"
+lean_target = "LeanVirtio.Device.ConsoleDeviceControlEmitValid"
+polarity = "positive-guard"
+note = "Positive validity predicate requiring `pid.toNat < st.maxNrPorts ∧ consolePortExists st.ports pid.toNat = false`."
+
+[[requirements]]
+id = "console.multiport.device_remove_existing_only"
+title = "VIRTIO_CONSOLE_DEVICE_REMOVE MUST NOT Specify an Uncreated Port"
+actor = "device"
+modality = "must_not"
+disposition = "formalized"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+positive_witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_mmio_multiport_control_lifecycle_and_port1_io",
+]
+negative_witnesses = [
+  "LeanVirtio.Device.Witnesses.neg_console_multiport_duplicate_add_oob_and_missing_remove_rejected",
+]
+sentence_ids = [
+  "device-types/console/description.tex:dev-multiport-device-operation#50a10354",
+]
+summary = "`ConsoleDeviceControlEmitValid` and `emitConsoleDeviceControl` reject `VIRTIO_CONSOLE_DEVICE_REMOVE(id)` unless port `id` currently exists in `st.ports` (`T_console_device_remove_rejects_missing`)."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:dev-multiport-device-operation#50a10354"
+oasis_span = "MUST NOT specify a port in VIRTIO_CONSOLE_DEVICE_REMOVE which has not been created with a previous VIRTIO_CONSOLE_DEVICE_ADD"
+lean_target = "LeanVirtio.Device.ConsoleDeviceControlEmitValid"
+polarity = "positive-guard"
+note = "Positive validity predicate requiring `consolePortExists st.ports pid.toNat = true` before removal."
+
+[[requirements]]
+id = "console.multiport.driver_device_ready"
+title = "Driver MUST Send VIRTIO_CONSOLE_DEVICE_READY When Multiport Is Negotiated"
+actor = "driver"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+positive_witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_mmio_multiport_control_lifecycle_and_port1_io",
+]
+negative_witnesses = [
+  "LeanVirtio.Device.Witnesses.neg_console_port_name_nul_and_malformed_control_rejected",
+]
+sentence_ids = [
+  "device-types/console/description.tex:drv-multiport-device-operation#a73ab2d9",
+]
+summary = "`applyConsoleDriverControl` records the driver's `VIRTIO_CONSOLE_DEVICE_READY` handshake on `control transmitq` into `st.driverDeviceReady`, rejecting device-only control events and malformed wire messages."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:drv-multiport-device-operation#a73ab2d9"
+oasis_span = "send a VIRTIO_CONSOLE_DEVICE_READY message"
+lean_target = "LeanVirtio.Device.applyConsoleDriverControl"
+polarity = "direct"
+
+[[requirements]]
+id = "console.multiport.console_port_open_response"
+title = "Driver MUST Respond to VIRTIO_CONSOLE_CONSOLE_PORT with VIRTIO_CONSOLE_PORT_OPEN (value = 1)"
+actor = "driver"
+modality = "must"
+disposition = "formalized"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+positive_witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_mmio_multiport_control_lifecycle_and_port1_io",
+]
+negative_witnesses = [
+  "LeanVirtio.Device.Witnesses.neg_console_port_name_nul_and_malformed_control_rejected",
+]
+sentence_ids = [
+  "device-types/console/description.tex:drv-multiport-device-operation#7449596e",
+]
+summary = "`emitConsoleDeviceControl` tracks pending console-port acknowledgements in `pendingConsolePortOpen`; `T_console_console_port_requires_port_open_1` proves that `PORT_OPEN(pid, true)` (`value = 1`) discharges the obligation while `PORT_OPEN(pid, false)` (`value = 0`) leaves it pending."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:drv-multiport-device-operation#7449596e"
+oasis_span = "respond with a VIRTIO_CONSOLE_PORT_OPEN message, which MUST have value set to 1"
+lean_target = "LeanVirtio.Device.applyConsoleDriverControl"
+polarity = "direct"
+
+[[requirements]]
+id = "console.multiport.init_handshake_order"
+title = "Multiport Control Handshake Ordering: DEVICE_READY -> DEVICE_ADD -> PORT_READY -> Port Options"
+actor = "invariant"
+modality = "descriptive"
+disposition = "formalized"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+ambiguity_ids = ["AMB-CON-06"]
+positive_witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_mmio_multiport_control_lifecycle_and_port1_io",
+]
+negative_witnesses = [
+  "LeanVirtio.Device.Witnesses.neg_console_device_add_before_device_ready_rejected",
+  "LeanVirtio.Device.Witnesses.neg_console_port_options_before_port_ready_rejected",
+  "LeanVirtio.Device.Witnesses.neg_console_resize_on_non_console_port_rejected",
+  "LeanVirtio.Device.Witnesses.neg_console_data_plane_closed_port_no_io",
+]
+sentence_ids = [
+  "device-types/console/description.tex:device-initialization#367f0361",
+  "device-types/console/description.tex:device-initialization#f421afcc",
+  "device-types/console/description.tex:multiport-device-operation#7a122c6c",
+]
+summary = "Enforces the §5.3.5 item 3 / §5.3.6.2 causal control-protocol order: `DEVICE_ADD` and `DEVICE_REMOVE` require `driverDeviceReady = true`; per-port configuration messages (`CONSOLE_PORT`, `RESIZE`, `PORT_OPEN`, `PORT_NAME`) and driver `PORT_OPEN` require `p.driverReady = true` (`VIRTIO_CONSOLE_PORT_READY(1)`); `RESIZE` further requires `p.isConsole = true`; and multiport data-plane RX/TX require `p.driverReady && p.hostOpen` / `p.driverReady && p.guestOpen`."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:device-initialization#367f0361"
+oasis_span = "The device can then send control messages for adding new ports"
+lean_target = "LeanVirtio.Device.consoleDeviceControlEmitCheck"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:device-initialization#f421afcc"
+oasis_span = "VIRTIO_CONSOLE_PORT_READY control message is sent to the device for that port so the device can let the driver know of any additional configuration options"
+lean_target = "LeanVirtio.Device.consolePortDriverReady"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#7a122c6c"
+oasis_span = "indicate that the port is ready to be used"
+lean_target = "LeanVirtio.Device.applyConsoleDriverControl"
+polarity = "direct"
+
+[[requirements]]
+id = "console.conformance.driver_and_device_clauses"
+title = "Console Driver (§7.2.6) and Device (§7.3.6) Conformance Targets"
+actor = "invariant"
+modality = "must"
+disposition = "formalized"
+feature_gate = ""
+positive_witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_pci_single_port_rx_tx_and_reset",
+  "LeanVirtio.Device.Witnesses.pos_console_mmio_multiport_control_lifecycle_and_port1_io",
+]
+negative_witnesses = [
+  "LeanVirtio.Device.Witnesses.neg_console_receiveq_readable_and_transmitq_writable_fault",
+]
+sentence_ids = [
+  "device-types/console/driver-conformance.tex:console-driver-conformance#aa689eee",
+  "device-types/console/driver-conformance.tex:console-driver-conformance#e4dd1b06",
+  "device-types/console/driver-conformance.tex:console-driver-conformance#60845c6c",
+  "device-types/console/device-conformance.tex:console-device-conformance#6f9c185a",
+  "device-types/console/device-conformance.tex:console-device-conformance#97528e5d",
+  "device-types/console/device-conformance.tex:console-device-conformance#319839b8",
+]
+summary = "Aggregates the §7.2.6 Console Driver Conformance and §7.3.6 Console Device Conformance clauses via the transport-bridged `consoleProtocol`, PCI/MMIO factories, invariant-preservation theorems, and guest RAM spatial confinement theorems."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/driver-conformance.tex:console-driver-conformance#aa689eee"
+oasis_span = "console driver MUST conform"
+lean_target = "LeanVirtio.Device.consoleProtocol"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/device-conformance.tex:console-device-conformance#6f9c185a"
+oasis_span = "console device MUST conform"
+lean_target = "LeanVirtio.Device.consoleProtocol"
+polarity = "direct"
+
+[[requirements]]
+id = "console.legacy.interface_out_of_scope"
+title = "Console Legacy Interface Endianness, Transmit Used-Length, and Framing Rules"
+actor = "invariant"
+modality = "must"
+disposition = "out-of-scope"
+feature_gate = ""
+sentence_ids = [
+  "device-types/console/description.tex:legacy-interface-device-configuration-layout#ee4fb6b0",
+  "device-types/console/description.tex:legacy-interface-device-operation#76be6727",
+  "device-types/console/description.tex:legacy-interface-device-operation#7a4a1c6a",
+  "device-types/console/description.tex:legacy-interface-framing-requirements#c3c4e92f",
+]
+rationale = "Out of scope for the modern VirtIO 1.4 (`VIRTIO_F_VERSION_1`) formalization; legacy/transitional native-endian and pre-`VIRTIO_F_ANY_LAYOUT` framing rules are intentionally excluded, consistent with the Virtqueue and Transport layers."
+summary = "Legacy/transitional Console rules (§5.3.4.1, §5.3.6.3, §5.3.6.4) for guest-native endianness, ignoring transmit used.len, and single-descriptor control framing."
+
+# ==============================================================================
+# §5.3 Console Glossary (`[[glossary]]`)
+# ==============================================================================
+
+[[glossary]]
+term = "virtio_console_config"
+lean = "LeanVirtio.Device.ConsoleConfigSpace"
+note = "12-byte §5.3.4 device configuration space (`cols`, `rows`, `max_nr_ports`, `emerg_wr`)."
+
+[[glossary]]
+term = "emerg_wr"
+lean = "LeanVirtio.Device.CONSOLE_CFG_OFF_EMERG_WR"
+note = "Offset-8 `le32` emergency-write configuration field (§5.3.4, §5.3.5.1)."
+
+[[glossary]]
+term = "max_nr_ports"
+lean = "LeanVirtio.Device.CONSOLE_CFG_OFF_MAX_NR_PORTS"
+note = "Offset-4 `le32` maximum port count in `struct virtio_console_config` (§5.3.3, §5.3.4)."
+
+[[glossary]]
+term = "virtio_console_control"
+lean = "LeanVirtio.Device.ConsoleControlHeader"
+note = "8-byte §5.3.6.2 control message header (`le32 id`, `le16 event`, `le16 value`)."
+
+[[glossary]]
+term = "VIRTIO_CONSOLE_DEVICE_READY"
+lean = "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_READY"
+note = "Control event `0`: driver ready notification (`value`: 1=ok, 0=fail)."
+
+[[glossary]]
+term = "VIRTIO_CONSOLE_DEVICE_ADD"
+lean = "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_ADD"
+note = "Control event `1`: device creates/hot-plugs port `id` (`AMB-CON-01`)."
+
+[[glossary]]
+term = "VIRTIO_CONSOLE_DEVICE_REMOVE"
+lean = "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_REMOVE"
+note = "Control event `2`: device removes existing port `id`."
+
+[[glossary]]
+term = "VIRTIO_CONSOLE_PORT_READY"
+lean = "LeanVirtio.Device.VIRTIO_CONSOLE_PORT_READY"
+note = "Control event `3`: driver confirms port `id` is ready (`value`: 1=ok, 0=fail)."
+
+[[glossary]]
+term = "VIRTIO_CONSOLE_CONSOLE_PORT"
+lean = "LeanVirtio.Device.VIRTIO_CONSOLE_CONSOLE_PORT"
+note = "Control event `4`: device nominates port `id` as a console port."
+
+[[glossary]]
+term = "VIRTIO_CONSOLE_RESIZE"
+lean = "LeanVirtio.Device.VIRTIO_CONSOLE_RESIZE"
+note = "Control event `5`: device sends 4-byte `struct virtio_console_resize` (`cols`, `rows`)."
+
+[[glossary]]
+term = "VIRTIO_CONSOLE_PORT_OPEN"
+lean = "LeanVirtio.Device.VIRTIO_CONSOLE_PORT_OPEN"
+note = "Control event `6`: bidirectional port open/close (`value`: 0=closed, 1=open)."
+
+# ==============================================================================
+# §5.3 Console Protocol Flows (`[[flows]]`)
+# ==============================================================================
+
+[[flows]]
+id = "console.flow.init_config_and_emerg_write"
+title = "Console Discovery, Config Layout & Pre-Init Emergency Write (§5.3.1–§5.3.5.1)"
+actor = "coupled"
+kind = "protocol"
+sentence_ids = [
+  "device-types/console/description.tex:device-id#bc2d02f5",
+  "device-types/console/description.tex:virtqueues#efe69e05",
+  "device-types/console/description.tex:virtqueues#f7d40372",
+  "device-types/console/description.tex:virtqueues#af0dd4ee",
+  "device-types/console/description.tex:virtqueues#86d4ae90",
+  "device-types/console/description.tex:virtqueues#b75b9ba5",
+  "device-types/console/description.tex:virtqueues#3d3c73b7",
+  "device-types/console/description.tex:virtqueues#1a26d94c",
+  "device-types/console/description.tex:feature-bits#74c1e31f",
+  "device-types/console/description.tex:feature-bits#c8953f9f",
+  "device-types/console/description.tex:feature-bits#5a7b2b90",
+  "device-types/console/description.tex:feature-bits#8cf08293",
+  "device-types/console/description.tex:device-configuration-layout#8815eeed",
+  "device-types/console/description.tex:device-configuration-layout#a4fbf02b",
+  "device-types/console/description.tex:device-configuration-layout#6059fe72",
+  "device-types/console/description.tex:device-configuration-layout#41da617d",
+  "device-types/console/description.tex:device-initialization#e4aedec1",
+  "device-types/console/description.tex:device-initialization#c36a911d",
+  "device-types/console/description.tex:device-initialization#c53edb5c",
+  "device-types/console/description.tex:device-initialization#eaa346d5",
+  "device-types/console/description.tex:device-initialization#22d7ba2e",
+  "device-types/console/description.tex:device-initialization#8b499ebb",
+  "device-types/console/description.tex:device-initialization#e7070461",
+  "device-types/console/description.tex:device-initialization#367f0361",
+  "device-types/console/description.tex:device-initialization#f421afcc",
+  "device-types/console/description.tex:device-initialization#e7c5e829",
+  "device-types/console/description.tex:dev-device-initialization#b6f36c04",
+  "device-types/console/description.tex:dev-device-initialization#3f1bf7a7",
+]
+summary = "End-to-end §5.3 Console discovery and initialization flow: Device ID 3, single-port vs. multiport queue layout (`2` or `2*max_nr_ports+2`), feature negotiation (`F_SIZE`, `F_MULTIPORT`, `F_EMERG_WRITE`), 12-byte little-endian `virtio_console_config`, and unconfigured pre-init `emerg_wr` writes (`AMB-CON-02`)."
+declarations = [
+  "LeanVirtio.Device.consoleProfile",
+  "LeanVirtio.Device.CONSOLE_PORT0_RXQ",
+  "LeanVirtio.Device.CONSOLE_PORT0_TXQ",
+  "LeanVirtio.Device.CONSOLE_CONTROL_RXQ",
+  "LeanVirtio.Device.CONSOLE_CONTROL_TXQ",
+  "LeanVirtio.Device.consoleReceiveqIdx",
+  "LeanVirtio.Device.consoleTransmitqIdx",
+  "LeanVirtio.Device.consoleNumQueues",
+  "LeanVirtio.Device.consoleQueueRole",
+  "LeanVirtio.Device.VIRTIO_CONSOLE_F_SIZE",
+  "LeanVirtio.Device.VIRTIO_CONSOLE_F_MULTIPORT",
+  "LeanVirtio.Device.encodeConsoleConfig",
+  "LeanVirtio.Device.decodeConsoleConfig?",
+  "LeanVirtio.Device.consoleEmergWriteAllowed",
+  "LeanVirtio.Device.stepConsolePciEmergWrite",
+  "LeanVirtio.Device.stepConsoleMmioEmergWrite",
+  "LeanVirtio.Device.initConsoleState",
+  "LeanVirtio.Device.initConsolePciState",
+  "LeanVirtio.Device.initConsoleMmioState",
+  "LeanVirtio.Device.applyConsoleDriverControl",
+  "LeanVirtio.Device.emitConsoleDeviceControl",
+  "LeanVirtio.Device.handleConsoleChain",
+]
+theorems = [
+  "LeanVirtio.Device.T_console_pci_device_ids",
+  "LeanVirtio.Device.T_console_queue_role_bijection",
+  "LeanVirtio.Device.T_console_config_roundtrip",
+  "LeanVirtio.Device.T_console_pci_emergWrite_pre_init_sound",
+  "LeanVirtio.Device.T_console_mmio_emergWrite_pre_init_sound",
+]
+witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_pci_single_port_rx_tx_and_reset",
+]
+related_requirements = [
+  "console.ports.one_or_more_and_queues",
+  "console.features.bits_and_config_layout",
+  "console.emerg.allow_unconfigured_write",
+  "console.emerg.transmit_lower_byte",
+  "console.multiport.init_handshake_order",
+]
+related_flows = [
+  "console.flow.data_plane_rx_tx",
+  "console.flow.multiport_control_lifecycle",
+  "pci.flow.init_queue_notify_and_reset",
+  "mmio.flow.probe_queue_notify_and_reset",
+]
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:virtqueues#efe69e05"
+lean_target = "LeanVirtio.Device.CONSOLE_PORT0_RXQ"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:virtqueues#f7d40372"
+lean_target = "LeanVirtio.Device.CONSOLE_PORT0_TXQ"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:virtqueues#af0dd4ee"
+lean_target = "LeanVirtio.Device.CONSOLE_CONTROL_RXQ"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:virtqueues#86d4ae90"
+lean_target = "LeanVirtio.Device.CONSOLE_CONTROL_TXQ"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:virtqueues#b75b9ba5"
+lean_target = "LeanVirtio.Device.consoleReceiveqIdx"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:virtqueues#3d3c73b7"
+lean_target = "LeanVirtio.Device.consoleTransmitqIdx"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-configuration-layout#8815eeed"
+lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_F_SIZE"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-configuration-layout#a4fbf02b"
+lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_F_MULTIPORT"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-configuration-layout#6059fe72"
+lean_target = "LeanVirtio.Device.consoleEmergWriteAllowed"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-initialization#e4aedec1"
+lean_target = "LeanVirtio.Device.stepConsolePciEmergWrite"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-initialization#c53edb5c"
+lean_target = "LeanVirtio.Device.encodeConsoleConfig"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-initialization#eaa346d5"
+lean_target = "LeanVirtio.Device.initConsoleState"
+perspective = "coupled-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-initialization#8b499ebb"
+lean_target = "LeanVirtio.Device.consoleNumQueues"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-initialization#e7070461"
+lean_target = "LeanVirtio.Device.applyConsoleDriverControl"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-initialization#367f0361"
+lean_target = "LeanVirtio.Device.emitConsoleDeviceControl"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-initialization#f421afcc"
+lean_target = "LeanVirtio.Device.applyConsoleDriverControl"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-initialization#e7c5e829"
+lean_target = "LeanVirtio.Device.handleConsoleChain"
+perspective = "coupled-step"
+
+[[flows.unaligned]]
+sentence_id = "device-types/console/description.tex:device-initialization#c36a911d"
+status = "narrative"
+note = "Informative rationale explaining early-boot and crash-debugging use cases for `emerg_wr`."
+
+[[flows.unaligned]]
+sentence_id = "device-types/console/description.tex:device-initialization#22d7ba2e"
+status = "narrative"
+note = "Informative remark noting that non-console generic ports are permitted (`ConsolePortState.isConsole = false`)."
+
+[[flows.state_map]]
+oasis_term = "struct virtio_console_config"
+lean = "LeanVirtio.Device.ConsoleConfigSpace"
+note = "12-byte little-endian configuration space."
+
+[[flows.state_map]]
+oasis_term = "emerg_wr"
+lean = "LeanVirtio.Device.ConsoleState.emergLog"
+note = "Log of lower bytes written to `emerg_wr`."
+
+[[flows]]
+id = "console.flow.data_plane_rx_tx"
+title = "Console Data-Plane RX/TX Operation & Directional Enforcement (§5.3.6–§5.3.6.1)"
+actor = "coupled"
+kind = "protocol"
+sentence_ids = [
+  "device-types/console/description.tex:device-operation#d332053c",
+  "device-types/console/description.tex:device-operation#b5335a3b",
+  "device-types/console/description.tex:device-operation#08e050ce",
+  "device-types/console/description.tex:device-operation#b67cd50e",
+  "device-types/console/description.tex:device-operation#84124f95",
+  "device-types/console/description.tex:device-operation#6771cd14",
+  "device-types/console/description.tex:device-operation#ada5aa40",
+  "device-types/console/description.tex:drv-device-operation#52cae124",
+  "device-types/console/description.tex:drv-device-operation#a4ae2e81",
+]
+summary = "Data-plane I/O on `receiveq(p)` and `transmitq(p)`: incoming host bytes are copied into device-writable `receiveq` chains with exact `used.len`, outgoing guest characters are consumed from device-readable `transmitq` chains with `used.len = 0`, and strict directional checks reject forbidden buffer directions (`AMB-CON-03`, `AMB-CON-04`)."
+declarations = [
+  "LeanVirtio.Device.CONSOLE_PORT0_RXQ",
+  "LeanVirtio.Device.CONSOLE_PORT0_TXQ",
+  "LeanVirtio.Device.handleConsoleChain",
+  "LeanVirtio.Device.ConsoleReceiveqRequestValid",
+  "LeanVirtio.Device.ConsoleTransmitqRequestValid",
+  "LeanVirtio.Device.ConsoleReceiveqResponseValid",
+  "LeanVirtio.Device.encodeConsoleConfig",
+  "LeanVirtio.Device.emitConsoleDeviceControl",
+  "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_ADD",
+  "LeanVirtio.Device.enqueueConsoleRxBytes",
+  "LeanVirtio.Device.stepConsolePci",
+  "LeanVirtio.Device.stepConsoleMmio",
+]
+theorems = [
+  "LeanVirtio.Device.T_console_receiveq_rejects_readable_strict",
+  "LeanVirtio.Device.T_console_transmitq_rejects_writable_strict",
+  "LeanVirtio.Device.T_console_receiveq_step_compliant",
+  "LeanVirtio.Device.T_console_transmitq_step_compliant",
+  "LeanVirtio.Device.T_console_pci_step_writes_confined_to_ram",
+  "LeanVirtio.Device.T_console_mmio_step_writes_confined_to_ram",
+]
+witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_pci_single_port_rx_tx_and_reset",
+]
+related_requirements = [
+  "console.data.no_readable_in_receiveq",
+  "console.data.no_writable_in_transmitq",
+]
+related_flows = [
+  "console.flow.init_config_and_emerg_write",
+  "console.flow.multiport_control_lifecycle",
+  "bridge.flow.active_queue_lifecycle_and_faults",
+]
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-operation#d332053c"
+lean_target = "LeanVirtio.Device.handleConsoleChain"
+perspective = "coupled-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-operation#08e050ce"
+lean_target = "LeanVirtio.Device.handleConsoleChain"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-operation#b67cd50e"
+lean_target = "LeanVirtio.Device.encodeConsoleConfig"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-operation#84124f95"
+lean_target = "LeanVirtio.Device.emitConsoleDeviceControl"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:device-operation#6771cd14"
+lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_ADD"
+perspective = "device-step"
+
+[[flows.unaligned]]
+sentence_id = "device-types/console/description.tex:device-operation#b5335a3b"
+status = "narrative"
+note = "Informative footnote discussing OS-specific O_NONBLOCK polling optimizations."
+
+[[flows.unaligned]]
+sentence_id = "device-types/console/description.tex:device-operation#ada5aa40"
+status = "narrative"
+note = "Informative remark that `VIRTIO_CONSOLE_DEVICE_ADD` (`AMB-CON-01`) is reused for port hot-plug."
+
+[[flows.state_map]]
+oasis_term = "receiveq"
+lean = "LeanVirtio.Device.CONSOLE_PORT0_RXQ"
+note = "Port 0 receive queue (index 0, host-to-guest input)."
+
+[[flows.state_map]]
+oasis_term = "transmitq"
+lean = "LeanVirtio.Device.CONSOLE_PORT0_TXQ"
+note = "Port 0 transmit queue (index 1, guest-to-host output)."
+
+[[flows]]
+id = "console.flow.multiport_control_lifecycle"
+title = "Multiport Control Protocol & Port Lifecycle (§5.3.6.2–§5.3.6.2.2)"
+actor = "coupled"
+kind = "protocol"
+sentence_ids = [
+  "device-types/console/description.tex:multiport-device-operation#c3c9fcdd",
+  "device-types/console/description.tex:multiport-device-operation#5fa54325",
+  "device-types/console/description.tex:multiport-device-operation#6b248107",
+  "device-types/console/description.tex:multiport-device-operation#3dff71a9",
+  "device-types/console/description.tex:multiport-device-operation#77508141",
+  "device-types/console/description.tex:multiport-device-operation#78403246",
+  "device-types/console/description.tex:multiport-device-operation#14e1957c",
+  "device-types/console/description.tex:multiport-device-operation#7a122c6c",
+  "device-types/console/description.tex:multiport-device-operation#b2c7081f",
+  "device-types/console/description.tex:multiport-device-operation#508b5422",
+  "device-types/console/description.tex:multiport-device-operation#9be2f9f2",
+  "device-types/console/description.tex:multiport-device-operation#d72916ca",
+  "device-types/console/description.tex:multiport-device-operation#5c3e55fe",
+  "device-types/console/description.tex:multiport-device-operation#db2449db",
+  "device-types/console/description.tex:multiport-device-operation#175c3cb7",
+  "device-types/console/description.tex:multiport-device-operation#734d05dd",
+  "device-types/console/description.tex:multiport-device-operation#febf6f1f",
+  "device-types/console/description.tex:dev-multiport-device-operation#0880b524",
+  "device-types/console/description.tex:dev-multiport-device-operation#50a10354",
+  "device-types/console/description.tex:drv-multiport-device-operation#a73ab2d9",
+  "device-types/console/description.tex:drv-multiport-device-operation#7449596e",
+]
+summary = "Multiport control queue protocol over `control receiveq` (`2`) and `control transmitq` (`3`): 8-byte `struct virtio_console_control` wire format, all 8 event codes (`0..7`), `RESIZE` 4-byte payload, non-NUL `PORT_NAME` UTF-8 bytes, bounded unique `DEVICE_ADD`/`DEVICE_REMOVE` invariants, and mandatory `CONSOLE_PORT` → `PORT_OPEN(1)` response."
+declarations = [
+  "LeanVirtio.Device.CONSOLE_CONTROL_RXQ",
+  "LeanVirtio.Device.ConsoleControlHeader",
+  "LeanVirtio.Device.ConsoleControlEvent",
+  "LeanVirtio.Device.ConsoleControlMsg",
+  "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_READY",
+  "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_ADD",
+  "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_REMOVE",
+  "LeanVirtio.Device.VIRTIO_CONSOLE_PORT_READY",
+  "LeanVirtio.Device.VIRTIO_CONSOLE_CONSOLE_PORT",
+  "LeanVirtio.Device.VIRTIO_CONSOLE_RESIZE",
+  "LeanVirtio.Device.VIRTIO_CONSOLE_PORT_OPEN",
+  "LeanVirtio.Device.VIRTIO_CONSOLE_PORT_NAME",
+  "LeanVirtio.Device.encodeConsoleControlMsg",
+  "LeanVirtio.Device.decodeConsoleControlMsg?",
+  "LeanVirtio.Device.ConsolePortLifecycleInv",
+  "LeanVirtio.Device.emitConsoleDeviceControl",
+  "LeanVirtio.Device.applyConsoleDriverControl",
+]
+theorems = [
+  "LeanVirtio.Device.T_console_control_header_roundtrip",
+  "LeanVirtio.Device.T_console_control_msg_roundtrip",
+  "LeanVirtio.Device.T_console_port_name_nul_rejected",
+  "LeanVirtio.Device.T_console_emit_preserves_portLifecycleInv",
+  "LeanVirtio.Device.T_console_apply_driver_preserves_portLifecycleInv",
+  "LeanVirtio.Device.T_console_device_add_rejects_duplicate_and_oob",
+  "LeanVirtio.Device.T_console_device_remove_rejects_missing",
+  "LeanVirtio.Device.T_console_console_port_requires_port_open_1",
+]
+witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_mmio_multiport_control_lifecycle_and_port1_io",
+]
+related_requirements = [
+  "console.multiport.multiple_console_ports",
+  "console.multiport.device_add_unique_and_bounded",
+  "console.multiport.device_remove_existing_only",
+  "console.multiport.driver_device_ready",
+  "console.multiport.console_port_open_response",
+  "console.multiport.init_handshake_order",
+]
+related_flows = [
+  "console.flow.init_config_and_emerg_write",
+  "console.flow.data_plane_rx_tx",
+  "mmio.flow.probe_queue_notify_and_reset",
+]
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#c3c9fcdd"
+lean_target = "LeanVirtio.Device.CONSOLE_CONTROL_RXQ"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#5fa54325"
+lean_target = "LeanVirtio.Device.ConsoleControlHeader"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#6b248107"
+lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_READY"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#3dff71a9"
+lean_target = "LeanVirtio.Device.decodeConsoleControlMsg?"
+perspective = "predicate"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#78403246"
+lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_ADD"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#14e1957c"
+lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_REMOVE"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#7a122c6c"
+lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_PORT_READY"
+perspective = "driver-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#b2c7081f"
+lean_target = "LeanVirtio.Device.decodeConsoleControlMsg?"
+perspective = "predicate"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#508b5422"
+lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_CONSOLE_PORT"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#d72916ca"
+lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_RESIZE"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#5c3e55fe"
+lean_target = "LeanVirtio.Device.encodeConsoleControlMsg"
+perspective = "data-layout"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#db2449db"
+lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_PORT_OPEN"
+perspective = "coupled-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#734d05dd"
+lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_PORT_NAME"
+perspective = "device-step"
+
+[[flows.alignments]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#febf6f1f"
+lean_target = "LeanVirtio.Device.T_console_port_name_nul_rejected"
+perspective = "predicate"
+
+[[flows.unaligned]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#77508141"
+status = "narrative"
+note = "Informative note that `id` is unused on `DEVICE_READY` (`encodeConsoleControlMsg` emits `id := 0`)."
+
+[[flows.unaligned]]
+sentence_id = "device-types/console/description.tex:multiport-device-operation#175c3cb7"
+status = "narrative"
+note = "Informative motivation describing application-defined host/guest communication over open ports."
+
+[[flows.state_map]]
+oasis_term = "struct virtio_console_control"
+lean = "LeanVirtio.Device.ConsoleControlHeader"
+note = "8-byte control message header (`id`, `event`, `value`)."
+
+[[flows.state_map]]
+oasis_term = "VIRTIO_CONSOLE_CONSOLE_PORT"
+lean = "LeanVirtio.Device.ConsoleState.pendingConsolePortOpen"
+note = "Ports nominated by `VIRTIO_CONSOLE_CONSOLE_PORT` awaiting mandatory driver `PORT_OPEN(1)`."

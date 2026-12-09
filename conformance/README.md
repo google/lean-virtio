@@ -16,15 +16,14 @@ limitations under the License.
 
 # LeanVirtio Conformance Suite
 
-`conformance/` provides VIRTIO 1.4 CS01 conformance testing and offline trace
-auditing with OASIS clause citations, SARIF diagnostics, and compliance
-scorecards. All suite tools use Python 3.11+ (stdlib only; `tomllib` is
-required) or C99 with no external dependencies, and the device or VMM under
-test never links against Lean.
+`conformance/` provides VIRTIO 1.4 CS01 offline trace auditing with OASIS clause
+citations, SARIF diagnostics, and compliance scorecards. All suite tools use
+Python 3.11+ (stdlib only; `tomllib` is required) or C99 with no external
+dependencies, and the device or VMM under test never links against Lean.
 
-- **Lean-free components** (no Lean installation required): the **Queue
-  Conformance Runner** (`queue/`), trace **Recorder** (`recorder/`), and
-  **Clause Explainer** (`explain/` catalog and citation lookups).
+- **Lean-free components** (no Lean installation required): the trace
+  **Recorder** (`recorder/`) and **Clause Explainer** (`explain/` catalog and
+  citation lookups).
 - **Oracle-backed components**: the **Offline Trace Auditor**
   (`audit/lv_audit.py`) and trace-based scorecards (`explain/scorecard.py` on
   raw traces) invoke a compiled `lean_virtio_oracle` binary built from source
@@ -33,12 +32,11 @@ test never links against Lean.
   to Lean-free hosts or CI runners and referenced with `--oracle` or
   `LEAN_VIRTIO_ORACLE`.
 
-## Two workflows
+## Workflows
 
 | Workflow | Components | VMM-side change | What you get |
 |---|---|---|---|
 | **Offline Trace Auditor** | [`recorder/lv_trace_recorder.h`](recorder/) + [`audit/lv_audit.py`](audit/) + [`explain/`](explain/) | A few C99 hook calls (one `read_guest` callback plus `lv_rec_reg_access`, `lv_rec_queue_begin`/`end`) | Exact `lv-trace-v1` traces from real runs, audited offline against `lean_virtio_oracle` with OASIS clause citations, SARIF 2.1.0, and per-requirement scorecards |
-| **Queue Conformance Runner** | [`queue/`](queue/) C99 runner (`conformance_runner.h`) + 68 OASIS Virtqueue vectors | About 7 C/FFI callbacks (`create`, `init_queue`, `reset_device`, `write_guest_ram`, `read_guest_ram`, `kick_and_quiesce`, `destroy`) | Your queue implementation run directly against the published split, packed, framing-twin, and consumer vectors (`--structural-only` for real devices) |
 | **Zero-code transport log bridge** | [`recorder/convert_log.py`](recorder/) + [`audit/lv_audit.py`](audit/) | Zero code (existing text logs + small regex rule file) | An `lv-trace-v1` trace — primarily for the **transport layer** (plus `used_irq`), since text logs rarely carry descriptor chains or dirty byte spans |
 
 All oracle-backed tools find `lean_virtio_oracle` the same way: `--oracle PATH`,
@@ -63,8 +61,8 @@ git submodule update --init
 
 ### 1. Build the oracle (for Offline Trace Auditing)
 
-Skip this step if you only need the Lean-free **Queue Conformance Runner**
-(step 4) or **Clause Explainer** catalog (`lv_explain.py` in step 3).
+Skip this step if you only need the Lean-free **Clause Explainer** catalog
+(`lv_explain.py` in step 3) or C99 trace **Recorder** (`recorder/`).
 
 Prebuilt `lean_virtio_oracle` binaries are not currently distributed via GitHub
 Releases. Build the oracle from source with
@@ -148,53 +146,7 @@ for clickable Spec Viewer links; without it the reports contain no dead
 `#anchor` links. See [`explain/examples/demo/README.md`](explain/examples/demo/README.md)
 for the reproducible demo command.
 
-### 4. Run the Queue Conformance Runner (1 minute)
-
-To test your own queue implementation, link the C99 runner and implement the
-7 callbacks in `conformance/queue/c/conformance_runner.h`. Every field and
-return code is documented there. There are two starting points:
-
-- [`queue/examples/minimal_c_sut.c`](queue/examples/minimal_c_sut.c) is a
-  from-scratch split-queue device in about 220 lines.
-- [`queue/examples/rust_ffi_skeleton.rs`](queue/examples/rust_ffi_skeleton.rs)
-  is a Rust FFI skeleton with no crates. Its `build.rs` uses only
-  `std::process::Command`.
-
-```bash
-cc -std=c99 -O2 -Wall -Wextra -DVQ_CONF_LIBRARY_ONLY -I conformance/queue/c \
-    conformance/queue/examples/minimal_c_sut.c conformance/queue/c/conformance_runner.c \
-    -o /tmp/minimal_sut
-/tmp/minimal_sut conformance/queue/vectors        # split-only: unsupported vectors are skipped, 0 failed
-```
-
-To self-verify the vectors with the built-in Python reference checker (for
-contributors and CI, no external SUT hook):
-
-```bash
-python3 -B conformance/queue/tests/run_conformance.py conformance/queue/vectors
-python3 -B conformance/queue/tests/run_conformance.py --structural-only conformance/queue/vectors
-```
-
-The C99 runner reads the guest-visible used ring back after every kick and
-verifies it against what the device reported. Without `VIRTIO_F_IN_ORDER`,
-completions may arrive in any order.
-
-- Use `--structural-only` (or `VQ_CONF_CHECK_STRUCTURAL_ONLY`) when your
-  device's payload semantics differ from the synthetic reference device. It
-  requires devices that complete each chain within `kick_and_quiesce`; see
-  [`queue/README.md`](queue/README.md) for exactly which checks it skips.
-- Filter optional features you do not implement with `--no-indirect` or
-  `--supported-features=HEX` (`vq_conf_run_opts.supported_features`). Those
-  vectors are reported as skipped, not failed.
-- `--continue-on-error` shows every failing vector with its step, its OASIS
-  note, and expected vs observed values.
-
-The C API has a single ABI for v0.1.x: `vq_conf_run_opts`, initialized with
-`VQ_CONF_RUN_OPTS_INIT`, plus `vq_conf_summary`, `vq_conf_run_directory` and
-`vq_conf_run_suite_file`. FFI bindings should assert
-`vq_conf_abi_version() == VQ_CONF_ABI_VERSION`.
-
-### 5. Record traces from your own implementation (2 minutes)
+### 4. Record traces from your own implementation (2 minutes)
 
 - **A few lines of C/Rust (`lv_trace_recorder.h`):** `#include "lv_trace_recorder.h"`
   and add the hook calls shown in [`recorder/README.md`](recorder/README.md).
@@ -233,7 +185,6 @@ The C API has a single ABI for v0.1.x: `vq_conf_run_opts`, initialized with
 | [`audit/`](audit/) | `lv-trace-v1` format (`TRACE_FORMAT.md`, JSON schema), `lv_audit.py`, and example traces |
 | [`explain/`](explain/) | All-layer clause and requirement catalog, `explain()` library, scorecard generator (`SCORECARD_FORMAT.md`) |
 | [`recorder/`](recorder/) | `lv_trace_recorder.h`, `convert_log.py`, Rust FFI skeleton, and the synthetic toy device |
-| [`queue/`](queue/) | Queue conformance vectors, C99 runner, `SCHEMA.md`, C and Rust starter examples, and internal vector verification tests |
 | [`run_tests.py`](run_tests.py) | Runs every `conformance/*/tests/test_*.py` suite |
 
 ## Running the suite's own tests
@@ -252,10 +203,9 @@ fails or skips all of its tests.
 
 ## Scope and limitations
 
-- **Fixed vectors and offline trace analysis.** The suite does not include a
-  fuzzer or mutator; the Offline Trace Auditor evaluates recorded traces
-  without injecting new stimulus, and the Queue Conformance Runner replays the
-  68 fixed vectors in `conformance/queue/vectors/`.
+- **Offline trace analysis.** The suite does not include a fuzzer or mutator;
+  the Offline Trace Auditor evaluates recorded traces without injecting new
+  stimulus.
 - **What is observable.** A trace can only show what your hooks record. For
   example, diff-based dirty-range detection in the recorder cannot see
   same-value writes, nor writes outside the snapshotted buffers. Use

@@ -95,7 +95,7 @@ them); under the opt-in strict policy `allow_zero_len_desc: false` they get rule
 
 `ruleId` (SARIF) / `rule_id` (JSON) is the oracle clause name (e.g.
 `split.used.len_and_write_bounds`) for queue findings, and the
-`trace/requirements/*.toml` requirement id (e.g. `lifecycle.notify.no_before_driver_ok`)
+`requirements/*.toml` requirement id (e.g. `lifecycle.notify.no_before_driver_ok`)
 for transport findings. Missed or forbidden notifications cite the ring's notification
 requirement: §2.8.10 for packed rings, §2.7.7.2 for split rings, chosen by
 `VIRTIO_F_EVENT_IDX` (`TRACE_FORMAT.md` §6.3). Device findings only cite requirements whose ledger

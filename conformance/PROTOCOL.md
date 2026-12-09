@@ -17,7 +17,7 @@ limitations under the License.
 # `lean_virtio_oracle` Line Protocol — Contract v1
 
 This document is the versioned contract between the compiled oracle
-(`lean_virtio_oracle`, built from `spec/Oracle/`) and any client: the tools in
+(`lean_virtio_oracle`, built from `LeanVirtio/Oracle/`) and any client: the tools in
 `conformance/`, or your own harness in any language. It describes **protocol
 v1**, the protocol shipped with lean-virtio **v0.1.x**.
 
@@ -127,7 +127,7 @@ VERDICT outcome=<0..4> needs_reset=<0|1> fault=<n> obligation=<n> err=<n> clause
 | `reason` | A `snake_case` token, and the last key on the line. |
 
 The remaining codes (`fault`, `obligation`, `err`) are defined in
-`spec/Oracle/Virtqueue/Session.lean`. New keys may only ever be *appended*
+`LeanVirtio/Oracle/Virtqueue/Session.lean`. New keys may only ever be *appended*
 before `reason=` in a later minor protocol version (see §4), so parse by key,
 not by position.
 
@@ -148,7 +148,7 @@ for the exact field list of each command.
 | Stateful inspector sessions | `SESSION_INIT`, `SESSION_INIT_PACKED`, `SESSION_STEP`, `SESSION_STEP_PACKED`, `SESSION_RESET`, `SESSION_FREE` | §2.7, §2.8 (device side) |
 | Clause catalog | `CLAUSE_CATALOG [<id>]` | queue clause ids |
 
-Worked request and response pairs for most families are in `trace/vectors/*.json`.
+Worked request and response pairs for most families are in `vectors/*.json`.
 
 **Not part of the contract.** Any command that the binary accepts but that
 `--help` does not list (internal generator, filter, and arbitration helpers)
@@ -194,7 +194,7 @@ v0.1.x:
 - New `VERDICT` keys inserted before `reason=`.
 - New `ERR|` codes and new `ERR <reason>` tokens.
 - New queue clause ids above 63.
-- Verdict corrections: when a spec bug fix in `spec/` changes the verdict for
+- Verdict corrections: when a spec bug fix in `LeanVirtio/Spec/` changes the verdict for
   some input, the release notes say so explicitly. The *format* stays stable;
   the *verdict* follows the machine-checked specification.
 

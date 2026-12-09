@@ -108,7 +108,7 @@ class CatalogTest(unittest.TestCase):
         doc = CAT.to_json()
         ids = {r["id"] for r in doc["requirements"]}
         for name in LEDGER_NAMES:
-            with (REPO_ROOT / "trace" / "requirements" / f"{name}.toml").open("rb") as fh:
+            with (REPO_ROOT / "requirements" / f"{name}.toml").open("rb") as fh:
                 ledger = tomllib.load(fh)
             for r in ledger["requirements"]:
                 self.assertIn(r["id"], ids, f"{name}: {r['id']}")
@@ -1426,10 +1426,12 @@ class RegressionFixesTest(unittest.TestCase):
     def test_missing_oasis_submodule_clean_rendering_and_section_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
-            (fake_root / "spec").symlink_to(REPO_ROOT / "spec")
-            (fake_root / "trace" / "requirements").mkdir(parents=True)
-            for p in (REPO_ROOT / "trace" / "requirements").glob("*.toml"):
-                (fake_root / "trace" / "requirements" / p.name).symlink_to(p)
+            (fake_root / "LeanVirtio").symlink_to(REPO_ROOT / "LeanVirtio")
+            (fake_root / "requirements").mkdir(parents=True)
+            for p in (REPO_ROOT / "requirements").glob("*.toml"):
+                if p.name == "spec_audit_allowlist.toml":
+                    continue
+                (fake_root / "requirements" / p.name).symlink_to(p)
             no_sent_cat = lv_explain.Catalog(fake_root)
             self.assertEqual(no_sent_cat.sentence_source, "unavailable")
             self.assertEqual(no_sent_cat.sentences, {})

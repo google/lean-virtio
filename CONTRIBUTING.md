@@ -35,9 +35,10 @@ information on using pull requests.
 ### Lean 4 & traceability conventions
 
 - `lakefile.toml` enforces `autoImplicit = false` and `warningAsError = true`.
-- Files under `spec/` use Lean 4's `module` system (`module`, `public import`,
+- Files under `LeanVirtio/` use Lean 4's `module` system (`module`, `public import`,
   and `public section` where definitions are part of the public API).
-- See [`viewer/DESIGN.md`](viewer/DESIGN.md) §7 before adding sentence-to-clause
+- See [`docs/layout.md`](docs/layout.md) for the `Spec/` ↔ `Proofs/` mirroring rule
+  and [`docs/viewer-design.md`](docs/viewer-design.md) §7 before adding sentence-to-clause
   alignments, walkthroughs, glossary terms, or test vectors.
 
 ### Verification before submitting
@@ -51,15 +52,14 @@ lake build
 lake exe lean_virtio_oracle --help
 lake exe lean_virtio_oracle --self-test
 lake exe rc11_litmus
-lake exe trace_export --out trace/build/export.json
-python3 -B trace/tools/oasis_tex.py --write
-python3 -B trace/tools/oasis_tex.py --check
-python3 -B trace/tools/check_trace.py
-python3 -B trace/tools/spec_structural_audit.py
-python3 -B -m unittest discover -s tests -v
+lake exe trace_export --out build/export.json
+python3 -B tools/trace/oasis_tex.py --write
+python3 -B tools/trace/oasis_tex.py --check
+python3 -B tools/trace/check_trace.py
+python3 -B tools/audit/spec_structural_audit.py
+python3 -B tests/run_tests.py
 python3 -B conformance/run_tests.py --require-oracle --oracle .lake/build/bin/lean_virtio_oracle
-python3 -B -m unittest discover -s viewer -v
-python3 -B viewer/build_site.py
+python3 -B tools/viewer/build_site.py
 ```
 
 ### OASIS submodule
@@ -67,4 +67,4 @@ python3 -B viewer/build_site.py
 - Do not modify the pinned OASIS VIRTIO 1.4 git submodule under
   `third_party/virtio-spec/`; its extracted files (`split-ring.tex`,
   `packed-ring.tex`, `virtio-queue.h`, transport and device `.tex`/`.c` files)
-  are SHA-256-pinned in `trace/tools/oasis_tex.py`.
+  are SHA-256-pinned in `tools/trace/oasis_tex.py`.

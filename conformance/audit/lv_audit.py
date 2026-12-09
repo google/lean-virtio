@@ -57,7 +57,7 @@ AUDIT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ORACLE = REPO_ROOT / ".lake" / "build" / "bin" / "lean_virtio_oracle"
 EXPLAIN_DIR = REPO_ROOT / "conformance" / "explain"
-REQUIREMENTS_DIR = REPO_ROOT / "trace" / "requirements"
+REQUIREMENTS_DIR = REPO_ROOT / "requirements"
 VIEWER_BASE_ENV = "LV_VIEWER_BASE"
 
 # Rule id of every finding that reports missing evidence in the trace (a recorder
@@ -371,7 +371,7 @@ _PCI_ONLY_FEATURE_BITS = (37, 39, 41)
 def allowed_features_mask(transport: str) -> int:
     """Feature bits a modern OASIS VIRTIO 1.4 device may offer on `transport`.
 
-    Mirrors `allowedFeaturesMask` (spec/LeanVirtio/Transport/Lifecycle.lean): device-type
+    Mirrors `allowedFeaturesMask` (LeanVirtio/Spec/Features.lean): device-type
     bits 0..23 and 50..127 plus the transport-common and transport-specific reserved
     bits of §6. Legacy bits 24..27, bit 42, the gaps 30..31 and 44..49, and bits >= 128
     are never valid offers. The oracle's `TRANSPORT_FEATURE_NEGOTIATE` stays the authority;
@@ -388,7 +388,7 @@ def _bit_list(mask: int) -> list[int]:
     return [b for b in range(mask.bit_length()) if mask >> b & 1]
 
 
-# Ambiguity AMB-21 (trace/requirements/transport.toml): §2.2 allocates feature bits 41
+# Ambiguity AMB-21 (requirements/transport.toml): §2.2 allocates feature bits 41
 # and 42 to the device type (legacy VIRTIO_NET_F_GUEST_RSC4 / _RSC6), while §6 defines
 # bit 41 as the PCI-only VIRTIO_F_ADMIN_VQ and the model excludes bit 42. An offer of
 # such a bit outside `allowed_features_mask` is reported as an AMB-21 `note` (never an
@@ -437,17 +437,17 @@ def notify_clause(ring: str, event_idx: bool) -> int:
 # `SESSION_INIT` policy bit 2 (`allow_zero_len_desc`) off makes the oracle reject a chain
 # with a zero-length buffer descriptor as fault 20. The verdict then carries the ring's
 # writable-after-readable clause in slot 0 (`if fSub == 20 then ...` in
-# `spec/Oracle/Virtqueue/Session.lean`). No OASIS sentence forbids zero-length descriptors,
+# `LeanVirtio/Oracle/Virtqueue/Session.lean`). No OASIS sentence forbids zero-length descriptors,
 # so findings name the policy (rule id below) and never cite that clause. The OASIS-literal
 # default is `allow_zero_len_desc: true`; `false` is an opt-in strict policy.
 FAULT_POLICY_ZERO_LEN = 20
 POLICY_ZERO_LEN_RULE = "queue.policy.zero_len_descriptor"
 # Fallback stand-ins (split.framing.writable_after_readable / packed.sg.writable_after_readable)
-# when the Lean source is not available (release tarball without `spec/`).
+# when the Lean source is not available (release tarball without `LeanVirtio/`).
 _ZERO_LEN_STANDIN_DEFAULT = {"split": 5, "packed": 44}
 _ZERO_LEN_STANDIN: dict[Path, dict[str, int]] = {}
 
-# SESSION_INIT policy bits (`SessionPolicy` in spec/Oracle/Virtqueue/Session.lean).
+# SESSION_INIT policy bits (`SessionPolicy` in LeanVirtio/Oracle/Virtqueue/Session.lean).
 POLICY_STRICT_OASIS = 1
 POLICY_ENFORCE_RW_ORDER = 2
 POLICY_ALLOW_ZERO_LEN_DESC = 4
@@ -462,8 +462,10 @@ def zero_len_standin_clause(ring: str, repo_root: Optional[Path] = None) -> int:
     if cached is None:
         found: dict[str, int] = {}
         try:
-            src = (root / "spec" / "Oracle" / "Virtqueue" / "Session.lean").read_text(
-                encoding="utf-8")
+            sess_path = root / "LeanVirtio" / "Oracle" / "Virtqueue" / "Session.lean"
+            if not sess_path.is_file():
+                sess_path = root / "spec" / "Oracle" / "Virtqueue" / "Session.lean"
+            src = sess_path.read_text(encoding="utf-8")
             for cid, kind in re.findall(
                     r"if fSub == 20 then (\d+) else (split|packed)FaultClauseId", src):
                 found[kind] = int(cid)
@@ -478,12 +480,14 @@ _LEDGER: Optional[dict[str, dict]] = None
 
 
 def ledger_requirements() -> dict[str, dict]:
-    """Requirement records of `trace/requirements/*.toml` by id ({} if unavailable)."""
+    """Requirement records of `requirements/*.toml` by id ({} if unavailable)."""
     global _LEDGER
     if _LEDGER is None:
         reqs: dict[str, dict] = {}
         paths = sorted(REQUIREMENTS_DIR.glob("*.toml")) if REQUIREMENTS_DIR.is_dir() else []
         for path in paths:
+            if path.name == "spec_audit_allowlist.toml":
+                continue
             try:
                 with open(path, "rb") as fh:
                     doc = tomllib.load(fh)
@@ -497,7 +501,7 @@ def ledger_requirements() -> dict[str, dict]:
 
 
 def ledger_actor(req_id: Optional[str]) -> Optional[str]:
-    """`actor` of a requirement in `trace/requirements/*.toml` (None if unknown)."""
+    """`actor` of a requirement in `requirements/*.toml` (None if unknown)."""
     if req_id is None:
         return None
     actor = ledger_requirements().get(req_id, {}).get("actor")
@@ -2453,7 +2457,7 @@ def viewer_anchor(rec: dict) -> Optional[str]:
     """Spec-Book Viewer anchor (`#req-...`) of a finding, if it cites a requirement.
 
     Uses the explanation's anchor when `--explain` attached one, else the viewer's
-    requirement anchor scheme (`viewer/build_site.py`).
+    requirement anchor scheme (`tools/viewer/build_site.py`).
     """
     exp = rec.get("explanation")
     if isinstance(exp, dict):

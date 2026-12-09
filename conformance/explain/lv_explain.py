@@ -19,12 +19,12 @@
 all-layer citation catalog:
 
 * the oracle's queue clause catalog (`clauseCatalog`, ids `0 .. 63`) and its
-  fault / reason encodings, parsed from `spec/Oracle/Virtqueue/{Clauses,Session}.lean`;
+  fault / reason encodings, parsed from `LeanVirtio/Oracle/Virtqueue/{Clauses,Session}.lean`;
 * the transport and device error tags emitted by
-  `spec/Oracle/{Transport,Device}/Eval.lean`;
-* the requirement ledgers `trace/requirements/*.toml` (requirement ids, sentence ids,
+  `LeanVirtio/Oracle/{Transport,Device}/Eval.lean`;
+* the requirement ledgers `requirements/*.toml` (requirement ids, sentence ids,
   ambiguity records);
-* the verbatim OASIS sentence inventory produced by `trace/tools/oasis_tex.py`
+* the verbatim OASIS sentence inventory produced by `tools/trace/oasis_tex.py`
   from the pinned `third_party/virtio-spec` sources.
 
 Every mapping carries an explicit `mapping` basis:
@@ -154,7 +154,7 @@ MAPPING_UNMAPPED = "unmapped"
 
 
 # --------------------------------------------------------------------------------------
-# Viewer anchors (mirrors the deterministic anchor helpers of `viewer/build_site.py`).
+# Viewer anchors (mirrors the deterministic anchor helpers of `tools/viewer/build_site.py`).
 # --------------------------------------------------------------------------------------
 
 
@@ -244,21 +244,21 @@ def _read(path: Path) -> str:
 def load_sentences(repo_root: Path = REPO_ROOT) -> tuple[dict[str, dict[str, Any]], dict[str, Any], str]:
     """Return ({sentence_id: record}, oasis_pin, source) for the pinned OASIS inventory.
 
-    Prefers a generated `trace/build/sentences.json`; otherwise runs the deterministic
-    extractor of `trace/tools/oasis_tex.py` in-process (no file is written). Returns an empty
+    Prefers a generated `build/sentences.json`; otherwise runs the deterministic
+    extractor of `tools/trace/oasis_tex.py` in-process (no file is written). Returns an empty
     map with source `"unavailable"` when the OASIS submodule is not checked out.
     """
-    built = repo_root / "trace" / "build" / "sentences.json"
+    built = repo_root / "build" / "sentences.json"
     payload: dict[str, Any] | None = None
     source = "unavailable"
     if built.is_file():
         try:
             payload = json.loads(_read(built))
-            source = "trace/build/sentences.json"
+            source = "build/sentences.json"
         except (OSError, ValueError):
             payload = None
     if payload is None:
-        tool = repo_root / "trace" / "tools" / "oasis_tex.py"
+        tool = repo_root / "tools" / "trace" / "oasis_tex.py"
         oasis_dir = repo_root / "third_party" / "virtio-spec"
         if tool.is_file() and oasis_dir.is_dir() and any(oasis_dir.iterdir()):
             spec = importlib.util.spec_from_file_location("_lv_oasis_tex", tool)
@@ -268,7 +268,7 @@ def load_sentences(repo_root: Path = REPO_ROOT) -> tuple[dict[str, dict[str, Any
                 try:
                     spec.loader.exec_module(mod)
                     payload = mod.extract_sentences_payload(oasis_dir)
-                    source = "trace/tools/oasis_tex.py"
+                    source = "tools/trace/oasis_tex.py"
                 except Exception:  # noqa: BLE001 - degrade to "unavailable"
                     payload = None
                 finally:
@@ -284,7 +284,7 @@ def load_sentences(repo_root: Path = REPO_ROOT) -> tuple[dict[str, dict[str, Any
 def load_ledgers(repo_root: Path = REPO_ROOT) -> list[tuple[str, str, dict[str, Any]]]:
     out = []
     for name, layer in LEDGERS:
-        path = repo_root / "trace" / "requirements" / f"{name}.toml"
+        path = repo_root / "requirements" / f"{name}.toml"
         with path.open("rb") as fh:
             out.append((name, layer, tomllib.load(fh)))
     return out
@@ -296,8 +296,8 @@ _CLAUSE_ENTRY_RE = re.compile(
 
 
 def parse_clause_catalog(repo_root: Path = REPO_ROOT) -> list[dict[str, Any]]:
-    """Parse `clauseCatalog` from `spec/Oracle/Virtqueue/Clauses.lean`."""
-    src = _read(repo_root / "spec" / "Oracle" / "Virtqueue" / "Clauses.lean")
+    """Parse `clauseCatalog` from `LeanVirtio/Oracle/Virtqueue/Clauses.lean`."""
+    src = _read(repo_root / "LeanVirtio" / "Oracle" / "Virtqueue" / "Clauses.lean")
     start = src.index("def clauseCatalog")
     end = src.index("\n]", start)
     body = src[start:end]
@@ -348,8 +348,8 @@ def _tag_of_rhs(rhs: str) -> str:
 
 def parse_fault_table(repo_root: Path = REPO_ROOT) -> list[dict[str, Any]]:
     """Fault-code (`fault=` in VERDICT) decode table with oracle clause mapping."""
-    sess = _read(repo_root / "spec" / "Oracle" / "Virtqueue" / "Session.lean")
-    clauses = _read(repo_root / "spec" / "Oracle" / "Virtqueue" / "Clauses.lean")
+    sess = _read(repo_root / "LeanVirtio" / "Oracle" / "Virtqueue" / "Session.lean")
+    clauses = _read(repo_root / "LeanVirtio" / "Oracle" / "Virtqueue" / "Clauses.lean")
     codes = parse_match_arms(sess, "faultReasonToU8")
     tokens = parse_match_arms(sess, "faultReasonToken")
     split_c = parse_match_arms(clauses, "splitFaultClauseId")
@@ -410,7 +410,7 @@ def parse_reason_sites(repo_root: Path = REPO_ROOT) -> dict[str, dict[str, Any]]
     `Session.lean`. Only integer literals in a record's `clauses := (...)` tuple are kept
     (identifiers such as carried-over coverage slots are ignored). The fault-token family is
     keyed `<fault>`."""
-    src = _read(repo_root / "spec" / "Oracle" / "Virtqueue" / "Session.lean")
+    src = _read(repo_root / "LeanVirtio" / "Oracle" / "Virtqueue" / "Session.lean")
     sites: dict[str, dict[str, Any]] = {}
     for rm in _RECORD_REASON_RE.finditer(src):
         reason = rm.group(1) or "<fault>"
@@ -474,7 +474,7 @@ def parse_error_tags(repo_root: Path = REPO_ROOT) -> list[dict[str, Any]]:
     """Collect transport/device rejection tags (`E:<TAG>`, `D_DFAULT:<TAG>`, `EF_FAULT:<TAG>`)."""
     by_tag: dict[tuple[str, str], dict[str, Any]] = {}
     for layer, family, sub, func in _TAG_FUNCS:
-        src = _read(repo_root / "spec" / "Oracle" / sub / "Eval.lean")
+        src = _read(repo_root / "LeanVirtio" / "Oracle" / sub / "Eval.lean")
         for (_p, ctor), rhs in parse_match_arms(src, func).items():
             if not rhs.startswith(('"', 's!"')):
                 continue  # delegates to another tag function (e.g. `statusErrTag err`)
@@ -488,7 +488,7 @@ def parse_error_tags(repo_root: Path = REPO_ROOT) -> list[dict[str, Any]]:
     # Tags written inline (not through a `*ErrTag` function), e.g. `"E:BAD_NOTIFY_BAR"` or
     # the device queue-fault tags `s!"D_QFAULT:C{..}"`.
     for sub, layer in (("Transport", "transport"), ("Device", "device")):
-        src = _read(repo_root / "spec" / "Oracle" / sub / "Eval.lean")
+        src = _read(repo_root / "LeanVirtio" / "Oracle" / sub / "Eval.lean")
         for m in _INLINE_TAG_RE.finditer(src):
             tag = m.group(1) or m.group(2)
             tag_layer = "device" if tag.endswith("QFAULT") else layer

@@ -90,7 +90,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .lake/build
-          key: ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'spec/**/*.lean') }}
+          key: ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'LeanVirtio.lean', 'LeanVirtio/**/*.lean') }}
           restore-keys: |
             ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}-
 
@@ -118,12 +118,12 @@ jobs:
       - name: Build Lean specs and export trace
         run: |
           lake build
-          lake exe trace_export --out trace/build/export.json
-          python3 -B trace/tools/oasis_tex.py --write
+          lake exe trace_export --out build/export.json
+          python3 -B tools/trace/oasis_tex.py --write
 
       - name: Build site
         run: |
-          python3 -B viewer/build_site.py --output-dir dist
+          python3 -B tools/viewer/build_site.py --output-dir dist
 
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

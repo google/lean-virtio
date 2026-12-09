@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         "--component",
         action="append",
         default=[],
-        help="run only the named component(s), e.g. -k queue -k audit",
+        help="run only the named component(s), e.g. -k recorder -k audit",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument(

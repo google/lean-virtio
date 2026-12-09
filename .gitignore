@@ -1,7 +1,7 @@
 .lake/
 .beam/
 /dist/
-/trace/build/
+/build/
 __pycache__/
 *.pyc
 .DS_Store
