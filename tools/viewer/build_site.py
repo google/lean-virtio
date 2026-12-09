@@ -4594,7 +4594,7 @@ def render_ambiguities_view(
         sec_chips = "".join(f'<span class="sec-chip">{esc(str(s))}</span>' for s in (amb.get("sections") or []))
         issue_slug = str(amb.get("oasis_issue_slug") or "").strip()
         slug_badge = (
-            f'<span class="issue-slug-badge" title="OASIS VIRTIO TC issue reference">{esc(issue_slug)}</span>'
+            f'<span class="issue-slug-badge" title="Tracked specification ambiguity slug">{esc(issue_slug)}</span>'
             if issue_slug
             else ""
         )
@@ -5214,7 +5214,7 @@ def main(argv: list[str] | None = None) -> int:
         "--output-dir",
         type=Path,
         default=DEFAULT_OUTPUT_DIR,
-        help="output directory for index.html (default: lean-virtio/dist)",
+        help="output directory for index.html (default: dist)",
     )
     parser.add_argument(
         "--refresh",

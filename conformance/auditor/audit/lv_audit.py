@@ -1683,7 +1683,7 @@ class Auditor:
     def _queue_gate(self, ev: Event, q: int) -> bool:
         """True if the queue may be serviced now; otherwise reports a device error.
 
-        Mirrors `canStepBridgedQueue` (`BridgedRuntime.lean`):
+        Mirrors `canStepBridgedQueue` (`LeanVirtio/Spec/Transport/Runtime.lean`):
         - Live (`DRIVER_OK` without `SUSPEND`/`FAILED`/`DEVICE_NEEDS_RESET`) and queue
           enabled & not resetting: allows all service records.
         - Suspending drain (`0x0f -> 0x1f` before `suspend_done`) on an enabled,

@@ -2742,7 +2742,7 @@ class TestTier2Features(unittest.TestCase):
         # Explicit declarations prevent scraping d_unwanted from split.shared.req.
         self.assertIn('data-decl="LeanVirtio.WantedAmb"', ambs_html)
         self.assertNotIn('data-decl="LeanVirtio.OtherReqNoise"', ambs_html)
-        self.assertIn('<span class="issue-slug-badge" title="OASIS VIRTIO TC issue reference">99-explicit-test-slug</span>', ambs_html)
+        self.assertIn('<span class="issue-slug-badge" title="Tracked specification ambiguity slug">99-explicit-test-slug</span>', ambs_html)
         self.assertIn('href="#flow-packed-flow-one"', ambs_html)
         # Walkthrough Specification Defects section & TOC group.
         self.assertIn("Walkthrough Specification Defects", ambs_html)
