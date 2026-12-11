@@ -14,6 +14,12 @@
 
 name = "lean_virtio"
 version = "0.1.0"
+description = "Formal specification, proofs, and executable test oracle for OASIS VIRTIO 1.4"
+keywords = ["formal-verification", "formal-specification", "virtio", "virtualization", "systems"]
+homepage = "https://google.github.io/lean-virtio/"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE"]
+readmeFile = "README.md"
 defaultTargets = ["LeanVirtio", "Oracle", "lean_virtio_oracle", "trace_export"]
 
 [leanOptions]
