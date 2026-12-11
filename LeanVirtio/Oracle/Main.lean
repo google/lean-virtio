@@ -25,6 +25,8 @@ public import LeanVirtio.Oracle.Transport.Eval
 import all LeanVirtio.Oracle.Transport.Eval
 public import LeanVirtio.Oracle.Device.Eval
 import all LeanVirtio.Oracle.Device.Eval
+public import LeanVirtio.Oracle.Device.Session
+import all LeanVirtio.Oracle.Device.Session
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 import all LeanVirtio.Spec.Basic
@@ -86,6 +88,10 @@ def printHelp : IO Unit := do
   IO.println "Stateful inspector session commands (stdin -> stdout):"
   for syn in LeanVirtio.Oracle.sessionHelpSynopses do
     IO.println s!"  {syn}"
+  IO.println ""
+  IO.println "Stateful interactive device commands (stdin -> stdout):"
+  for syn in LeanVirtio.Oracle.devSessionHelpSynopses do
+    IO.println s!"  {syn}"
 
 partial def main (args : List String) : IO UInt32 := do
   if args.contains "--help" || args.contains "-h" then
@@ -95,6 +101,9 @@ partial def main (args : List String) : IO UInt32 := do
     IO.println "lean_virtio_oracle 1.4.0 (OASIS VIRTIO 1.4 Machine-Checked Specification)"
     return 0
   if args.contains "--self-test" then
+    let rcDevSess ← LeanVirtio.Oracle.runDevSessionSelfTest
+    if rcDevSess != 0 then
+      return rcDevSess
     let rc0 ← LeanVirtio.Oracle.runDeviceSelfTest
     if rc0 != 0 then
       return rc0
@@ -105,22 +114,28 @@ partial def main (args : List String) : IO UInt32 := do
   else
     let stdin ← IO.getStdin
     let stdout ← IO.getStdout
-    let rec loop (store : LeanVirtio.Oracle.SessionStore) : IO Unit := do
+    let rec loop (store : LeanVirtio.Oracle.SessionStore) (devStore : LeanVirtio.Oracle.DevSessionStore) : IO Unit := do
       let line ← stdin.getLine
       if line.isEmpty then
         pure ()
       else
         let trimmed := line.trimAscii.toString
-        let (store', resp) :=
-          match LeanVirtio.Oracle.dispatchDeviceLine? trimmed with
-          | some out => (store, out)
-          | none =>
-            match LeanVirtio.Oracle.dispatchTransportLine? trimmed with
-            | some out => (store, out)
-            | none     => LeanVirtio.Oracle.dispatchLineStateful store line
+        let (store', devStore', resp) :=
+          if LeanVirtio.Oracle.isDevSessionLine trimmed then
+            let (devStore', out) := LeanVirtio.Oracle.dispatchDevSessionCommand devStore trimmed
+            (store, devStore', out)
+          else
+            match LeanVirtio.Oracle.dispatchDeviceLine? trimmed with
+            | some out => (store, devStore, out)
+            | none =>
+              match LeanVirtio.Oracle.dispatchTransportLine? trimmed with
+              | some out => (store, devStore, out)
+              | none =>
+                let (store', out) := LeanVirtio.Oracle.dispatchLineStateful store line
+                (store', devStore, out)
         if !resp.isEmpty then
           stdout.putStrLn resp
           stdout.flush
-        loop store'
-    loop {}
+        loop store' devStore'
+    loop {} {}
     return 0

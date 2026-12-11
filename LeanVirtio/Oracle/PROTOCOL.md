@@ -57,8 +57,8 @@ one subprocess open per run.
 5. **No stderr protocol.** Nothing on stderr is part of the contract.
 6. **Numbers.** Unless a synopsis says otherwise, integers are unsigned
    decimal. Virtqueue pipe commands accept decimal integers only (except fields
-   explicitly documented as hex); Transport and Device pipe commands and
-   `SESSION_*` commands also accept a `0x`/`0X` hex prefix on numeric fields.
+   explicitly documented as hex); Transport and Device pipe commands,
+   `SESSION_*`, and `DEV_*` commands also accept a `0x`/`0X` hex prefix on numeric fields.
    A value outside a field's documented width (e.g. `70000` for a `u16`, or a
    feature mask at or above `2^160` in Transport commands) is answered with
    `ERR|RANGE` (or `ERR invalid_init_args` for `SESSION_INIT*`).
@@ -68,12 +68,12 @@ one subprocess open per run.
 The oracle hosts two request grammars, distinguished by the first token:
 
 - Use **Pipe commands** for stateless, one-shot checks (layout validation, single-step arithmetic, transport/device trace replay, or unit test vectors).
-- Use **Session commands** (`SESSION_*`) when auditing a sequence of virtqueue service steps against persistent shadow ring state (as `lv_audit.py` does).
+- Use **Session commands** (`SESSION_*`, `DEV_*`) when auditing a sequence of virtqueue service steps against persistent shadow ring state (as `lv_audit.py` does) or driving an interactive PCI/MMIO VIRTIO 1.4 device instance over stdin/stdout.
 
 | Family | Request shape | Success response | Error response |
 |---|---|---|---|
-| **Pipe commands** (stateless): every command in `--help` except the session block | `CMD\|field\|field\|...` | `RES\|...` (or `<strict>\t<perm>` on dual-lane commands below) | `ERR\|<CODE>` (or `<strict>\t<perm>`) |
-| **Session commands** (stateful): `SESSION_*`, `CLAUSE_CATALOG` | `CMD arg arg ...` (ASCII whitespace; `CLAUSE_CATALOG` also accepts `\|`) | `OK [<id>]`, `VERDICT ...`, `CLAUSE ...`, `CLAUSES ...` | `ERR <reason>` |
+| **Pipe commands** (stateless): every command in `--help` except the session blocks | `CMD\|field\|field\|...` | `RES\|...` (or `<strict>\t<perm>` on dual-lane commands below) | `ERR\|<CODE>` (or `<strict>\t<perm>`) |
+| **Session commands** (stateful): `SESSION_*`, `DEV_*`, `CLAUSE_CATALOG` | `CMD arg arg ...` (ASCII whitespace; `CLAUSE_CATALOG` also accepts `\|`) | `OK [<id> \| key=val ...]`, `VERDICT ...`, `CLAUSE ...`, `CLAUSES ...` | `ERR <reason>` |
 
 Two Virtqueue pipe commands — `PACKED_CHAIN_WALK` and `SPLIT_CONSUMER_STEP` —
 evaluate both strict and permissive specification lanes in one request and emit
@@ -86,7 +86,7 @@ v1 defines:
 
 | Code | Meaning |
 |---|---|
-| `ERR\|UNKNOWN_CMD` | The first token is not a known command (except unknown `SESSION_*`-prefixed lines, which return `ERR unknown_session_command`). |
+| `ERR\|UNKNOWN_CMD` | The first token is not a known command (except unknown `SESSION_*`-prefixed lines, which return `ERR unknown_session_command`, and unknown `DEV_*`-prefixed lines, which return `ERR unknown_dev_command`). |
 | `ERR\|PARSE` | Wrong arity, a non-numeric field, or a malformed sub-list. |
 | `ERR\|RANGE` | A field parsed but is outside its documented domain (e.g. a `u16` above 65535, or a Transport feature mask `>= 2^160`). |
 | `ERR\|DIV_ZERO` | A zero divisor or ring size was passed to modular arithmetic (e.g. `PACKED_CURSOR_ADVANCE` with `queue_size = 0`). |
@@ -104,6 +104,7 @@ traces), because the oracle did evaluate the request.
 **`ERR ` framing (session family).** Session-management failures use a single
 space and a lower-case `snake_case` reason, e.g. `ERR unknown_session`,
 `ERR unknown_session_command`, `ERR invalid_session_id`, `ERR invalid_init_args`,
+`ERR unknown_device`, `ERR unknown_dev_command`, `ERR region_transport_mismatch`,
 `ERR clause_id_out_of_range`. `CLAUSE_CATALOG` accepts no arguments (returns
 `CLAUSES <n>`), `<id>`, or `ALL` (and accepts either space or `|` as separator).
 A malformed `SESSION_STEP[_PACKED]` is *not* framed as `ERR`. It is answered
@@ -134,6 +135,32 @@ The remaining codes (`fault`, `obligation`, `err`) are defined in
 before `reason=` in a later minor protocol version (see §4), so parse by key,
 not by position.
 
+### 2.3 Interactive `DEV_*` device sessions
+
+The `DEV_*` family exposes stateful PCI (§4.1) and MMIO (§4.2) VIRTIO 1.4
+devices backed directly by `LeanVirtio.Spec.*` (`oasisStrict`), allowing
+external harnesses in any language to drive the executable specification
+interactively over stdin/stdout without linking Lean:
+
+- `DEV_INIT <pci|mmio> <transport|entropy|console> <ram_regions_csv> [<key=value> ...]`
+  allocates a device handle (`OK <dev_id>`). Optional `key=value` knobs include
+  `queues=<csv>`, `queue_max=<n>`, `features=<mask>`, `msix=<0|1>`,
+  `msix_table=<n>`, `sriov=<0|1>`, `admin_idx=<n>`, `admin_num=<n>`,
+  `admin_max=<n>`, `device_id=<n>`, `vendor_id=<n>`, `config_size=<n>`,
+  `config_hex=<hex>`, `shm=<base:len,...|->`, `singleport=<0|1>`,
+  `max_ports=<n>`, `no_emerg=<0|1>`, `cols=<n>`, `rows=<n>`, and
+  `max_chunk=<n|none>`.
+- `DEV_READ`, `DEV_WRITE`, `DEV_QUEUE_INFO`, `DEV_POP_{SPLIT,PACKED}`,
+  `DEV_COMPLETE_{SPLIT,PACKED}`, and `DEV_MSIX_COUNT` return `OK key=value ...`
+  lines (parse by key, not position).
+- For `transport` devices, `DEV_POP_*` validates descriptor chains and returns
+  guest physical `readable`/`writable` ranges, and `DEV_COMPLETE_*` takes the
+  caller-supplied `<used_len_u32>` (`resp=-`). For `entropy` (§5.4) and
+  `console` (§5.3) devices, `DEV_COMPLETE_*` takes `<read_hex|->` and returns
+  device-generated response bytes in `resp=<hex|->`.
+- Register writes to `queue_reset = 1` (§2.6.1) or §3.4 `SUSPEND`/`RESUME`
+  transitions complete synchronously inside `DEV_WRITE`.
+
 ## 3. Command families (v1)
 
 These families are part of the v1 contract. Run `lean_virtio_oracle --help`
@@ -149,6 +176,7 @@ for the exact field list of each command.
 | Transport | `TRANSPORT_LIFECYCLE`, `TRANSPORT_PCI_TRACE`, `TRANSPORT_MMIO_TRACE`, `TRANSPORT_FEATURE_NEGOTIATE`, `TRANSPORT_NOTIFY_DECODE`, `TRANSPORT_CONFIG_TRACE` | §2.1–§2.6, §3.1–§3.4, §4.1–§4.2, §6 |
 | Devices | `DEVICE_ENTROPY_CONFIG`, `DEVICE_ENTROPY_REQUEST`, `DEVICE_ENTROPY_TRACE`, `DEVICE_CONSOLE_CONFIG`, `DEVICE_CONSOLE_CONTROL`, `DEVICE_CONSOLE_TRACE` | §5.3, §5.4 |
 | Stateful inspector sessions | `SESSION_INIT`, `SESSION_INIT_PACKED`, `SESSION_STEP`, `SESSION_STEP_PACKED`, `SESSION_RESET`, `SESSION_FREE` | §2.7, §2.8 (device side) |
+| Stateful interactive devices | `DEV_INIT`, `DEV_FREE`, `DEV_SET_MSIX`, `DEV_READ`, `DEV_WRITE`, `DEV_QUEUE_INFO`, `DEV_POP_SPLIT`, `DEV_POP_PACKED`, `DEV_COMPLETE_SPLIT`, `DEV_COMPLETE_PACKED`, `DEV_MSIX_COUNT`, `DEV_CONFIG_CHANGE` | §2.1–§4.2, §5.3, §5.4 (interactive PCI/MMIO device) |
 | Clause catalog | `CLAUSE_CATALOG [<id>]` | queue clause ids |
 
 Worked request and response pairs for most families are in `tests/oracle/vectors/*.json`.
@@ -169,6 +197,12 @@ depend on it.
 < CLAUSE 0 split.layout.queue_size_power_of_two 2.7.1
 > SESSION_FREE 99
 < ERR unknown_session
+> DEV_INIT mmio transport 0x10000:0x100000 device_id=2
+< OK 1
+> DEV_READ 1 mmio 0x00 4
+< OK rc=0 val=0x74726976
+> DEV_FREE 1
+< OK
 ```
 
 ## 4. Stability policy for v0.1.x

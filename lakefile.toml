@@ -112,6 +112,7 @@ roots = [
   "LeanVirtio.Oracle.Transport.Eval",
   "LeanVirtio.Oracle.Device.Schema",
   "LeanVirtio.Oracle.Device.Eval",
+  "LeanVirtio.Oracle.Device.Session",
 ]
 
 # Shared kernel-environment reflection, Merkle-DAG hashing, and viewer enrichment.
