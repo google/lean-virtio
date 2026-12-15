@@ -76,8 +76,8 @@
 [    0.002220] vdev0: vq0 service begin avail_idx=4 flags=0x0 used_event=0
 [    0.002257] vdev0: vq0 avail[3] = 7
 [    0.002294] vdev0: vq0 desc[7] addr=0x4000 len=32 flags=0x4 next=0
-[    0.002331] vdev0: vq0 indirect[0] addr=0x10080 len=10 flags=0x1 next=1
-[    0.002368] vdev0: vq0 indirect[1] addr=0x10090 len=10 flags=0x2 next=0
+[    0.002331] vdev0: vq0 indirect[0] table=7 addr=0x10080 len=10 flags=0x1 next=1
+[    0.002368] vdev0: vq0 indirect[1] table=7 addr=0x10090 len=10 flags=0x2 next=0
 [    0.002405] vdev0: vq0 dma write gpa=0x10090 len=10
 [    0.002442] vdev0: vq0 used id=7 len=10
 [    0.002479] vdev0: vq0 service end irq=yes

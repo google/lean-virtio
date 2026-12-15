@@ -167,7 +167,7 @@ that step**.
 | `avail_idx` | yes | `avail->idx` value the device read. | `<avail_idx_u16>` |
 | `used_event` | no (0) | `used_event` value the device read (meaningful with `VIRTIO_F_EVENT_IDX`). | `<used_event_u16>` |
 | `descs` | no | Descriptor-table entries the device read: `idx, addr, len, flags, next`. Needed for queue auditing (§7). | `<descs_spec>` `idx:addr:len:flags:next` |
-| `indirect` | no | Indirect-table entries the device read: `idx` is the entry index inside the table; same fields as `descs`. | `<descs_spec>` with `idx + 32768` |
+| `indirect` | no | Indirect-table entries the device read: `idx` is the entry index inside the table; same fields as `descs`, plus optional `slot`, the descriptor-table index of the `VIRTQ_DESC_F_INDIRECT` descriptor that references the table. | `slot@idx:addr:len:flags:next`; without `slot`, `<descs_spec>` with `idx + 32768` |
 | `avail_ring` | no | Avail-ring entries read: `slot` (ring position, `idx % size`) and `head`. Needed for queue auditing (§7). | `<avail_ring_spec>` `slot:head` |
 | `used` | no | Used elements written, in ring order: `id`, `len`. | `<used_obs_spec>` `id:len` |
 | `dirty` | no | Guest ranges the device wrote **into buffers** (not ring metadata). Absent means "not observed" (write confinement is then not checked, §7); `[]` means "observed, nothing written". | `<dirty_ranges_spec>` `addr:len` |
@@ -445,9 +445,19 @@ human-readable `incomplete_notes`.
   `0x00..0x3f`) and `TRANSPORT_MMIO_TRACE` (offsets `0x100..0x13f`). Accesses or
   `config_change` events reaching past byte 64 are rejected by the transport
   model with `E:CFG_OOB`.
-- The split session keeps **one** shadow indirect table per queue; entries of
-  several simultaneously in-flight indirect tables with the same entry index
-  overwrite each other.
+- Split `indirect` entries without `slot` go to **one** shared shadow indirect
+  table per queue, so entries of several simultaneously in-flight indirect
+  tables with the same entry index overwrite each other. Producers should emit
+  `slot` (the bundled recorder does): the oracle then keeps one table per
+  indirect descriptor and looks up each chain's table through the indirect
+  descriptor its chain ends in. A chain uses its keyed table when it has one,
+  else the shared table. A `descs` entry that rewrites a descriptor drops its
+  keyed table, unless the descriptor is still indirect with the same table
+  `addr` and `len`; then the table is kept and new keyed entries replace those
+  with the same `idx`. A recorder that reuses a table address should therefore
+  emit the table's entries again, keyed, when it reads them. Mixing keyed and
+  unkeyed entries on one queue works, but a keyed table kept this way hides
+  unkeyed entries for its chain.
 - Ring metadata writes (used ring, used index, event fields) are not part of
   `dirty`; the oracle reconstructs them from `used`.
 - `dirty` must list every buffer write; a recorder that diffs memory cannot see

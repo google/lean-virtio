@@ -1044,6 +1044,104 @@ class ZeroLenPolicyTests(_AuditCase):
 
 
 @needs_oracle
+class SplitIndirectTableTests(_AuditCase):
+    """Split chains whose indirect tables are in flight at the same time, keyed by `slot` (the
+    descriptor-table index of the VIRTQ_DESC_F_INDIRECT descriptor) or unkeyed (one shared
+    shadow table per queue)."""
+
+    HDR = {"type": "header", "format": "lv-trace-v1", "transport": "pci",
+           "device_features": "0x110000000", "driver_features": "0x110000000",
+           "ram": [["0x0", "0x100000"]],
+           "queues": [{"index": 0, "max_size": 8, "size": 8, "desc": "0x1000",
+                       "driver": "0x1080", "device": "0x2000"}]}
+
+    @staticmethod
+    def _pointer(idx, addr):
+        return {"idx": idx, "addr": addr, "len": 32, "flags": "0x4", "next": 0}
+
+    @staticmethod
+    def _table(slot, readable, writable, capacity):
+        entries = [{"idx": 0, "addr": readable, "len": 16, "flags": "0x1", "next": 1},
+                   {"idx": 1, "addr": writable, "len": capacity, "flags": "0x2", "next": 0}]
+        if slot is not None:
+            for entry in entries:
+                entry["slot"] = slot
+        return entries
+
+    @staticmethod
+    def _step(avail_idx, *, descs=(), indirect=(), ring=(), completion=None):
+        step = {"type": "split", "queue": 0, "avail_flags": 0, "avail_idx": avail_idx,
+                "used_event": 0, "descs": list(descs), "indirect": list(indirect),
+                "avail_ring": [{"slot": s, "head": h} for s, h in ring],
+                "used": [], "dirty": [], "irq": completion is not None}
+        if completion is not None:
+            head, addr, length = completion
+            step["used"] = [{"id": head, "len": length}]
+            step["dirty"] = [[addr, length]]
+        return step
+
+    def _clean(self, name, *steps):
+        _, res, _ = self._audit(name, [self.HDR, *steps], rc=0)
+        self.assertEqual(res["findings"], [])
+        return [v for v in res["verdicts"] if v["layer"] == "queue"]
+
+    def _two_tables(self, keyed):
+        # Head 0 links to indirect descriptor 1. Head 2 is itself indirect.
+        a = self._table(1 if keyed else None, "0x20000", "0x21000", 64)
+        b = self._table(2 if keyed else None, "0x30000", "0x31000", 512)
+        descs = [{"idx": 0, "addr": "0x8000", "len": 8, "flags": "0x1", "next": 1},
+                 self._pointer(1, "0x10000"), self._pointer(2, "0x11000")]
+        return [self._step(2, descs=descs, indirect=a + b, ring=[(0, 0), (1, 2)]),
+                self._step(2, completion=(0, "0x21000", 64)),
+                self._step(2, completion=(2, "0x31000", 512))]
+
+    def test_keyed_tables_are_independent(self):
+        pop, a, b = self._clean("ind_keyed.jsonl", *self._two_tables(True))
+        self.assertEqual((a["writable_cap"], b["writable_cap"]), (64, 512))
+        self.assertIn("1@1:", pop["oracle"]["request"])
+        self.assertIn("2@1:", pop["oracle"]["request"])
+
+    def test_unkeyed_tables_share_one_shadow(self):
+        # Known limitation of the unkeyed form, kept for compatibility: the tables collide,
+        # so the first completion is checked against the second table.
+        _, res, _ = self._audit("ind_shared.jsonl", [self.HDR, *self._two_tables(False)], rc=1)
+        self.assertEqual([(f["line"], f["reason"]) for f in res["findings"]],
+                         [(3, "dirty_outside_writable")])
+
+    def test_slot_reuse(self):
+        desc = self._pointer(7, "0x10000")
+        a = self._table(7, "0x20000", "0x21000", 64)
+        first = self._step(1, descs=[desc], indirect=a, ring=[(0, 7)],
+                           completion=(7, "0x21000", 64))
+        # The same pointer retains entries. A new pointer must allow an unkeyed table.
+        updated = dict(a[1], len=128)
+        b = self._table(None, "0x50000", "0x51000", 512)
+        for pointer, entries, addr, cap in [
+            (desc, [], "0x21000", 64),
+            (desc, [updated], "0x21000", 128),
+            (self._pointer(7, "0x40000"), b, "0x51000", 512),
+        ]:
+            with self.subTest(cap=cap):
+                second = self._step(2, descs=[pointer], indirect=entries, ring=[(1, 7)],
+                                    completion=(7, addr, cap))
+                old, new = self._clean(f"ind_reuse_{cap}.jsonl", first, second)
+                self.assertEqual((old["writable_cap"], new["writable_cap"]), (64, cap))
+
+    def test_indirect_clause_follows_the_completed_chain(self):
+        for keyed in (True, False):
+            with self.subTest(keyed=keyed):
+                table = self._table(0 if keyed else None, "0x20000", "0x21000", 64)
+                descs = [self._pointer(0, "0x10000"),
+                         {"idx": 2, "addr": "0x30000", "len": 64, "flags": "0x2", "next": 0}]
+                _, direct, indirect = self._clean(
+                    f"ind_clause_{keyed}.jsonl",
+                    self._step(2, descs=descs, indirect=table, ring=[(0, 0), (1, 2)]),
+                    self._step(2, completion=(2, "0x30000", 64)),
+                    self._step(2, completion=(0, "0x21000", 64)))
+                self.assertEqual((direct["clauses"][0], indirect["clauses"][0]), (8, 14))
+
+
+@needs_oracle
 class NoteShouldNotTests(_AuditCase):
     CASES = (
         # (name, example, 1-based line, mutation, ring, requirement)

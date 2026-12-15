@@ -937,9 +937,14 @@ def parse_event(rec: Any, line: int, hdr: Header) -> Optional[Event]:
                               d.int_("len", U32), d.int_("flags", U16),
                               d.int_("next", U16, required=False, default=0)))
             for d in r.obj_items("indirect"):
-                d.check_keys({"idx", "addr", "len", "flags", "next"}, allow_common=False)
-                descs.append((MAX_QUEUE_SIZE + d.int_("idx", MAX_QUEUE_SIZE), d.int_("addr", U64),
-                              d.int_("len", U32), d.int_("flags", U16),
+                d.check_keys({"slot", "idx", "addr", "len", "flags", "next"}, allow_common=False)
+                # With "slot" (descriptor-table index of the INDIRECT descriptor) the entry
+                # belongs to that descriptor's own table; without it, to the queue's single
+                # shared shadow table (TRACE_FORMAT.md section 8).
+                slot = d.int_("slot", MAX_QUEUE_SIZE, required=False)
+                sub = d.int_("idx", MAX_QUEUE_SIZE)
+                descs.append((f"{slot}@{sub}" if slot is not None else MAX_QUEUE_SIZE + sub,
+                              d.int_("addr", U64), d.int_("len", U32), d.int_("flags", U16),
                               d.int_("next", U16, required=False, default=0)))
             data["descs"] = descs
             ring = []

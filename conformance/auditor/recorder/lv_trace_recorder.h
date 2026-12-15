@@ -857,7 +857,7 @@ static void lv__split_walk(lv_rec *rec, unsigned qidx, uint16_t head) {
                     break;
                 }
                 if (lv__rd(rec, q, addr + ioff, raw, 16u) != 0) break;
-                lv__step_desc(q, 1u, icur, 0u, raw);
+                lv__step_desc(q, 1u, icur, cur, raw);
                 ifl = lv__le16(raw + 12);
                 lv__seg_add(rec, q, c, lv__le64(raw), lv__le32(raw + 8),
                             (ifl & LV__DESC_F_WRITE) != 0u);
@@ -1402,9 +1402,11 @@ static void lv__emit_descs(lv_rec *rec, const lv__rec_queue *q, int packed) {
                        (unsigned)d->slot, (unsigned)d->idx, (unsigned long long)d->addr,
                        (unsigned long)d->len, (unsigned)d->aux, (unsigned)d->flags);
         } else {
-            lv__printf(rec, "{\"idx\":%u,\"addr\":\"0x%llx\",\"len\":%lu,\"flags\":\"0x%x\",\"next\":%u}",
-                       (unsigned)d->idx, (unsigned long long)d->addr, (unsigned long)d->len,
-                       (unsigned)d->flags, (unsigned)d->aux);
+            /* slot: descriptor-table index of the INDIRECT descriptor, keying the table. */
+            lv__printf(rec,
+                       "{\"slot\":%u,\"idx\":%u,\"addr\":\"0x%llx\",\"len\":%lu,\"flags\":\"0x%x\",\"next\":%u}",
+                       (unsigned)d->slot, (unsigned)d->idx, (unsigned long long)d->addr,
+                       (unsigned long)d->len, (unsigned)d->flags, (unsigned)d->aux);
         }
     }
     lv__puts(rec, "]");

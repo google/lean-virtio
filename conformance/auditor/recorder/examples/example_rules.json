@@ -44,6 +44,12 @@
       "append": {"{kind}": {"idx": "{idx}", "addr": "{addr}", "len": "{len}", "flags": "{flags}", "next": "{next}"}}
     },
     {
+      "name": "indirect-entry",
+      "match": "vdev\\d+: vq(?P<q>\\d+) indirect\\[(?P<idx>\\d+)\\] table=(?P<slot>\\d+) addr=(?P<addr>0x[0-9a-fA-F]+) len=(?P<len>\\d+) flags=(?P<flags>0x[0-9a-fA-F]+) next=(?P<next>\\d+)",
+      "key": "{q}",
+      "append": {"indirect": {"slot": "{slot}", "idx": "{idx}", "addr": "{addr}", "len": "{len}", "flags": "{flags}", "next": "{next}"}}
+    },
+    {
       "name": "dma-write",
       "match": "vdev\\d+: vq(?P<q>\\d+) dma write gpa=(?P<gpa>0x[0-9a-fA-F]+) len=(?P<len>\\d+)",
       "key": "{q}",
