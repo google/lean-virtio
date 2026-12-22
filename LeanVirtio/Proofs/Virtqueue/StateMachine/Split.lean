@@ -4555,6 +4555,29 @@ theorem DriverStar.preserves_inv {ram : RamLayout} {cfg : VqConfig}
   | refl => exact hInv
   | tail _ hStep ih => exact DriverStep.preserves_inv ih hStep
 
+/-- The publication count tracks the free-running index since the last notification check,
+    including across 16-bit wraparound. -/
+private theorem DriverStar.notify_idx_eq {ram : RamLayout} {cfg : VqConfig}
+    {mem : GuestByteMem} {w : DriverWorld}
+    (steps : DriverStar ram (DriverWorld.init mem cfg) w) :
+    w.drv.availIdxShadow = w.drv.lastNotifiedAvail + BitVec.ofNat 16 w.drv.publishedSinceNotify := by
+  induction steps with
+  | refl => rfl
+  | tail _ step ih =>
+    cases step with
+    | publishAvail =>
+      dsimp only
+      rw [ih, BitVec.ofNat_add, BitVec.add_assoc]
+      rfl
+    | checkAvailNotify => exact (BitVec.add_zero _).symm
+    | consumeUsed _ h =>
+      dsimp only [splitDrvConsumeUsed] at h
+      repeat' first | contradiction | split at h
+      have hDrv := (Prod.mk.inj (Option.some.inj h)).1.symm
+      subst hDrv
+      exact ih
+    | _ => exact ih
+
 /-- Every `DriverStep` satisfies §2.7.6.1 `SplitAvailMonotonicStep` (no decrement / un-expose). -/
 theorem DriverStep.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
     {w w' : DriverWorld}
