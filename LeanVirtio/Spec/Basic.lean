@@ -280,31 +280,28 @@ def mod16Sub (a b : Nat) : Nat :=
 /-! ## Raw 16-Byte Little-Endian Descriptor Encoding & Decoding (§2.7.5, §2.8.15) -/
 
 /-- Decode a 16-bit unsigned integer from two little-endian bytes. -/
-def decodeU16LE (b0 b1 : UInt8) : Nat :=
-  b0.toNat + b1.toNat * 256
+def decodeLE16 (b0 b1 : UInt8) : BitVec 16 :=
+  b1.toBitVec ++ b0.toBitVec
 
-/-- Encode a natural number (modulo `2^16`) as two little-endian bytes. -/
-def encodeU16LE (v : Nat) : List UInt8 :=
-  [UInt8.ofNat (v % 256), UInt8.ofNat ((v / 256) % 256)]
+/-- Encode a 16-bit word as two little-endian bytes. -/
+def encodeLE16 (v : BitVec 16) : List UInt8 :=
+  [⟨v.extractLsb' 0 8⟩, ⟨v.extractLsb' 8 8⟩]
 
 /-- Decode a 32-bit unsigned integer from four little-endian bytes. -/
-def decodeU32LE (b0 b1 b2 b3 : UInt8) : Nat :=
-  b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216
+def decodeLE32 (b0 b1 b2 b3 : UInt8) : BitVec 32 :=
+  decodeLE16 b2 b3 ++ decodeLE16 b0 b1
 
-/-- Encode a natural number (modulo `2^32`) as four little-endian bytes. -/
-def encodeU32LE (v : Nat) : List UInt8 :=
-  [ UInt8.ofNat (v % 256)
-  , UInt8.ofNat ((v / 256) % 256)
-  , UInt8.ofNat ((v / 65536) % 256)
-  , UInt8.ofNat ((v / 16777216) % 256) ]
+/-- Encode a 32-bit word as four little-endian bytes. -/
+def encodeLE32 (v : BitVec 32) : List UInt8 :=
+  encodeLE16 (v.extractLsb' 0 16) ++ encodeLE16 (v.extractLsb' 16 16)
 
 /-- Decode a 64-bit unsigned integer from eight little-endian bytes. -/
-def decodeU64LE (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) : Nat :=
-  decodeU32LE b0 b1 b2 b3 + decodeU32LE b4 b5 b6 b7 * 4294967296
+def decodeLE64 (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) : BitVec 64 :=
+  decodeLE32 b4 b5 b6 b7 ++ decodeLE32 b0 b1 b2 b3
 
-/-- Encode a natural number (modulo `2^64`) as eight little-endian bytes. -/
-def encodeU64LE (v : Nat) : List UInt8 :=
-  encodeU32LE (v % 4294967296) ++ encodeU32LE (v / 4294967296)
+/-- Encode a 64-bit word as eight little-endian bytes. -/
+def encodeLE64 (v : BitVec 64) : List UInt8 :=
+  encodeLE32 (v.extractLsb' 0 32) ++ encodeLE32 (v.extractLsb' 32 32)
 
 /-- Abstract guest byte memory map (`Addr → UInt8`). -/
 abbrev GuestByteMem := Addr → UInt8

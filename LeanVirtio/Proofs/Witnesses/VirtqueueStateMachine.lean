@@ -51,7 +51,7 @@ theorem witness_split_desc_le_roundtrip :
 
 /-- Witness: 16-byte LE round-trip encoding and decoding of a Packed descriptor (§2.8.15). -/
 theorem witness_packed_desc_le_roundtrip :
-    let d : PackedDesc := { addr := 0x2000_0000, len := 4096, id := 42, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE }
+    let d : PackedDesc := { addr := 0x2000_0000#64, len := 4096#32, id := 42#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE }
     (encodePackedDescLE d).length = 16 ∧
     decodePackedDescLE (encodePackedDescLE d) = some d := by
   decide
@@ -118,20 +118,20 @@ theorem witness_split_indirect_violations_rejected :
 @[oasis "packed.indirect.table_and_chaining_rules" witness]
 theorem witness_packed_indirect_accepts_and_rejects_bad_flags :
     let directPtr : List (Nat × PackedDesc) := [
-      (0, { addr := 0x50000, len := 32, id := 99, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT })
+      (0, { addr := 0x50000#64, len := 32#32, id := 99#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT })
     ]
     let indValid : List (Nat × PackedDesc) := [
-      (0, { addr := 0x20000, len := 256, id := 0, flags := 0 }),
-      (1, { addr := 0x30000, len := 64,  id := 0, flags := VIRTQ_DESC_F_WRITE })
+      (0, { addr := 0x20000#64, len := 256#32, id := 0#16, flags := 0#16 }),
+      (1, { addr := 0x30000#64, len := 64#32,  id := 0#16, flags := VIRTQ_DESC_F_WRITE })
     ]
     let indBadFlags : List (Nat × PackedDesc) := [
-      (0, { addr := 0x20000, len := 256, id := 0, flags := VIRTQ_DESC_F_NEXT })
+      (0, { addr := 0x20000#64, len := 256#32, id := 0#16, flags := VIRTQ_DESC_F_NEXT })
     ]
     let startIdx : PackedIndex := { index := 0, wrapCounter := true }
     packedChainSpecWithIndirect (ChainPolicy.oasis true) samplePackedIndirectCfg sampleGuestRam256MiB
       (oracleOfPackedList directPtr) (oracleOfPackedList indValid) startIdx =
       .ok (some {
-        bufferId            := 99
+        wireId              := 99#16
         readable            := [⟨0x20000, 256⟩]
         writable            := [⟨0x30000, 64⟩]
         totalBytes          := 320
@@ -141,7 +141,7 @@ theorem witness_packed_indirect_accepts_and_rejects_bad_flags :
       }) ∧
     packedChainSpecWithIndirect (ChainPolicy.oasis true) samplePackedIndirectCfg sampleGuestRam256MiB
       (oracleOfPackedList directPtr) (oracleOfPackedList indBadFlags) startIdx =
-      .error (.invalidIndirectEntryFlags 1 0 VIRTQ_DESC_F_NEXT) :=
+      .error (.invalidIndirectEntryFlags 1 0 VIRTQ_DESC_F_NEXT.toNat) :=
   ⟨rfl, rfl⟩
 
 /-! ## 3. Multi-Step Stateful Split & Packed Queue Trace Witnesses (§2.7, §2.8) -/
@@ -420,10 +420,10 @@ theorem witness_packed_init_wrap_and_zero_ring :
     result `some (17, 64)`. -/
 @[oasis "packed.chaining.used_next_ignored" witness]
 theorem witness_packed_used_next_flag_ignored :
-    let baseFlags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED ||| VIRTQ_DESC_F_WRITE
-    let usedClean : PackedDesc := { addr := 0x20000, len := 64, id := 17, flags := baseFlags }
+    let baseFlags : BitVec 16 := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED ||| VIRTQ_DESC_F_WRITE
+    let usedClean : PackedDesc := { addr := 0x20000#64, len := 64#32, id := 17#16, flags := baseFlags }
     let usedWithNext : PackedDesc :=
-      { addr := 0x20000, len := 64, id := 17, flags := baseFlags ||| VIRTQ_DESC_F_NEXT }
+      { addr := 0x20000#64, len := 64#32, id := 17#16, flags := baseFlags ||| VIRTQ_DESC_F_NEXT }
     packedDrvUsedNextIgnoredCheck true usedClean (some (17, 64)) = true ∧
     packedDrvUsedNextIgnoredCheck true usedWithNext (some (17, 64)) = true ∧
     packedDrvConsumeUsedDesc true usedClean = packedDrvConsumeUsedDesc true usedWithNext := by
@@ -494,9 +494,9 @@ theorem witness_packed_drv_notification_payload_and_repeats :
 theorem witness_packed_sg_device_list_limit :
     let polLim : QueuePolicy := { QueuePolicy.oasisStrict with maxChainDescriptors := some 2 }
     let zeroLenDescs3 : List (Nat × PackedDesc) := [
-      (0, { addr := 0x10000, len := 16, id := 1, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }),
-      (1, { addr := 0x20000, len := 0,  id := 2, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }),
-      (2, { addr := 0x30000, len := 16, id := 3, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE })
+      (0, { addr := 0x10000#64, len := 16#32, id := 1#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }),
+      (1, { addr := 0x20000#64, len := 0#32,  id := 2#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }),
+      (2, { addr := 0x30000#64, len := 16#32, id := 3#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE })
     ]
     packedSgDeviceListLimitCheck samplePackedCfg polLim 2 2 = true ∧
     packedSgDeviceListLimitCheck samplePackedCfg polLim 3 1 = false ∧
@@ -527,9 +527,9 @@ theorem witness_packed_sg_ring_space_before_publish :
 @[oasis "packed.indirect.table_and_chaining_rules" witness]
 theorem witness_packed_indirect_in_chained_list_rejected :
     let d0 : PackedDesc :=
-      { addr := 0x10000, len := 16, id := 1, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
+      { addr := 0x10000#64, len := 16#32, id := 1#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
     let d1Ind : PackedDesc :=
-      { addr := 0x50000, len := 32, id := 2, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT }
+      { addr := 0x50000#64, len := 32#32, id := 2#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT }
     let startIdx : PackedIndex := { index := 0, wrapCounter := true }
     packedIndirectAndChainingRulesCheck samplePackedIndirectCfg [d0, d1Ind] [] = false ∧
     packedChainSpecWithIndirect (ChainPolicy.oasis true) samplePackedIndirectCfg sampleGuestRam256MiB
@@ -553,7 +553,7 @@ theorem witness_completeUsed_u32_overflow_rejected :
     let stPacked : PackedDevState := {
       initPackedDevState samplePackedCfg with
       inFlight := [{
-        bufferId := 7, headSlot := 0, slotCount := 1,
+        wireId := 7#16, headSlot := 0, slotCount := 1,
         readable := [], writable := [], writableCap := U32_MOD + 64 }]
     }
     (stepSplitQueue QueuePolicy.oasisStrict sampleGuestRam256MiB stSplit
@@ -597,7 +597,7 @@ theorem witness_split_full_indirect_table_and_direct_inorder_violation :
     buffer in the same chain (`.bufferSelfAliasing`) is strictly rejected by `stepSplitQueue`. -/
 theorem witness_indirect_table_aliasing_rejected :
     let ptrAliasesUsed : SplitDesc :=
-      { addr := sampleSplitIndirectCfg.usedRingAddr, len := 16, flags := VIRTQ_DESC_F_INDIRECT, next := 0 }
+      { addr := BitVec.ofNat 64 sampleSplitIndirectCfg.usedRingAddr, len := 16, flags := VIRTQ_DESC_F_INDIRECT, next := 0 }
     let indClean : List (Nat × SplitDesc) := [
       (0, { addr := 0x80000, len := 64, flags := VIRTQ_DESC_F_WRITE, next := 0 })
     ]

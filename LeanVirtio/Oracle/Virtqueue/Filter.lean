@@ -231,13 +231,13 @@ def sutRangesSafe (ram : RamLayout) (rd wr : List GuestRange) : Bool :=
   (rd ++ wr).all (fun r => r.len == 0 || (r.wfCheck && ram.validRange r))
 
 /-- Bitmask of OASIS-defined Split descriptor flags (`NEXT | WRITE | INDIRECT`). -/
-def oasisSplitFlagBits : Nat :=
+def oasisSplitFlagBits : BitVec 16 :=
   VIRTQ_DESC_F_NEXT ||| VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_INDIRECT
 
 /-- Bitmask of OASIS-defined Packed descriptor flags (`NEXT | WRITE | INDIRECT | AVAIL | USED`). -/
-def oasisPackedFlagBits : Nat :=
-  VIRTQ_DESC_F_NEXT ||| VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_INDIRECT |||
-  VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED
+def oasisPackedFlagBits : BitVec 16 :=
+  VIRTQ_DESC_F_NEXT ||| VIRTQ_DESC_F_WRITE |||
+  VIRTQ_DESC_F_INDIRECT ||| VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED
 
 /-- True iff Split descriptor `d` sets any flag bit outside `{NEXT, WRITE, INDIRECT}`. -/
 def splitDescHasReservedBits (d : SplitDesc) : Bool :=
@@ -269,11 +269,11 @@ def inspectDirectSplitChainAux
         let acc1 : SplitChainTraits := {
           hasZeroLenDesc       := acc.hasZeroLenDesc || (d.len == 0)
           hasReservedBits      := acc.hasReservedBits || splitDescHasReservedBits d
-          hasMultiRegionBuffer := acc.hasMultiRegionBuffer || (d.len > 0 && !inSingleRamRegion ram d.toRange)
+          hasMultiRegionBuffer := acc.hasMultiRegionBuffer || (d.len.toNat > 0 && !inSingleRamRegion ram d.toRange)
           usesIndirect         := acc.usesIndirect || d.isIndirect
         }
         if d.isIndirect || !d.hasNext then acc1
-        else inspectDirectSplitChainAux cfg ram rd fuel (step + 1) d.next acc1
+        else inspectDirectSplitChainAux cfg ram rd fuel (step + 1) d.next.toNat acc1
 
 def inspectDirectSplitChain (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle) (head : Nat) :
     SplitChainTraits :=
@@ -293,11 +293,11 @@ def inspectIndirectSplitTableAux
         let acc1 : SplitChainTraits := {
           hasZeroLenDesc       := acc.hasZeroLenDesc || (d.len == 0)
           hasReservedBits      := acc.hasReservedBits || splitDescHasReservedBits d
-          hasMultiRegionBuffer := acc.hasMultiRegionBuffer || (d.len > 0 && !inSingleRamRegion ram d.toRange)
+          hasMultiRegionBuffer := acc.hasMultiRegionBuffer || (d.len.toNat > 0 && !inSingleRamRegion ram d.toRange)
           usesIndirect         := acc.usesIndirect
         }
         if !d.hasNext then acc1
-        else inspectIndirectSplitTableAux ram indRd tableEntries fuel (step + 1) d.next acc1
+        else inspectIndirectSplitTableAux ram indRd tableEntries fuel (step + 1) d.next.toNat acc1
 
 def inspectIndirectSplitChainAux
     (cfg : VqConfig) (ram : RamLayout) (dirRd : SplitDescOracle) (indRd : SplitIndirectOracle)
@@ -315,21 +315,21 @@ def inspectIndirectSplitChainAux
             usesIndirect := true
             hasReservedBits := acc.hasReservedBits || splitDescHasReservedBits d
             hasMultiRegionIndirectTable :=
-              acc.hasMultiRegionIndirectTable || (d.len > 0 && !inSingleRamRegion ram d.toRange)
+              acc.hasMultiRegionIndirectTable || (d.len.toNat > 0 && !inSingleRamRegion ram d.toRange)
           }
-          if d.len > 0 && d.len % 16 == 0 then
-            inspectIndirectSplitTableAux ram indRd (d.len / 16) cfg.size (step + 1) 0 acc1
+          if d.len.toNat > 0 && d.len.toNat % 16 == 0 then
+            inspectIndirectSplitTableAux ram indRd (d.len.toNat / 16) cfg.size (step + 1) 0 acc1
           else
             acc1
         else
           let acc1 : SplitChainTraits := {
             hasZeroLenDesc       := acc.hasZeroLenDesc || (d.len == 0)
             hasReservedBits      := acc.hasReservedBits || splitDescHasReservedBits d
-            hasMultiRegionBuffer := acc.hasMultiRegionBuffer || (d.len > 0 && !inSingleRamRegion ram d.toRange)
+            hasMultiRegionBuffer := acc.hasMultiRegionBuffer || (d.len.toNat > 0 && !inSingleRamRegion ram d.toRange)
             usesIndirect         := acc.usesIndirect
           }
           if !d.hasNext then acc1
-          else inspectIndirectSplitChainAux cfg ram dirRd indRd fuel (step + 1) d.next acc1
+          else inspectIndirectSplitChainAux cfg ram dirRd indRd fuel (step + 1) d.next.toNat acc1
 
 def inspectIndirectSplitChain
     (cfg : VqConfig) (ram : RamLayout) (dirRd : SplitDescOracle) (indRd : SplitIndirectOracle)
@@ -348,9 +348,9 @@ def inspectPackedIndirectTableAux
       | none => acc
       | some d =>
         let acc1 : SplitChainTraits := {
-          hasZeroLenDesc       := acc.hasZeroLenDesc || (d.len == 0)
+          hasZeroLenDesc       := acc.hasZeroLenDesc || (d.len == 0#32)
           hasReservedBits      := acc.hasReservedBits || packedDescHasReservedBits d
-          hasMultiRegionBuffer := acc.hasMultiRegionBuffer || (d.len > 0 && !inSingleRamRegion ram d.toRange)
+          hasMultiRegionBuffer := acc.hasMultiRegionBuffer || (d.len.toNat > 0 && !inSingleRamRegion ram d.toRange)
           usesIndirect         := true
         }
         inspectPackedIndirectTableAux ram indRd tableEntries fuel (idx + 1) acc1
@@ -372,17 +372,17 @@ def inspectPackedChainAux
             usesIndirect := true
             hasReservedBits := acc.hasReservedBits || packedDescHasReservedBits d
             hasMultiRegionIndirectTable :=
-              acc.hasMultiRegionIndirectTable || (d.len > 0 && !inSingleRamRegion ram d.toRange)
+              acc.hasMultiRegionIndirectTable || (d.len.toNat > 0 && !inSingleRamRegion ram d.toRange)
           }
-          if d.len > 0 && d.len % 16 == 0 then
-            inspectPackedIndirectTableAux ram indRd (d.len / 16) (d.len / 16) 0 acc1
+          if d.len.toNat > 0 && d.len.toNat % 16 == 0 then
+            inspectPackedIndirectTableAux ram indRd (d.len.toNat / 16) (d.len.toNat / 16) 0 acc1
           else
             acc1
         else
           let acc1 : SplitChainTraits := {
-            hasZeroLenDesc       := acc.hasZeroLenDesc || (d.len == 0)
+            hasZeroLenDesc       := acc.hasZeroLenDesc || (d.len == 0#32)
             hasReservedBits      := acc.hasReservedBits || packedDescHasReservedBits d
-            hasMultiRegionBuffer := acc.hasMultiRegionBuffer || (d.len > 0 && !inSingleRamRegion ram d.toRange)
+            hasMultiRegionBuffer := acc.hasMultiRegionBuffer || (d.len.toNat > 0 && !inSingleRamRegion ram d.toRange)
             usesIndirect         := acc.usesIndirect
           }
           if !d.hasNext then acc1
@@ -1163,12 +1163,12 @@ def lcgNext (s : Nat) : Nat :=
   (s * 6364136223846793005 + 1442695040888963407) % U64_MOD
 
 private def splitWireOfPopped
-    (wBefore : SplitCoupledWorld) (headIdx : UInt16) : Option String :=
+    (wBefore : SplitCoupledWorld) (headIdx : BitVec 16) : Option String :=
   match wBefore.ring.descTable[headIdx.toNat]? with
   | none => none
   | some headDesc =>
     if !headDesc.hasNext then
-      some s!"P:{wBefore.ring.availIdx.toNat}:{headIdx.toNat}:{headDesc.addr}:{headDesc.len}:{headDesc.flags}"
+      some s!"P:{wBefore.ring.availIdx.toNat}:{headIdx.toNat}:{headDesc.addr.toNat}:{headDesc.len.toNat}:{headDesc.flags.toNat}"
     else
       let rec collect (fuel : Nat) (idx : Nat) (acc : List String) : List String :=
         match fuel with
@@ -1177,8 +1177,8 @@ private def splitWireOfPopped
           match wBefore.ring.descTable[idx]? with
           | none => acc.reverse
           | some d =>
-            let tok := s!"{idx},{d.addr},{d.len},{d.flags},{d.next}"
-            if d.hasNext then collect fuel' d.next (tok :: acc)
+            let tok := s!"{idx},{d.addr.toNat},{d.len.toNat},{d.flags.toNat},{d.next.toNat}"
+            if d.hasNext then collect fuel' d.next.toNat (tok :: acc)
             else (tok :: acc).reverse
       let parts := collect wBefore.dev.cfg.size headIdx.toNat []
       some s!"PM:{wBefore.ring.availIdx.toNat}:{headIdx.toNat}:{String.intercalate "+" parts}:NONE"
@@ -1225,9 +1225,9 @@ def genCoupledSplitPrefix
           | _ =>
             go rem' r3 w2 bufCursor acc
       else if hasUnnotified && choice == 4 then
-        let af : UInt16 := if eventIdx then 0 else UInt16.ofNat ((r2 / 65536) % 2)
+        let af : BitVec 16 := if eventIdx then 0 else BitVec.ofNat 16 ((r2 / 65536) % 2)
         let delta := (r3 / 65536) % 4
-        let ue : UInt16 := w.dev.nextUsed - UInt16.ofNat delta
+        let ue : BitVec 16 := w.dev.nextUsed - BitVec.ofNat 16 delta
         let (w1, _) := stepSplitCoupled pol ram w (.drvSetUsedNotifyHints af ue)
         let (w2, out2) := stepSplitCoupled pol ram w1 .devCheckUsedNotify
         match out2 with
@@ -1270,7 +1270,7 @@ private def packedWireOfPopped
     match wBefore.ring.descRing[startCur.index]? with
     | none => none
     | some d =>
-      some s!"P:{startCur.index}:{d.addr}:{d.len}:{d.id}:{d.flags}"
+      some s!"P:{startCur.index}:{d.addr.toNat}:{d.len.toNat}:{d.id.toNat}:{d.flags.toNat}"
   else
     let rec collect (k : Nat) (cur : PackedIndex) (acc : List String) : Option (List String) :=
       match k with
@@ -1279,7 +1279,7 @@ private def packedWireOfPopped
         match wBefore.ring.descRing[cur.index]? with
         | none => none
         | some d =>
-          let tok := s!"{cur.index},{d.addr},{d.len},{d.id},{d.flags}"
+          let tok := s!"{cur.index},{d.addr.toNat},{d.len.toNat},{d.id.toNat},{d.flags.toNat}"
           collect k' (cur.stepOne sz) (tok :: acc)
     match collect slotsCount startCur [] with
     | none => none
@@ -1613,8 +1613,8 @@ private def arbitrateOasisWireCommandM
       else if ei && numAdded >= U16_MOD then
         .mustNotify
       else
-        let old16 := UInt16.ofNat oldN
-        let new16 := UInt16.ofNat (oldN + numAdded)
+        let old16 := BitVec.ofNat 16 oldN
+        let new16 := BitVec.ofNat 16 (oldN + numAdded)
         splitUsedNotifyObligation { eventIdx := ei } fl ue new16 old16
     .ok (adjudicateNotify prof ob (parseSutNotifyResp sutTrim)).toWire
 

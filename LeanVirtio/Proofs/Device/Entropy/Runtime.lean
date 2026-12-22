@@ -118,7 +118,7 @@ theorem T_entropy_pci_config_valid_mk
     and `DeviceProfileMmioConfigProp` whenever `0 < qMax ≤ MAX_QUEUE_SIZE` and `extraFeatures`
     contains only valid MMIO §6 bits (§4.2, §5.4). -/
 theorem T_entropy_mmio_config_valid_mk
-    (ram : RamLayout) (qMax : Nat) (extraFeatures : Nat := 0) (vendorId : Nat := 0)
+    (ram : RamLayout) (qMax : Nat) (extraFeatures : Nat := 0) (vendorId : BitVec 32 := 0)
     (hPos : 0 < qMax) (hBound : qMax ≤ MAX_QUEUE_SIZE)
     (hFeat : entropyOfferedFeaturesCheck .mmio (featureBit VIRTIO_F_VERSION_1 ||| extraFeatures) false = true) :
     let cfg := mkEntropyMmioConfig ram qMax extraFeatures vendorId
@@ -244,11 +244,13 @@ private theorem writePciQueueAddrHalf_configSpace (cfg : PciDeviceConfig) (st : 
     (upd : QueueSlotConfig → QueueSlotConfig) :
     (writePciQueueAddrHalf cfg st upd).state.configSpace = st.configSpace := by
   unfold writePciQueueAddrHalf
+  dsimp only
   repeat (first | rfl | exact updatePciQueue_configSpace cfg st _ _ | split)
 
 private theorem stepPciWriteCommon_configSpace (cfg : PciDeviceConfig) (st : PciState) (offset width val : Nat) :
     (stepPciWriteCommon cfg st offset width val).state.configSpace = st.configSpace := by
   unfold stepPciWriteCommon
+  dsimp only
   repeat (first
     | rfl
     | exact writePciQueueAddrHalf_configSpace cfg st _
@@ -354,7 +356,7 @@ theorem T_entropy_pci_zero_config_space_invariant
           split
           · exact hEq
           · split
-            · cases lookupPciQueue? pciCfg t' ds.bridged.transport.queueSelect <;> exact hEq
+            · cases lookupPciQueue? pciCfg t' ds.bridged.transport.queueSelect.toNat <;> exact hEq
             · exact hEq
         | readOk _ t' | featuresRejected t' | rejected _ t' =>
           rw [hOut] at hEq; exact hEq
@@ -437,7 +439,7 @@ theorem T_entropy_pci_zero_config_space_invariant
           ds.bridged.transport.configSpace := hStepPci (.deviceCompleteResume succeeded)
       cases hOut : stepPci pciCfg ds.bridged.transport (.deviceCompleteResume succeeded) <;> (rw [hOut] at hEq; exact hEq)
   | queue qAct =>
-    have hCompSplit : ∀ (s : EntropyPciState) (qIdx : Nat) (headIdx : UInt16),
+    have hCompSplit : ∀ (s : EntropyPciState) (qIdx : Nat) (headIdx : BitVec 16),
         (stepPciDeviceCompleteSplit (entropyProtocol entCfg) pciCfg pol s qIdx headIdx).1.bridged.transport.configSpace =
           s.bridged.transport.configSpace := by
       intro s qIdx headIdx
@@ -578,11 +580,12 @@ private theorem stepMmioRead_state (cfg : MmioDeviceConfig) (st : MmioState) (of
     (stepMmioRead cfg st offset width).state = st := by
   unfold stepMmioRead
   rw [ConfigSpaceState.readLE?_empty hEmpty]
-  repeat (first | rfl | split | (cases st.queues[st.queueSelect]? <;> rfl) | (cases st.shmRegions[st.shmSel]? <;> rfl))
+  repeat (first | rfl | split | (cases st.queues[st.queueSelect.toNat]? <;> rfl) | (cases st.shmRegions[st.shmSel]? <;> rfl))
 
 private theorem writeMmioQueueAddrHalf_configSpace (st : MmioState) (upd : QueueSlotConfig → QueueSlotConfig) :
     (writeMmioQueueAddrHalf st upd).state.configSpace = st.configSpace := by
   unfold writeMmioQueueAddrHalf
+  dsimp only
   repeat (first | rfl | split)
 
 private theorem stepMmioWrite_configSpace
@@ -605,11 +608,11 @@ private theorem stepMmioWrite_configSpace
           first
           | rfl
           | exact writeMmioQueueAddrHalf_configSpace st _
-          | (cases validateStatusWrite st.status (val % U32_MOD) _ _ <;> rfl)
+          | (cases validateStatusWrite st.status (BitVec.ofNat 32 val).toNat _ _ <;> rfl)
           | (split <;> rfl)
-          | (cases st.queues[st.queueSelect]? with | none => rfl | some _ => dsimp only; repeat (first | rfl | split))
-          | (split; · rfl; · cases st.queues[if hasFeatureBit st.driverFeatures VIRTIO_F_NOTIFICATION_DATA then (decodeDriverNotify32 (val % U32_MOD)).vqId else val % U32_MOD]? with | none => rfl | some _ => dsimp only; split <;> rfl)
-          | (repeat (first | rfl | split | (cases st.queues[st.queueSelect]? <;> rfl)))
+          | (cases st.queues[st.queueSelect.toNat]? with | none => rfl | some _ => dsimp only; repeat (first | rfl | split))
+          | (split; · rfl; · cases st.queues[if hasFeatureBit st.driverFeatures VIRTIO_F_NOTIFICATION_DATA then (decodeDriverNotify32 (BitVec.ofNat 32 (val % U32_MOD))).vqId.toNat else val % U32_MOD]? with | none => rfl | some _ => dsimp only; split <;> rfl)
+          | (repeat (first | rfl | split | (cases st.queues[st.queueSelect.toNat]? <;> rfl)))
 
 /-- **§5.4.4 MMIO Zero-Config-Space Total Invariance**:
     If an MMIO Entropy device starts with an empty config space (`deviceConfig = []`), EVERY
@@ -677,14 +680,14 @@ theorem T_entropy_mmio_zero_config_space_invariant
           split
           · exact hEq
           · split
-            · cases t'.queues[ds.bridged.transport.queueSelect]? <;> exact hEq
+            · cases t'.queues[ds.bridged.transport.queueSelect.toNat]? <;> exact hEq
             · split
               · exact hEq
               · split
                 · exact hEq
                 · split
                   · let qIdx := if hasFeatureBit t'.driverFeatures VIRTIO_F_NOTIFICATION_DATA then
-                        (decodeDriverNotify32 (val % U32_MOD)).vqId else val % U32_MOD
+                        (decodeDriverNotify32 (BitVec.ofNat 32 (val % U32_MOD))).vqId.toNat else val % U32_MOD
                     cases lookupActiveQueue ds.bridged.activeQueues qIdx with
                     | none => exact hEq
                     | some aq =>
@@ -734,7 +737,7 @@ theorem T_entropy_mmio_zero_config_space_invariant
           ds.bridged.transport.configSpace := hStepMmio (.deviceCompleteResume succeeded)
       cases hOut : stepMmio mmioCfg ds.bridged.transport (.deviceCompleteResume succeeded) <;> (rw [hOut] at hEq; exact hEq)
   | queue qAct =>
-    have hCompSplit : ∀ (s : EntropyMmioState) (qIdx : Nat) (headIdx : UInt16),
+    have hCompSplit : ∀ (s : EntropyMmioState) (qIdx : Nat) (headIdx : BitVec 16),
         (stepMmioDeviceCompleteSplit (entropyProtocol entCfg) mmioCfg pol s qIdx headIdx).1.bridged.transport.configSpace =
           s.bridged.transport.configSpace := by
       intro s qIdx headIdx
@@ -900,23 +903,23 @@ theorem T_entropy_mmio_zero_config_space_rejected
     regular `qIdx ≥ 1` has `queues[qIdx]? = none`, so whenever `queueSelect ≥ 1` is not an
     active PCI administration virtqueue (§4.1.4.3.1), `readCommon PCI_COMMON_Q_SIZE 2` returns `0`
     and `writeCommon PCI_COMMON_Q_SIZE 2 val` / `writeCommon PCI_COMMON_Q_ENABLE 2 1` reject with
-    `.invalidQueueSelect ds.bridged.transport.queueSelect`. -/
+    `.invalidQueueSelect ds.bridged.transport.queueSelect.toNat`. -/
 theorem T_entropy_pci_only_queue_0_exists
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState)
     (hInv : PciDeviceInv (entropyProtocol entCfg) pciCfg ds) :
     ds.bridged.transport.queues.length = 1 ∧
     (∀ qIdx ≥ 1, ds.bridged.transport.queues[qIdx]? = none) ∧
-    (ds.bridged.transport.queueSelect ≥ 1 →
+    (ds.bridged.transport.queueSelect.toNat ≥ 1 →
       (pciAdminVqActive pciCfg ds.bridged.transport = false ∨
-        ds.bridged.transport.queueSelect < pciCfg.adminQueueIndex ∨
-        pciCfg.adminQueueIndex + pciCfg.adminQueueNum ≤ ds.bridged.transport.queueSelect) →
+        ds.bridged.transport.queueSelect.toNat < pciCfg.adminQueueIndex.toNat ∨
+        pciCfg.adminQueueIndex.toNat + pciCfg.adminQueueNum.toNat ≤ ds.bridged.transport.queueSelect.toNat) →
       stepEntropyPci entCfg pciCfg pol ds (.transport (.readCommon PCI_COMMON_Q_SIZE 2)) =
         (ds, .transportStep (.readOk 0 ds.bridged.transport) none) ∧
       (∀ val, stepEntropyPci entCfg pciCfg pol ds (.transport (.writeCommon PCI_COMMON_Q_SIZE 2 val)) =
-        (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect) ds.bridged.transport) none)) ∧
+        (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) ∧
       stepEntropyPci entCfg pciCfg pol ds (.transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)) =
-        (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect) ds.bridged.transport) none)) := by
+        (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) := by
   have hCfgProp := (DeviceProfile.pciConfigValid_iff entropyProfile pciCfg).mp hInv.1
   have hMin : 1 ≤ pciCfg.queueMaxSizes.length := hCfgProp.queue_counts.has_min_queues
   have hMax : pciCfg.queueMaxSizes.length ≤ 1 := hCfgProp.queue_counts.within_max_queues 1 rfl
@@ -928,17 +931,17 @@ theorem T_entropy_pci_only_queue_0_exists
     exact List.getElem?_eq_none (by omega)
   refine ⟨hLen, hNone, ?_⟩
   intro hSel hNotAdmin
-  have hSelNone : ds.bridged.transport.queues[ds.bridged.transport.queueSelect]? = none :=
-    hNone ds.bridged.transport.queueSelect hSel
-  have hLookupNone : lookupPciQueue? pciCfg ds.bridged.transport ds.bridged.transport.queueSelect = none := by
+  have hSelNone : ds.bridged.transport.queues[ds.bridged.transport.queueSelect.toNat]? = none :=
+    hNone ds.bridged.transport.queueSelect.toNat hSel
+  have hLookupNone : lookupPciQueue? pciCfg ds.bridged.transport ds.bridged.transport.queueSelect.toNat = none := by
     unfold lookupPciQueue?
     rw [hSelNone]
     rcases hNotAdmin with hInactive | hLt | hGe
     · simp [hInactive]
-    · have hFalse : decide (pciCfg.adminQueueIndex ≤ ds.bridged.transport.queueSelect) = false := by
+    · have hFalse : decide (pciCfg.adminQueueIndex.toNat ≤ ds.bridged.transport.queueSelect.toNat) = false := by
         simp; omega
       simp [hFalse]
-    · have hFalse : decide (ds.bridged.transport.queueSelect < pciCfg.adminQueueIndex + pciCfg.adminQueueNum) = false := by
+    · have hFalse : decide (ds.bridged.transport.queueSelect.toNat < pciCfg.adminQueueIndex.toNat + pciCfg.adminQueueNum.toNat) = false := by
         simp; omega
       simp [hFalse]
   refine ⟨?_, ?_, ?_⟩
@@ -960,17 +963,17 @@ theorem T_entropy_mmio_only_queue_0_exists
     (hInv : MmioDeviceInv (entropyProtocol entCfg) mmioCfg ds) :
     ds.bridged.transport.queues.length = 1 ∧
     (∀ qIdx ≥ 1, ds.bridged.transport.queues[qIdx]? = none) ∧
-    (ds.bridged.transport.queueSelect ≥ 1 →
+    (ds.bridged.transport.queueSelect.toNat ≥ 1 →
       stepEntropyMmio entCfg mmioCfg pol ds (.transport (.readReg MMIO_REG_QUEUE_SIZE_MAX 4)) =
         (ds, .transportStep (.readOk 0 ds.bridged.transport) none) ∧
       (∀ val, stepEntropyMmio entCfg mmioCfg pol ds (.transport (.writeReg MMIO_REG_QUEUE_SIZE 4 val)) =
-        (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect) ds.bridged.transport) none)) ∧
+        (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) ∧
       stepEntropyMmio entCfg mmioCfg pol ds (.transport (.writeReg MMIO_REG_QUEUE_READY 4 1)) =
-        (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect) ds.bridged.transport) none)) := by
+        (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) := by
   have hCfgProp := (DeviceProfile.mmioConfigValid_iff entropyProfile mmioCfg).mp hInv.1
   have hMin : 1 ≤ mmioCfg.queueMaxSizes.length := hCfgProp.queue_counts.has_min_queues
   have hMax : mmioCfg.queueMaxSizes.length ≤ 1 := hCfgProp.queue_counts.within_max_queues 1 rfl
-  have hDevId : mmioCfg.deviceId = VIRTIO_DEV_ID_ENTROPY := hCfgProp.device_id_match
+  have hDevId : mmioCfg.deviceId = 4#32 := BitVec.eq_of_toNat_eq hCfgProp.device_id_match
   have hLen : ds.bridged.transport.queues.length = 1 := by
     have hEq := hInv.2.1.1.1
     omega
@@ -979,18 +982,18 @@ theorem T_entropy_mmio_only_queue_0_exists
     exact List.getElem?_eq_none (by omega)
   refine ⟨hLen, hNone, ?_⟩
   intro hSel
-  have hSelNone : ds.bridged.transport.queues[ds.bridged.transport.queueSelect]? = none :=
-    hNone ds.bridged.transport.queueSelect hSel
+  have hSelNone : ds.bridged.transport.queues[ds.bridged.transport.queueSelect.toNat]? = none :=
+    hNone ds.bridged.transport.queueSelect.toNat hSel
   refine ⟨?_, ?_, ?_⟩
   · simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioRead,
-      hDevId, VIRTIO_DEV_ID_ENTROPY, MMIO_DEVICE_ID_PLACEHOLDER, MMIO_REG_CONFIG_BASE,
+      hDevId, MMIO_DEVICE_ID_PLACEHOLDER, MMIO_REG_CONFIG_BASE,
       MMIO_REG_QUEUE_SIZE_MAX, hSelNone]
   · intro val
     simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioWrite,
-      hDevId, VIRTIO_DEV_ID_ENTROPY, MMIO_DEVICE_ID_PLACEHOLDER, MMIO_REG_CONFIG_BASE,
+      hDevId, MMIO_DEVICE_ID_PLACEHOLDER, MMIO_REG_CONFIG_BASE,
       MMIO_REG_QUEUE_SIZE, MMIO_REG_STATUS, hSelNone]
   · simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioWrite,
-      hDevId, VIRTIO_DEV_ID_ENTROPY, MMIO_DEVICE_ID_PLACEHOLDER, MMIO_REG_CONFIG_BASE,
+      hDevId, MMIO_DEVICE_ID_PLACEHOLDER, MMIO_REG_CONFIG_BASE,
       MMIO_REG_QUEUE_READY, MMIO_REG_STATUS, hSelNone]
 
 /-! ## 4. End-to-End Split & Packed Completion Soundness (§5.4.6, §2.7.8.2, §2.8.4) -/
@@ -1103,7 +1106,7 @@ private theorem execEntropyProtocolChain_completed_bounds
 
 private theorem stepSplitQueue_completeUsed_elem_len_eq
     (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
-    (headIdx : UInt16) (uLen : Nat) (e : UsedElem) (b : Bool)
+    (headIdx : BitVec 16) (uLen : Nat) (e : UsedElem) (b : Bool)
     (hNr : st.needsReset = false)
     (hOut : (stepSplitQueue pol ram st (.completeUsed headIdx uLen)).2 = .completed e b) :
     e.len.toNat = uLen := by
@@ -1152,7 +1155,7 @@ private theorem stepPackedQueue_completeUsed_written_eq
     intact. -/
 theorem T_entropy_pci_complete_split_sound
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
-    (ds ds' : EntropyPciState) (qIdx : Nat) (headIdx : UInt16)
+    (ds ds' : EntropyPciState) (qIdx : Nat) (headIdx : BitVec 16)
     (elem : UsedElem) (usedLen : Nat)
     (hStrictR : entCfg.policy.readablePolicy ≠ .completeZero)
     (hStrictZ : entCfg.policy.zeroCapPolicy = .rejectFault)
@@ -1323,7 +1326,7 @@ theorem T_entropy_pci_complete_packed_sound
     §2.7.8.2). -/
 theorem T_entropy_mmio_complete_split_sound
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
-    (ds ds' : EntropyMmioState) (qIdx : Nat) (headIdx : UInt16)
+    (ds ds' : EntropyMmioState) (qIdx : Nat) (headIdx : BitVec 16)
     (elem : UsedElem) (usedLen : Nat)
     (hStrictR : entCfg.policy.readablePolicy ≠ .completeZero)
     (hStrictZ : entCfg.policy.zeroCapPolicy = .rejectFault)
@@ -1492,7 +1495,7 @@ theorem T_entropy_mmio_complete_packed_sound
 /-! ## 5. Strict Readable-Buffer Fault Propagation (`AMB-ENT-01`, §5.4.6.1, §2.1.2) -/
 
 private theorem canStepBridgedQueue_default_to_any
-    {status : Nat} {q : QueueSlotConfig} {op : BridgedQueueOp} (tr : SuspendTransition)
+    {status : BitVec 8} {q : QueueSlotConfig} {op : BridgedQueueOp} (tr : SuspendTransition)
     (h : canStepBridgedQueue status q op .none = true) :
     canStepBridgedQueue status q op tr = true := by
   unfold canStepBridgedQueue isDeviceSuspendingDrain at h ⊢
@@ -1510,7 +1513,7 @@ private theorem canStepBridgedQueue_default_to_any
     sets `DEVICE_NEEDS_RESET`, and halts all subsequent queue actions. -/
 theorem T_entropy_pci_readable_fault_triggers_needs_reset
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
-    (ds : EntropyPciState) (headIdx : UInt16) (nextAct : DeviceQueueAction)
+    (ds : EntropyPciState) (headIdx : BitVec 16) (nextAct : DeviceQueueAction)
     {q : QueueSlotConfig} {st : SplitDevState} {req : SplitInFlightReq}
     (hStrict : entCfg.policy.readablePolicy = .rejectFault)
     (hZeroRead : entCfg.policy.zeroLenReadableIsViolation = true)
@@ -1552,7 +1555,7 @@ theorem T_entropy_pci_readable_fault_triggers_needs_reset
     `MMIO_INT_CONFIG_CHANGE` with `cfgIrq = true`). -/
 theorem T_entropy_mmio_readable_fault_triggers_needs_reset
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
-    (ds : EntropyMmioState) (headIdx : UInt16) (nextAct : DeviceQueueAction)
+    (ds : EntropyMmioState) (headIdx : BitVec 16) (nextAct : DeviceQueueAction)
     {q : QueueSlotConfig} {st : SplitDevState} {req : SplitInFlightReq}
     (hStrict : entCfg.policy.readablePolicy = .rejectFault)
     (hZeroRead : entCfg.policy.zeroLenReadableIsViolation = true)
@@ -1650,7 +1653,7 @@ theorem stepEntropyPciExplicitFill_preserves_inv
           · split
             · exact hLatchInv
             · simp only [lookupSplitInFlight, hLook]
-              cases st.inFlight.find? (fun r => r.headIdx == UInt16.ofNat reqId) with
+              cases st.inFlight.find? (fun r => r.headIdx == BitVec.ofNat 16 reqId) with
               | none =>
                 dsimp only; split <;> exact hQInv _ _ _
               | some req =>
@@ -1713,7 +1716,7 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
           · split
             · exact hLatchInv
             · simp only [lookupSplitInFlight, hLook]
-              cases st.inFlight.find? (fun r => r.headIdx == UInt16.ofNat reqId) with
+              cases st.inFlight.find? (fun r => r.headIdx == BitVec.ofNat 16 reqId) with
               | none =>
                 dsimp only; split <;> exact hQInv _ _ _
               | some req =>
@@ -1765,7 +1768,7 @@ theorem T_entropy_pci_explicitFill_writes_confined_to_ram
           · split
             · rfl
             · simp only [lookupSplitInFlight, hLook]
-              cases hFind : st.inFlight.find? (fun r => r.headIdx == UInt16.ofNat reqId) with
+              cases hFind : st.inFlight.find? (fun r => r.headIdx == BitVec.ofNat 16 reqId) with
               | none => dsimp only; split <;> rfl
               | some req =>
                 have hReqMem : req ∈ st.inFlight := List.mem_of_find?_eq_some hFind
@@ -1830,7 +1833,7 @@ theorem T_entropy_mmio_explicitFill_writes_confined_to_ram
           · split
             · rfl
             · simp only [lookupSplitInFlight, hLook]
-              cases hFind : st.inFlight.find? (fun r => r.headIdx == UInt16.ofNat reqId) with
+              cases hFind : st.inFlight.find? (fun r => r.headIdx == BitVec.ofNat 16 reqId) with
               | none => dsimp only; split <;> rfl
               | some req =>
                 have hReqMem : req ∈ st.inFlight := List.mem_of_find?_eq_some hFind
@@ -1895,6 +1898,7 @@ theorem T_entropy_pci_explicitFill_reqId_overflow_no_truncation
   have hIrq : (latchPciDeviceFault pciCfg ds.bridged ENTROPY_REQUESTQ).2 =
       pciConfigIrqWillDeliver pciCfg ds.bridged.transport := hFault.2.2.1
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
+  simp at hCan'
   have hEq : stepEntropyPciExplicitFill pciCfg pol entPol ds reqId payload reportedUsedLen =
       ({ ds with bridged := (latchPciDeviceFault pciCfg ds.bridged ENTROPY_REQUESTQ).1 },
        .queueFaulted (.invalidCompletionId reqId) (latchPciDeviceFault pciCfg ds.bridged ENTROPY_REQUESTQ).2) := by
@@ -1930,6 +1934,7 @@ theorem T_entropy_mmio_explicitFill_reqId_overflow_no_truncation
     (entropyProtocol {}) mmioCfg pol ds ENTROPY_REQUESTQ (.popSplit 0 0 0 [] []) hLive
   have hIrq : (latchMmioDeviceFault mmioCfg ds.bridged ENTROPY_REQUESTQ).2 = true := hFault.2.2.1
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
+  simp at hCan'
   have hEq : stepEntropyMmioExplicitFill mmioCfg pol entPol ds reqId payload reportedUsedLen =
       ({ ds with bridged := (latchMmioDeviceFault mmioCfg ds.bridged ENTROPY_REQUESTQ).1 },
        .queueFaulted (.invalidCompletionId reqId) (latchMmioDeviceFault mmioCfg ds.bridged ENTROPY_REQUESTQ).2) := by
@@ -1957,6 +1962,7 @@ theorem T_entropy_pci_explicitFill_needsReset_blocked
     stepEntropyPciExplicitFill pciCfg pol entPol ds reqId payload reportedUsedLen =
       (ds, .blockedNotOperational) := by
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
+  simp at hCan'
   rcases hHalted with ⟨st, hLook, hNr⟩ | ⟨st, hLook, hNr⟩
   · simp [stepEntropyPciExplicitFill, hq, hCan', hLook, hNr]
   · simp [stepEntropyPciExplicitFill, hq, hCan', hLook, hNr]
@@ -1974,6 +1980,7 @@ theorem T_entropy_mmio_explicitFill_needsReset_blocked
     stepEntropyMmioExplicitFill mmioCfg pol entPol ds reqId payload reportedUsedLen =
       (ds, .blockedNotOperational) := by
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
+  simp at hCan'
   rcases hHalted with ⟨st, hLook, hNr⟩ | ⟨st, hLook, hNr⟩
   · simp [stepEntropyMmioExplicitFill, hq, hCan', hLook, hNr]
   · simp [stepEntropyMmioExplicitFill, hq, hCan', hLook, hNr]
@@ -1987,13 +1994,13 @@ theorem T_entropy_mmio_explicitFill_needsReset_blocked
 theorem T_entropy_pci_explicitFill_split_inOrder_precedence
     (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyPciState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
-    {q : QueueSlotConfig} {st : SplitDevState} {req : SplitInFlightReq} {expected : UInt16}
+    {q : QueueSlotConfig} {st : SplitDevState} {req : SplitInFlightReq} {expected : BitVec 16}
     (hq : ds.bridged.transport.queues[ENTROPY_REQUESTQ]? = some q)
     (hCan : canStepBridgedQueue ds.bridged.transport.status q (.split (.completeUsed 0 0)) = true)
     (hLook : lookupActiveQueue ds.bridged.activeQueues ENTROPY_REQUESTQ = some (.split st))
     (hNotHalted : st.needsReset = false)
     (hInRange : reqId < U16_MOD)
-    (hReq : lookupSplitInFlight ds.bridged.activeQueues ENTROPY_REQUESTQ (UInt16.ofNat reqId) = some req)
+    (hReq : lookupSplitInFlight ds.bridged.activeQueues ENTROPY_REQUESTQ (BitVec.ofNat 16 reqId) = some req)
     (hInOrd : st.cfg.features.inOrder = true)
     (hHead : st.inFlight.head?.map SplitInFlightReq.headIdx = some expected)
     (hNe : expected ≠ req.headIdx) :
@@ -2003,10 +2010,10 @@ theorem T_entropy_pci_explicitFill_split_inOrder_precedence
     ∃ cfgIrq : Bool,
       res.2 = .queueFaulted (.inOrderCompletionViolation expected.toNat req.headIdx.toNat) cfgIrq := by
   have hNotGe : ¬ reqId ≥ U16_MOD := Nat.not_le.mpr hInRange
-  have hFind : st.inFlight.find? (fun r => r.headIdx == UInt16.ofNat reqId) = some req := by
+  have hFind : st.inFlight.find? (fun r => r.headIdx == BitVec.ofNat 16 reqId) = some req := by
     simpa [lookupSplitInFlight, hLook] using hReq
   have hBeq := List.find?_some hFind
-  have hHeadEq : req.headIdx = UInt16.ofNat reqId := beq_iff_eq.mp (by simpa using hBeq)
+  have hHeadEq : req.headIdx = BitVec.ofNat 16 reqId := beq_iff_eq.mp (by simpa using hBeq)
   have hFindReq : st.inFlight.find? (fun r => r.headIdx == req.headIdx) = some req := by
     rw [hHeadEq]; exact hFind
   have hBne : (some expected != some req.headIdx) = true := by
@@ -2091,13 +2098,13 @@ theorem T_entropy_pci_explicitFill_packed_inOrder_precedence
 theorem T_entropy_mmio_explicitFill_split_inOrder_precedence
     (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyMmioState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
-    {q : QueueSlotConfig} {st : SplitDevState} {req : SplitInFlightReq} {expected : UInt16}
+    {q : QueueSlotConfig} {st : SplitDevState} {req : SplitInFlightReq} {expected : BitVec 16}
     (hq : ds.bridged.transport.queues[ENTROPY_REQUESTQ]? = some q)
     (hCan : canStepBridgedQueue ds.bridged.transport.status q (.split (.completeUsed 0 0)) = true)
     (hLook : lookupActiveQueue ds.bridged.activeQueues ENTROPY_REQUESTQ = some (.split st))
     (hNotHalted : st.needsReset = false)
     (hInRange : reqId < U16_MOD)
-    (hReq : lookupSplitInFlight ds.bridged.activeQueues ENTROPY_REQUESTQ (UInt16.ofNat reqId) = some req)
+    (hReq : lookupSplitInFlight ds.bridged.activeQueues ENTROPY_REQUESTQ (BitVec.ofNat 16 reqId) = some req)
     (hInOrd : st.cfg.features.inOrder = true)
     (hHead : st.inFlight.head?.map SplitInFlightReq.headIdx = some expected)
     (hNe : expected ≠ req.headIdx) :
@@ -2107,10 +2114,10 @@ theorem T_entropy_mmio_explicitFill_split_inOrder_precedence
     ∃ cfgIrq : Bool,
       res.2 = .queueFaulted (.inOrderCompletionViolation expected.toNat req.headIdx.toNat) cfgIrq := by
   have hNotGe : ¬ reqId ≥ U16_MOD := Nat.not_le.mpr hInRange
-  have hFind : st.inFlight.find? (fun r => r.headIdx == UInt16.ofNat reqId) = some req := by
+  have hFind : st.inFlight.find? (fun r => r.headIdx == BitVec.ofNat 16 reqId) = some req := by
     simpa [lookupSplitInFlight, hLook] using hReq
   have hBeq := List.find?_some hFind
-  have hHeadEq : req.headIdx = UInt16.ofNat reqId := beq_iff_eq.mp (by simpa using hBeq)
+  have hHeadEq : req.headIdx = BitVec.ofNat 16 reqId := beq_iff_eq.mp (by simpa using hBeq)
   have hFindReq : st.inFlight.find? (fun r => r.headIdx == req.headIdx) = some req := by
     rw [hHeadEq]; exact hFind
   have hBne : (some expected != some req.headIdx) = true := by

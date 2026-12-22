@@ -210,52 +210,31 @@ def consoleQueueValid (multiport : Bool) (maxNrPorts qIdx : Nat) : Bool :=
 
 /-! ## 4. §5.3.4 / §5.3.5 Configuration Space & Emergency Write -/
 
-/-- Little-endian encoding of a `UInt16` into 2 bytes (§2.5, §5.3.4). -/
-def encodeU16LE (v : UInt16) : List UInt8 :=
-  let n := v.toNat
-  [UInt8.ofNat (n % 256), UInt8.ofNat ((n / 256) % 256)]
-
-/-- Little-endian decoding of 2 bytes into a `UInt16` (§2.5, §5.3.4). -/
-def decodeU16LE (b0 b1 : UInt8) : UInt16 :=
-  UInt16.ofNat (b0.toNat + b1.toNat * 256)
-
-/-- Little-endian encoding of a `UInt32` into 4 bytes (§2.5, §5.3.4). -/
-def encodeU32LE (v : UInt32) : List UInt8 :=
-  let n := v.toNat
-  [ UInt8.ofNat (n % 256)
-  , UInt8.ofNat ((n / 256) % 256)
-  , UInt8.ofNat ((n / 65536) % 256)
-  , UInt8.ofNat ((n / 16777216) % 256) ]
-
-/-- Little-endian decoding of 4 bytes into a `UInt32` (§2.5, §5.3.4). -/
-def decodeU32LE (b0 b1 b2 b3 : UInt8) : UInt32 :=
-  UInt32.ofNat (b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216)
-
 /-- OASIS §5.3.4 `struct virtio_console_config` (12 bytes, little-endian in modern mode). -/
 structure ConsoleConfigSpace where
-  cols       : UInt16 := 80
-  rows       : UInt16 := 25
-  maxNrPorts : UInt32 := 1
-  emergWr    : UInt32 := 0
+  cols       : BitVec 16 := 80
+  rows       : BitVec 16 := 25
+  maxNrPorts : BitVec 32 := 1
+  emergWr    : BitVec 32 := 0
   deriving DecidableEq, Repr, Inhabited
 
 /-- Encode `ConsoleConfigSpace` into its exact 12-byte little-endian layout (§5.3.4). -/
 def encodeConsoleConfig (c : ConsoleConfigSpace) : List UInt8 :=
-  encodeU16LE c.cols ++ encodeU16LE c.rows ++ encodeU32LE c.maxNrPorts ++ encodeU32LE c.emergWr
+  encodeLE16 c.cols ++ encodeLE16 c.rows ++ encodeLE32 c.maxNrPorts ++ encodeLE32 c.emergWr
 
 /-- Decode an exact 12-byte little-endian buffer into `ConsoleConfigSpace` (§5.3.4). -/
 def decodeConsoleConfig? : List UInt8 → Option ConsoleConfigSpace
   | [c0, c1, r0, r1, m0, m1, m2, m3, e0, e1, e2, e3] =>
     some
-      { cols       := decodeU16LE c0 c1
-        rows       := decodeU16LE r0 r1
-        maxNrPorts := decodeU32LE m0 m1 m2 m3
-        emergWr    := decodeU32LE e0 e1 e2 e3 }
+      { cols       := decodeLE16 c0 c1
+        rows       := decodeLE16 r0 r1
+        maxNrPorts := decodeLE32 m0 m1 m2 m3
+        emergWr    := decodeLE32 e0 e1 e2 e3 }
   | _ => none -- §5.3.4: reject any buffer whose length differs from 12 bytes
 
 /-- Lower byte transmitted by a write to `emerg_wr` (§5.3.5.1). -/
-def consoleEmergWrByte (val : UInt32) : UInt8 :=
-  UInt8.ofNat (val.toNat % 256)
+def consoleEmergWrByte (val : BitVec 32) : UInt8 :=
+  ⟨val.extractLsb' 0 8⟩
 
 /-- `AMB-CON-02` (§5.3.4, §5.3.5.1): `emerg_wr` write is permitted whenever `VIRTIO_CONSOLE_F_EMERG_WRITE`
     is offered by the device, regardless of device initialization status or feature acknowledgement,
@@ -274,30 +253,30 @@ def CONSOLE_CONTROL_HEADER_SIZE : Nat := 8
 def CONSOLE_RESIZE_PAYLOAD_SIZE : Nat := 4
 
 /-- §5.3.6.2 Control event `0`: Driver ready to receive control messages (`value`: 1=ok, 0=fail). -/
-def VIRTIO_CONSOLE_DEVICE_READY : UInt16 := 0
+def VIRTIO_CONSOLE_DEVICE_READY : BitVec 16 := 0
 
 /-- §5.3.6.2 Control event `1`: Device creates a new port (`id`).
     `AMB-CON-01`: Prose in §5.3.6 (`description.tex:134,169`) contains the typo
     `VIRTIO_CONSOLE_PORT_ADD`, which refers to this event (`1`). -/
-def VIRTIO_CONSOLE_DEVICE_ADD : UInt16 := 1
+def VIRTIO_CONSOLE_DEVICE_ADD : BitVec 16 := 1
 
 /-- §5.3.6.2 Control event `2`: Device removes an existing port (`id`). -/
-def VIRTIO_CONSOLE_DEVICE_REMOVE : UInt16 := 2
+def VIRTIO_CONSOLE_DEVICE_REMOVE : BitVec 16 := 2
 
 /-- §5.3.6.2 Control event `3`: Driver confirms port `id` is ready (`value`: 1=ok, 0=fail). -/
-def VIRTIO_CONSOLE_PORT_READY : UInt16 := 3
+def VIRTIO_CONSOLE_PORT_READY : BitVec 16 := 3
 
 /-- §5.3.6.2 Control event `4`: Device nominates port `id` as a console port. -/
-def VIRTIO_CONSOLE_CONSOLE_PORT : UInt16 := 4
+def VIRTIO_CONSOLE_CONSOLE_PORT : BitVec 16 := 4
 
 /-- §5.3.6.2 Control event `5`: Device notifies console size change (followed by `cols`, `rows`). -/
-def VIRTIO_CONSOLE_RESIZE : UInt16 := 5
+def VIRTIO_CONSOLE_RESIZE : BitVec 16 := 5
 
 /-- §5.3.6.2 Control event `6`: Bidirectional port open/close (`value`: 0=closed, 1=open). -/
-def VIRTIO_CONSOLE_PORT_OPEN : UInt16 := 6
+def VIRTIO_CONSOLE_PORT_OPEN : BitVec 16 := 6
 
 /-- §5.3.6.2 Control event `7`: Device assigns UTF-8 name (without NUL) to port `id`. -/
-def VIRTIO_CONSOLE_PORT_NAME : UInt16 := 7
+def VIRTIO_CONSOLE_PORT_NAME : BitVec 16 := 7
 
 /-- Typed enumeration of all 8 OASIS §5.3.6.2 control event types (`0..7`). -/
 inductive ConsoleControlEvent where
@@ -312,7 +291,7 @@ inductive ConsoleControlEvent where
   deriving DecidableEq, Repr, Inhabited
 
 /-- Encode a `ConsoleControlEvent` to its §5.3.6.2 `le16` wire code (`0..7`). -/
-def ConsoleControlEvent.toUInt16 : ConsoleControlEvent → UInt16
+def ConsoleControlEvent.toBitVec16 : ConsoleControlEvent → BitVec 16
   | .deviceReady  => VIRTIO_CONSOLE_DEVICE_READY
   | .deviceAdd    => VIRTIO_CONSOLE_DEVICE_ADD
   | .deviceRemove => VIRTIO_CONSOLE_DEVICE_REMOVE
@@ -323,7 +302,7 @@ def ConsoleControlEvent.toUInt16 : ConsoleControlEvent → UInt16
   | .portName     => VIRTIO_CONSOLE_PORT_NAME
 
 /-- Decode a §5.3.6.2 `le16` wire code into `ConsoleControlEvent` (`none` for `≥ 8`). -/
-def ConsoleControlEvent.fromUInt16? (code : UInt16) : Option ConsoleControlEvent :=
+def ConsoleControlEvent.fromBitVec16? (code : BitVec 16) : Option ConsoleControlEvent :=
   if code == VIRTIO_CONSOLE_DEVICE_READY then some .deviceReady
   else if code == VIRTIO_CONSOLE_DEVICE_ADD then some .deviceAdd
   else if code == VIRTIO_CONSOLE_DEVICE_REMOVE then some .deviceRemove
@@ -346,34 +325,34 @@ def ConsoleControlEvent.isDeviceToDriver : ConsoleControlEvent → Bool
 
 /-- OASIS §5.3.6.2 `struct virtio_console_control` (8 bytes, little-endian). -/
 structure ConsoleControlHeader where
-  id    : UInt32
-  event : UInt16
-  value : UInt16
+  id    : BitVec 32
+  event : BitVec 16
+  value : BitVec 16
   deriving DecidableEq, Repr, Inhabited
 
 /-- Encode `ConsoleControlHeader` into 8 little-endian bytes (§5.3.6.2). -/
 def encodeConsoleControlHeader (h : ConsoleControlHeader) : List UInt8 :=
-  encodeU32LE h.id ++ encodeU16LE h.event ++ encodeU16LE h.value
+  encodeLE32 h.id ++ encodeLE16 h.event ++ encodeLE16 h.value
 
 /-- Decode an exact 8-byte little-endian buffer into `ConsoleControlHeader` (§5.3.6.2). -/
 def decodeConsoleControlHeader? : List UInt8 → Option ConsoleControlHeader
   | [i0, i1, i2, i3, e0, e1, v0, v1] =>
     some
-      { id    := decodeU32LE i0 i1 i2 i3
-        event := decodeU16LE e0 e1
-        value := decodeU16LE v0 v1 }
+      { id    := decodeLE32 i0 i1 i2 i3
+        event := decodeLE16 e0 e1
+        value := decodeLE16 v0 v1 }
   | _ => none -- §5.3.6.2: reject any header slice not equal to 8 bytes
 
 /-- Typed OASIS §5.3.6.2 control message including optional `RESIZE` or `PORT_NAME` payload. -/
 inductive ConsoleControlMsg where
   | deviceReady (ok : Bool)
-  | deviceAdd (portId : UInt32)
-  | deviceRemove (portId : UInt32)
-  | portReady (portId : UInt32) (ok : Bool)
-  | consolePort (portId : UInt32) (isConsole : Bool)
-  | resize (portId : UInt32) (cols rows : UInt16)
-  | portOpen (portId : UInt32) (isOpen : Bool)
-  | portName (portId : UInt32) (nameBytes : List UInt8)
+  | deviceAdd (portId : BitVec 32)
+  | deviceRemove (portId : BitVec 32)
+  | portReady (portId : BitVec 32) (ok : Bool)
+  | consolePort (portId : BitVec 32) (isConsole : Bool)
+  | resize (portId : BitVec 32) (cols rows : BitVec 16)
+  | portOpen (portId : BitVec 32) (isOpen : Bool)
+  | portName (portId : BitVec 32) (nameBytes : List UInt8)
   deriving DecidableEq, Repr, Inhabited
 
 /-- Encode a `ConsoleControlMsg` to its §5.3.6.2 wire byte sequence. -/
@@ -390,7 +369,7 @@ def encodeConsoleControlMsg : ConsoleControlMsg → List UInt8
     encodeConsoleControlHeader { id := pid, event := VIRTIO_CONSOLE_CONSOLE_PORT, value := if isCon then 1 else 0 }
   | .resize pid cols rows =>
     encodeConsoleControlHeader { id := pid, event := VIRTIO_CONSOLE_RESIZE, value := 0 } ++
-    encodeU16LE cols ++ encodeU16LE rows
+    encodeLE16 cols ++ encodeLE16 rows
   | .portOpen pid isOpen =>
     encodeConsoleControlHeader { id := pid, event := VIRTIO_CONSOLE_PORT_OPEN, value := if isOpen then 1 else 0 }
   | .portName pid nameBytes =>
@@ -411,7 +390,7 @@ def decodeConsoleControlMsg? (bs : List UInt8) : Option ConsoleControlMsg :=
     match decodeConsoleControlHeader? hdrBytes with
     | none => none -- §5.3.6.2: unreachable because bs.length ≥ 8
     | some hdr =>
-      match ConsoleControlEvent.fromUInt16? hdr.event with
+      match ConsoleControlEvent.fromBitVec16? hdr.event with
       | none => none
       | some .deviceReady =>
         if tail.isEmpty && (hdr.value == 0 || hdr.value == 1) then
@@ -431,7 +410,7 @@ def decodeConsoleControlMsg? (bs : List UInt8) : Option ConsoleControlMsg :=
         else none
       | some .resize =>
         match tail with
-        | [c0, c1, r0, r1] => some (.resize hdr.id (decodeU16LE c0 c1) (decodeU16LE r0 r1))
+        | [c0, c1, r0, r1] => some (.resize hdr.id (decodeLE16 c0 c1) (decodeLE16 r0 r1))
         | _ => none -- §5.3.6.2: RESIZE requires exact 4-byte virtio_console_resize payload
       | some .portOpen =>
         if tail.isEmpty && (hdr.value == 0 || hdr.value == 1) then
@@ -473,8 +452,8 @@ structure ConsolePortState where
   isConsole   : Bool := false
   hostOpen    : Bool := false
   guestOpen   : Bool := false
-  cols        : UInt16 := 80
-  rows        : UInt16 := 25
+  cols        : BitVec 16 := 80
+  rows        : BitVec 16 := 25
   name        : List UInt8 := []
   rxPending   : List UInt8 := []
   txLog       : List UInt8 := []
@@ -484,15 +463,15 @@ structure ConsolePortState where
 structure ConsoleConfig where
   multiport      : Bool := false
   maxNrPorts     : Nat := 1
-  initialCols    : UInt16 := 80
-  initialRows    : UInt16 := 25
+  initialCols    : BitVec 16 := 80
+  initialRows    : BitVec 16 := 25
   initialRxPort0 : List UInt8 := []
   policy         : ConsolePolicy := ConsolePolicy.oasisStrict
   deriving DecidableEq, Repr, Inhabited
 
 /-- Independent declarative well-formedness predicate for `ConsoleConfig` (§5.3.2, §5.3.4):
     a console device MUST expose at least 1 port (`1 ≤ maxNrPorts`) and `maxNrPorts` MUST fit in
-    `le32 max_nr_ports` (`maxNrPorts < 2^32`, preventing silent `UInt32.ofNat` wrap). -/
+    `le32 max_nr_ports` (`maxNrPorts < 2^32`, preventing silent `BitVec.ofNat 32` wrap). -/
 def ConsoleConfigValid (cfg : ConsoleConfig) : Prop :=
   0 < cfg.maxNrPorts ∧ cfg.maxNrPorts < U32_MOD
 
@@ -504,8 +483,8 @@ def consoleConfigValid (cfg : ConsoleConfig) : Bool :=
 structure ConsoleState where
   multiport              : Bool := false
   maxNrPorts             : Nat := 1
-  cols                   : UInt16 := 80
-  rows                   : UInt16 := 25
+  cols                   : BitVec 16 := 80
+  rows                   : BitVec 16 := 25
   emergLog               : List UInt8 := []
   driverDeviceReady      : Bool := false
   ports                  : List ConsolePortState := []
@@ -771,7 +750,7 @@ def applyConsoleDriverControl (st : ConsoleState) : ConsoleControlMsg → Option
     none
 
 /-- Record an emergency-write character into `st.emergLog` (§5.3.4, §5.3.5.1). -/
-def applyConsoleEmergWrite (st : ConsoleState) (val : UInt32) : ConsoleState :=
+def applyConsoleEmergWrite (st : ConsoleState) (val : BitVec 32) : ConsoleState :=
   { st with emergLog := st.emergLog ++ [consoleEmergWrByte val] }
 
 /-- Push host-to-guest input bytes into an existing port `portId`'s pending receive buffer (§5.3.6).
@@ -790,7 +769,7 @@ def enqueueConsoleRxBytes (st : ConsoleState) (portId : Nat) (bs : List UInt8) :
 /-- Resize port `0` in single-port mode (`!st.multiport`, `VIRTIO_CONSOLE_F_SIZE`, §5.3.4, §5.3.6):
     updates `st.cols`, `st.rows`, and port `0`'s cached dimensions. Returns `none` when multiport
     is active or port `0` is absent. -/
-def resizeConsoleSinglePort (st : ConsoleState) (cols rows : UInt16) : Option ConsoleState :=
+def resizeConsoleSinglePort (st : ConsoleState) (cols rows : BitVec 16) : Option ConsoleState :=
   if st.multiport then
     none
   else

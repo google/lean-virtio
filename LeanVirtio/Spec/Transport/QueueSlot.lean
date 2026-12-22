@@ -37,12 +37,12 @@ import all LeanVirtio.Trace.Attr
 namespace LeanVirtio.Transport
 
 /-- Special MSI-X vector value indicating unmapped / disabled interrupt (§4.1.5.1.2). -/
-def VIRTIO_MSI_NO_VECTOR : Nat := 0xFFFF
+def VIRTIO_MSI_NO_VECTOR : BitVec 16 := 0xFFFF#16
 
 /-- Reassemble a 64-bit guest physical address from independent low and high 32-bit writes
     (§4.1.3.1, §4.2.2). -/
-def assembleAddr64 (lo hi : Nat) : Nat :=
-  (lo % U32_MOD) + (hi % U32_MOD) * U32_MOD
+def assembleAddr64 (lo hi : BitVec 32) : BitVec 64 :=
+  hi ++ lo
 
 /-- Per-queue configuration registers staged by the transport before activation. -/
 structure QueueSlotConfig where
@@ -51,27 +51,27 @@ structure QueueSlotConfig where
   /-- Driver-configured queue size (`maxSize` on PCI reset; `0` on MMIO reset). -/
   size            : Nat
   /-- Low 32 bits of Descriptor Area physical address. -/
-  descLo          : Nat := 0
+  descLo          : BitVec 32 := 0#32
   /-- High 32 bits of Descriptor Area physical address. -/
-  descHi          : Nat := 0
+  descHi          : BitVec 32 := 0#32
   /-- Low 32 bits of Driver Area physical address. -/
-  driverLo        : Nat := 0
+  driverLo        : BitVec 32 := 0#32
   /-- High 32 bits of Driver Area physical address. -/
-  driverHi        : Nat := 0
+  driverHi        : BitVec 32 := 0#32
   /-- Low 32 bits of Device Area physical address. -/
-  deviceLo        : Nat := 0
+  deviceLo        : BitVec 32 := 0#32
   /-- High 32 bits of Device Area physical address. -/
-  deviceHi        : Nat := 0
+  deviceHi        : BitVec 32 := 0#32
   /-- Whether the queue is currently enabled (`queue_enable = 1` / `QueueReady = 1`). -/
   enabled         : Bool := false
   /-- Whether a per-queue reset (`VIRTIO_F_RING_RESET`) is currently in progress. -/
   resetting       : Bool := false
   /-- PCI MSI-X vector mapped to this queue (`VIRTIO_MSI_NO_VECTOR` when unmapped). -/
-  msixVector      : Nat := VIRTIO_MSI_NO_VECTOR
+  msixVector      : BitVec 16 := VIRTIO_MSI_NO_VECTOR
   /-- PCI read-only `queue_notify_off` offset multiplier index (§4.1.4.3). -/
-  notifyOff       : Nat := 0
+  notifyOff       : BitVec 16 := 0#16
   /-- PCI read-only `queue_notif_config_data` identifier (§4.1.4.3). -/
-  notifConfigData : Nat := 0
+  notifConfigData : BitVec 16 := 0#16
   deriving DecidableEq, Repr, Inhabited
 
 namespace QueueSlotConfig
@@ -80,36 +80,36 @@ namespace QueueSlotConfig
 def initFor (kind : TransportKind) (idx maxSize : Nat) : QueueSlotConfig :=
   { maxSize         := maxSize
     size            := match kind with | .pci => maxSize | .mmio => 0
-    descLo          := 0
-    descHi          := 0
-    driverLo        := 0
-    driverHi        := 0
-    deviceLo        := 0
-    deviceHi        := 0
+    descLo          := 0#32
+    descHi          := 0#32
+    driverLo        := 0#32
+    driverHi        := 0#32
+    deviceLo        := 0#32
+    deviceHi        := 0#32
     enabled         := false
     resetting       := false
     msixVector      := VIRTIO_MSI_NO_VECTOR
-    notifyOff       := idx
-    notifConfigData := idx }
+    notifyOff       := BitVec.ofNat 16 idx
+    notifConfigData := BitVec.ofNat 16 idx }
 
 /-- Reassembled 64-bit Descriptor Area guest physical address. -/
-def descAddr (q : QueueSlotConfig) : Nat :=
+def descAddr (q : QueueSlotConfig) : BitVec 64 :=
   assembleAddr64 q.descLo q.descHi
 
 /-- Reassembled 64-bit Driver Area guest physical address. -/
-def driverAreaAddr (q : QueueSlotConfig) : Nat :=
+def driverAreaAddr (q : QueueSlotConfig) : BitVec 64 :=
   assembleAddr64 q.driverLo q.driverHi
 
 /-- Reassembled 64-bit Device Area guest physical address. -/
-def deviceAreaAddr (q : QueueSlotConfig) : Nat :=
+def deviceAreaAddr (q : QueueSlotConfig) : BitVec 64 :=
   assembleAddr64 q.deviceLo q.deviceHi
 
 /-- Project a staged transport queue slot into a Phase 1a `VqConfig`. -/
 def toVqConfig (q : QueueSlotConfig) (features : Nat) : VqConfig :=
   { size           := q.size
-    descAddr       := q.descAddr
-    driverAreaAddr := q.driverAreaAddr
-    deviceAreaAddr := q.deviceAreaAddr
+    descAddr       := q.descAddr.toNat
+    driverAreaAddr := q.driverAreaAddr.toNat
+    deviceAreaAddr := q.deviceAreaAddr.toNat
     features       := toVqFeatures features }
 
 /-- Validate a candidate `queue_size` / `QueueSize` write against `q.maxSize`, the
@@ -133,7 +133,7 @@ def canEnable (q : QueueSlotConfig) (features : Nat) (ram : RamLayout) : Bool :=
     - `FEATURES_OK` must be set and none of `SUSPEND`, `FAILED`, or `DEVICE_NEEDS_RESET` (§3.4)
     - Either before `DRIVER_OK` (normal init §3.1.1 step 7) or with `VIRTIO_F_RING_RESET`
       negotiated for a reset queue (§2.6.1.2) -/
-def canMutateConfig (status features : Nat) (q : QueueSlotConfig) : Bool :=
+def canMutateConfig (status : BitVec 8) (features : Nat) (q : QueueSlotConfig) : Bool :=
   decide (0 < q.maxSize) &&
   !q.enabled &&
   !q.resetting &&
@@ -148,12 +148,12 @@ def canMutateConfig (status features : Nat) (q : QueueSlotConfig) : Bool :=
 def resetSlot (kind : TransportKind) (q : QueueSlotConfig) : QueueSlotConfig :=
   { q with
     size       := match kind with | .pci => q.maxSize | .mmio => 0
-    descLo     := 0
-    descHi     := 0
-    driverLo   := 0
-    driverHi   := 0
-    deviceLo   := 0
-    deviceHi   := 0
+    descLo     := 0#32
+    descHi     := 0#32
+    driverLo   := 0#32
+    driverHi   := 0#32
+    deviceLo   := 0#32
+    deviceHi   := 0#32
     enabled    := false
     resetting  := false
     msixVector := VIRTIO_MSI_NO_VECTOR }
@@ -163,12 +163,12 @@ def resetSlot (kind : TransportKind) (q : QueueSlotConfig) : QueueSlotConfig :=
 def resetQueueOnly (kind : TransportKind) (q : QueueSlotConfig) : QueueSlotConfig :=
   { q with
     size      := match kind with | .pci => q.maxSize | .mmio => 0
-    descLo    := 0
-    descHi    := 0
-    driverLo  := 0
-    driverHi  := 0
-    deviceLo  := 0
-    deviceHi  := 0
+    descLo    := 0#32
+    descHi    := 0#32
+    driverLo  := 0#32
+    driverHi  := 0#32
+    deviceLo  := 0#32
+    deviceHi  := 0#32
     enabled   := false
     resetting := false }
 

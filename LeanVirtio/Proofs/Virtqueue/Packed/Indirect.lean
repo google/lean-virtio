@@ -41,52 +41,29 @@ open LeanVirtio
 theorem encodePackedDescLE_length (d : PackedDesc) : (encodePackedDescLE d).length = 16 := rfl
 
 /-- Exact round-trip decoding theorem for 16-byte little-endian Packed descriptors (§2.8.15). -/
-theorem decodePackedDescLE_encodePackedDescLE (d : PackedDesc)
-    (haddr : d.addr < U64_MOD) (hlen : d.len < U32_MOD)
-    (hid : d.id < U16_MOD) (hflags : d.flags < U16_MOD) :
+theorem decodePackedDescLE_encodePackedDescLE (d : PackedDesc) :
     decodePackedDescLE (encodePackedDescLE d) = some d := by
-  have h1 := decodeU64LE_encodeU64LE d.addr haddr
-  have h2 := decodeU32LE_encodeU32LE d.len hlen
-  have h3 := decodeU16LE_encodeU16LE d.id hid
-  have h4 := decodeU16LE_encodeU16LE d.flags hflags
+  have h1 := decodeLE64_encodeLE64 d.addr
+  have h2 := decodeLE32_encodeLE32 d.len
+  have h3 := decodeLE16_encodeLE16 d.id
+  have h4 := decodeLE16_encodeLE16 d.flags
   unfold encodePackedDescLE decodePackedDescLE
-  unfold encodeU64LE encodeU32LE at h1 h2 ⊢
-  unfold encodeU16LE at h3 h4 ⊢
-  simp only [List.cons_append, List.nil_append] at h1 h2 h3 h4 ⊢
+  simp only [encodeLE64, encodeLE32, encodeLE16, List.cons_append, List.nil_append] at h1 h2 h3 h4 ⊢
   rw [h1, h2, h3, h4]
 
-/-- Every Packed descriptor decoded from 16 little-endian bytes has field values strictly within
-    their architectural bit-widths (`addr < 2^64`, `len < 2^32`, `id < 2^16`, `flags < 2^16`). -/
+/-- Decoding a Packed descriptor requires exactly 16 bytes. Its field widths bound each value. -/
 theorem decodePackedDescLE_bounds {bytes : List UInt8} {d : PackedDesc}
     (h : decodePackedDescLE bytes = some d) :
-    bytes.length = 16 ∧ d.addr < U64_MOD ∧ d.len < U32_MOD ∧ d.id < U16_MOD ∧ d.flags < U16_MOD := by
-  match bytes with
-  | [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] =>
-    simp only [decodePackedDescLE, Option.some.injEq] at h
-    subst h
-    exact ⟨rfl, decodeU64LE_lt _ _ _ _ _ _ _ _, decodeU32LE_lt _ _ _ _, decodeU16LE_lt _ _, decodeU16LE_lt _ _⟩
-  | [] => simp [decodePackedDescLE] at h
-  | [_] => simp [decodePackedDescLE] at h
-  | [_, _] => simp [decodePackedDescLE] at h
-  | [_, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _, _, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _, _, _, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _, _, _, _, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _, _, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _, _, _, _, _] => simp [decodePackedDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _] => simp [decodePackedDescLE] at h
-  | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ =>
-    simp [decodePackedDescLE] at h
+    bytes.length = 16 ∧ d.addr.toNat < U64_MOD ∧ d.len.toNat < U32_MOD ∧
+    d.id.toNat < U16_MOD ∧ d.flags.toNat < U16_MOD := by
+  unfold decodePackedDescLE at h
+  split at h
+  · exact ⟨rfl, d.addr.isLt, d.len.isLt, d.id.isLt, d.flags.isLt⟩
+  · contradiction
 
 theorem packedIndirectEntryFlagsOk_iff (d : PackedDesc) :
     packedIndirectEntryFlagsOk d = true ↔
-      (d.flags = 0 ∨ d.flags = VIRTQ_DESC_F_WRITE) := by
+      (d.flags = 0#16 ∨ d.flags = VIRTQ_DESC_F_WRITE) := by
   unfold packedIndirectEntryFlagsOk
   simp [Bool.or_eq_true, beq_iff_eq]
 
@@ -103,10 +80,10 @@ theorem packedIndirectEntryFlagsOk_implies_no_next_no_indirect {d : PackedDesc}
 namespace PackedIndirectAux
 
 def EarlierWrite (pol : ChainPolicy) (d : PackedDesc) : Prop :=
-  d.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0)
+  d.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)
 
 def earlierWriteBool (pol : ChainPolicy) (d : PackedDesc) : Bool :=
-  d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))
+  d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))
 
 theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : PackedDesc) :
     earlierWriteBool pol d = true ↔ EarlierWrite pol d := by
@@ -114,7 +91,7 @@ theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : PackedDesc) :
   simp [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
 
 def LaterRead (pol : ChainPolicy) (d : PackedDesc) : Prop :=
-  d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0)
+  d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)
 
 theorem not_packedReadAfterWrite_iff {pol : ChainPolicy} {a b : PackedDesc} :
     ¬ PackedReadAfterWrite pol a b ↔ (EarlierWrite pol a → ¬ LaterRead pol b) := by
@@ -136,12 +113,12 @@ def AccFrom (pol : ChainPolicy) (ram : RamLayout) (sw : Bool)
   ds.Pairwise (fun a b => ¬ PackedReadAfterWrite pol a b)
 
 /-- Result accumulator for suffix `ds` of a Packed indirect table. -/
-def resultFrom (tableEntries : Nat) (headBufferId : Nat) (nextAvail : PackedIndex) (ptrReg : GuestRange)
+def resultFrom (tableEntries : Nat) (headBufferId : BitVec 16) (nextAvail : PackedIndex) (ptrReg : GuestRange)
     (readAcc writeAcc : List GuestRange) (total : Nat) (ds : List PackedDesc) : ValidatedPackedChain where
-  bufferId           := headBufferId
-  readable           := readAcc ++ (ds.filter (fun d => !d.isWrite && d.len > 0)).map PackedDesc.toRange
-  writable           := writeAcc ++ (ds.filter (fun d => d.isWrite && d.len > 0)).map PackedDesc.toRange
-  totalBytes         := total + (ds.map PackedDesc.len).sum
+  wireId             := headBufferId
+  readable           := readAcc ++ (ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange
+  writable           := writeAcc ++ (ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange
+  totalBytes         := total + (ds.map (fun d => d.len.toNat)).sum
   nextAvail          := nextAvail
   stepsVisited       := tableEntries
   indirectTableRange := some ptrReg
@@ -184,28 +161,28 @@ theorem accFrom_init_iff {pol : ChainPolicy} {ram : RamLayout} {ds : List Packed
   · rintro ⟨h1, h3⟩
     exact ⟨h1, fun h => absurd h Bool.false_ne_true, h3⟩
 
-theorem resultFrom_cons (tableEntries headBufferId : Nat) (nextAvail : PackedIndex) (ptrReg : GuestRange)
+theorem resultFrom_cons (tableEntries : Nat) (headBufferId : BitVec 16) (nextAvail : PackedIndex) (ptrReg : GuestRange)
     (readAcc writeAcc : List GuestRange) (total : Nat) (d : PackedDesc) (ds : List PackedDesc) :
     resultFrom tableEntries headBufferId nextAvail ptrReg readAcc writeAcc total (d :: ds) =
       resultFrom tableEntries headBufferId nextAvail ptrReg
-        (if (!d.isWrite && decide (d.len > 0)) = true then readAcc ++ [d.toRange] else readAcc)
-        (if (d.isWrite && decide (d.len > 0)) = true then writeAcc ++ [d.toRange] else writeAcc)
-        (total + d.len) ds := by
+        (if (!d.isWrite && decide (d.len.toNat > 0)) = true then readAcc ++ [d.toRange] else readAcc)
+        (if (d.isWrite && decide (d.len.toNat > 0)) = true then writeAcc ++ [d.toRange] else writeAcc)
+        (total + d.len.toNat) ds := by
   unfold resultFrom
   simp only [List.filter_cons]
   split <;> split <;> simp [List.append_assoc] <;> omega
 
 theorem segOk_iff (ram : RamLayout) (d : PackedDesc) :
-    (if d.len > 0 then ram.validRange d.toRange else true) = true ↔
-      (d.len > 0 → ram.Covers d.toRange) := by
-  by_cases h : d.len > 0
+    (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true ↔
+      (d.len.toNat > 0 → ram.Covers d.toRange) := by
+  by_cases h : d.len.toNat > 0
   · rw [ite_eq_left h, RamLayout.validRange_iff]
     exact ⟨fun hc _ => hc, fun hc => hc h⟩
   · rw [ite_eq_right h]
     exact ⟨fun _ hp => False.elim (h hp), fun _ => rfl⟩
 
 theorem readAfterWrite_check_iff (pol : ChainPolicy) (sw : Bool) (d : PackedDesc) :
-    (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false ↔
+    (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false ↔
       ¬ (sw = true ∧ LaterRead pol d) := by
   unfold LaterRead
   cases sw <;> cases d.isWrite <;> cases pol.zeroLenReadAfterWriteIsViolation <;> simp
@@ -213,7 +190,7 @@ theorem readAfterWrite_check_iff (pol : ChainPolicy) (sw : Bool) (d : PackedDesc
 /-- Core inductive characterization of `walkPackedIndirectTable` for arbitrary accumulator state. -/
 theorem walkPackedIndirectTable_ok_iff_aux
     (pol : ChainPolicy) (ram : RamLayout) (tableEntries : Nat) (indRd : PackedIndirectOracle)
-    (headBufferId : Nat) (nextAvail : PackedIndex) (ptrReg : GuestRange) :
+    (headBufferId : BitVec 16) (nextAvail : PackedIndex) (ptrReg : GuestRange) :
     ∀ remaining step indIdx sw readAcc writeAcc total vc,
       (walkPackedIndirectTable pol ram tableEntries indRd headBufferId nextAvail ptrReg
         step indIdx remaining sw readAcc writeAcc total = .ok vc ↔
@@ -249,13 +226,13 @@ theorem walkPackedIndirectTable_ok_iff_aux
         simp only []
         by_cases hfl : packedIndirectEntryDeviceFlagsOk d = true
         · rw [ite_eq_right (by simp [hfl])]
-          by_cases hseg : (if d.len > 0 then ram.validRange d.toRange else true) = true
+          by_cases hseg : (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true
           · rw [ite_eq_right (by simp [hseg])]
-            by_cases hraw : (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false
+            by_cases hraw : (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false
             · rw [ite_eq_right (by rw [hraw]; decide)]
               rw [ih (step + 1) (indIdx + 1)
-                (sw || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))))
-                _ _ (total + d.len) vc]
+                (sw || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))))
+                _ _ (total + d.len.toNat) vc]
               have hloc : PackedIndirectEntryLocalOk ram d :=
                 ⟨hfl, (segOk_iff ram d).mp hseg⟩
               have hnraw : ¬ (sw = true ∧ LaterRead pol d) :=
@@ -272,7 +249,7 @@ theorem walkPackedIndirectTable_ok_iff_aux
                 have ⟨_, _, hacc'⟩ := accFrom_cons.mp hacc
                 refine ⟨rest, htr, hacc', ?_⟩
                 rw [hvc, resultFrom_cons]
-            · rw [ite_eq_left (by revert hraw; cases (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) <;> simp)]
+            · rw [ite_eq_left (by revert hraw; cases (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) <;> simp)]
               simp only [reduceCtorEq, false_iff]
               rintro ⟨ds, ⟨_, d', rest, rfl, hrd', _⟩, hacc, _⟩
               rw [hrd] at hrd'
@@ -280,7 +257,7 @@ theorem walkPackedIndirectTable_ok_iff_aux
               subst hd_eq
               have ⟨_, hnraw, _⟩ := accFrom_cons.mp hacc
               exact hraw ((readAfterWrite_check_iff pol sw d).mpr hnraw)
-          · rw [ite_eq_left (by revert hseg; cases (if d.len > 0 then ram.validRange d.toRange else true) <;> simp)]
+          · rw [ite_eq_left (by revert hseg; cases (if d.len.toNat > 0 then ram.validRange d.toRange else true) <;> simp)]
             simp only [reduceCtorEq, false_iff]
             rintro ⟨ds, ⟨_, d', rest, rfl, hrd', _⟩, hacc, _⟩
             rw [hrd] at hrd'
@@ -310,7 +287,7 @@ end PackedIndirectAux
     `vc = packedIndirectChainView headBufferId nextAvail ptrReg ds`. -/
 theorem walkPackedIndirectTable_ok_iff
     (pol : ChainPolicy) (ram : RamLayout) (tableEntries : Nat) (indRd : PackedIndirectOracle)
-    (headBufferId : Nat) (nextAvail : PackedIndex) (ptrReg : GuestRange) (step : StepIdx)
+    (headBufferId : BitVec 16) (nextAvail : PackedIndex) (ptrReg : GuestRange) (step : StepIdx)
     (vc : ValidatedPackedChain) :
     walkPackedIndirectTable pol ram tableEntries indRd headBufferId nextAvail ptrReg
       step 0 tableEntries false [] [] 0 = .ok vc ↔
@@ -335,7 +312,7 @@ theorem walkPackedIndirectTable_ok_iff
     range returned by `walkPackedIndirectTable` is covered by guest RAM (`ram.Covers r`). -/
 theorem walkPackedIndirectTable_regions_covered
     {pol : ChainPolicy} {ram : RamLayout} {tableEntries : Nat} {indRd : PackedIndirectOracle}
-    {headBufferId : Nat} {nextAvail : PackedIndex} {ptrReg : GuestRange} {step : StepIdx}
+    {headBufferId : BitVec 16} {nextAvail : PackedIndex} {ptrReg : GuestRange} {step : StepIdx}
     {vc : ValidatedPackedChain}
     (hok : walkPackedIndirectTable pol ram tableEntries indRd headBufferId nextAvail ptrReg
             step 0 tableEntries false [] [] 0 = .ok vc) :
@@ -440,7 +417,7 @@ theorem walkPackedDirectChainNoIndirect_ok_iff_walkPackedChain
             cases cfg.features.indirectDesc <;> simp
           | false =>
             simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-            by_cases hlen0 : d.len > 0
+            by_cases hlen0 : d.len.toNat > 0
             · simp only [hlen0, ↓reduceIte, decide_true, Bool.or_true, Bool.and_true]
               cases hram : ram.validRange d.toRange with
               | false =>
@@ -514,16 +491,16 @@ theorem packedChainSpecWithIndirect_ok_some_iff
               · rw [ite_eq_right (by simp [hfeat])] at hok
                 by_cases hnext : d0.hasNext = false
                 · rw [ite_eq_right (by simp [hnext])] at hok
-                  by_cases hlen : d0.len > 0 ∧ d0.len % 16 = 0
-                  · have hlen_cond : (d0.len == 0 || d0.len % 16 != 0) = false := by
+                  by_cases hlen : d0.len.toNat > 0 ∧ d0.len.toNat % 16 = 0
+                  · have hlen_cond : (d0.len.toNat == 0 || d0.len.toNat % 16 != 0) = false := by
                       simp [Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq]; omega
                     rw [ite_eq_right (by rw [hlen_cond]; decide)] at hok
-                    by_cases hent : d0.len / 16 ≤ cfg.size
+                    by_cases hent : d0.len.toNat / 16 ≤ cfg.size
                     · rw [ite_eq_right (by omega)] at hok
                       by_cases hram : ram.validRange d0.toRange = true
                       · rw [ite_eq_right (by simp [hram])] at hok
-                        cases hw : walkPackedIndirectTable pol ram (d0.len / 16) indRd d0.id
-                            (avail.stepOne cfg.size) d0.toRange 1 0 (d0.len / 16) false [] [] 0 with
+                        cases hw : walkPackedIndirectTable pol ram (d0.len.toNat / 16) indRd d0.id
+                            (avail.stepOne cfg.size) d0.toRange 1 0 (d0.len.toNat / 16) false [] [] 0 with
                         | error e => rw [hw] at hok; cases hok
                         | ok vc' =>
                           rw [hw] at hok
@@ -531,7 +508,7 @@ theorem packedChainSpecWithIndirect_ok_some_iff
                           injection hsome with hvc
                           subst hvc
                           obtain ⟨ds, htr, hacc, hview⟩ :=
-                            (walkPackedIndirectTable_ok_iff pol ram (d0.len / 16) indRd
+                            (walkPackedIndirectTable_ok_iff pol ram (d0.len.toNat / 16) indRd
                               d0.id (avail.stepOne cfg.size) d0.toRange 1 vc').mp hw
                           refine ⟨hsz_pos, hbnd, Or.inl ⟨d0, ds, rfl,
                             ⟨hav, hind, hfeat, hnext, hlen, hent, (RamLayout.validRange_iff _ _).mp hram⟩,
@@ -540,7 +517,7 @@ theorem packedChainSpecWithIndirect_ok_some_iff
                         cases hok
                     · rw [ite_eq_left (by omega)] at hok
                       cases hok
-                  · have hlen_cond : (d0.len == 0 || d0.len % 16 != 0) = true := by
+                  · have hlen_cond : (d0.len.toNat == 0 || d0.len.toNat % 16 != 0) = true := by
                       simp [Bool.or_eq_true, beq_iff_eq, bne_iff_ne]; omega
                     rw [ite_eq_left hlen_cond] at hok
                     cases hok
@@ -551,14 +528,14 @@ theorem packedChainSpecWithIndirect_ok_some_iff
             · rintro ⟨_, _, ⟨ptr, ds, h1, hptr, htr, hacc, hvc⟩ | ⟨ds, last, htr, hacc, hlast, _⟩⟩
               · injection h1 with heq; subst heq
                 rcases hptr with ⟨_, _, hfeat, hnext, hlen, hent, hcov⟩
-                have hlen_cond : (d0.len == 0 || d0.len % 16 != 0) = false := by
+                have hlen_cond : (d0.len.toNat == 0 || d0.len.toNat % 16 != 0) = false := by
                   simp [Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq]; omega
                 have hram : ram.validRange d0.toRange = true :=
                   (RamLayout.validRange_iff _ _).mpr hcov
                 rw [ite_eq_right (by simp [hfeat]), ite_eq_right (by simp [hnext]),
                     ite_eq_right (by rw [hlen_cond]; decide), ite_eq_right (by omega),
                     ite_eq_right (by simp [hram])]
-                have hw := (walkPackedIndirectTable_ok_iff pol ram (d0.len / 16) indRd
+                have hw := (walkPackedIndirectTable_ok_iff pol ram (d0.len.toNat / 16) indRd
                   d0.id (avail.stepOne cfg.size) d0.toRange 1 vc).mpr ⟨ds, htr, hacc, hvc⟩
                 rw [hw]
               · cases ds with
@@ -584,7 +561,8 @@ theorem packedChainSpecWithIndirect_ok_some_iff
               | none => rw [hgl] at hlast; simp at hlast
               | some last =>
                 rw [hgl, Option.map_some, Option.some.injEq] at hlast
-                rw [← hlast] at hview
+                have hlast_w : last.id = vc.wireId := BitVec.eq_of_toNat_eq (by simpa [ValidatedPackedChain.bufferId] using hlast)
+                rw [← hlast_w] at hview
                 exact ⟨hsz_pos, hbnd, Or.inr ⟨ds, last, htr, hacc, hgl, hview⟩⟩
             · rintro ⟨_, _, ⟨ptr, _, h1, hptr, _⟩ | ⟨ds, last, htr, hacc, hgl, hview⟩⟩
               · injection h1 with heq; subst heq
@@ -702,7 +680,8 @@ theorem packedChainSpecWithIndirect_ok_iff_packedChainSpec_of_no_indirect
       | none => rw [hgl] at hlast; simp at hlast
       | some last =>
         rw [hgl, Option.map_some, Option.some.injEq] at hlast
-        rw [← hlast] at hview
+        have hlast_w : last.id = vc.wireId := BitVec.eq_of_toNat_eq (by simpa [ValidatedPackedChain.bufferId] using hlast)
+        rw [← hlast_w] at hview
         have hne : ds.length > 0 := by
           cases ds with
           | nil => simp at hgl

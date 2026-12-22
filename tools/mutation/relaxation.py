@@ -96,8 +96,8 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "def splitStatefulShouldNotify\n    (st : SplitDevState) (availFlags usedEvent : UInt16) : Bool :=\n  if st.completedSinceCheck == 0 then\n    false",
-                "def splitStatefulShouldNotify\n    (st : SplitDevState) (availFlags usedEvent : UInt16) : Bool :=\n  if st.completedSinceCheck == 0 then\n    true",
+                "def splitStatefulShouldNotify\n    (st : SplitDevState) (availFlags usedEvent : BitVec 16) : Bool :=\n  if st.completedSinceCheck == 0 then\n    false",
+                "def splitStatefulShouldNotify\n    (st : SplitDevState) (availFlags usedEvent : BitVec 16) : Bool :=\n  if st.completedSinceCheck == 0 then\n    true",
             ),
         ),
     ),
@@ -250,13 +250,13 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Split.lean",
-                "else if d.len == 0 || d.len % 16 != 0 then",
+                "else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then",
                 "else if false then",
                 count=0,
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "else if d.len == 0 || d.len % 16 != 0 then",
+                "else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then",
                 "else if false then",
                 count=0,
             ),
@@ -301,7 +301,7 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Split.lean",
-                "else if inOrder && d.hasNext && decide (d.next != indIdx + 1) then",
+                "else if inOrder && d.hasNext && decide (d.next.toNat != indIdx + 1) then",
                 "else if false then",
             ),
         ),
@@ -314,13 +314,13 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Split.lean",
-                "if seenWritable && !isW && (pol.zeroLenReadAfterWriteIsViolation || d.len > 0) then",
+                "if seenWritable && !isW && (pol.zeroLenReadAfterWriteIsViolation || d.len.toNat > 0) then",
                 "if false then",
                 count=0,
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "if seenWritable && !isW && (pol.zeroLenReadAfterWriteIsViolation || d.len > 0) then",
+                "if seenWritable && !isW && (pol.zeroLenReadAfterWriteIsViolation || d.len.toNat > 0) then",
                 "if false then",
                 count=0,
             ),
@@ -334,7 +334,7 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         "split.desc.total_len_and_no_loops",
         "Drop U32_MOD (2^32) totalBytes overflow check in Split direct & indirect chain walkers",
         (
-            SpecEdit("LeanVirtio/Spec/Virtqueue/Split.lean", "if totalBytes + d.len > U32_MOD then", "if false then"),
+            SpecEdit("LeanVirtio/Spec/Virtqueue/Split.lean", "if totalBytes + d.len.toNat > U32_MOD then", "if false then"),
             SpecEdit("LeanVirtio/Spec/Virtqueue/Split.lean", "if newTotal > U32_MOD then", "if false then", count=0),
         ),
     ),
@@ -359,7 +359,7 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "def packedIndirectEntryFlagsOk (d : PackedDesc) : Bool :=\n  d.flags == 0 || d.flags == VIRTQ_DESC_F_WRITE",
+                "def packedIndirectEntryFlagsOk (d : PackedDesc) : Bool :=\n  d.flags == 0#16 || d.flags == VIRTQ_DESC_F_WRITE",
                 "def packedIndirectEntryFlagsOk (_d : PackedDesc) : Bool :=\n  true",
             ),
             SpecEdit(
@@ -483,7 +483,7 @@ MUTANTS: Tuple[SpecMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
                 "      | none =>\n        let reason := QueueFaultReason.invalidCompletionId headIdx.toNat\n        (applySplitFault st reason, .faultTriggered reason)",
-                "      | none =>\n        let elem : UsedElem := { id := UInt32.ofNat headIdx.toNat, len := UInt32.ofNat bytesWritten }\n        ({ st with nextUsed := st.nextUsed + 1, completedSinceCheck := st.completedSinceCheck + 1 }, .completed elem true)",
+                "      | none =>\n        let elem : UsedElem := { id := headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten }\n        ({ st with nextUsed := st.nextUsed + 1, completedSinceCheck := st.completedSinceCheck + 1 }, .completed elem true)",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
@@ -513,26 +513,26 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Split.lean",
-                "(pol.zeroLenReadAfterWriteIsViolation || d.len > 0)",
-                "(d.len > 0)",
+                "(pol.zeroLenReadAfterWriteIsViolation || d.len.toNat > 0)",
+                "(d.len.toNat > 0)",
                 count=0,
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "(pol.zeroLenReadAfterWriteIsViolation || d.len > 0)",
-                "(d.len > 0)",
+                "(pol.zeroLenReadAfterWriteIsViolation || d.len.toNat > 0)",
+                "(d.len.toNat > 0)",
                 count=0,
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Split.lean",
-                "(pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))",
-                "decide (d.len > 0)",
+                "(pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))",
+                "decide (d.len.toNat > 0)",
                 count=0,
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "(pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))",
-                "decide (d.len > 0)",
+                "(pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))",
+                "decide (d.len.toNat > 0)",
                 count=0,
             ),
         ),
@@ -788,8 +788,8 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Consumer/Contracts.lean",
-                "def splitHasPendingAvail (availIdx nextAvail : UInt16) : Bool :=\n  availIdx != nextAvail",
-                "def splitHasPendingAvail (availIdx nextAvail : UInt16) : Bool :=\n  nextAvail < availIdx",
+                "def splitHasPendingAvail (availIdx nextAvail : BitVec 16) : Bool :=\n  availIdx != nextAvail",
+                "def splitHasPendingAvail (availIdx nextAvail : BitVec 16) : Bool :=\n  nextAvail < availIdx",
             ),
         ),
     ),
@@ -912,10 +912,10 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         "split.desc.index_bounds_and_ram",
         "Drop buffer guest RAM coverage check in Split direct & indirect chain walkers",
         (
-            SpecEdit("LeanVirtio/Spec/Virtqueue/Split.lean", "if d.len > 0 && !ram.validRange seg then", "if false then"),
+            SpecEdit("LeanVirtio/Spec/Virtqueue/Split.lean", "if d.len.toNat > 0 && !ram.validRange seg then", "if false then"),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Split.lean",
-                "let segOk := if d.len > 0 then ram.validRange d.toRange else true",
+                "let segOk := if d.len.toNat > 0 then ram.validRange d.toRange else true",
                 "let segOk := true",
                 count=2,
             ),
@@ -929,17 +929,17 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "            let seg := d.toRange\n            if d.len > 0 && !ram.validRange seg then",
+                "            let seg := d.toRange\n            if d.len.toNat > 0 && !ram.validRange seg then",
                 "            let seg := d.toRange\n            if false then",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "          let segOk := if d.len > 0 then ram.validRange d.toRange else true\n          if !segOk then\n            .error (.invalidBufferRange step indIdx d.toRange)",
+                "          let segOk := if d.len.toNat > 0 then ram.validRange d.toRange else true\n          if !segOk then\n            .error (.invalidBufferRange step indIdx d.toRange)",
                 "          let segOk := true\n          if !segOk then\n            .error (.invalidBufferRange step indIdx d.toRange)",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "          let segOk := if d.len > 0 then ram.validRange d.toRange else true\n          if !segOk then\n            .error (.invalidBufferRange step curr.index d.toRange)",
+                "          let segOk := if d.len.toNat > 0 then ram.validRange d.toRange else true\n          if !segOk then\n            .error (.invalidBufferRange step curr.index d.toRange)",
                 "          let segOk := true\n          if !segOk then\n            .error (.invalidBufferRange step curr.index d.toRange)",
             ),
         ),
@@ -1002,12 +1002,12 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         "S26_DECODE_SPLIT_DESC_DROP_HIGH_FLAG_BYTE",
         "conjunct_drop",
         "split.desc.index_bounds_and_ram",
-        "Drop upper byte in decodeU16LE (corrupting flags/next/id LE decoding)",
+        "Drop upper byte in decodeLE16 (corrupting flags/next/id LE decoding)",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Basic.lean",
-                "def decodeU16LE (b0 b1 : UInt8) : Nat :=\n  b0.toNat + b1.toNat * 256",
-                "def decodeU16LE (b0 _b1 : UInt8) : Nat :=\n  b0.toNat",
+                "def decodeLE16 (b0 b1 : UInt8) : BitVec 16 :=\n  b1.toBitVec ++ b0.toBitVec",
+                "def decodeLE16 (b0 _b1 : UInt8) : BitVec 16 :=\n  b0.toBitVec.zeroExtend 16",
             ),
         ),
     ),
@@ -1190,7 +1190,7 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Consumer/WorkerTrace.lean",
-                "  | .pending =>\n    let delta := mod16Sub st.availIdx.toNat st.nextAvail.toNat\n    if st.broken || delta > sz then",
+                "  | .pending =>\n    let delta := (st.availIdx - st.nextAvail).toNat\n    if st.broken || delta > sz then",
                 "  | .pending =>\n    if st.broken then",
             ),
         ),
@@ -1303,8 +1303,8 @@ MUTANTS: Tuple[SpecMutant, ...] = (
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Split.lean",
-                "def splitDevCheckAvailFlagsOk (availFlags : UInt16) : Bool :=\n  availFlags == 0 || availFlags == VIRTQ_AVAIL_F_NO_INTERRUPT",
-                "def splitDevCheckAvailFlagsOk (_availFlags : UInt16) : Bool :=\n  true",
+                "def splitDevCheckAvailFlagsOk (availFlags : BitVec 16) : Bool :=\n  availFlags == 0 || availFlags == VIRTQ_AVAIL_F_NO_INTERRUPT",
+                "def splitDevCheckAvailFlagsOk (_availFlags : BitVec 16) : Bool :=\n  true",
             ),
         ),
         executable_oracle=True,
@@ -1375,8 +1375,8 @@ MUTANTS: Tuple[SpecMutant, ...] = (
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "  size ≤ MAX_QUEUE_SIZE ∧\n  inFlightCount + mod16Sub newAvailIdx.toNat oldAvailIdx.toNat ≤ size",
-                "  True ∧\n  inFlightCount + mod16Sub newAvailIdx.toNat oldAvailIdx.toNat ≤ size",
+                "  size ≤ MAX_QUEUE_SIZE ∧\n  inFlightCount + (newAvailIdx - oldAvailIdx).toNat ≤ size",
+                "  True ∧\n  inFlightCount + (newAvailIdx - oldAvailIdx).toNat ≤ size",
             ),
         ),
         executable_oracle=False,
@@ -1425,19 +1425,19 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Split.lean",
-                "def ReadAfterWrite (pol : ChainPolicy) (earlier later : SplitDesc) : Prop :=\n  earlier.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ earlier.len > 0) ∧\n    later.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ later.len > 0)",
-                "def ReadAfterWrite (_pol : ChainPolicy) (earlier later : SplitDesc) : Prop :=\n  earlier.isWrite = true ∧ earlier.len > 0 ∧\n    later.isWrite = false ∧ later.len > 0",
+                "def ReadAfterWrite (pol : ChainPolicy) (earlier later : SplitDesc) : Prop :=\n  earlier.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ earlier.len.toNat > 0) ∧\n    later.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ later.len.toNat > 0)",
+                "def ReadAfterWrite (_pol : ChainPolicy) (earlier later : SplitDesc) : Prop :=\n  earlier.isWrite = true ∧ earlier.len.toNat > 0 ∧\n    later.isWrite = false ∧ later.len.toNat > 0",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Split.lean",
-                "(pol.zeroLenReadAfterWriteIsViolation || d.len > 0)",
-                "(d.len > 0)",
+                "(pol.zeroLenReadAfterWriteIsViolation || d.len.toNat > 0)",
+                "(d.len.toNat > 0)",
                 count=0,
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Split.lean",
-                "(pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))",
-                "decide (d.len > 0)",
+                "(pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))",
+                "decide (d.len.toNat > 0)",
                 count=0,
             ),
         ),
@@ -1451,19 +1451,19 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "def PackedReadAfterWrite (pol : ChainPolicy) (earlier later : PackedDesc) : Prop :=\n  earlier.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ earlier.len > 0) ∧\n    later.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ later.len > 0)",
-                "def PackedReadAfterWrite (_pol : ChainPolicy) (earlier later : PackedDesc) : Prop :=\n  earlier.isWrite = true ∧ earlier.len > 0 ∧\n    later.isWrite = false ∧ later.len > 0",
+                "def PackedReadAfterWrite (pol : ChainPolicy) (earlier later : PackedDesc) : Prop :=\n  earlier.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ earlier.len.toNat > 0) ∧\n    later.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ later.len.toNat > 0)",
+                "def PackedReadAfterWrite (_pol : ChainPolicy) (earlier later : PackedDesc) : Prop :=\n  earlier.isWrite = true ∧ earlier.len.toNat > 0 ∧\n    later.isWrite = false ∧ later.len.toNat > 0",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "(pol.zeroLenReadAfterWriteIsViolation || d.len > 0)",
-                "(d.len > 0)",
+                "(pol.zeroLenReadAfterWriteIsViolation || d.len.toNat > 0)",
+                "(d.len.toNat > 0)",
                 count=0,
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "(pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))",
-                "decide (d.len > 0)",
+                "(pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))",
+                "decide (d.len.toNat > 0)",
                 count=0,
             ),
         ),

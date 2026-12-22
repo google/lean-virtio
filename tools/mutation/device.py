@@ -468,7 +468,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Framework.lean",
                 "  pciNotifyCapWF (hasFeatureBit cfg.offeredFeatures VIRTIO_F_NOTIFICATION_DATA)\n"
-                "    cfg.notifyCapOffset cfg.notifyCapLength cfg.notifyOffMultiplier (List.range cfg.queueMaxSizes.length) &&",
+                "    cfg.notifyCapOffset.toNat cfg.notifyCapLength.toNat cfg.notifyOffMultiplier.toNat (List.range cfg.queueMaxSizes.length) &&",
                 "  true &&",
             ),
         ),
@@ -483,7 +483,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Framework.lean",
                 "  pciAdminVqConfigValid (hasFeatureBit cfg.offeredFeatures VIRTIO_F_ADMIN_VQ)\n"
-                "    cfg.queueMaxSizes.length cfg.adminQueueIndex cfg.adminQueueNum",
+                "    cfg.queueMaxSizes.length cfg.adminQueueIndex.toNat cfg.adminQueueNum.toNat",
                 "  true",
             ),
         ),
@@ -498,7 +498,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Framework.lean",
                 "  decide (p.deviceId ≠ VIRTIO_DEV_ID_RESERVED) &&\n"
-                "  decide (cfg.deviceId = p.deviceId) &&",
+                "  decide (cfg.deviceId.toNat = p.deviceId) &&",
                 "  decide (p.deviceId ≠ VIRTIO_DEV_ID_RESERVED) &&",
             ),
         ),
@@ -987,13 +987,13 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
                 "        if st.needsReset then\n"
                 "          (ds, .blockedNotOperational)\n"
                 "        else if reqId ≥ U16_MOD then\n"
-                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without UInt16 truncation\n"
+                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without BitVec 16 truncation\n"
                 "          let (b', cfgIrq) := latchPciDeviceFault",
                 "      | some (.split st) =>\n"
                 "        if false then\n"
                 "          (ds, .blockedNotOperational)\n"
                 "        else if reqId ≥ U16_MOD then\n"
-                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without UInt16 truncation\n"
+                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without BitVec 16 truncation\n"
                 "          let (b', cfgIrq) := latchPciDeviceFault",
             ),
         ),
@@ -1008,10 +1008,10 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Entropy/Runtime.lean",
                 "        else if reqId ≥ U16_MOD then\n"
-                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without UInt16 truncation\n"
+                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without BitVec 16 truncation\n"
                 "          let (b', cfgIrq) := latchPciDeviceFault",
                 "        else if false then\n"
-                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without UInt16 truncation\n"
+                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without BitVec 16 truncation\n"
                 "          let (b', cfgIrq) := latchPciDeviceFault",
             ),
         ),
@@ -1045,13 +1045,13 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
                 "        if st.needsReset then\n"
                 "          (ds, .blockedNotOperational)\n"
                 "        else if reqId ≥ U16_MOD then\n"
-                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without UInt16 truncation\n"
+                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without BitVec 16 truncation\n"
                 "          let (b', cfgIrq) := latchMmioDeviceFault",
                 "      | some (.split st) =>\n"
                 "        if false then\n"
                 "          (ds, .blockedNotOperational)\n"
                 "        else if reqId ≥ U16_MOD then\n"
-                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without UInt16 truncation\n"
+                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without BitVec 16 truncation\n"
                 "          let (b', cfgIrq) := latchMmioDeviceFault",
             ),
         ),
@@ -1066,10 +1066,10 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Entropy/Runtime.lean",
                 "        else if reqId ≥ U16_MOD then\n"
-                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without UInt16 truncation\n"
+                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without BitVec 16 truncation\n"
                 "          let (b', cfgIrq) := latchMmioDeviceFault",
                 "        else if false then\n"
-                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without UInt16 truncation\n"
+                "          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without BitVec 16 truncation\n"
                 "          let (b', cfgIrq) := latchMmioDeviceFault",
             ),
         ),
@@ -1708,9 +1708,9 @@ PAIRED_CLAUSE_MUTANTS: Tuple[DeviceMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Framework.lean",
                 "  decide (p.deviceId ≠ VIRTIO_DEV_ID_RESERVED) &&\n"
-                "  decide (cfg.deviceId = p.deviceId) &&",
+                "  decide (cfg.deviceId.toNat = p.deviceId) &&",
                 "  decide (0 ≤ p.deviceId) &&\n"
-                "  decide (cfg.deviceId = p.deviceId) &&",
+                "  decide (cfg.deviceId.toNat = p.deviceId) &&",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Device/Framework.lean",
@@ -1728,13 +1728,13 @@ PAIRED_CLAUSE_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Framework.lean",
-                "  decide (cfg.deviceId = p.deviceId) &&",
-                "  decide (0 ≤ cfg.deviceId) &&",
+                "  decide (cfg.deviceId.toNat = p.deviceId) &&",
+                "  decide (0 ≤ cfg.deviceId.toNat) &&",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Device/Framework.lean",
-                "  device_id_match  : cfg.deviceId = p.deviceId",
-                "  device_id_match  : 0 ≤ cfg.deviceId",
+                "  device_id_match  : cfg.deviceId.toNat = p.deviceId",
+                "  device_id_match  : 0 ≤ cfg.deviceId.toNat",
             ),
         ),
     ),

@@ -337,7 +337,7 @@ theorem consumerAccessTraceCheckFast_iff_valid
 
 /-- Exact correspondence between `.must` (`1`) and `splitStatefulShouldNotify = true`. -/
 theorem splitStatefulNotifyObligation_eq_must_iff
-    (st : SplitDevState) (availFlags usedEvent : UInt16) :
+    (st : SplitDevState) (availFlags usedEvent : BitVec 16) :
     splitStatefulNotifyObligation st availFlags usedEvent = .must ↔
       splitStatefulShouldNotify st availFlags usedEvent = true := by
   unfold splitStatefulNotifyObligation splitStatefulShouldNotify
@@ -350,7 +350,7 @@ theorem splitStatefulNotifyObligation_eq_must_iff
 
 /-- Boolean equality form of `splitStatefulNotifyObligation` correspondence to `splitStatefulShouldNotify`. -/
 theorem splitStatefulNotifyObligation_isMust_eq
-    (st : SplitDevState) (availFlags usedEvent : UInt16) :
+    (st : SplitDevState) (availFlags usedEvent : BitVec 16) :
     (splitStatefulNotifyObligation st availFlags usedEvent == .must) =
       splitStatefulShouldNotify st availFlags usedEvent := by
   apply Bool.eq_iff_iff.mpr
@@ -359,7 +359,7 @@ theorem splitStatefulNotifyObligation_isMust_eq
 
 /-- Exact characterization of `.mustNot` (`2`): zero completions since the previous check. -/
 theorem splitStatefulNotifyObligation_eq_mustNot_iff
-    (st : SplitDevState) (availFlags usedEvent : UInt16) :
+    (st : SplitDevState) (availFlags usedEvent : BitVec 16) :
     splitStatefulNotifyObligation st availFlags usedEvent = .mustNot ↔
       st.completedSinceCheck = 0 := by
   unfold splitStatefulNotifyObligation
@@ -371,7 +371,7 @@ theorem splitStatefulNotifyObligation_eq_mustNot_iff
 
 /-- Exact characterization of `.may` (`0`): positive completions under OASIS §2.7.7.2 `SHOULD NOT` suppression. -/
 theorem splitStatefulNotifyObligation_eq_may_iff
-    (st : SplitDevState) (availFlags usedEvent : UInt16) :
+    (st : SplitDevState) (availFlags usedEvent : BitVec 16) :
     splitStatefulNotifyObligation st availFlags usedEvent = .may ↔
       (st.completedSinceCheck > 0 ∧ splitStatefulShouldNotify st availFlags usedEvent = false) := by
   unfold splitStatefulNotifyObligation
@@ -386,7 +386,7 @@ theorem splitStatefulNotifyObligation_eq_may_iff
     evaluating `splitStatefulNotifyObligation` on the pre-state `st` matches the `.notified sent`
     outcome of `stepSplitQueue`, whereas `stepSplitQueue` resets `st'.completedSinceCheck = 0` in the post-state. -/
 theorem splitStatefulNotifyObligation_stepSplitQueue_checkUsedNotify
-    (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState) (availFlags usedEvent : UInt16)
+    (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState) (availFlags usedEvent : BitVec 16)
     (hactive : st.needsReset = false)
     (hflags : ¬ (pol.checkDriverEventParams = true ∧ splitDevCheckAvailFlagsOk availFlags = false)) :
     stepSplitQueue pol ram st (.checkUsedNotify availFlags usedEvent) =
@@ -401,7 +401,7 @@ theorem splitStatefulNotifyObligation_stepSplitQueue_checkUsedNotify
 
 /-- Single-window (`0 < completedSinceCheck < 2^16`) bridge to `splitUsedNotifyObligation` (§2.7.7.2). -/
 theorem splitStatefulNotifyObligation_single_window_correspondence
-    (st : SplitDevState) (availFlags usedEvent : UInt16)
+    (st : SplitDevState) (availFlags usedEvent : BitVec 16)
     (hpos : 0 < st.completedSinceCheck)
     (hlt : st.completedSinceCheck < U16_MOD) :
     (splitStatefulNotifyObligation st availFlags usedEvent = .must ↔
@@ -423,7 +423,7 @@ theorem splitStatefulNotifyObligation_single_window_correspondence
     `U16_MOD` (`65536`) completions occurred since the previous check, `splitStatefulNotifyObligation`
     returns `.must` (`1`) unconditionally, even when `st.nextUsed = st.lastCheckedUsed`. -/
 theorem splitStatefulNotifyObligation_full_wrap_must
-    (st : SplitDevState) (availFlags usedEvent : UInt16)
+    (st : SplitDevState) (availFlags usedEvent : BitVec 16)
     (hei : st.cfg.features.eventIdx = true)
     (hwrap : st.completedSinceCheck ≥ U16_MOD) :
     splitStatefulNotifyObligation st availFlags usedEvent = .must := by

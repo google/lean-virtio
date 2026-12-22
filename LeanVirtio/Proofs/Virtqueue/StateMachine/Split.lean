@@ -254,7 +254,7 @@ theorem splitWF_size_bounds {cfg : VqConfig} {ram : RamLayout}
   have hok := (splitWF_iff_layoutOk cfg ram).mp hwf
   exact ⟨hok.size_pos, hok.size_le_max⟩
 
-theorem splitDevCheckAvailFlagsOk_of_driverOk {features : VqFeatures} {flags : UInt16}
+theorem splitDevCheckAvailFlagsOk_of_driverOk {features : VqFeatures} {flags : BitVec 16}
     (hok : SplitDriverAvailFlagsOk features flags) :
     splitDevCheckAvailFlagsOk flags = true := by
   unfold SplitDriverAvailFlagsOk at hok
@@ -303,7 +303,9 @@ theorem splitDrvBuildDirectChainAux_walk_accepted
     (hne : segs ≠ [])
     (hlen : slots.length = segs.length)
     (hfuel : segs.length ≤ fuel)
+    (hsz : cfg.size ≤ MAX_QUEUE_SIZE)
     (hbnd : ∀ s ∈ slots, s < cfg.size)
+    (hfit : ∀ sg ∈ segs, sg.1.addr < U64_MOD ∧ sg.1.len < U32_MOD)
     (hnd_all : (allPairs.map Prod.fst).Nodup)
     (hsub : ∀ p ∈ splitDrvBuildDirectChainAux slots segs, p ∈ allPairs)
     (hinOrd : cfg.features.inOrder = true → ∀ k (hk : k + 1 < slots.length),
@@ -337,8 +339,13 @@ theorem splitDrvBuildDirectChainAux_walk_accepted
           | cons _ _ => simp at hlen
           | nil =>
             let d : SplitDesc := {
-              addr := reg.addr, len := reg.len,
+              addr := BitVec.ofNat 64 reg.addr, len := BitVec.ofNat 32 reg.len,
               flags := if isW then VIRTQ_DESC_F_WRITE else 0, next := 0 }
+            have ⟨haddr_lt, hlen_lt⟩ := hfit (reg, isW) List.mem_cons_self
+            have hda : d.addr.toNat = reg.addr :=
+              Nat.mod_eq_of_lt haddr_lt
+            have hdl : d.len.toNat = reg.len :=
+              Nat.mod_eq_of_lt hlen_lt
             have hd_in : (s, d) ∈ allPairs := hsub (s, d) List.mem_cons_self
             have hrd := oracleOfSplitList_of_nodup_mem hnd_all hd_in step
             have hs_lt : s < cfg.size := hbnd s List.mem_cons_self
@@ -348,7 +355,8 @@ theorem splitDrvBuildDirectChainAux_walk_accepted
               dsimp only [d, SplitDesc.hasNext]; cases isW <;> decide
             have hisW_eq : d.isWrite = isW := by
               dsimp only [d, SplitDesc.isWrite]; cases isW <;> decide
-            have hreg_eq : d.toRange = reg := by cases reg; rfl
+            have hreg_eq : d.toRange = reg := by
+              cases reg; simp only [SplitDesc.toRange, hda, hdl]
             unfold walkSplitChainWithIndirect
             simp only [List.getElem_cons_zero]
             rw [ite_eq_right (by omega), hrd]
@@ -357,8 +365,8 @@ theorem splitDrvBuildDirectChainAux_walk_accepted
             have hinOrd_f : (cfg.features.inOrder && !splitRingInOrderNextOk cfg.size s d) = false := by
               unfold splitRingInOrderNextOk; rw [hnext_f]; simp
             rw [hinOrd_f, ite_eq_right Bool.false_ne_true]
-            have hseg_ok : (if d.len > 0 then ram.validRange d.toRange else true) = true := by
-              dsimp only [d]
+            have hseg_ok : (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true := by
+              rw [hdl]
               by_cases hpos : reg.len > 0
               · rw [ite_eq_left hpos, hreg_eq]
                 exact hram (reg, isW) List.mem_cons_self hpos
@@ -366,29 +374,39 @@ theorem splitDrvBuildDirectChainAux_walk_accepted
             rw [hseg_ok]
             simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
             have hraw_f : (seenWrite && !d.isWrite &&
-                (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false := by
+                (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false := by
               rw [hisW_eq]
               cases hsw_b : seenWrite
               · simp
               · have hw_t : isW = true := hsw hsw_b (reg, isW) List.mem_cons_self
                 simp [hw_t]
             rw [hraw_f, ite_eq_right Bool.false_ne_true]
-            have htot_ok : ¬ (totalBytes + d.len > U32_MOD) := by
-              simp only [d, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at htot ⊢
+            have htot_ok : ¬ (totalBytes + d.len.toNat > U32_MOD) := by
+              rw [hdl]
+              simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at htot ⊢
               omega
             rw [ite_eq_right htot_ok]
             simp only [hnext_f, Bool.false_eq_true, ↓reduceIte]
             congr 1
-            rw [hisW_eq, hreg_eq]
-            cases isW <;> by_cases hp : reg.len > 0 <;> simp [d, hp]
+            rw [hisW_eq, hreg_eq, hdl]
+            cases isW <;> by_cases hp : reg.len > 0 <;> simp [hp]
         | cons sg2 tlSegs =>
           cases restSlots with
           | nil => simp at hlen
           | cons s2 tlSlots =>
             let d : SplitDesc := {
-              addr := reg.addr, len := reg.len,
+              addr := BitVec.ofNat 64 reg.addr, len := BitVec.ofNat 32 reg.len,
               flags := (if isW then VIRTQ_DESC_F_WRITE else 0) ||| VIRTQ_DESC_F_NEXT,
-              next := s2 }
+              next := BitVec.ofNat 16 s2 }
+            have ⟨haddr_lt, hlen_lt⟩ := hfit (reg, isW) List.mem_cons_self
+            have hda : d.addr.toNat = reg.addr :=
+              Nat.mod_eq_of_lt haddr_lt
+            have hdl : d.len.toNat = reg.len :=
+              Nat.mod_eq_of_lt hlen_lt
+            have hs2_lt_cfg : s2 < cfg.size := hbnd s2 (List.mem_cons_of_mem _ List.mem_cons_self)
+            have hnext_d : d.next.toNat = s2 := by
+              dsimp only [d]; rw [BitVec.toNat_ofNat]
+              exact Nat.mod_eq_of_lt (by unfold MAX_QUEUE_SIZE at hsz; omega)
             have hd_in : (s, d) ∈ allPairs := hsub (s, d) List.mem_cons_self
             have hrd := oracleOfSplitList_of_nodup_mem hnd_all hd_in step
             have hs_lt : s < cfg.size := hbnd s List.mem_cons_self
@@ -398,7 +416,8 @@ theorem splitDrvBuildDirectChainAux_walk_accepted
               dsimp only [d, SplitDesc.hasNext]; cases isW <;> decide
             have hisW_eq : d.isWrite = isW := by
               dsimp only [d, SplitDesc.isWrite]; cases isW <;> decide
-            have hreg_eq : d.toRange = reg := by cases reg; rfl
+            have hreg_eq : d.toRange = reg := by
+              cases reg; simp only [SplitDesc.toRange, hda, hdl]
             unfold walkSplitChainWithIndirect
             simp only [List.getElem_cons_zero]
             rw [ite_eq_right (by omega), hrd]
@@ -410,10 +429,10 @@ theorem splitDrvBuildDirectChainAux_walk_accepted
               · unfold splitRingInOrderNextOk
                 have hk0 := hinOrd hio 0 (by simp)
                 simp only [List.getElem_cons_zero, List.getElem_cons_succ] at hk0
-                by_cases hlast : s + 1 = cfg.size <;> simp [d, hk0, hlast]
+                by_cases hlast : s + 1 = cfg.size <;> simp [hnext_t, hnext_d, hk0, hlast]
             rw [hinOrd_f, ite_eq_right Bool.false_ne_true]
-            have hseg_ok : (if d.len > 0 then ram.validRange d.toRange else true) = true := by
-              dsimp only [d]
+            have hseg_ok : (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true := by
+              rw [hdl]
               by_cases hpos : reg.len > 0
               · rw [ite_eq_left hpos, hreg_eq]
                 exact hram (reg, isW) List.mem_cons_self hpos
@@ -421,27 +440,29 @@ theorem splitDrvBuildDirectChainAux_walk_accepted
             rw [hseg_ok]
             simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
             have hraw_f : (seenWrite && !d.isWrite &&
-                (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false := by
+                (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false := by
               rw [hisW_eq]
               cases hsw_b : seenWrite
               · simp
               · have hw_t : isW = true := hsw hsw_b (reg, isW) List.mem_cons_self
                 simp [hw_t]
             rw [hraw_f, ite_eq_right Bool.false_ne_true]
-            have htot_ok : ¬ (totalBytes + d.len > U32_MOD) := by
-              simp only [d, List.map_cons, List.sum_cons] at htot ⊢
+            have htot_ok : ¬ (totalBytes + d.len.toNat > U32_MOD) := by
+              rw [hdl]
+              simp only [List.map_cons, List.sum_cons] at htot ⊢
               omega
             rw [ite_eq_right htot_ok, hnext_t, ite_eq_left rfl]
             rcases List.pairwise_cons.mp hord with ⟨hord_hd, hord_tl⟩
             have hih := ih (s2 :: tlSlots) fuel' (step + 1)
-              (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))))
-              (if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc)
-              (if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc)
-              (totalBytes + d.len)
+              (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))))
+              (if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc)
+              (if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc)
+              (totalBytes + d.len.toNat)
               (by simp)
               (by simp only [List.length_cons] at hlen ⊢; omega)
               (by simp at hfuel; omega)
               (fun x hx => hbnd x (List.mem_cons_of_mem _ hx))
+              (fun x hx => hfit x (List.mem_cons_of_mem _ hx))
               (fun p hp => hsub p (List.mem_cons_of_mem _ hp))
               (fun hio k hk => by
                 have hk1 := hinOrd hio (k + 1) (by simp only [List.length_cons] at hk ⊢; omega)
@@ -454,14 +475,11 @@ theorem splitDrvBuildDirectChainAux_walk_accepted
                     rw [← hisW_eq]; exact (Bool.and_eq_true_iff.mp hw_now).1
                   exact hord_hd x hx hisW_t)
               hord_tl
-              (by simp only [d, List.map_cons, List.sum_cons] at htot ⊢; omega)
+              (by rw [hdl]; simp only [List.map_cons, List.sum_cons] at htot ⊢; omega)
             simp only [List.getElem_cons_zero] at hih
-            have hnext_d : d.next = s2 := rfl
             rw [hnext_d, hih]
             congr 1
-            rw [hisW_eq, hreg_eq]
-            have hdl : d.len = reg.len := rfl
-            rw [hdl]
+            rw [hisW_eq, hreg_eq, hdl]
             cases isW <;> by_cases hp : reg.len > 0 <;>
               simp [hp, List.filter_cons, List.map_cons, List.sum_cons, List.length_cons,
                     List.append_assoc, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
@@ -475,12 +493,15 @@ theorem splitDrvDirectChain_accepted
     (hne : readable.length + writable.length > 0)
     (hlen : slots.length = readable.length + writable.length)
     (hfits : readable.length + writable.length ≤ cfg.size)
+    (hsz : cfg.size ≤ MAX_QUEUE_SIZE)
     (hnd : slots.Nodup)
     (hbnd : ∀ s ∈ slots, s < cfg.size)
     (hinOrd : cfg.features.inOrder = true → ∀ k (hk : k + 1 < slots.length),
       slots[k + 1] = (if slots[k] + 1 = cfg.size then 0 else slots[k] + 1))
     (hram_r : ∀ r ∈ readable, r.len > 0 → ram.validRange r = true)
     (hram_w : ∀ w ∈ writable, w.len > 0 → ram.validRange w = true)
+    (hfit_r : ∀ r ∈ readable, r.addr < U64_MOD ∧ r.len < U32_MOD)
+    (hfit_w : ∀ w ∈ writable, w.addr < U64_MOD ∧ w.len < U32_MOD)
     (htot : (readable.map GuestRange.len).sum + (writable.map GuestRange.len).sum ≤
       U32_MOD) :
     let segs := readable.map (fun r => (r, false)) ++ writable.map (fun w => (w, true))
@@ -505,7 +526,12 @@ theorem splitDrvDirectChain_accepted
     (by intro hnil; rw [hnil] at hslen; simp at hslen; omega)
     (hlen.trans hslen.symm)
     (by rw [hslen]; exact hfits)
+    hsz
     hbnd
+    (fun sg hsg => by
+      rcases List.mem_append.mp hsg with hr | hw
+      · rcases List.mem_map.mp hr with ⟨r, hr_m, rfl⟩; exact hfit_r r hr_m
+      · rcases List.mem_map.mp hw with ⟨w, hw_m, rfl⟩; exact hfit_w w hw_m)
     (by rw [hfst]; exact hnd)
     (fun _ hp => hp)
     hinOrd
@@ -528,6 +554,8 @@ theorem splitDrvIndirectTable_walk_accepted
     (readAcc writeAcc : List GuestRange) (totalBytes : Nat)
     (hne : segs ≠ [])
     (hfuel : segs.length ≤ fuel)
+    (hbound : idx + segs.length ≤ U16_MOD)
+    (hfit : ∀ sg ∈ segs, sg.1.addr < U64_MOD ∧ sg.1.len < U32_MOD)
     (hnd_all : (allIndDescs.map Prod.fst).Nodup)
     (hsub : ∀ p ∈ splitDrvBuildDirectChainAux ((List.range segs.length).map (· + idx)) segs,
       p ∈ allIndDescs)
@@ -555,8 +583,13 @@ theorem splitDrvIndirectTable_walk_accepted
         have hrng : (List.range 1).map (· + idx) = [idx] := by simp [List.range_succ]
         simp only [List.length_singleton, hrng] at hsub
         let d : SplitDesc := {
-          addr := reg.addr, len := reg.len,
+          addr := BitVec.ofNat 64 reg.addr, len := BitVec.ofNat 32 reg.len,
           flags := if isW then VIRTQ_DESC_F_WRITE else 0, next := 0 }
+        have ⟨haddr_lt, hlen_lt⟩ := hfit (reg, isW) List.mem_cons_self
+        have hda : d.addr.toNat = reg.addr :=
+          Nat.mod_eq_of_lt haddr_lt
+        have hdl : d.len.toNat = reg.len :=
+          Nat.mod_eq_of_lt hlen_lt
         have hd_in : (idx, d) ∈ allIndDescs := hsub (idx, d) List.mem_cons_self
         have hrd := oracleOfSplitList_of_nodup_mem hnd_all hd_in step
         have hind_f : d.isIndirect = false := by
@@ -565,35 +598,37 @@ theorem splitDrvIndirectTable_walk_accepted
           dsimp only [d, SplitDesc.hasNext]; cases isW <;> decide
         have hisW_eq : d.isWrite = isW := by
           dsimp only [d, SplitDesc.isWrite]; cases isW <;> decide
-        have hreg_eq : d.toRange = reg := by cases reg; rfl
+        have hreg_eq : d.toRange = reg := by
+          cases reg; simp only [SplitDesc.toRange, hda, hdl]
         unfold walkSplitIndirectTable
         simp only [List.length_singleton]
         rw [ite_eq_right (by omega), hrd]
         dsimp only
         rw [hind_f, ite_eq_right Bool.false_ne_true,
             hnext_f, Bool.and_false, Bool.false_and, ite_eq_right Bool.false_ne_true]
-        have hseg_ok : (if d.len > 0 then ram.validRange d.toRange else true) = true := by
-          dsimp only [d]
+        have hseg_ok : (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true := by
+          rw [hdl]
           by_cases hpos : reg.len > 0
           · rw [ite_eq_left hpos, hreg_eq]; exact hram (reg, isW) List.mem_cons_self hpos
           · exact ite_eq_right hpos
         rw [hseg_ok]
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         have hraw_f : (seenWrite && !d.isWrite &&
-            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false := by
+            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false := by
           rw [hisW_eq]
           cases hsw_b : seenWrite
           · simp
           · have hw_t : isW = true := hsw hsw_b (reg, isW) List.mem_cons_self
             simp [hw_t]
         rw [hraw_f, ite_eq_right Bool.false_ne_true]
-        have htot_ok : ¬ (totalBytes + d.len > U32_MOD) := by
-          simp only [d, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at htot ⊢
+        have htot_ok : ¬ (totalBytes + d.len.toNat > U32_MOD) := by
+          rw [hdl]
+          simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at htot ⊢
           omega
         rw [ite_eq_right htot_ok]
         congr 1
-        rw [hisW_eq, hreg_eq]
-        cases isW <;> by_cases hp : reg.len > 0 <;> simp [d, hp]
+        rw [hisW_eq, hreg_eq, hdl]
+        cases isW <;> by_cases hp : reg.len > 0 <;> simp [hp]
       | cons sg2 tlSegs =>
         have hrng_cons : (List.range (tlSegs.length + 2)).map (· + idx) =
             idx :: (idx + 1) :: (List.range tlSegs.length).map (· + (idx + 2)) := by
@@ -614,9 +649,17 @@ theorem splitDrvIndirectTable_walk_accepted
         have hlen2 : ((reg, isW) :: sg2 :: tlSegs).length = tlSegs.length + 2 := rfl
         rw [hlen2, hrng_cons] at hsub
         let d : SplitDesc := {
-          addr := reg.addr, len := reg.len,
+          addr := BitVec.ofNat 64 reg.addr, len := BitVec.ofNat 32 reg.len,
           flags := (if isW then VIRTQ_DESC_F_WRITE else 0) ||| VIRTQ_DESC_F_NEXT,
-          next := idx + 1 }
+          next := BitVec.ofNat 16 (idx + 1) }
+        have ⟨haddr_lt, hlen_lt⟩ := hfit (reg, isW) List.mem_cons_self
+        have hda : d.addr.toNat = reg.addr :=
+          Nat.mod_eq_of_lt haddr_lt
+        have hdl : d.len.toNat = reg.len :=
+          Nat.mod_eq_of_lt hlen_lt
+        have hnext_d : d.next.toNat = idx + 1 := by
+          dsimp only [d]; rw [BitVec.toNat_ofNat]
+          exact Nat.mod_eq_of_lt (by rw [hlen2] at hbound; unfold U16_MOD at hbound; omega)
         have hd_in : (idx, d) ∈ allIndDescs := hsub (idx, d) List.mem_cons_self
         have hrd := oracleOfSplitList_of_nodup_mem hnd_all hd_in step
         have hind_f : d.isIndirect = false := by
@@ -625,31 +668,33 @@ theorem splitDrvIndirectTable_walk_accepted
           dsimp only [d, SplitDesc.hasNext]; cases isW <;> decide
         have hisW_eq : d.isWrite = isW := by
           dsimp only [d, SplitDesc.isWrite]; cases isW <;> decide
-        have hreg_eq : d.toRange = reg := by cases reg; rfl
+        have hreg_eq : d.toRange = reg := by
+          cases reg; simp only [SplitDesc.toRange, hda, hdl]
         unfold walkSplitIndirectTable
         rw [hlen2, ite_eq_right (by omega), hrd]
         dsimp only
         rw [hind_f, ite_eq_right Bool.false_ne_true]
-        have hinOrd_f : (inOrder && d.hasNext && decide (d.next != idx + 1)) = false := by
-          dsimp only [d]; simp
+        have hinOrd_f : (inOrder && d.hasNext && decide (d.next.toNat != idx + 1)) = false := by
+          simp [hnext_t, hnext_d]
         rw [hinOrd_f, ite_eq_right Bool.false_ne_true]
-        have hseg_ok : (if d.len > 0 then ram.validRange d.toRange else true) = true := by
-          dsimp only [d]
+        have hseg_ok : (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true := by
+          rw [hdl]
           by_cases hpos : reg.len > 0
           · rw [ite_eq_left hpos, hreg_eq]; exact hram (reg, isW) List.mem_cons_self hpos
           · exact ite_eq_right hpos
         rw [hseg_ok]
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         have hraw_f : (seenWrite && !d.isWrite &&
-            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false := by
+            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false := by
           rw [hisW_eq]
           cases hsw_b : seenWrite
           · simp
           · have hw_t : isW = true := hsw hsw_b (reg, isW) List.mem_cons_self
             simp [hw_t]
         rw [hraw_f, ite_eq_right Bool.false_ne_true]
-        have htot_ok : ¬ (totalBytes + d.len > U32_MOD) := by
-          simp only [d, List.map_cons, List.sum_cons] at htot ⊢
+        have htot_ok : ¬ (totalBytes + d.len.toNat > U32_MOD) := by
+          rw [hdl]
+          simp only [List.map_cons, List.sum_cons] at htot ⊢
           omega
         rw [ite_eq_right htot_ok, hnext_t, ite_eq_left rfl]
         rcases List.pairwise_cons.mp hord with ⟨hord_hd, hord_tl⟩
@@ -657,12 +702,14 @@ theorem splitDrvIndirectTable_walk_accepted
           simp; omega
         rw [htot_eq]
         have hih := ih (idx + 1) fuel' (step + 1)
-          (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))))
-          (if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc)
-          (if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc)
-          (totalBytes + d.len)
+          (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))))
+          (if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc)
+          (if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc)
+          (totalBytes + d.len.toNat)
           (by simp)
           (by simp at hfuel; omega)
+          (by rw [hlen2] at hbound; simp only [List.length_cons] at hbound ⊢; omega)
+          (fun x hx => hfit x (List.mem_cons_of_mem _ hx))
           (fun p hp => by
             have hlen1 : (sg2 :: tlSegs).length = tlSegs.length + 1 := rfl
             rw [hlen1, ← hrng_tail] at hp
@@ -675,13 +722,10 @@ theorem splitDrvIndirectTable_walk_accepted
                 rw [← hisW_eq]; exact (Bool.and_eq_true_iff.mp hw_now).1
               exact hord_hd x hx hisW_t)
           hord_tl
-          (by simp only [d, List.map_cons, List.sum_cons] at htot ⊢; omega)
-        have hnext_d : d.next = idx + 1 := rfl
+          (by rw [hdl]; simp only [List.map_cons, List.sum_cons] at htot ⊢; omega)
         rw [hnext_d, hih]
         congr 1
-        rw [hisW_eq, hreg_eq]
-        have hdl : d.len = reg.len := rfl
-        rw [hdl]
+        rw [hisW_eq, hreg_eq, hdl]
         cases isW <;> by_cases hp : reg.len > 0 <;>
           simp [hp, List.filter_cons, List.map_cons, List.sum_cons, List.length_cons,
                 List.append_assoc, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
@@ -696,15 +740,19 @@ theorem splitDrvIndirectChain_accepted
     (hhead_lt : headSlot < cfg.size)
     (hcnt_pos : readable.length + writable.length > 0)
     (hcnt_le : readable.length + writable.length ≤ cfg.size)
+    (hsz : cfg.size ≤ MAX_QUEUE_SIZE)
     (hind_ram : ram.validRange ⟨indTableAddr, 16 * (readable.length + writable.length)⟩ = true)
     (hram_r : ∀ r ∈ readable, r.len > 0 → ram.validRange r = true)
     (hram_w : ∀ w ∈ writable, w.len > 0 → ram.validRange w = true)
+    (hfit_r : ∀ r ∈ readable, r.addr < U64_MOD ∧ r.len < U32_MOD)
+    (hfit_w : ∀ w ∈ writable, w.addr < U64_MOD ∧ w.len < U32_MOD)
     (htot : (readable.map GuestRange.len).sum + (writable.map GuestRange.len).sum ≤
       U32_MOD) :
     let segs := readable.map (fun r => (r, false)) ++ writable.map (fun w => (w, true))
     let entryCount := segs.length
     let ptrDesc : SplitDesc := {
-      addr := indTableAddr, len := 16 * entryCount, flags := VIRTQ_DESC_F_INDIRECT, next := 0 }
+      addr := BitVec.ofNat 64 indTableAddr, len := BitVec.ofNat 32 (16 * entryCount),
+      flags := VIRTQ_DESC_F_INDIRECT, next := 0 }
     let indDescs := splitDrvBuildDirectChainAux (List.range entryCount) segs
     chainSpecWithIndirect pol.chainPolicy cfg ram
       (oracleOfSplitList [(headSlot, ptrDesc)]) (oracleOfSplitList indDescs) headSlot =
@@ -718,12 +766,22 @@ theorem splitDrvIndirectChain_accepted
   intro segs entryCount ptrDesc indDescs
   obtain ⟨hslen, hflt_r, hflt_w, hsum, hpai⟩ := taggedSegs_props readable writable
   change entryCount = readable.length + writable.length at hslen
+  have hptr_addr_lt : indTableAddr < U64_MOD := by
+    have hcov := RamLayout.validRange_sound hind_ram
+    have hwf := Strong.covers_wf_of_pos hcov (by dsimp; omega)
+    exact Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.mul_pos (by decide) hcnt_pos)) hwf
+  have hptr_len_lt : 16 * entryCount < U32_MOD := by
+    unfold MAX_QUEUE_SIZE at hsz; unfold U32_MOD; omega
+  have hpda : ptrDesc.addr.toNat = indTableAddr :=
+    Nat.mod_eq_of_lt hptr_addr_lt
+  have hpdl : ptrDesc.len.toNat = 16 * entryCount :=
+    Nat.mod_eq_of_lt hptr_len_lt
   unfold chainSpecWithIndirect
-  cases hsz : cfg.size with
-  | zero => rw [hsz] at hhead_lt; omega
+  cases hszEq : cfg.size with
+  | zero => rw [hszEq] at hhead_lt; omega
   | succ szPred =>
     unfold walkSplitChainWithIndirect
-    rw [← hsz, ite_eq_right (by omega)]
+    rw [← hszEq, ite_eq_right (by omega)]
     have hrd0 : oracleOfSplitList [(headSlot, ptrDesc)] 0 headSlot = some ptrDesc := by
       unfold oracleOfSplitList; simp [List.find?]
     rw [hrd0]; dsimp only
@@ -734,16 +792,15 @@ theorem splitDrvIndirectChain_accepted
     rw [hind_t, ite_eq_left rfl, hfeat]
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rw [hnext_f, ite_eq_right Bool.false_ne_true]
-    have hlen_bad : (ptrDesc.len == 0 || ptrDesc.len % 16 != 0) = false := by
-      dsimp only [ptrDesc]
-      rw [hslen]
+    have hlen_bad : (ptrDesc.len.toNat == 0 || ptrDesc.len.toNat % 16 != 0) = false := by
+      rw [hpdl, hslen]
       simp; omega
     rw [hlen_bad, ite_eq_right Bool.false_ne_true]
     have hptr_reg : ptrDesc.toRange = ⟨indTableAddr, 16 * (readable.length + writable.length)⟩ := by
-      dsimp only [ptrDesc, SplitDesc.toRange]; rw [hslen]
+      simp only [SplitDesc.toRange, hpda, hpdl, hslen]
     rw [hptr_reg, hind_ram]
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    have hdiv : ptrDesc.len / 16 = entryCount := by dsimp only [ptrDesc]; omega
+    have hdiv : ptrDesc.len.toNat / 16 = entryCount := by rw [hpdl]; omega
     have hmin : min cfg.size entryCount = entryCount := by
       rw [hslen]; exact Nat.min_eq_right hcnt_le
     rw [hdiv, hmin]
@@ -756,6 +813,11 @@ theorem splitDrvIndirectChain_accepted
       (by intro hnil; have h0 : entryCount = 0 := by simp [entryCount, hnil]
           omega)
       (Nat.le_refl _)
+      (by unfold MAX_QUEUE_SIZE at hsz; unfold U16_MOD; omega)
+      (fun sg hsg => by
+        rcases List.mem_append.mp hsg with hr | hw
+        · rcases List.mem_map.mp hr with ⟨r, hr_m, rfl⟩; exact hfit_r r hr_m
+        · rcases List.mem_map.mp hw with ⟨w, hw_m, rfl⟩; exact hfit_w w hw_m)
       (by rw [hind_fst]; exact List.nodup_range)
       (by rw [hrng0]; exact fun _ hp => hp)
       (fun sg hsg hpos => by
@@ -800,7 +862,7 @@ theorem splitDrvBufferPolicyOk_unpack
       splitDrvCrossActiveNoAlias active effRead effWrite indRegOpt = true) := by
   unfold splitDrvBufferPolicyOk at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  rcases h with ⟨⟨⟨⟨⟨⟨hr_all, hw_all⟩, htot⟩, hcap⟩, hlim⟩, hring⟩, hself⟩
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨hr_all, hw_all⟩, _⟩, _⟩, htot⟩, hcap⟩, hlim⟩, hring⟩, hself⟩
   refine ⟨?_, ?_, htot, hcap, hlim, ?_, ?_⟩
   · intro r hr hpos
     exact List.all_eq_true.mp hr_all r (List.mem_filter.mpr ⟨hr, decide_eq_true hpos⟩)
@@ -814,6 +876,19 @@ theorem splitDrvBufferPolicyOk_unpack
     rw [hsb] at hself
     simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at hself
     exact ⟨hself.1.1, hself.1.2, hself.2⟩
+
+theorem splitDrvBufferPolicyOk_descBounds
+    {pol : QueuePolicy} {ram : RamLayout} {cfg : VqConfig}
+    {active : List SplitDrvActiveReq} {descCount : Nat}
+    {readable writable : List GuestRange} {indRegOpt : Option GuestRange}
+    (h : splitDrvBufferPolicyOk pol ram cfg active descCount readable writable indRegOpt = true) :
+    (∀ r ∈ readable, r.addr < U64_MOD ∧ r.len < U32_MOD) ∧
+    (∀ w ∈ writable, w.addr < U64_MOD ∧ w.len < U32_MOD) := by
+  unfold splitDrvBufferPolicyOk at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, hfit_r⟩, hfit_w⟩, _⟩, _⟩, _⟩, _⟩, _⟩
+  exact ⟨fun r hr => of_decide_eq_true (List.all_eq_true.mp hfit_r r hr),
+    fun w hw => of_decide_eq_true (List.all_eq_true.mp hfit_w w hw)⟩
 
 /-! ## 3. Closed-Loop Split specification Inductive Invariant (`SplitCoupledInv`) -/
 
@@ -924,7 +999,7 @@ structure SplitCoupledWitness (pol : QueuePolicy) (ram : RamLayout) (w : SplitCo
     ∀ (j : Nat) (hj : j < completedPairs.length),
       let p := completedPairs[j]'hj
       w.ring.usedRing[(w.totalConsumed + j) % w.dev.cfg.size]? = some p.2 ∧
-      p.2.id = UInt32.ofNat p.1.headIdx.toNat ∧
+      p.2.id = p.1.headIdx.zeroExtend 32 ∧
       p.2.len.toNat ≤ p.1.writableCap
 
 /-- Global closed-loop inductive invariant of the Split Virtqueue specification system. -/
@@ -945,12 +1020,12 @@ structure SplitCoupledInv (pol : QueuePolicy) (ram : RamLayout) (w : SplitCouple
   u_le_a           : w.totalCompleted ≤ w.totalPopped
   a_le_p           : w.totalPopped ≤ w.totalPublished
   p_le_cap         : w.totalPublished ≤ w.totalConsumed + w.dev.cfg.size
-  drv_avail_eq     : w.drv.availIdxShadow = UInt16.ofNat w.totalPublished
-  ring_avail_eq    : w.ring.availIdx = UInt16.ofNat w.totalPublished
-  dev_avail_eq     : w.dev.nextAvail = UInt16.ofNat w.totalPopped
-  dev_used_eq      : w.dev.nextUsed = UInt16.ofNat w.totalCompleted
-  ring_used_eq     : w.ring.usedIdx = UInt16.ofNat w.totalCompleted
-  drv_used_eq      : w.drv.lastSeenUsed = UInt16.ofNat w.totalConsumed
+  drv_avail_eq     : w.drv.availIdxShadow = BitVec.ofNat 16 w.totalPublished
+  ring_avail_eq    : w.ring.availIdx = BitVec.ofNat 16 w.totalPublished
+  dev_avail_eq     : w.dev.nextAvail = BitVec.ofNat 16 w.totalPopped
+  dev_used_eq      : w.dev.nextUsed = BitVec.ofNat 16 w.totalCompleted
+  ring_used_eq     : w.ring.usedIdx = BitVec.ofNat 16 w.totalCompleted
+  drv_used_eq      : w.drv.lastSeenUsed = BitVec.ofNat 16 w.totalConsumed
   witness          : Nonempty (SplitCoupledWitness pol ram w)
 
 /-- Initial Split Virtqueue world satisfies `SplitCoupledInv` for every `pol : QueuePolicy`. -/
@@ -1203,7 +1278,7 @@ private theorem splitPublishCore_preserves_inv
     let effRead := readable.filter (fun r => r.len > 0)
     let effWrite := writable.filter (fun w => w.len > 0)
     let writableCap := (effWrite.map GuestRange.len).sum
-    let headU16 := UInt16.ofNat headSlot
+    let headU16 := BitVec.ofNat 16 headSlot
     let availSlot := w.drv.availIdxShadow.toNat % w.drv.cfg.size
     let nextAvailIdx := w.drv.availIdxShadow + 1
     let ring' : SplitSharedRing := {
@@ -1236,7 +1311,7 @@ private theorem splitPublishCore_preserves_inv
   obtain ⟨_, _, _, hcap_lt, hlim_ok, hring_ok, hself_ok⟩ := splitDrvBufferPolicyOk_unpack hbuf
   have hhead_lt : headSlot < w.dev.cfg.size := (hslots_free headSlot hhead_mem).2
   have hhead_u16 : headU16.toNat = headSlot := by
-    dsimp only [headU16]; simp only [UInt16.toNat_ofNat']
+    dsimp only [headU16]; simp only [BitVec.toNat_ofNat]
     unfold MAX_QUEUE_SIZE at hsz_max; omega
   have hall_len : (wit.completedPairs.map Prod.fst ++ wit.inFlightPairs.map Prod.fst ++
       wit.unpopped.map (·.req)).length = w.totalPublished - w.totalConsumed := by
@@ -1291,13 +1366,13 @@ private theorem splitPublishCore_preserves_inv
     drv_avail_eq := by
       dsimp only [drv', nextAvailIdx]
       rw [hinv.drv_avail_eq]
-      apply UInt16.toNat_inj.mp
-      simp [UInt16.toNat_add, UInt16.toNat_ofNat']
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_add, BitVec.toNat_ofNat]
     ring_avail_eq := by
       dsimp only [ring', nextAvailIdx]
       rw [hinv.drv_avail_eq]
-      apply UInt16.toNat_inj.mp
-      simp [UInt16.toNat_add, UInt16.toNat_ofNat']
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_add, BitVec.toNat_ofNat]
     dev_avail_eq := hinv.dev_avail_eq
     dev_used_eq := hinv.dev_used_eq
     ring_used_eq := hinv.ring_used_eq
@@ -1390,7 +1465,7 @@ private theorem splitPublishCore_preserves_inv
         have havail_slot_eq : w.drv.availIdxShadow.toNat % w.drv.cfg.size =
             w.totalPublished % w.dev.cfg.size := by
           rw [hinv.cfg_eq, hinv.drv_avail_eq]
-          simp only [UInt16.toNat_ofNat']
+          simp only [BitVec.toNat_ofNat]
           exact splitWF_free_running_idx hinv.wf _
         by_cases hlt_u : j < wit.unpopped.length
         · rw [List.getElem_append_left hlt_u]
@@ -1585,9 +1660,13 @@ private theorem splitPublishDirect_preserves_inv
             revert hg4
             cases splitDrvBufferPolicyOk pol ram w.drv.cfg w.drv.activeReqs needed readable writable none <;> simp
           obtain ⟨hram_r, hram_w, htot, _, _, _, _⟩ := splitDrvBufferPolicyOk_unpack hbuf
+          obtain ⟨hfit_r, hfit_w⟩ := splitDrvBufferPolicyOk_descBounds hbuf
+          have hsz_le : w.dev.cfg.size ≤ MAX_QUEUE_SIZE := by
+            rw [← hinv.cfg_eq]; revert hg1
+            simp only [Bool.or_eq_true, decide_eq_true_eq]; omega
           have hacc := splitDrvDirectChain_accepted pol w.dev.cfg ram (headSlot :: tlSlots)
-            readable writable hneed_pos hslots_len hneed_le hslots_nd
-            (fun s hs => (hslots_free s hs).2) hslots_inOrd hram_r hram_w htot
+            readable writable hneed_pos hslots_len hneed_le hsz_le hslots_nd
+            (fun s hs => (hslots_free s hs).2) hslots_inOrd hram_r hram_w hfit_r hfit_w htot
           simp only [List.getElem_cons_zero] at hacc
           have hcd_fst : (splitDrvBuildDirectChainAux (headSlot :: tlSlots) segs).map Prod.fst =
               headSlot :: tlSlots :=
@@ -1657,8 +1736,12 @@ private theorem splitPublishIndirect_preserves_inv
               cases splitDrvBufferPolicyOk pol ram w.drv.cfg w.drv.activeReqs entryCount
                 readable writable (some indReg) <;> simp
           obtain ⟨hram_r, hram_w, htot, _, _, _, _⟩ := splitDrvBufferPolicyOk_unpack hbuf
+          obtain ⟨hfit_r, hfit_w⟩ := splitDrvBufferPolicyOk_descBounds hbuf
+          have hsz_le : w.dev.cfg.size ≤ MAX_QUEUE_SIZE := by
+            rw [← hinv.cfg_eq]; revert hg1
+            simp only [Bool.or_eq_true, decide_eq_true_eq]; omega
           have hacc := splitDrvIndirectChain_accepted pol w.dev.cfg ram headSlot indTableAddr
-            readable writable hfeat hhead_lt hent_pos hent_le hind_ram hram_r hram_w htot
+            readable writable hfeat hhead_lt hent_pos hent_le hsz_le hind_ram hram_r hram_w hfit_r hfit_w htot
           have hhead_in : headSlot ∈ w.drv.freeSlots := by rw [hfl]; exact List.mem_cons_self
           have hslots_free : ∀ s ∈ [headSlot], s ∈ w.drv.freeSlots ∧ s < w.dev.cfg.size := by
             intro s hs
@@ -1685,9 +1768,9 @@ private theorem splitComplete_preserves_inv
     (hbw_u32 : bytesWritten < U32_MOD) :
     ∃ ring' dev',
       stepSplitDevice pol ram w.ring w.dev (.completeUsed pair.2.headIdx bytesWritten) =
-        (ring', dev', .completed { id := UInt32.ofNat pair.2.headIdx.toNat, len := UInt32.ofNat bytesWritten } true) ∧
+        (ring', dev', .completed { id := pair.2.headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten } true) ∧
       ring'.usedRing[w.totalCompleted % w.dev.cfg.size]? =
-        some { id := UInt32.ofNat pair.2.headIdx.toNat, len := UInt32.ofNat bytesWritten } ∧
+        some { id := pair.2.headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten } ∧
       SplitCoupledInv pol ram
         { w with ring := ring', dev := dev', totalCompleted := w.totalCompleted + 1 } := by
   have ⟨hsz_pos, hsz_max⟩ := splitWF_size_bounds hinv.wf
@@ -1713,10 +1796,10 @@ private theorem splitComplete_preserves_inv
       cases h1 : r.headIdx == pair.2.headIdx <;> cases h2 : r.headIdx.toNat == pair.2.headIdx.toNat
       · rfl
       · exfalso
-        have heq := UInt16.toNat_inj.mp (beq_iff_eq.mp h2)
+        have heq := BitVec.eq_of_toNat_eq (beq_iff_eq.mp h2)
         exact Bool.false_ne_true (h1 ▸ beq_iff_eq.mpr heq)
       · exfalso
-        have heq := congrArg UInt16.toNat (beq_iff_eq.mp h1)
+        have heq := congrArg BitVec.toNat (beq_iff_eq.mp h1)
         exact Bool.false_ne_true (h2 ▸ beq_iff_eq.mpr heq)
       · rfl
     rw [hcongr]
@@ -1734,7 +1817,7 @@ private theorem splitComplete_preserves_inv
         injection hh with hfeq
         subst hfeq
         simp
-  let elem : UsedElem := { id := UInt32.ofNat pair.2.headIdx.toNat, len := UInt32.ofNat bytesWritten }
+  let elem : UsedElem := { id := pair.2.headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten }
   let slot := w.dev.nextUsed.toNat % w.dev.cfg.size
   let dev' : SplitDevState := {
     w.dev with
@@ -1774,7 +1857,7 @@ private theorem splitComplete_preserves_inv
   have hused_slot_eq : w.dev.nextUsed.toNat % w.dev.cfg.size =
       w.totalCompleted % w.dev.cfg.size := by
     rw [hinv.dev_used_eq]
-    simp only [UInt16.toNat_ofNat']
+    simp only [BitVec.toNat_ofNat]
     exact splitWF_free_running_idx hinv.wf _
   have hring_get : ring'.usedRing[w.totalCompleted % w.dev.cfg.size]? = some elem := by
     dsimp only [ring', slot]
@@ -1808,13 +1891,13 @@ private theorem splitComplete_preserves_inv
     dev_used_eq := by
       dsimp only [dev']
       rw [hinv.dev_used_eq]
-      apply UInt16.toNat_inj.mp
-      simp [UInt16.toNat_add, UInt16.toNat_ofNat']
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_add, BitVec.toNat_ofNat]
     ring_used_eq := by
       dsimp only [ring', dev']
       rw [hinv.dev_used_eq]
-      apply UInt16.toNat_inj.mp
-      simp [UInt16.toNat_add, UInt16.toNat_ofNat']
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_add, BitVec.toNat_ofNat]
     drv_used_eq := hinv.drv_used_eq
     witness := ⟨{
       completedPairs := wit.completedPairs ++ [(pair.1, elem)]
@@ -1970,7 +2053,7 @@ private theorem splitComplete_preserves_inv
             exact Nat.mod_lt _ hsz_pos
           · dsimp only [elem]; rw [hp_match.1]
           · dsimp only [elem]
-            simp only [UInt32.toNat_ofNat']
+            simp only [BitVec.toNat_ofNat]
             have : bytesWritten % 4294967296 = bytesWritten := Nat.mod_eq_of_lt hbw_u32
             rw [this, hp_match.2.2.2]
             exact hbw_cap
@@ -2017,14 +2100,14 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
         simp [hinv.no_fault.1]
       rw [ite_eq_right (by simp [hnr])]
       dsimp only
-      have hpend : mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat ≤ w.dev.cfg.size := by
+      have hpend : (w.ring.availIdx - w.dev.nextAvail).toNat ≤ w.dev.cfg.size := by
         rw [hinv.ring_avail_eq, hinv.dev_avail_eq,
             mod16Sub_ofNat_eq_sub hinv.a_le_p (by unfold U16_MOD; unfold MAX_QUEUE_SIZE at hsz_max; have := hinv.c_le_u; have := hinv.u_le_a; have := hinv.p_le_cap; omega)]
         have := hinv.c_le_u; have := hinv.u_le_a; have := hinv.p_le_cap; omega
       have hcond : (pol.checkAvailIdxBounds &&
-          decide (mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat > w.dev.cfg.size)) = false := by
-        cases pol.checkAvailIdxBounds <;> simp <;> omega
-      rw [ite_eq_right (by simp [hcond])]
+          decide ((w.ring.availIdx - w.dev.nextAvail).toNat > w.dev.cfg.size)) = false := by
+        simp only [decide_eq_false (Nat.not_lt_of_le hpend), Bool.and_false]
+      rw [ite_eq_right (by rw [hcond]; decide)]
     rcases hinv.witness with ⟨wit⟩
     by_cases hsend : (splitDrvStatefulShouldNotify w.drv w.ring.usedFlags w.ring.availEvent || forceSpurious) = true
     · simp only [hsend, ↓reduceIte, hkick_eq]
@@ -2050,7 +2133,7 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
   | drvConsumeUsed =>
     dsimp only [stepSplitCoupled]
     rcases hinv.witness with ⟨wit⟩
-    have hpend_eq : mod16Sub w.ring.usedIdx.toNat w.drv.lastSeenUsed.toNat =
+    have hpend_eq : (w.ring.usedIdx - w.drv.lastSeenUsed).toNat =
         w.totalCompleted - w.totalConsumed := by
       rw [hinv.ring_used_eq, hinv.drv_used_eq]
       exact mod16Sub_ofNat_eq_sub hinv.c_le_u
@@ -2074,18 +2157,15 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
         have hslot_eq : w.drv.lastSeenUsed.toNat % w.drv.cfg.size =
             w.totalConsumed % w.dev.cfg.size := by
           rw [hinv.cfg_eq, hinv.drv_used_eq]
-          simp only [UInt16.toNat_ofNat']
+          simp only [BitVec.toNat_ofNat]
           exact splitWF_free_running_idx hinv.wf _
         have hreq0_act : req0 ∈ w.drv.activeReqs := by
           apply (wit.active_mem req0).mpr
           rw [hcp]; simp
-        obtain ⟨hreq0_hin, hreq0_snd, hreq0_sbnd, _⟩ := wit.heads_ok req0 hreq0_act
-        have hreq0_lt : req0.headIdx.toNat < w.dev.cfg.size := hreq0_sbnd _ hreq0_hin
+        obtain ⟨_, hreq0_snd, hreq0_sbnd, _⟩ := wit.heads_ok req0 hreq0_act
         have helem0_id : elem0.id.toNat = req0.headIdx.toNat := by
           rw [hc0.2.1]
-          simp only [UInt32.toNat_ofNat']
-          unfold MAX_QUEUE_SIZE at hsz_max
-          omega
+          simp; omega
         have hfind_req0 : w.drv.activeReqs.find? (fun r => r.headIdx.toNat == elem0.id.toNat) = some req0 := by
           rw [helem0_id]
           exact find?_key_eq_some_of_mem (fun r => r.headIdx.toNat) wit.active_nodup hreq0_act
@@ -2096,10 +2176,10 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
                     activeReqs := w.drv.activeReqs.erase req0 }, elem0, req0) := by
           unfold splitDrvConsumeUsed
           have hcond_f : (w.drv.cfg.size == 0 ||
-              mod16Sub w.ring.usedIdx.toNat w.drv.lastSeenUsed.toNat == 0) = false := by
+              (w.ring.usedIdx - w.drv.lastSeenUsed).toNat == 0) = false := by
             rw [hinv.cfg_eq, hpend_eq]
             simp; omega
-          rw [ite_eq_right (by simp [hcond_f])]
+          rw [ite_eq_right (by rw [hcond_f]; decide)]
           dsimp only
           rw [hslot_eq, hc0.1]
           dsimp only
@@ -2150,8 +2230,8 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
             drv_used_eq := by
               dsimp only
               rw [hinv.drv_used_eq]
-              apply UInt16.toNat_inj.mp
-              simp [UInt16.toNat_add, UInt16.toNat_ofNat']
+              apply BitVec.eq_of_toNat_eq
+              simp [BitVec.toNat_add, BitVec.toNat_ofNat]
             witness := ⟨{
               completedPairs := restComp
               inFlightPairs := wit.inFlightPairs
@@ -2260,7 +2340,7 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
   | devPopAvail =>
     dsimp only [stepSplitCoupled, stepSplitDevice, stepSplitDeviceWithCommitEvents]
     rcases hinv.witness with ⟨wit⟩
-    have hpend_eq : mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat =
+    have hpend_eq : (w.ring.availIdx - w.dev.nextAvail).toNat =
         w.totalPublished - w.totalPopped := by
       rw [hinv.ring_avail_eq, hinv.dev_avail_eq]
       exact mod16Sub_ofNat_eq_sub hinv.a_le_p
@@ -2268,7 +2348,7 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
     have hpend_le : w.totalPublished - w.totalPopped ≤ w.dev.cfg.size := by
       have := hinv.c_le_u; have := hinv.u_le_a; have := hinv.p_le_cap; omega
     by_cases hap : w.totalPublished = w.totalPopped
-    · have hp0 : (mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat == 0) = true := by
+    · have hp0 : ((w.ring.availIdx - w.dev.nextAvail).toNat == 0) = true := by
         rw [hpend_eq, hap, Nat.sub_self]; rfl
       rw [ite_eq_left hp0]
       have hstep0 : stepSplitQueue pol ram w.dev (.popAvail w.ring.availIdx 0 [] []) =
@@ -2276,7 +2356,7 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
         unfold stepSplitQueue
         have hnr : (SplitQueueAction.popAvail w.ring.availIdx 0 [] [] != .resetQueue && w.dev.needsReset) = false := by
           simp [hinv.no_fault.1]
-        rw [ite_eq_right (by simp [hnr])]
+        rw [ite_eq_right (by rw [hnr]; decide)]
         dsimp only
         rw [hpend_eq, hap, Nat.sub_self]
         simp
@@ -2289,9 +2369,9 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
       · intro _ hc; cases hc
       · intro hc; cases hc
     · have ha_lt_p : w.totalPopped < w.totalPublished := by have := hinv.a_le_p; omega
-      have hp_nz : (mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat == 0) = false := by
+      have hp_nz : ((w.ring.availIdx - w.dev.nextAvail).toNat == 0) = false := by
         rw [hpend_eq]; simp; omega
-      rw [ite_eq_right (by simp [hp_nz])]
+      rw [ite_eq_right (by rw [hp_nz]; decide)]
       cases hunp : wit.unpopped with
       | nil =>
         have hlen0 := wit.unpopped_len
@@ -2305,7 +2385,7 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
         have havail_slot_eq : w.dev.nextAvail.toNat % w.dev.cfg.size =
             w.totalPopped % w.dev.cfg.size := by
           rw [hinv.dev_avail_eq]
-          simp only [UInt16.toNat_ofNat']
+          simp only [BitVec.toNat_ofNat]
           exact splitWF_free_running_idx hinv.wf _
         rw [ite_eq_right (by simp [hsz_b]), havail_slot_eq, ha_ring]
         dsimp only [Option.getD]
@@ -2361,9 +2441,9 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
           rw [ite_eq_right (by simp [hnr])]
           dsimp only
           have hjump_f : (pol.checkAvailIdxBounds &&
-              decide (mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat > w.dev.cfg.size)) = false := by
+              decide ((w.ring.availIdx - w.dev.nextAvail).toNat > w.dev.cfg.size)) = false := by
             rw [hpend_eq]; cases pol.checkAvailIdxBounds <;> simp <;> omega
-          rw [ite_eq_right (by simp [hjump_f]), ite_eq_right (by simp [hp_nz]), ite_eq_right (by omega)]
+          rw [ite_eq_right (by rw [hjump_f]; decide), ite_eq_right (by rw [hp_nz]; decide), ite_eq_right (by omega)]
           have hcap_f : (pol.forbidInFlightCollision && decide (w.dev.inFlight.length ≥ w.dev.cfg.size)) = false := by
             cases pol.forbidInFlightCollision <;> simp <;> omega
           rw [ite_eq_right (by simp [hcap_f])]
@@ -2426,8 +2506,8 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
             dev_avail_eq := by
               dsimp only
               rw [hinv.dev_avail_eq]
-              apply UInt16.toNat_inj.mp
-              simp [UInt16.toNat_add, UInt16.toNat_ofNat']
+              apply BitVec.eq_of_toNat_eq
+              simp [BitVec.toNat_add, BitVec.toNat_ofNat]
             dev_used_eq := hinv.dev_used_eq
             ring_used_eq := hinv.ring_used_eq
             drv_used_eq := hinv.drv_used_eq
@@ -2644,7 +2724,7 @@ theorem stepSplitCoupled_preserves_inv_and_never_faults
        zero over-specification against any trace of the specification Split Driver.
     2. **Exact 4-Cursor Monotonic Lockstep (`0 ≤ C ≤ U ≤ A ≤ P ≤ C + cfg.size`)**:
        16-bit wrapping ring indices track unbounded monotonic progress with zero aliasing:
-       `mod16Sub availIdx nextAvail = P - A` and `mod16Sub usedIdx lastSeenUsed = U - C`.
+       `(availIdx - nextAvail).toNat = P - A` and `(usedIdx - lastSeenUsed).toNat = U - C`.
     3. **Exact Queue & Slot Conservation**:
        `dev.inFlight.length = A - U`, `drv.activeReqs.length = P - C`, and
        `drv.freeSlots.length + sum_active_slots = cfg.size`. -/
@@ -2660,9 +2740,9 @@ theorem runSplitCoupledTrace_no_spurious_needsReset_and_cursor_sync
     wFinal.totalCompleted ≤ wFinal.totalPopped ∧
     wFinal.totalPopped ≤ wFinal.totalPublished ∧
     wFinal.totalPublished ≤ wFinal.totalConsumed + cfg.size ∧
-    mod16Sub wFinal.ring.availIdx.toNat wFinal.dev.nextAvail.toNat =
+    (wFinal.ring.availIdx - wFinal.dev.nextAvail).toNat =
       wFinal.totalPublished - wFinal.totalPopped ∧
-    mod16Sub wFinal.ring.usedIdx.toNat wFinal.drv.lastSeenUsed.toNat =
+    (wFinal.ring.usedIdx - wFinal.drv.lastSeenUsed).toNat =
       wFinal.totalCompleted - wFinal.totalConsumed ∧
     wFinal.dev.inFlight.length = wFinal.totalPopped - wFinal.totalCompleted ∧
     wFinal.drv.activeReqs.length = wFinal.totalPublished - wFinal.totalConsumed ∧
@@ -2716,12 +2796,12 @@ theorem runSplitCoupledTrace_no_spurious_needsReset_and_cursor_sync
     dsimp only [initSplitCoupledWorld, initSplitDevState] at hcfg_dev
     have ⟨_, hsz_max⟩ := splitWF_size_bounds hinvF.wf
     rcases hinvF.witness with ⟨witF⟩
-    have hmod_avail : mod16Sub wFinal.ring.availIdx.toNat wFinal.dev.nextAvail.toNat =
+    have hmod_avail : (wFinal.ring.availIdx - wFinal.dev.nextAvail).toNat =
         wFinal.totalPublished - wFinal.totalPopped := by
       rw [hinvF.ring_avail_eq, hinvF.dev_avail_eq]
       exact mod16Sub_ofNat_eq_sub hinvF.a_le_p
         (by unfold U16_MOD; unfold MAX_QUEUE_SIZE at hsz_max; have := hinvF.c_le_u; have := hinvF.u_le_a; have := hinvF.p_le_cap; omega)
-    have hmod_used : mod16Sub wFinal.ring.usedIdx.toNat wFinal.drv.lastSeenUsed.toNat =
+    have hmod_used : (wFinal.ring.usedIdx - wFinal.drv.lastSeenUsed).toNat =
         wFinal.totalCompleted - wFinal.totalConsumed := by
       rw [hinvF.ring_used_eq, hinvF.drv_used_eq]
       exact mod16Sub_ofNat_eq_sub hinvF.c_le_u
@@ -2756,8 +2836,8 @@ theorem splitCoupled_complete_then_consume_roundtrip
     let (w1, outComp) := stepSplitCoupled pol ram w (.devCompleteHead payload.length)
     let (w2, outCons) := stepSplitCoupled pol ram w1 .drvConsumeUsed
     let expectedElem : UsedElem := {
-      id := UInt32.ofNat req.headIdx.toNat
-      len := UInt32.ofNat payload.length
+      id := req.headIdx.zeroExtend 32
+      len := BitVec.ofNat 32 payload.length
     }
     outComp = .devStep (.completed expectedElem true) ∧
     outCons = .drvConsumed (some expectedElem) ∧
@@ -2789,7 +2869,7 @@ theorem splitCoupled_complete_then_consume_roundtrip
       (by rw [hfirst2]; exact hcap) hlen_u32 with ⟨ring1, dev1, hdev1, hw1_ring_u, hinv1⟩
     have hstep1 : stepSplitCoupled pol ram w (.devCompleteHead payload.length) =
         ({ w with ring := ring1, dev := dev1, totalCompleted := w.totalCompleted + 1 },
-         .devStep (.completed { id := UInt32.ofNat req.headIdx.toNat, len := UInt32.ofNat payload.length } true)) := by
+         .devStep (.completed { id := req.headIdx.zeroExtend 32, len := BitVec.ofNat 32 payload.length } true)) := by
       dsimp only [stepSplitCoupled]
       rw [hinFlight]
       dsimp only
@@ -2797,9 +2877,9 @@ theorem splitCoupled_complete_then_consume_roundtrip
     rw [hstep1]
     dsimp only
     have hw1_ring : ring1.usedRing[w.totalConsumed % w.dev.cfg.size]? =
-        some { id := UInt32.ofNat first.2.headIdx.toNat, len := UInt32.ofNat payload.length } := by
+        some { id := first.2.headIdx.zeroExtend 32, len := BitVec.ofNat 32 payload.length } := by
       rw [hidle_used]; exact hw1_ring_u
-    have hw1_usedIdx : mod16Sub ring1.usedIdx.toNat w.drv.lastSeenUsed.toNat = 1 := by
+    have hw1_usedIdx : (ring1.usedIdx - w.drv.lastSeenUsed).toNat = 1 := by
       have hru := hinv1.ring_used_eq
       have hdu := hinv1.drv_used_eq
       dsimp only at hru hdu
@@ -2810,27 +2890,24 @@ theorem splitCoupled_complete_then_consume_roundtrip
                 lastSeenUsed := w.drv.lastSeenUsed + 1
                 freeSlots    := w.drv.freeSlots ++ first.1.slots
                 activeReqs   := w.drv.activeReqs.erase first.1 },
-              { id := UInt32.ofNat first.2.headIdx.toNat, len := UInt32.ofNat payload.length },
+              { id := first.2.headIdx.zeroExtend 32, len := BitVec.ofNat 32 payload.length },
               first.1) := by
       unfold splitDrvConsumeUsed
       have hcond_f : (w.drv.cfg.size == 0 ||
-          mod16Sub ring1.usedIdx.toNat w.drv.lastSeenUsed.toNat == 0) = false := by
+          (ring1.usedIdx - w.drv.lastSeenUsed).toNat == 0) = false := by
         rw [hinv.cfg_eq, hw1_usedIdx]; simp; omega
-      rw [ite_eq_right (by simp [hcond_f])]
+      rw [ite_eq_right (by rw [hcond_f]; decide)]
       dsimp only
       have hdrv_slot : w.drv.lastSeenUsed.toNat % w.drv.cfg.size =
           w.totalConsumed % w.dev.cfg.size := by
         rw [hinv.cfg_eq, hinv.drv_used_eq]
-        simp only [UInt16.toNat_ofNat']
+        simp only [BitVec.toNat_ofNat]
         exact splitWF_free_running_idx hinv.wf _
       rw [hdrv_slot, hw1_ring]
       dsimp only
-      have hid_eq : (UInt32.ofNat first.2.headIdx.toNat).toNat = first.1.headIdx.toNat := by
+      have hid_eq : (first.2.headIdx.zeroExtend 32).toNat = first.1.headIdx.toNat := by
         rw [← hmatch.1]
-        obtain ⟨hin, _, hsbnd, _⟩ := wit.heads_ok first.1 hfirst_act
-        have hlt := hsbnd _ hin
-        simp only [UInt32.toNat_ofNat']
-        unfold MAX_QUEUE_SIZE at hsz_max; omega
+        simp; omega
       rw [hid_eq]
       have hf_act := find?_key_eq_some_of_mem (fun r => r.headIdx.toNat) wit.active_nodup hfirst_act
       rw [hf_act]
@@ -2839,7 +2916,7 @@ theorem splitCoupled_complete_then_consume_roundtrip
     dsimp only
     refine ⟨rfl, rfl, ?_, ?_⟩
     · unfold splitDrvConsumeUsedBytes
-      simp only [UInt32.toNat_ofNat']
+      simp only [BitVec.toNat_ofNat]
       have hmod : payload.length % 4294967296 = payload.length := Nat.mod_eq_of_lt hlen_u32
       rw [hmod]
       exact List.take_left
@@ -2906,7 +2983,7 @@ theorem splitCoupled_drainAllUsed_drains_to_empty
           rcases fc with ⟨req0, elem0⟩
           have hc0 := wit.completed_ok 0 (by rw [hcp]; simp)
           simp only [hcp, List.getElem_cons_zero, Nat.add_zero] at hc0
-          have hpend_eq : mod16Sub w.ring.usedIdx.toNat w.drv.lastSeenUsed.toNat =
+          have hpend_eq : (w.ring.usedIdx - w.drv.lastSeenUsed).toNat =
               w.totalCompleted - w.totalConsumed := by
             rw [hinv.ring_used_eq, hinv.drv_used_eq]
             exact mod16Sub_ofNat_eq_sub hinv.c_le_u
@@ -2914,19 +2991,19 @@ theorem splitCoupled_drainAllUsed_drains_to_empty
           have hslot_eq : w.drv.lastSeenUsed.toNat % w.drv.cfg.size =
               w.totalConsumed % w.dev.cfg.size := by
             rw [hinv.cfg_eq, hinv.drv_used_eq]
-            simp only [UInt16.toNat_ofNat']
+            simp only [BitVec.toNat_ofNat]
             exact splitWF_free_running_idx hinv.wf _
           have hreq0_act : req0 ∈ w.drv.activeReqs := (wit.active_mem req0).mpr (by rw [hcp]; simp)
           obtain ⟨hin, _, hsbnd, _⟩ := wit.heads_ok req0 hreq0_act
           have hlt := hsbnd _ hin
           have helem0_id : elem0.id.toNat = req0.headIdx.toNat := by
-            rw [hc0.2.1]; simp only [UInt32.toNat_ofNat']; unfold MAX_QUEUE_SIZE at hsz_max; omega
+            rw [hc0.2.1]; simp; omega
           have hfind := find?_key_eq_some_of_mem (fun r => r.headIdx.toNat) wit.active_nodup hreq0_act
           unfold splitDrvConsumeUsed at hcons
           have hcond_f : (w.drv.cfg.size == 0 ||
-              mod16Sub w.ring.usedIdx.toNat w.drv.lastSeenUsed.toNat == 0) = false := by
+              (w.ring.usedIdx - w.drv.lastSeenUsed).toNat == 0) = false := by
             rw [hinv.cfg_eq, hpend_eq]; simp; omega
-          rw [ite_eq_right (by simp [hcond_f])] at hcons
+          rw [ite_eq_right (by rw [hcond_f]; decide)] at hcons
           dsimp only at hcons
           rw [hslot_eq, hc0.1] at hcons
           dsimp only at hcons
@@ -3042,7 +3119,7 @@ theorem splitCoupled_drainUsedWithRecheck_complete_and_wakeup
       devAfter.needsReset = false →
       devAfter.lastCheckedUsed = devSync.lastCheckedUsed →
       devAfter.completedSinceCheck > 0 →
-      devAfter.nextUsed = devAfter.lastCheckedUsed + UInt16.ofNat devAfter.completedSinceCheck →
+      devAfter.nextUsed = devAfter.lastCheckedUsed + BitVec.ofNat 16 devAfter.completedSinceCheck →
       (stepSplitDevice pol ram finalRing devAfter .checkUsedNotify).2.2 = .notified true) := by
   have hfuel1 : w0.totalCompleted - w0.totalConsumed ≤ w0.drv.cfg.size := by
     rw [hinv0.cfg_eq]
@@ -3084,8 +3161,8 @@ theorem splitCoupled_drainUsedWithRecheck_complete_and_wakeup
     · rw [ite_eq_left hrechk]
       have heq_u16 : drv1.lastSeenUsed = wRace.ring.usedIdx := beq_iff_eq.mp hrechk
       have hno_race_comp : wRace.totalCompleted = w0.totalCompleted := by
-        have hmod0 : mod16Sub wRace.ring.usedIdx.toNat wRace.drv.lastSeenUsed.toNat = 0 := by
-          rw [hdrvR, ← heq_u16]; unfold mod16Sub U16_MOD; omega
+        have hmod0 : (wRace.ring.usedIdx - wRace.drv.lastSeenUsed).toNat = 0 := by
+          rw [hdrvR, ← heq_u16]; simp
         rw [hinvR.ring_used_eq, hinvR.drv_used_eq,
             mod16Sub_ofNat_eq_sub hinvR.c_le_u
               (by unfold U16_MOD; unfold MAX_QUEUE_SIZE at hsz_maxR; have := hinvR.u_le_a; have := hinvR.a_le_p; have := hinvR.p_le_cap; omega),
@@ -3095,8 +3172,8 @@ theorem splitCoupled_drainUsedWithRecheck_complete_and_wakeup
         unfold splitDrvConsumeUsed
         dsimp only [reenabledRing]
         rw [← heq_u16]
-        have hm0 : mod16Sub drv1.lastSeenUsed.toNat drv1.lastSeenUsed.toNat = 0 := by
-          unfold mod16Sub U16_MOD; omega
+        have hm0 : (drv1.lastSeenUsed - drv1.lastSeenUsed).toNat = 0 := by
+          simp
         rw [hm0]; simp
       have hev_eq : drv1.lastSeenUsed = wRace.dev.nextUsed := by
         rw [heq_u16, hinvR.ring_used_eq, ← hinvR.dev_used_eq]
@@ -3250,15 +3327,12 @@ theorem witness_split_coupled_closed_loop_ooo_and_indirect :
     ] := by
   decide
 
-private theorem mod16Sub_self_zero (a : UInt16) : mod16Sub a.toNat a.toNat = 0 := by
-  unfold mod16Sub U16_MOD; omega
+private theorem mod16Sub_self_zero (a : BitVec 16) : (a - a).toNat = 0 := by
+  simp
 
-private theorem mod16Sub_succ_one (a : UInt16) : mod16Sub (a + 1).toNat a.toNat = 1 := by
-  unfold mod16Sub U16_MOD
-  have ha : a.toNat < 65536 := a.toBitVec.isLt
-  have hsucc : (a + 1).toNat = (a.toNat + 1) % 65536 := by simp [UInt16.toNat_add]
-  rw [hsucc]
-  omega
+private theorem mod16Sub_succ_one (a : BitVec 16) : ((a + 1) - a).toNat = 1 := by
+  rw [BitVec.add_comm, BitVec.add_sub_cancel]
+  rfl
 
 /-- §2.7.6.1 (`split.avail.monotonic_idx`): Every successful execution of
     `splitDrvPublishDirectBuffer` under `SplitCoupledInv` satisfies `SplitAvailMonotonicStep`
@@ -3277,8 +3351,8 @@ theorem splitDrvPublishDirectBuffer_monotonic_avail
   have hinv' := splitPublishDirect_preserves_inv hinv hpub
   have hadv : drv'.availIdxShadow = w.drv.availIdxShadow + 1 := by
     rw [hinv'.drv_avail_eq, hinv.drv_avail_eq]
-    apply UInt16.toNat_inj.mp
-    simp [UInt16.toNat_add, UInt16.toNat_ofNat']
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_add, BitVec.toNat_ofNat]
   unfold SplitAvailMonotonicStep
   rw [hadv, mod16Sub_succ_one]
   rcases hinv.witness with ⟨wit⟩
@@ -3333,8 +3407,8 @@ theorem stepSplitCoupled_monotonic_avail
       have hinv' := splitPublishIndirect_preserves_inv hinv hpub
       have hadv : drv'.availIdxShadow = w.drv.availIdxShadow + 1 := by
         rw [hinv'.drv_avail_eq, hinv.drv_avail_eq]
-        apply UInt16.toNat_inj.mp
-        simp [UInt16.toNat_add, UInt16.toNat_ofNat']
+        apply BitVec.eq_of_toNat_eq
+        simp [BitVec.toNat_add, BitVec.toNat_ofNat]
       dsimp only
       unfold SplitAvailMonotonicStep
       rw [hadv, mod16Sub_succ_one]
@@ -3486,29 +3560,15 @@ theorem readBytesAt_writeSpan_disjoint (mem : GuestByteMem)
       rcases hDisj with h0 | h0 | hL | hR <;> dsimp only at * <;> omega
     simp [hOut]
 
-theorem readU16At_writeSpan_eq (mem : GuestByteMem) (base v : Nat) :
-    readU16At (writeSpan mem base (encodeU16LE v)) base = v % U16_MOD := by
-  have hMod : v % U16_MOD < U16_MOD :=
-    Nat.mod_lt _ (by decide)
-  have hEnc : encodeU16LE (v % U16_MOD) = encodeU16LE v := by
-    unfold encodeU16LE U16_MOD
-    have h1 : v % 65536 % 256 = v % 256 := by omega
-    have h2 : v % 65536 / 256 % 256 = v / 256 % 256 := by omega
-    rw [h1, h2]
-  have hDec := decodeU16LE_encodeU16LE (v % U16_MOD) hMod
-  unfold encodeU16LE at hDec
-  dsimp only at hDec
-  have hLen : (encodeU16LE v).length = 2 := by
-    simp [encodeU16LE]
-  have hRead := readBytesAt_writeSpan_eq mem base (encodeU16LE v)
-  simp only [readBytesAt, hLen, List.range_succ, List.range_zero,
-    List.map_nil, List.map_cons, List.nil_append, List.cons_append, Nat.add_zero] at hRead
-  rw [← hEnc] at hRead ⊢
-  unfold encodeU16LE at hRead
-  simp only [List.cons.injEq, and_true] at hRead
-  unfold readU16At encodeU16LE
-  rw [hRead.1, hRead.2]
-  exact hDec
+theorem readU16At_writeSpan_eq (mem : GuestByteMem) (base : Nat) (v : BitVec 16) :
+    readU16At (writeSpan mem base (encodeLE16 v)) base = v := by
+  have h := readBytesAt_writeSpan_eq mem base (encodeLE16 v)
+  simp only [readBytesAt, encodeLE16, List.length_cons, List.length_nil, List.range_succ,
+    List.range_zero, List.map_nil, List.map_cons, List.nil_append, List.cons_append,
+    Nat.add_zero, List.cons.injEq, and_true] at h
+  unfold readU16At encodeLE16
+  rw [h.1, h.2]
+  exact decodeLE16_encodeLE16 v
 
 theorem readU16At_writeSpan_disjoint (mem : GuestByteMem)
     (base addr : Nat) (vals : List UInt8)
@@ -3530,18 +3590,15 @@ theorem readSplitDescAt_writeSpan_disjoint (mem : GuestByteMem)
   rw [readBytesAt_writeSpan_disjoint mem base (table + 16 * idx) 16 vals hDisj]
 
 theorem readSplitDescAt_writeSpan_eq (mem : GuestByteMem)
-    (table idx : Nat) (d : SplitDesc)
-    (haddr : d.addr < U64_MOD) (hlen : d.len < U32_MOD)
-    (hflags : d.flags < U16_MOD) (hnext : d.next < U16_MOD) :
+    (table idx : Nat) (d : SplitDesc) :
     readSplitDescAt
       (writeSpan mem (table + 16 * idx) (encodeSplitDescLE d)) table idx = some d := by
-  have hLen : (encodeSplitDescLE d).length = 16 := by
-    simp [encodeSplitDescLE, encodeU64LE, encodeU32LE, encodeU16LE]
+  have hLen : (encodeSplitDescLE d).length = 16 := rfl
   unfold readSplitDescAt
   have hRead := readBytesAt_writeSpan_eq mem (table + 16 * idx) (encodeSplitDescLE d)
   rw [hLen] at hRead
   rw [hRead]
-  exact decodeSplitDescLE_encodeSplitDescLE d haddr hlen hflags hnext
+  exact decodeSplitDescLE_encodeSplitDescLE d
 
 theorem disjoint_of_containsRange {super1 super2 sub1 sub2 : GuestRange}
     (hDisj : super1.disjoint super2)
@@ -3618,13 +3675,13 @@ theorem DriverWorld.Inv.heads_perm {ram : RamLayout} {cfg : VqConfig}
 /-- Update only `avail.flags` when `splitDriverAvailFlagsCheck` holds, leaving `used_event` at
     `w.ring.usedEvent`. -/
 theorem DriverStep.updateAvailFlags {ram : RamLayout}
-    {w : DriverWorld} (flags : UInt16)
+    {w : DriverWorld} (flags : BitVec 16)
     (hFlagsOk : splitDriverAvailFlagsCheck w.drv.cfg.features flags = true) :
     DriverStep ram w
       { w with
         mem := writeSpan
-          (writeSpan w.mem (availFlagsAddr w.drv.cfg) (encodeU16LE flags.toNat))
-          (usedEventAddr w.drv.cfg) (encodeU16LE w.ring.usedEvent.toNat)
+          (writeSpan w.mem (availFlagsAddr w.drv.cfg) (encodeLE16 flags))
+          (usedEventAddr w.drv.cfg) (encodeLE16 w.ring.usedEvent)
         ring := { w.ring with availFlags := flags } } :=
   DriverStep.updateHints flags w.ring.usedEvent (by
     simp [splitDrvSetUsedNotifyHints, hFlagsOk])
@@ -3632,13 +3689,13 @@ theorem DriverStep.updateAvailFlags {ram : RamLayout}
 /-- Update only `used_event` when `splitDriverAvailFlagsCheck` already holds for
     `w.ring.availFlags`. -/
 theorem DriverStep.updateUsedEvent {ram : RamLayout}
-    {w : DriverWorld} (usedEvent : UInt16)
+    {w : DriverWorld} (usedEvent : BitVec 16)
     (hFlagsOk : splitDriverAvailFlagsCheck w.drv.cfg.features w.ring.availFlags = true) :
     DriverStep ram w
       { w with
         mem := writeSpan
-          (writeSpan w.mem (availFlagsAddr w.drv.cfg) (encodeU16LE w.ring.availFlags.toNat))
-          (usedEventAddr w.drv.cfg) (encodeU16LE usedEvent.toNat)
+          (writeSpan w.mem (availFlagsAddr w.drv.cfg) (encodeLE16 w.ring.availFlags))
+          (usedEventAddr w.drv.cfg) (encodeLE16 usedEvent)
         ring := { w.ring with usedEvent := usedEvent } } :=
   DriverStep.updateHints w.ring.availFlags usedEvent (by
     simp [splitDrvSetUsedNotifyHints, hFlagsOk])
@@ -3651,15 +3708,11 @@ theorem splitWF_size_pow2_bounds {cfg : VqConfig} {ram : RamLayout}
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hMax, hPow⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
   exact ⟨((isPowerOfTwo_eq_true_iff cfg.size).mp hPow).1, hMax, hPow⟩
 
-private theorem mod16Sub_succ_left (a b : UInt16)
-    (hLt : mod16Sub a.toNat b.toNat < 65535) :
-    mod16Sub (a + 1).toNat b.toNat =
-      mod16Sub a.toNat b.toNat + 1 := by
-  unfold mod16Sub U16_MOD at *
-  have ha : a.toNat < 65536 := a.toBitVec.isLt
-  have hb : b.toNat < 65536 := b.toBitVec.isLt
-  have hSucc : (a + 1).toNat = (a.toNat + 1) % 65536 := by simp [UInt16.toNat_add]
-  rw [hSucc]
+private theorem mod16Sub_succ_left (a b : BitVec 16)
+    (hLt : (a - b).toNat < 65535) :
+    ((a + 1) - b).toNat =
+      (a - b).toNat + 1 := by
+  simp at *
   omega
 
 theorem DriverWorld.init_inv {mem : GuestByteMem} {ram : RamLayout}
@@ -3693,7 +3746,7 @@ theorem DriverWorld.init_inv {mem : GuestByteMem} {ram : RamLayout}
     usedIdx_eq := by
       simp [DriverWorld.init, initSplitSharedRing, initSplitDriverState]
     usedSlots_ok := fun _ hj => by simp [DriverWorld.init] at hj
-    unpopped_len := by simp [DriverWorld.init, initSplitDriverState, mod16Sub, U16_MOD]
+    unpopped_len := by simp [DriverWorld.init, initSplitDriverState]
     availIdx_eq := by simpa [DriverWorld.init, initSplitDriverState] using hAvIdx
     availFlags_eq := by simpa [DriverWorld.init, initSplitSharedRing] using hAvFlags
     usedEvent_eq := by simpa [DriverWorld.init, initSplitSharedRing] using hUsedEv
@@ -3717,31 +3770,19 @@ theorem mem_allActive_of_completed {w : DriverWorld} {ac : ActiveChain}
     (h : ac ∈ w.completed) : ac ∈ w.allActive :=
   List.mem_append_right _ h
 
+private theorem availSlot_tail {ram : RamLayout} {cfg : VqConfig} {w : DriverWorld}
+    (hInv : w.Inv ram cfg) :
+    (w.devNextAvail.toNat + w.unpopped.length) % cfg.size = w.drv.availIdxShadow.toNat % cfg.size := by
+  rw [hInv.unpopped_len, ← splitWF_free_running_idx hInv.wf (_ + _), ← BitVec.toNat_add,
+    BitVec.add_comm, BitVec.sub_add_cancel]
+
 private theorem availSlot_ne_unpopped {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld}
     (hInv : w.Inv ram cfg) (hCap : w.allActive.length < cfg.size) :
     ∀ j < w.unpopped.length,
       w.drv.availIdxShadow.toNat % cfg.size ≠ (w.devNextAvail.toNat + j) % cfg.size := by
   have ⟨hSizePos, _, _⟩ := splitWF_size_pow2_bounds hInv.wf
-  have hSlotEqTail : (w.devNextAvail.toNat + w.unpopped.length) % cfg.size =
-      w.drv.availIdxShadow.toNat % cfg.size := by
-    rw [hInv.unpopped_len]
-    have ha : w.drv.availIdxShadow.toNat < 65536 := w.drv.availIdxShadow.toBitVec.isLt
-    have hb : w.devNextAvail.toNat < 65536 := w.devNextAvail.toBitVec.isLt
-    have hU16Max : MAX_QUEUE_SIZE = 32768 := rfl
-    have hUnpLt : mod16Sub w.drv.availIdxShadow.toNat w.devNextAvail.toNat < 65536 := by
-      rw [← hInv.unpopped_len]
-      have hSub : w.unpopped.length ≤ w.allActive.length := by rw [allActive_length_sum]; omega
-      omega
-    unfold mod16Sub U16_MOD at hUnpLt ⊢
-    have hSumMod : (w.devNextAvail.toNat +
-        (w.drv.availIdxShadow.toNat + 65536 - w.devNextAvail.toNat % 65536) % 65536) % 65536 =
-        w.drv.availIdxShadow.toNat % 65536 := by omega
-    have hFree1 := splitWF_free_running_idx hInv.wf
-      (w.devNextAvail.toNat +
-        (w.drv.availIdxShadow.toNat + 65536 - w.devNextAvail.toNat % 65536) % 65536)
-    have hFree2 := splitWF_free_running_idx hInv.wf w.drv.availIdxShadow.toNat
-    rw [← hFree1, hSumMod, hFree2]
+  have hSlotEqTail := availSlot_tail hInv
   intro j hj
   rw [← hSlotEqTail]
   have hUnpLtSize : w.unpopped.length < cfg.size := by
@@ -3788,9 +3829,9 @@ theorem splitDrvConsumeUsed_of_inv_nil {ram : RamLayout} {cfg : VqConfig}
     splitDrvConsumeUsed w.ring w.drv = none := by
   have hUsedEq : w.ring.usedIdx = w.drv.lastSeenUsed := by
     simpa [hNil] using hInv.usedIdx_eq
-  have hMod0 : mod16Sub w.ring.usedIdx.toNat w.drv.lastSeenUsed.toNat = 0 := by
+  have hMod0 : (w.ring.usedIdx - w.drv.lastSeenUsed).toNat = 0 := by
     rw [hUsedEq]
-    unfold mod16Sub U16_MOD
+    simp only [BitVec.toNat_sub]
     omega
   simp [splitDrvConsumeUsed, hMod0]
 
@@ -3799,7 +3840,7 @@ theorem splitDrvConsumeUsed_of_inv_cons {ram : RamLayout} {cfg : VqConfig}
     {ac : ActiveChain} {rest : List ActiveChain}
     (hInv : w.Inv ram cfg) (hComp : w.completed = ac :: rest) :
     ∃ elem : UsedElem,
-      elem.id = UInt32.ofNat ac.headIdx.toNat ∧
+      elem.id = ac.headIdx.zeroExtend 32 ∧
       splitDrvConsumeUsed w.ring w.drv =
         some ({ w.drv with
                 lastSeenUsed := w.drv.lastSeenUsed + 1
@@ -3815,25 +3856,23 @@ theorem splitDrvConsumeUsed_of_inv_cons {ram : RamLayout} {cfg : VqConfig}
   have hSizeNe : (w.drv.cfg.size == 0) = false := by
     rw [hInv.cfg_eq, beq_eq_false_iff_ne]
     omega
-  have hModNe : (mod16Sub w.ring.usedIdx.toNat w.drv.lastSeenUsed.toNat == 0) = false := by
+  have hModNe : ((w.ring.usedIdx - w.drv.lastSeenUsed).toNat == 0) = false := by
     rw [beq_eq_false_iff_ne, hInv.usedIdx_eq, hComp]
-    unfold mod16Sub U16_MOD
-    have hL : w.drv.lastSeenUsed.toNat < 65536 := w.drv.lastSeenUsed.toBitVec.isLt
-    simp only [List.length_cons, UInt16.toNat_add, UInt16.toNat_ofNat']
+    simp only [BitVec.toNat_sub]
+    have hL : w.drv.lastSeenUsed.toNat < 65536 := w.drv.lastSeenUsed.isLt
+    simp only [List.length_cons, BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
   rcases hInv.usedSlots_ok 0 (by simp [hComp]) with ⟨elem, hSlotGet, hElemId⟩
   simp only [Nat.add_zero, hComp, List.getElem_cons_zero] at hSlotGet hElemId
   have hElemNat : elem.id.toNat = ac.headIdx.toNat := by
     rw [hElemId]
-    have hAcLt : ac.headIdx.toNat < 65536 := ac.headIdx.toBitVec.isLt
-    simp only [UInt32.toNat_ofNat']
-    omega
+    simp; omega
   have hPredEq : (fun r : SplitDrvActiveReq => r.headIdx.toNat == elem.id.toNat) =
       (fun r => r.headIdx == ac.headIdx) := by
     funext r
     rw [hElemNat]
     apply Bool.eq_iff_iff.mpr
-    simp [beq_iff_eq, ← UInt16.toNat_inj]
+    simp [beq_iff_eq, ← BitVec.toNat_inj]
   have hAcMem : ac.toDrvActiveReq ∈ w.drv.activeReqs := by
     apply hInv.activeReqs_perm.symm.subset
     exact List.mem_map_of_mem (mem_allActive_of_completed (by simp [hComp]))
@@ -3863,25 +3902,24 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
     have hAvFlags := disjoint_of_containsRange hDA hDescIn (availFlags_within cfg)
     have hAvIdx := disjoint_of_containsRange hDA hDescIn (availIdx_within cfg)
     have hUsedEv := disjoint_of_containsRange hDA hDescIn (usedEvent_within cfg)
-    have hLen : (encodeSplitDescLE d).length = 16 := by
-      simp [encodeSplitDescLE, encodeU64LE, encodeU32LE, encodeU16LE]
+    have hLen : (encodeSplitDescLE d).length = 16 := rfl
     have hAvailIdx' : readU16At (writeSpan w.mem (cfg.descTableAddr + 16 * idx)
-        (encodeSplitDescLE d)) (availIdxAddr cfg) = w.drv.availIdxShadow.toNat := by
+        (encodeSplitDescLE d)) (availIdxAddr cfg) = w.drv.availIdxShadow := by
       rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLen]; exact hAvIdx)]
       exact hInv.availIdx_eq
     have hAvailFlags' : readU16At (writeSpan w.mem (cfg.descTableAddr + 16 * idx)
-        (encodeSplitDescLE d)) (availFlagsAddr cfg) = w.ring.availFlags.toNat := by
+        (encodeSplitDescLE d)) (availFlagsAddr cfg) = w.ring.availFlags := by
       rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLen]; exact hAvFlags)]
       exact hInv.availFlags_eq
     have hUsedEv' : readU16At (writeSpan w.mem (cfg.descTableAddr + 16 * idx)
-        (encodeSplitDescLE d)) (usedEventAddr cfg) = w.ring.usedEvent.toNat := by
+        (encodeSplitDescLE d)) (usedEventAddr cfg) = w.ring.usedEvent := by
       rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLen]; exact hUsedEv)]
       exact hInv.usedEvent_eq
     have hSlots' : ∀ (j : Nat) (hj : j < w.unpopped.length),
         readU16At (writeSpan w.mem (cfg.descTableAddr + 16 * idx)
           (encodeSplitDescLE d))
           (availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size)) =
-          (w.unpopped[j]'hj).headIdx.toNat := by
+          (w.unpopped[j]'hj).headIdx := by
       intro j hj
       have hSlotMod : (w.devNextAvail.toNat + j) % cfg.size < cfg.size := Nat.mod_lt _ hSizePos
       have hSlotIn := availSlot_within cfg hSlotMod
@@ -3896,27 +3934,23 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
           ac.headIdx.toNat ac.trace := by
       intro ac hac
       have hTr := hInv.chains_trace ac hac
-      refine
-        { head_eq := hTr.head_eq
-          inBounds := hTr.inBounds
-          fetched := fun k hk => by
-            have hNotMem : (ac.trace[k]'hk).1 ≠ idx := by
-              intro hEq
-              apply hNotAct ac hac
-              rw [← hEq]
-              exact List.mem_map_of_mem (List.getElem_mem hk)
-            have hDisjIdx : GuestRange.disjoint
-                ⟨cfg.descTableAddr + 16 * idx, (encodeSplitDescLE d).length⟩
-                ⟨cfg.descTableAddr + 16 * (ac.trace[k]'hk).1, 16⟩ := by
-              rw [hLen]
-              by_cases hLt : (ac.trace[k]'hk).1 < idx
-              · right; right; right; dsimp only; omega
-              · right; right; left; dsimp only; omega
-            rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ hDisjIdx]
-            exact hTr.fetched k hk
-          linked := hTr.linked
-          last := hTr.last
-          length_le := hTr.length_le }
+      exact SplitChainTrace.mk hTr.head_eq hTr.inBounds
+        (fun k hk => by
+          have hNotMem : (ac.trace[k]'hk).1 ≠ idx := by
+            intro hEq
+            apply hNotAct ac hac
+            rw [← hEq]
+            exact List.mem_map_of_mem (List.getElem_mem hk)
+          have hDisjIdx : GuestRange.disjoint
+              ⟨cfg.descTableAddr + 16 * idx, (encodeSplitDescLE d).length⟩
+              ⟨cfg.descTableAddr + 16 * (ac.trace[k]'hk).1, 16⟩ := by
+            rw [hLen]
+            by_cases hLt : (ac.trace[k]'hk).1 < idx
+            · right; right; right; dsimp only; omega
+            · right; right; left; dsimp only; omega
+          rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ hDisjIdx]
+          exact hTr.fetched k hk)
+        hTr.linked hTr.last hTr.length_le
     exact
       { cfg_eq := hInv.cfg_eq
         wf := hInv.wf
@@ -3953,8 +3987,8 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
     have hNotLive := availSlot_ne_unpopped hInv hCapLt
     have hSlotIn := availSlot_within cfg hSlot
     have hDA := hInv.disjoint.1
-    have hLen : (encodeU16LE headIdx.toNat).length = 2 := by
-      simp [encodeU16LE]
+    have hLen : (encodeLE16 headIdx).length = 2 := by
+      rfl
     have hAvIdxDisj : GuestRange.disjoint
         ⟨availSlotAddr cfg slot, 2⟩ ⟨availIdxAddr cfg, 2⟩ := by
       unfold availSlotAddr availIdxAddr
@@ -3968,29 +4002,29 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
       unfold availSlotAddr usedEventAddr
       right; right; left; dsimp only; omega
     have hAvailIdx' : readU16At (writeSpan w.mem (availSlotAddr cfg slot)
-        (encodeU16LE headIdx.toNat)) (availIdxAddr cfg) =
-        w.drv.availIdxShadow.toNat := by
+        (encodeLE16 headIdx)) (availIdxAddr cfg) =
+        w.drv.availIdxShadow := by
       rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLen]; exact hAvIdxDisj)]
       exact hInv.availIdx_eq
     have hAvailFlags' : readU16At (writeSpan w.mem (availSlotAddr cfg slot)
-        (encodeU16LE headIdx.toNat)) (availFlagsAddr cfg) =
-        w.ring.availFlags.toNat := by
+        (encodeLE16 headIdx)) (availFlagsAddr cfg) =
+        w.ring.availFlags := by
       rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLen]; exact hAvFlagsDisj)]
       exact hInv.availFlags_eq
     have hUsedEv' : readU16At (writeSpan w.mem (availSlotAddr cfg slot)
-        (encodeU16LE headIdx.toNat)) (usedEventAddr cfg) =
-        w.ring.usedEvent.toNat := by
+        (encodeLE16 headIdx)) (usedEventAddr cfg) =
+        w.ring.usedEvent := by
       rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLen]; exact hUsedEvDisj)]
       exact hInv.usedEvent_eq
     have hSlots' : ∀ (j : Nat) (hj : j < w.unpopped.length),
         readU16At (writeSpan w.mem (availSlotAddr cfg slot)
-          (encodeU16LE headIdx.toNat))
+          (encodeLE16 headIdx))
           (availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size)) =
-          (w.unpopped[j]'hj).headIdx.toNat := by
+          (w.unpopped[j]'hj).headIdx := by
       intro j hj
       have hNe : slot ≠ (w.devNextAvail.toNat + j) % cfg.size := hNotLive j hj
       have hDisjSlot : GuestRange.disjoint
-           ⟨availSlotAddr cfg slot, (encodeU16LE headIdx.toNat).length⟩
+           ⟨availSlotAddr cfg slot, (encodeLE16 headIdx).length⟩
            ⟨availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size), 2⟩ := by
         rw [hLen]
         unfold availSlotAddr
@@ -4002,24 +4036,20 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
     have hChains' : ∀ ac ∈ w.allActive,
         SplitChainTrace cfg
           (fun _ i => readSplitDescAt
-            (writeSpan w.mem (availSlotAddr cfg slot) (encodeU16LE headIdx.toNat))
+            (writeSpan w.mem (availSlotAddr cfg slot) (encodeLE16 headIdx))
             cfg.descTableAddr i)
           ac.headIdx.toNat ac.trace := by
       intro ac hac
       have hTr := hInv.chains_trace ac hac
-      refine
-        { head_eq := hTr.head_eq
-          inBounds := hTr.inBounds
-          fetched := fun k hk => by
-            have hIdxLt := hTr.inBounds _ (List.getElem_mem hk)
-            have hDescIn := splitDescEntry_within cfg hIdxLt
-            have hDisjDesc := disjoint_of_containsRange (GuestRange.disjoint_symm hDA)
-              hSlotIn hDescIn
-            rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ (by rw [hLen]; exact hDisjDesc)]
-            exact hTr.fetched k hk
-          linked := hTr.linked
-          last := hTr.last
-          length_le := hTr.length_le }
+      exact SplitChainTrace.mk hTr.head_eq hTr.inBounds
+        (fun k hk => by
+          have hIdxLt := hTr.inBounds _ (List.getElem_mem hk)
+          have hDescIn := splitDescEntry_within cfg hIdxLt
+          have hDisjDesc := disjoint_of_containsRange (GuestRange.disjoint_symm hDA)
+            hSlotIn hDescIn
+          rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ (by rw [hLen]; exact hDisjDesc)]
+          exact hTr.fetched k hk)
+        hTr.linked hTr.last hTr.length_le
     exact
       { cfg_eq := hInv.cfg_eq
         wf := hInv.wf
@@ -4071,23 +4101,22 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
           (List.Perm.cons ac.toDrvActiveReq hInv.activeReqs_perm)
       exact hP1.trans (hAllAct'.map ActiveChain.toDrvActiveReq).symm
     have hUnpoppedLen' : (w.unpopped ++ [ac]).length =
-        mod16Sub (w.drv.availIdxShadow + 1).toNat w.devNextAvail.toNat := by
+        ((w.drv.availIdxShadow + 1) - w.devNextAvail).toNat := by
       have hUnpLe : w.unpopped.length ≤ w.allActive.length := by
         rw [allActive_length_sum]; omega
       have hU16Max : MAX_QUEUE_SIZE = 32768 := rfl
-      have hSubLt : mod16Sub w.drv.availIdxShadow.toNat w.devNextAvail.toNat < 65535 := by
+      have hSubLt : (w.drv.availIdxShadow - w.devNextAvail).toNat < 65535 := by
         rw [← hInv.unpopped_len]
         have := hInv.cap
         omega
       rw [mod16Sub_succ_left _ _ hSubLt, ← hInv.unpopped_len]
       simp
-    have hLen2 : (encodeU16LE (w.drv.availIdxShadow.toNat + 1)).length = 2 := by
-      simp [encodeU16LE]
+    have hLen2 : (encodeLE16 (w.drv.availIdxShadow + 1)).length = 2 := by
+      rfl
     have hAvailIdx' : readU16At (writeSpan w.mem (availIdxAddr cfg)
-        (encodeU16LE (w.drv.availIdxShadow.toNat + 1))) (availIdxAddr cfg) =
-        (w.drv.availIdxShadow + 1).toNat := by
+        (encodeLE16 (w.drv.availIdxShadow + 1))) (availIdxAddr cfg) =
+        (w.drv.availIdxShadow + 1) := by
       rw [readU16At_writeSpan_eq]
-      simp [U16_MOD, UInt16.toNat_add]
     have hAvFlagsDisj : GuestRange.disjoint
         ⟨availIdxAddr cfg, 2⟩ ⟨availFlagsAddr cfg, 2⟩ := by
       unfold availIdxAddr availFlagsAddr
@@ -4097,23 +4126,23 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
       unfold availIdxAddr usedEventAddr
       right; right; left; dsimp only; omega
     have hAvailFlags' : readU16At (writeSpan w.mem (availIdxAddr cfg)
-        (encodeU16LE (w.drv.availIdxShadow.toNat + 1))) (availFlagsAddr cfg) =
-        w.ring.availFlags.toNat := by
+        (encodeLE16 (w.drv.availIdxShadow + 1))) (availFlagsAddr cfg) =
+        w.ring.availFlags := by
       rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLen2]; exact hAvFlagsDisj)]
       exact hInv.availFlags_eq
     have hUsedEv' : readU16At (writeSpan w.mem (availIdxAddr cfg)
-        (encodeU16LE (w.drv.availIdxShadow.toNat + 1))) (usedEventAddr cfg) =
-        w.ring.usedEvent.toNat := by
+        (encodeLE16 (w.drv.availIdxShadow + 1))) (usedEventAddr cfg) =
+        w.ring.usedEvent := by
       rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLen2]; exact hUsedEvDisj)]
       exact hInv.usedEvent_eq
     have hSlots' : ∀ (j : Nat) (hj : j < (w.unpopped ++ [ac]).length),
         readU16At (writeSpan w.mem (availIdxAddr cfg)
-          (encodeU16LE (w.drv.availIdxShadow.toNat + 1)))
+          (encodeLE16 (w.drv.availIdxShadow + 1)))
           (availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size)) =
-          ((w.unpopped ++ [ac])[j]'hj).headIdx.toNat := by
+          ((w.unpopped ++ [ac])[j]'hj).headIdx := by
       intro j hj
       have hDisjSlot : GuestRange.disjoint
-          ⟨availIdxAddr cfg, (encodeU16LE (w.drv.availIdxShadow.toNat + 1)).length⟩
+          ⟨availIdxAddr cfg, (encodeLE16 (w.drv.availIdxShadow + 1)).length⟩
           ⟨availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size), 2⟩ := by
         rw [hLen2]
         unfold availIdxAddr availSlotAddr
@@ -4127,34 +4156,13 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
         subst hjEq
         rw [List.getElem_append_right (Nat.le_refl _)]
         simp only [Nat.sub_self, List.getElem_singleton]
-        have hModEq : (w.devNextAvail.toNat + w.unpopped.length) % cfg.size =
-            w.drv.availIdxShadow.toNat % cfg.size := by
-          rw [hInv.unpopped_len]
-          have hFree := splitWF_free_running_idx hInv.wf w.drv.availIdxShadow.toNat
-          have ha : w.drv.availIdxShadow.toNat < 65536 := w.drv.availIdxShadow.toBitVec.isLt
-          have hb : w.devNextAvail.toNat < 65536 := w.devNextAvail.toBitVec.isLt
-          have hU16Max : MAX_QUEUE_SIZE = 32768 := rfl
-          have hUnpLe : mod16Sub w.drv.availIdxShadow.toNat w.devNextAvail.toNat < 65536 := by
-            rw [← hInv.unpopped_len]
-            have hA : w.unpopped.length ≤ w.allActive.length := by rw [allActive_length_sum]; omega
-            have hC := hInv.cap
-            omega
-          unfold mod16Sub U16_MOD at hUnpLe ⊢
-          have hSumMod : (w.devNextAvail.toNat +
-              (w.drv.availIdxShadow.toNat + 65536 - w.devNextAvail.toNat % 65536) % 65536) % 65536 =
-              w.drv.availIdxShadow.toNat % 65536 := by
-            omega
-          have hFree1 := splitWF_free_running_idx hInv.wf
-            (w.devNextAvail.toNat +
-              (w.drv.availIdxShadow.toNat + 65536 - w.devNextAvail.toNat % 65536) % 65536)
-          rw [← hFree1, hSumMod, hFree]
-        rw [hModEq]
+        rw [availSlot_tail hInv]
         exact hSlotEq
     have hChains' : ∀ ac' ∈ (w.unpopped ++ [ac] ++ w.inFlight ++ w.completed),
         SplitChainTrace cfg
           (fun _ i => readSplitDescAt
             (writeSpan w.mem (availIdxAddr cfg)
-              (encodeU16LE (w.drv.availIdxShadow.toNat + 1)))
+              (encodeLE16 (w.drv.availIdxShadow + 1)))
             cfg.descTableAddr i)
           ac'.headIdx.toNat ac'.trace := by
       intro ac' hac'
@@ -4164,18 +4172,14 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
         rcases List.mem_cons.mp (hAllAct'.subset hac') with rfl | hOld
         · exact hTrace
         · exact hInv.chains_trace ac' hOld
-      refine
-        { head_eq := hTr.head_eq
-          inBounds := hTr.inBounds
-          fetched := fun k hk => by
-            have hDescIn := splitDescEntry_within cfg (hTr.inBounds _ (List.getElem_mem hk))
-            have hDisjDesc := disjoint_of_containsRange (GuestRange.disjoint_symm hInv.disjoint.1)
-              (availIdx_within cfg) hDescIn
-            rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ (by rw [hLen2]; exact hDisjDesc)]
-            exact hTr.fetched k hk
-          linked := hTr.linked
-          last := hTr.last
-          length_le := hTr.length_le }
+      exact SplitChainTrace.mk hTr.head_eq hTr.inBounds
+        (fun k hk => by
+          have hDescIn := splitDescEntry_within cfg (hTr.inBounds _ (List.getElem_mem hk))
+          have hDisjDesc := disjoint_of_containsRange (GuestRange.disjoint_symm hInv.disjoint.1)
+            (availIdx_within cfg) hDescIn
+          rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ (by rw [hLen2]; exact hDisjDesc)]
+          exact hTr.fetched k hk)
+        hTr.linked hTr.last hTr.length_le
     exact
       { cfg_eq := hInv.cfg_eq
         wf := hInv.wf
@@ -4255,21 +4259,20 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
       rcases hsAc with ⟨p, hp, rfl⟩
       exact hInv.freeSlots_disjoint ac hAcMemAll p hp hsFree
     have hUsedIdx' : w.ring.usedIdx =
-        (w.drv.lastSeenUsed + 1) + UInt16.ofNat rest.length := by
+        (w.drv.lastSeenUsed + 1) + BitVec.ofNat 16 rest.length := by
       rw [hInv.usedIdx_eq, hComp]
-      apply UInt16.toNat_inj.mp
-      simp only [List.length_cons, UInt16.toNat_add, UInt16.toNat_ofNat', UInt16.toNat_ofNat]
-      omega
+      rw [List.length_cons, Nat.add_comm rest.length, BitVec.ofNat_add, BitVec.add_assoc]
+      rfl
     have hUsedSlots' : ∀ (j : Nat) (hj : j < rest.length),
         ∃ elem : UsedElem,
           w.ring.usedRing[((w.drv.lastSeenUsed + 1).toNat + j) % cfg.size]? = some elem ∧
-          elem.id = UInt32.ofNat (rest[j]'hj).headIdx.toNat := by
+          elem.id = (rest[j]'hj).headIdx.zeroExtend 32 := by
       intro j hj
       have hOld := hInv.usedSlots_ok (j + 1) (by rw [hComp]; simp; omega)
       have hSlotEq : ((w.drv.lastSeenUsed + 1).toNat + j) % cfg.size =
           (w.drv.lastSeenUsed.toNat + (j + 1)) % cfg.size := by
         have hSucc : (w.drv.lastSeenUsed + 1).toNat = (w.drv.lastSeenUsed.toNat + 1) % 65536 := by
-          simp [UInt16.toNat_add]
+          simp [BitVec.toNat_add]
         rw [hSucc]
         have hF1 := splitWF_free_running_idx hInv.wf
           ((w.drv.lastSeenUsed.toNat + 1) % 65536 + j)
@@ -4327,10 +4330,10 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
       have hRing' : ring' = { w.ring with availFlags := flags, usedEvent := usedEvent } :=
         (Option.some.inj hSet).symm
       subst hRing'
-      have hLenFlags : (encodeU16LE flags.toNat).length = 2 := by
-        simp [encodeU16LE]
-      have hLenEv : (encodeU16LE usedEvent.toNat).length = 2 := by
-        simp [encodeU16LE]
+      have hLenFlags : (encodeLE16 flags).length = 2 := by
+        rfl
+      have hLenEv : (encodeLE16 usedEvent).length = 2 := by
+        rfl
       have hAvFlagsEvDisj : GuestRange.disjoint
           ⟨availFlagsAddr cfg, 2⟩ ⟨usedEventAddr cfg, 2⟩ := by
         unfold availFlagsAddr usedEventAddr
@@ -4344,32 +4347,30 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
         unfold availFlagsAddr availIdxAddr
         right; right; left; dsimp only; omega
       have hAvailIdx' : readU16At
-          (writeSpan (writeSpan w.mem (availFlagsAddr cfg) (encodeU16LE flags.toNat))
-            (usedEventAddr cfg) (encodeU16LE usedEvent.toNat))
-          (availIdxAddr cfg) = w.drv.availIdxShadow.toNat := by
+          (writeSpan (writeSpan w.mem (availFlagsAddr cfg) (encodeLE16 flags))
+            (usedEventAddr cfg) (encodeLE16 usedEvent))
+          (availIdxAddr cfg) = w.drv.availIdxShadow := by
         rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLenEv]; exact hEvAvIdxDisj)]
         rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLenFlags]; exact hFlagsAvIdxDisj)]
         exact hInv.availIdx_eq
       have hAvailFlags' : readU16At
-          (writeSpan (writeSpan w.mem (availFlagsAddr cfg) (encodeU16LE flags.toNat))
-            (usedEventAddr cfg) (encodeU16LE usedEvent.toNat))
-          (availFlagsAddr cfg) = flags.toNat := by
+          (writeSpan (writeSpan w.mem (availFlagsAddr cfg) (encodeLE16 flags))
+            (usedEventAddr cfg) (encodeLE16 usedEvent))
+          (availFlagsAddr cfg) = flags := by
         rw [readU16At_writeSpan_disjoint _ _ _ _
           (by rw [hLenEv]; exact GuestRange.disjoint_symm hAvFlagsEvDisj)]
         rw [readU16At_writeSpan_eq]
-        exact Nat.mod_eq_of_lt flags.toBitVec.isLt
       have hUsedEv' : readU16At
-          (writeSpan (writeSpan w.mem (availFlagsAddr cfg) (encodeU16LE flags.toNat))
-            (usedEventAddr cfg) (encodeU16LE usedEvent.toNat))
-          (usedEventAddr cfg) = usedEvent.toNat := by
+          (writeSpan (writeSpan w.mem (availFlagsAddr cfg) (encodeLE16 flags))
+            (usedEventAddr cfg) (encodeLE16 usedEvent))
+          (usedEventAddr cfg) = usedEvent := by
         rw [readU16At_writeSpan_eq]
-        exact Nat.mod_eq_of_lt usedEvent.toBitVec.isLt
       have hSlots' : ∀ (j : Nat) (hj : j < w.unpopped.length),
           readU16At
-            (writeSpan (writeSpan w.mem (availFlagsAddr cfg) (encodeU16LE flags.toNat))
-              (usedEventAddr cfg) (encodeU16LE usedEvent.toNat))
+            (writeSpan (writeSpan w.mem (availFlagsAddr cfg) (encodeLE16 flags))
+              (usedEventAddr cfg) (encodeLE16 usedEvent))
             (availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size)) =
-            (w.unpopped[j]'hj).headIdx.toNat := by
+            (w.unpopped[j]'hj).headIdx := by
         intro j hj
         have hEvSlotDisj : GuestRange.disjoint
             ⟨usedEventAddr cfg, 2⟩
@@ -4388,27 +4389,23 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
       have hChains' : ∀ ac ∈ w.allActive,
           SplitChainTrace cfg
             (fun _ i => readSplitDescAt
-              (writeSpan (writeSpan w.mem (availFlagsAddr cfg) (encodeU16LE flags.toNat))
-                (usedEventAddr cfg) (encodeU16LE usedEvent.toNat))
+              (writeSpan (writeSpan w.mem (availFlagsAddr cfg) (encodeLE16 flags))
+                (usedEventAddr cfg) (encodeLE16 usedEvent))
               cfg.descTableAddr i)
             ac.headIdx.toNat ac.trace := by
         intro ac hac
         have hTr := hInv.chains_trace ac hac
-        refine
-          { head_eq := hTr.head_eq
-            inBounds := hTr.inBounds
-            fetched := fun k hk => by
-              have hDescIn := splitDescEntry_within cfg (hTr.inBounds _ (List.getElem_mem hk))
-              have hEvDesc := disjoint_of_containsRange
-                (GuestRange.disjoint_symm hInv.disjoint.1) (usedEvent_within cfg) hDescIn
-              have hFlagsDesc := disjoint_of_containsRange
-                (GuestRange.disjoint_symm hInv.disjoint.1) (availFlags_within cfg) hDescIn
-              rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ (by rw [hLenEv]; exact hEvDesc)]
-              rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ (by rw [hLenFlags]; exact hFlagsDesc)]
-              exact hTr.fetched k hk
-            linked := hTr.linked
-            last := hTr.last
-            length_le := hTr.length_le }
+        exact SplitChainTrace.mk hTr.head_eq hTr.inBounds
+          (fun k hk => by
+            have hDescIn := splitDescEntry_within cfg (hTr.inBounds _ (List.getElem_mem hk))
+            have hEvDesc := disjoint_of_containsRange
+              (GuestRange.disjoint_symm hInv.disjoint.1) (usedEvent_within cfg) hDescIn
+            have hFlagsDesc := disjoint_of_containsRange
+              (GuestRange.disjoint_symm hInv.disjoint.1) (availFlags_within cfg) hDescIn
+            rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ (by rw [hLenEv]; exact hEvDesc)]
+            rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ (by rw [hLenFlags]; exact hFlagsDesc)]
+            exact hTr.fetched k hk)
+          hTr.linked hTr.last hTr.length_le
       exact
         { cfg_eq := hInv.cfg_eq
           wf := hInv.wf
@@ -4480,21 +4477,21 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
         (disjoint_of_containsRange (GuestRange.disjoint_symm hDisjAvail)
           (usedEvent_within cfg) (Or.inr ⟨Nat.le_refl _, Nat.le_refl _⟩))
     have hAvailIdx' : readU16At (writeSpan w.mem addr bytes) (availIdxAddr cfg) =
-        w.drv.availIdxShadow.toNat := by
+        w.drv.availIdxShadow := by
       rw [readU16At_writeSpan_disjoint _ _ _ _ hAvIdxDisj]
       exact hInv.availIdx_eq
     have hAvailFlags' : readU16At (writeSpan w.mem addr bytes) (availFlagsAddr cfg) =
-        w.ring.availFlags.toNat := by
+        w.ring.availFlags := by
       rw [readU16At_writeSpan_disjoint _ _ _ _ hAvFlagsDisj]
       exact hInv.availFlags_eq
     have hUsedEv' : readU16At (writeSpan w.mem addr bytes) (usedEventAddr cfg) =
-        w.ring.usedEvent.toNat := by
+        w.ring.usedEvent := by
       rw [readU16At_writeSpan_disjoint _ _ _ _ hUsedEvDisj]
       exact hInv.usedEvent_eq
     have hSlots' : ∀ (j : Nat) (hj : j < w.unpopped.length),
         readU16At (writeSpan w.mem addr bytes)
           (availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size)) =
-          (w.unpopped[j]'hj).headIdx.toNat := by
+          (w.unpopped[j]'hj).headIdx := by
       intro j hj
       have hSlotMod : (w.devNextAvail.toNat + j) % cfg.size < cfg.size := Nat.mod_lt _ hSizePos
       have hSlotDisj : GuestRange.disjoint
@@ -4511,22 +4508,18 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
           ac.headIdx.toNat ac.trace := by
       intro ac hac
       have hTr := hInv.chains_trace ac hac
-      refine
-        { head_eq := hTr.head_eq
-          inBounds := hTr.inBounds
-          fetched := fun k hk => by
-            have hDescIn := splitDescEntry_within cfg (hTr.inBounds _ (List.getElem_mem hk))
-            have hDescDisj : GuestRange.disjoint
-                ⟨addr, bytes.length⟩
-                ⟨cfg.descTableAddr + 16 * (ac.trace[k]'hk).1, 16⟩ :=
-              GuestRange.disjoint_symm
-                (disjoint_of_containsRange (GuestRange.disjoint_symm hDisjDesc)
-                  hDescIn (Or.inr ⟨Nat.le_refl _, Nat.le_refl _⟩))
-            rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ hDescDisj]
-            exact hTr.fetched k hk
-          linked := hTr.linked
-          last := hTr.last
-          length_le := hTr.length_le }
+      exact SplitChainTrace.mk hTr.head_eq hTr.inBounds
+        (fun k hk => by
+          have hDescIn := splitDescEntry_within cfg (hTr.inBounds _ (List.getElem_mem hk))
+          have hDescDisj : GuestRange.disjoint
+              ⟨addr, bytes.length⟩
+              ⟨cfg.descTableAddr + 16 * (ac.trace[k]'hk).1, 16⟩ :=
+            GuestRange.disjoint_symm
+              (disjoint_of_containsRange (GuestRange.disjoint_symm hDisjDesc)
+                hDescIn (Or.inr ⟨Nat.le_refl _, Nat.le_refl _⟩))
+          rw [readSplitDescAt_writeSpan_disjoint _ _ _ _ _ hDescDisj]
+          exact hTr.fetched k hk)
+        hTr.linked hTr.last hTr.length_le
     exact
       { cfg_eq := hInv.cfg_eq
         wf := hInv.wf
@@ -4575,9 +4568,9 @@ theorem DriverStep.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
     have := hInv.cap
     simp only [allActive_length_sum] at this
     omega
-  have hZero : mod16Sub w.drv.availIdxShadow.toNat w.drv.availIdxShadow.toNat = 0 := by
-    unfold mod16Sub U16_MOD
-    have := w.drv.availIdxShadow.toBitVec.isLt
+  have hZero : (w.drv.availIdxShadow - w.drv.availIdxShadow).toNat = 0 := by
+    simp only [BitVec.toNat_sub]
+    have := w.drv.availIdxShadow.isLt
     omega
   cases hStep with
   | publishAvail ac hCap _ _ _ _ _ =>
@@ -4586,24 +4579,24 @@ theorem DriverStep.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
       simp only [allActive_length_sum] at hCap
       omega
     have hMod1 :
-        mod16Sub (w.drv.availIdxShadow + 1).toNat w.drv.availIdxShadow.toNat = 1 := by
+        ((w.drv.availIdxShadow + 1) - w.drv.availIdxShadow).toNat = 1 := by
       rw [mod16Sub_succ_left _ _ (by omega), hZero]
-    exact ⟨hMaxSize, by dsimp; rw [hMod1]; omega⟩
+    exact ⟨hMaxSize, by dsimp only; rw [hMod1]; omega⟩
   | consumeUsed hComp hCons =>
     rcases splitDrvConsumeUsed_of_inv_cons hInv hComp with ⟨_, _, hCons0⟩
     rw [hCons0] at hCons
     have hDrv' := (Prod.mk.inj (Option.some.inj hCons)).1.symm
     subst hDrv'
-    exact ⟨hMaxSize, by dsimp; rw [hZero]; omega⟩
+    exact ⟨hMaxSize, by dsimp only; rw [hZero]; omega⟩
   | checkAvailNotify =>
     have hEq : (splitDrvCheckAvailNotify w.ring w.drv).1.availIdxShadow =
         w.drv.availIdxShadow := rfl
-    exact ⟨hMaxSize, by dsimp; rw [hEq, hZero]; omega⟩
+    exact ⟨hMaxSize, by dsimp only; rw [hEq, hZero]; omega⟩
   | stageDesc _ _ _ _
   | stageAvailSlot _ _
   | updateHints _ _ _
   | stageBuffer _ _ _ _ _ =>
-    exact ⟨hMaxSize, by dsimp; rw [hZero]; omega⟩
+    exact ⟨hMaxSize, by dsimp only; rw [hZero]; omega⟩
 
 theorem DriverStar.preserves_devNextAvail {ram : RamLayout}
     {w w' : DriverWorld}
@@ -4654,24 +4647,24 @@ theorem DriverStar.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
   rcases DriverStar.unpopped_prefix hStar with ⟨extra, hExtra⟩
   have hInF' := DriverStar.preserves_inFlight hStar
   have hDev' := DriverStar.preserves_devNextAvail hStar
-  have hLen0 : mod16Sub w.drv.availIdxShadow.toNat w.devNextAvail.toNat =
+  have hLen0 : (w.drv.availIdxShadow - w.devNextAvail).toNat =
       w.unpopped.length :=
     hInv.unpopped_len.symm
-  have hLen1 : mod16Sub w'.drv.availIdxShadow.toNat w.devNextAvail.toNat =
+  have hLen1 : (w'.drv.availIdxShadow - w.devNextAvail).toNat =
       w.unpopped.length + extra.length := by
     rw [← hDev', ← hInv'.unpopped_len, hExtra, List.length_append]
   have hAll1 := hInv'.cap
   rw [allActive_length_sum, hInF', hExtra, List.length_append] at hAll1
-  have hAdd : mod16Sub w'.drv.availIdxShadow.toNat w.devNextAvail.toNat =
-      mod16Sub w.drv.availIdxShadow.toNat w.devNextAvail.toNat +
-      mod16Sub w'.drv.availIdxShadow.toNat w.drv.availIdxShadow.toNat := by
+  have hAdd : (w'.drv.availIdxShadow - w.devNextAvail).toNat =
+      (w.drv.availIdxShadow - w.devNextAvail).toNat +
+      (w'.drv.availIdxShadow - w.drv.availIdxShadow).toNat := by
     clear hLen1 hAll1 hExtra hDev' hInF' hInv'
     induction hStar with
     | refl =>
       have hZero :
-          mod16Sub w.drv.availIdxShadow.toNat w.drv.availIdxShadow.toNat = 0 := by
-        unfold mod16Sub U16_MOD
-        have := w.drv.availIdxShadow.toBitVec.isLt
+          (w.drv.availIdxShadow - w.drv.availIdxShadow).toNat = 0 := by
+        simp only [BitVec.toNat_sub]
+        have := w.drv.availIdxShadow.isLt
         omega
       rw [hZero, Nat.add_zero]
     | tail hMid hStep ih =>
@@ -4680,15 +4673,15 @@ theorem DriverStar.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
       have hInv2 := DriverStep.preserves_inv hInv1 hStep
       have hDev1 := DriverStar.preserves_devNextAvail hMid
       have hM1Lt :
-          mod16Sub w1.drv.availIdxShadow.toNat w.drv.availIdxShadow.toNat ≤ 32768 := by
+          (w1.drv.availIdxShadow - w.drv.availIdxShadow).toNat ≤ 32768 := by
         have hU0 :
-            mod16Sub w.drv.availIdxShadow.toNat w.devNextAvail.toNat ≤ 32768 := by
+            (w.drv.availIdxShadow - w.devNextAvail).toNat ≤ 32768 := by
           rw [hLen0]
           have := hInv.cap
           simp only [allActive_length_sum] at this
           omega
         have hU1 :
-            mod16Sub w1.drv.availIdxShadow.toNat w.devNextAvail.toNat ≤ 32768 := by
+            (w1.drv.availIdxShadow - w.devNextAvail).toNat ≤ 32768 := by
           rw [← hDev1, ← hInv1.unpopped_len]
           have := hInv1.cap
           simp only [allActive_length_sum] at this
@@ -4697,17 +4690,17 @@ theorem DriverStar.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
       cases hStep with
       | publishAvail ac _ _ _ _ _ _ =>
         have hMidUnp :
-            mod16Sub w1.drv.availIdxShadow.toNat w.devNextAvail.toNat ≤ 32767 := by
+            (w1.drv.availIdxShadow - w.devNextAvail).toNat ≤ 32767 := by
           rw [← hDev1, ← hInv1.unpopped_len]
           have hC := hInv2.cap
           simp only [DriverWorld.allActive, List.length_append, List.length_singleton] at hC
           omega
-        have hLeft : mod16Sub (w1.drv.availIdxShadow + 1).toNat w.devNextAvail.toNat =
-            mod16Sub w1.drv.availIdxShadow.toNat w.devNextAvail.toNat + 1 :=
+        have hLeft : ((w1.drv.availIdxShadow + 1) - w.devNextAvail).toNat =
+            (w1.drv.availIdxShadow - w.devNextAvail).toNat + 1 :=
           mod16Sub_succ_left w1.drv.availIdxShadow w.devNextAvail (by omega)
         have hRight :
-            mod16Sub (w1.drv.availIdxShadow + 1).toNat w.drv.availIdxShadow.toNat =
-            mod16Sub w1.drv.availIdxShadow.toNat w.drv.availIdxShadow.toNat + 1 :=
+            ((w1.drv.availIdxShadow + 1) - w.drv.availIdxShadow).toNat =
+            (w1.drv.availIdxShadow - w.drv.availIdxShadow).toNat + 1 :=
           mod16Sub_succ_left w1.drv.availIdxShadow w.drv.availIdxShadow (by omega)
         dsimp only
         rw [hLeft, hRight, ih]
@@ -4734,7 +4727,7 @@ theorem DriverStar.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
   omega
 
 private theorem writeUsedEntries_length (size : Nat) (usedRing : List UsedElem)
-    (startIdx : Nat) (cs : List (ActiveChain × UInt32)) :
+    (startIdx : Nat) (cs : List (ActiveChain × BitVec 32)) :
     (writeUsedEntries size usedRing startIdx cs).length = usedRing.length := by
   induction cs generalizing usedRing startIdx with
   | nil => rfl
@@ -4742,7 +4735,7 @@ private theorem writeUsedEntries_length (size : Nat) (usedRing : List UsedElem)
     simp [writeUsedEntries, ih]
 
 private theorem writeUsedEntries_getElem?_unchanged (size : Nat)
-    (usedRing : List UsedElem) (startIdx : Nat) (cs : List (ActiveChain × UInt32)) (slot : Nat)
+    (usedRing : List UsedElem) (startIdx : Nat) (cs : List (ActiveChain × BitVec 32)) (slot : Nat)
     (hNe : ∀ k < cs.length, slot ≠ (startIdx + k) % size) :
     (writeUsedEntries size usedRing startIdx cs)[slot]? = usedRing[slot]? := by
   induction cs generalizing usedRing startIdx with
@@ -4759,11 +4752,11 @@ private theorem writeUsedEntries_getElem?_unchanged (size : Nat)
     exact List.getElem?_set_ne hNe0
 
 private theorem writeUsedEntries_getElem?_written {size : Nat}
-    (usedRing : List UsedElem) (startIdx : Nat) (cs : List (ActiveChain × UInt32))
+    (usedRing : List UsedElem) (startIdx : Nat) (cs : List (ActiveChain × BitVec 32))
     (hSizePos : 0 < size) (hRingLen : usedRing.length = size) (hCsLe : cs.length ≤ size)
     (k : Nat) (hk : k < cs.length) :
     (writeUsedEntries size usedRing startIdx cs)[(startIdx + k) % size]? =
-      some { id := UInt32.ofNat (cs[k]'hk).1.headIdx.toNat, len := (cs[k]'hk).2 } := by
+      some { id := (cs[k]'hk).1.headIdx.zeroExtend 32, len := (cs[k]'hk).2 } := by
   induction cs generalizing usedRing startIdx k with
   | nil => cases hk
   | cons entry rest ih =>
@@ -4891,15 +4884,11 @@ theorem drop_append_takeByPositions_perm {α : Type _} (xs : List α) (positions
   have hP := (filter_range_append_perm xs.length positions hNodup hBound).filterMap (fun i => xs[i]?)
   rwa [range_filterMap_getElem?] at hP
 
-private theorem mod16Sub_succ_right (a b : UInt16)
-    (hPos : 0 < mod16Sub a.toNat b.toNat) :
-    mod16Sub a.toNat (b + 1).toNat =
-      mod16Sub a.toNat b.toNat - 1 := by
-  unfold mod16Sub U16_MOD at *
-  have ha : a.toNat < 65536 := a.toBitVec.isLt
-  have hb : b.toNat < 65536 := b.toBitVec.isLt
-  have hSucc : (b + 1).toNat = (b.toNat + 1) % 65536 := by simp [UInt16.toNat_add]
-  rw [hSucc]
+private theorem mod16Sub_succ_right (a b : BitVec 16)
+    (hPos : 0 < (a - b).toNat) :
+    (a - (b + 1)).toNat =
+      (a - b).toNat - 1 := by
+  simp at *
   omega
 
 /-- Device-side `DriverWorld.devPop` preserves `DriverWorld.Inv`. -/
@@ -4919,22 +4908,22 @@ theorem DriverWorld.devPop_inv {ram : RamLayout} {cfg : VqConfig}
           (rest ++ (ac :: (w.inFlight ++ w.completed))) :=
         List.Perm.append_left _ List.perm_middle
       simpa [List.append_assoc] using h1.trans List.perm_middle
-    have hPos : 0 < mod16Sub w.drv.availIdxShadow.toNat w.devNextAvail.toNat := by
+    have hPos : 0 < (w.drv.availIdxShadow - w.devNextAvail).toNat := by
       rw [← hInv.unpopped_len, hUnp]
       simp
     have hUnpLen' : rest.length =
-        mod16Sub w.drv.availIdxShadow.toNat (w.devNextAvail + 1).toNat := by
+        (w.drv.availIdxShadow - (w.devNextAvail + 1)).toNat := by
       rw [mod16Sub_succ_right _ _ hPos, ← hInv.unpopped_len, hUnp]
       simp
     have hSlots' : ∀ (j : Nat) (hj : j < rest.length),
         readU16At w.mem (availSlotAddr cfg (((w.devNextAvail + 1).toNat + j) % cfg.size)) =
-          (rest[j]'hj).headIdx.toNat := by
+          (rest[j]'hj).headIdx := by
       intro j hj
       have hOld := hInv.slots_ok (j + 1) (by rw [hUnp]; simp; omega)
       have hSlotEq : ((w.devNextAvail + 1).toNat + j) % cfg.size =
           (w.devNextAvail.toNat + (j + 1)) % cfg.size := by
         have hSucc : (w.devNextAvail + 1).toNat = (w.devNextAvail.toNat + 1) % 65536 := by
-          simp [UInt16.toNat_add]
+          simp [BitVec.toNat_add]
         rw [hSucc]
         have hF1 := splitWF_free_running_idx hInv.wf
           ((w.devNextAvail.toNat + 1) % 65536 + j)
@@ -4992,7 +4981,7 @@ theorem DriverWorld.devPop_inv {ram : RamLayout} {cfg : VqConfig}
           exact hInv.chains_oasis x (hAllActPerm.subset hx) }
 
 private theorem filterMap_pair_map_fst {α : Type _} (xs : List α)
-    (completions : List (Nat × UInt32)) :
+    (completions : List (Nat × BitVec 32)) :
     (completions.filterMap (fun (p, len) => xs[p]?.map (·, len))).map Prod.fst =
       takeByPositions xs (completions.map Prod.fst) := by
   unfold takeByPositions
@@ -5005,7 +4994,7 @@ private theorem filterMap_pair_map_fst {α : Type _} (xs : List α)
 /-- Device-side batch completion (`DriverWorld.devComplete`) preserves `DriverWorld.Inv`. -/
 theorem DriverWorld.devComplete_inv {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld}
-    {completions : List (Nat × UInt32)}
+    {completions : List (Nat × BitVec 32)}
     (hInv : w.Inv ram cfg)
     (hNodup : (completions.map Prod.fst).Nodup)
     (hBound : ∀ p ∈ completions, p.1 < w.inFlight.length) :
@@ -5041,17 +5030,17 @@ theorem DriverWorld.devComplete_inv {ram : RamLayout} {cfg : VqConfig}
     dsimp only [DriverWorld.devComplete, taken, takenWithLen] at hCap ⊢
     rw [List.length_append] at hCap
     omega
-  have hUsedIdx' : w.ring.usedIdx + UInt16.ofNat taken.length =
-       w.drv.lastSeenUsed + UInt16.ofNat (w.completed ++ taken).length := by
+  have hUsedIdx' : w.ring.usedIdx + BitVec.ofNat 16 taken.length =
+       w.drv.lastSeenUsed + BitVec.ofNat 16 (w.completed ++ taken).length := by
     rw [hInv.usedIdx_eq, List.length_append]
-    apply UInt16.toNat_inj.mp
-    simp only [UInt16.toNat_add, UInt16.toNat_ofNat']
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
   have hUsedSlots' : ∀ (j : Nat) (hj : j < (w.completed ++ taken).length),
       ∃ elem : UsedElem,
         (writeUsedEntries w.drv.cfg.size w.ring.usedRing startIdx takenWithLen)[
           (w.drv.lastSeenUsed.toNat + j) % cfg.size]? = some elem ∧
-        elem.id = UInt32.ofNat ((w.completed ++ taken)[j]'hj).headIdx.toNat := by
+        elem.id = ((w.completed ++ taken)[j]'hj).headIdx.zeroExtend 32 := by
     intro j hj
     rw [hInv.cfg_eq]
     rw [List.length_append] at hj
@@ -5093,7 +5082,7 @@ theorem DriverWorld.devComplete_inv {ram : RamLayout} {cfg : VqConfig}
       have hIdxEq : w.drv.lastSeenUsed.toNat + j = startIdx + (j - w.completed.length) := by
         dsimp only [startIdx]; omega
       rw [hIdxEq]
-      refine ⟨{ id := UInt32.ofNat (takenWithLen[j - w.completed.length]'hkTwl).1.headIdx.toNat,
+      refine ⟨{ id := (takenWithLen[j - w.completed.length]'hkTwl).1.headIdx.zeroExtend 32,
                 len := (takenWithLen[j - w.completed.length]'hkTwl).2 },
         writeUsedEntries_getElem?_written w.ring.usedRing startIdx takenWithLen hSizePos
           hInv.usedRing_len hCompLe (j - w.completed.length) hkTwl, ?_⟩
@@ -5133,9 +5122,6 @@ private theorem stageDescs_star {ram : RamLayout} {cfg : VqConfig}
     (hCfg : w.drv.cfg = cfg)
     (hNodup : (entries.map Prod.fst).Nodup)
     (hInBounds : ∀ p ∈ entries, p.1 < cfg.size)
-    (hWire : ∀ p ∈ entries,
-      p.2.addr < U64_MOD ∧ p.2.len < U32_MOD ∧
-      p.2.flags < U16_MOD ∧ p.2.next < U16_MOD)
     (hDisjAct : ∀ old ∈ w.allActive, ∀ p ∈ entries, p.1 ∉ old.trace.map Prod.fst) :
     ∃ w',
       DriverStar ram w w' ∧
@@ -5169,7 +5155,6 @@ private theorem stageDescs_star {ram : RamLayout} {cfg : VqConfig}
     have hAll1 : w1.allActive = w.allActive := rfl
     rcases ih w1 hCfg hTlNodup
       (fun p hp => hInBounds p (List.mem_cons_of_mem _ hp))
-      (fun p hp => hWire p (List.mem_cons_of_mem _ hp))
       (fun old hold p hp => hDisjAct old (hAll1 ▸ hold) p (List.mem_cons_of_mem _ hp)) with
       ⟨w', hStarTl, hRing', hDrv', hUnp', hInF', hComp', hDev', hReadTl, hFrameTl⟩
     refine ⟨w', DriverStar.head hStep1 hStarTl,
@@ -5178,9 +5163,8 @@ private theorem stageDescs_star {ram : RamLayout} {cfg : VqConfig}
     · intro p hp
       rcases List.mem_cons.mp hp with rfl | hpTl
       · rw [hFrameTl p.1 hHdNotTl]
-        rcases hWire p List.mem_cons_self with ⟨ha, hl, hf, hn⟩
         simpa [w1, hCfg] using
-          readSplitDescAt_writeSpan_eq w.mem cfg.descTableAddr p.1 p.2 ha hl hf hn
+          readSplitDescAt_writeSpan_eq w.mem cfg.descTableAddr p.1 p.2
       · exact hReadTl p hpTl
     · intro idx hIdxNot
       simp only [List.map_cons, List.mem_cons, not_or] at hIdxNot
@@ -5233,17 +5217,8 @@ theorem DriverStar.publish_chain_complete
     SplitChainAux.nodup_of_static
       (tbl := fun idx => readSplitDescAt mSpec cfg.descTableAddr idx)
       (fun k hk => hTrace.fetched k hk) hTrace.linked hTrace.last
-  have hWire : ∀ p ∈ ac.trace,
-      p.2.addr < U64_MOD ∧ p.2.len < U32_MOD ∧
-      p.2.flags < U16_MOD ∧ p.2.next < U16_MOD := by
-    intro p hp
-    rcases List.getElem_of_mem hp with ⟨k, hk, rfl⟩
-    have hF := hTrace.fetched k hk
-    unfold readSplitDescAt at hF
-    rcases decodeSplitDescLE_bounds hF with ⟨_, ha, hl, hf, hn⟩
-    exact ⟨ha, hl, hf, hn⟩
   rcases stageDescs_star (ram := ram) ac.trace w hInv.cfg_eq
-      hNodup hTrace.inBounds hWire hDisjAct with
+      hNodup hTrace.inBounds hDisjAct with
     ⟨w1, hStar1, hRing1, hDrv1, hUnp1, hInF1, hComp1, hDev1, hRead1, _⟩
   have hInv1 : w1.Inv ram cfg := DriverStar.preserves_inv hInv hStar1
   have hAll1 : w1.allActive = w.allActive := by
@@ -5257,13 +5232,13 @@ theorem DriverStar.publish_chain_complete
   have hStep2 : DriverStep ram w1
       { w1 with
         mem := writeSpan w1.mem (availSlotAddr w1.drv.cfg slot)
-          (encodeU16LE ac.headIdx.toNat)
+          (encodeLE16 ac.headIdx)
         ring := { w1.ring with availRing := w1.ring.availRing.set slot ac.headIdx } } :=
     DriverStep.stageAvailSlot ac.headIdx hActLt1
   let w2 : DriverWorld :=
     { w1 with
       mem := writeSpan w1.mem (availSlotAddr w1.drv.cfg slot)
-        (encodeU16LE ac.headIdx.toNat)
+        (encodeLE16 ac.headIdx)
       ring := { w1.ring with availRing := w1.ring.availRing.set slot ac.headIdx } }
   have hAll2 : w2.allActive = w.allActive := hAll1
   have hCap2 : w2.allActive.length < w2.drv.cfg.size := by
@@ -5299,30 +5274,24 @@ theorem DriverStar.publish_chain_complete
   have hSlotRead2 :
       readU16At w2.mem
         (availSlotAddr w2.drv.cfg (w2.drv.availIdxShadow.toNat % w2.drv.cfg.size)) =
-        ac.headIdx.toNat := by
+        ac.headIdx := by
     dsimp only [w2, slot]
     rw [readU16At_writeSpan_eq]
-    exact Nat.mod_eq_of_lt ac.headIdx.toBitVec.isLt
   have hTrace2 : SplitChainTrace w2.drv.cfg
       (fun _ idx => readSplitDescAt w2.mem w2.drv.cfg.descTableAddr idx)
       ac.headIdx.toNat ac.trace := by
     have hCfg2 : w2.drv.cfg = cfg := by simp [w2, hInv1.cfg_eq]
     rw [hCfg2]
-    refine
-      { head_eq := hTrace.head_eq
-        inBounds := hTrace.inBounds
-        fetched := fun k hk => ?_
-        linked := hTrace.linked
-        last := hTrace.last
-        length_le := hTrace.length_le }
+    refine SplitChainTrace.mk hTrace.head_eq hTrace.inBounds (fun k hk => ?_)
+      hTrace.linked hTrace.last hTrace.length_le
     have hp := List.getElem_mem hk
     have hIdxLt : (ac.trace[k]'hk).1 < cfg.size := hTrace.inBounds _ hp
     have hSlotIn := availSlot_within cfg (Nat.mod_lt w1.drv.availIdxShadow.toNat hSizePos)
     have hDescIn := splitDescEntry_within cfg hIdxLt
     have hDisjDesc := disjoint_of_containsRange
       (GuestRange.disjoint_symm hInv.disjoint.1) hSlotIn hDescIn
-    have hLen2 : (encodeU16LE ac.headIdx.toNat).length = 2 :=
-      encodeU16LE_length _
+    have hLen2 : (encodeLE16 ac.headIdx).length = 2 :=
+      encodeLE16_length _
     dsimp only [w2, slot]
     rw [hInv1.cfg_eq,
       readSplitDescAt_writeSpan_disjoint _ _ _ _ _ (by rw [hLen2]; exact hDisjDesc)]
@@ -5353,7 +5322,7 @@ theorem DriverStar.publish_chains_complete
       DriverStar ram w w' ∧
       w'.Inv ram cfg ∧
       w'.unpopped = w.unpopped ++ acs ∧
-      w'.drv.availIdxShadow = w.drv.availIdxShadow + UInt16.ofNat acs.length ∧
+      w'.drv.availIdxShadow = w.drv.availIdxShadow + BitVec.ofNat 16 acs.length ∧
       w'.ring.availFlags = w.ring.availFlags ∧
       w'.ring.usedEvent = w.ring.usedEvent ∧
       w'.drv.lastSeenUsed = w.drv.lastSeenUsed ∧
@@ -5364,7 +5333,7 @@ theorem DriverStar.publish_chains_complete
   induction acs generalizing w with
   | nil =>
     refine ⟨w, .refl, hInv, by simp, ?_, rfl, rfl, rfl, by simp, rfl, rfl, rfl⟩
-    apply UInt16.toNat_inj.mp
+    apply BitVec.eq_of_toNat_eq
     simp
   | cons ac rest ih =>
     have hCap1 : w.allActive.length < cfg.size := by simp at hCap; omega
@@ -5400,8 +5369,8 @@ theorem DriverStar.publish_chains_complete
       hLc'.trans hLc1, by simp [hAct', hAct1, List.append_assoc],
       hInF'.trans hInF1, hComp'.trans hComp1, hDev'.trans hDev1⟩
     rw [hAv', hAv1]
-    apply UInt16.toNat_inj.mp
-    simp [UInt16.toNat_add, Nat.add_assoc, Nat.add_comm 1 rest.length]
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_add, Nat.add_assoc, Nat.add_comm 1 rest.length]
 
 /-- **Used-Ring Reclamation (`splitDrvDrainAllUsed`) & Notification Completeness
     (`SplitDrvNotificationHandled`)**:
@@ -5415,7 +5384,7 @@ theorem DriverStar.consumeUsed_complete
     {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld}
     (hInv : w.Inv ram cfg) :
-    let devUsedIdx := w.drv.lastSeenUsed + UInt16.ofNat w.completed.length
+    let devUsedIdx := w.drv.lastSeenUsed + BitVec.ofNat 16 w.completed.length
     ∃ w',
       DriverStar ram w w' ∧
       w'.Inv ram cfg ∧
@@ -5451,14 +5420,14 @@ theorem DriverStar.consumeUsed_complete
         w'.completed = [] ∧ w'.unpopped = wCur.unpopped ∧ w'.inFlight = wCur.inFlight ∧
         w'.devNextAvail = wCur.devNextAvail ∧ w'.mem = wCur.mem ∧ w'.ring = wCur.ring ∧
         w'.drv.cfg = wCur.drv.cfg ∧ w'.drv.availIdxShadow = wCur.drv.availIdxShadow ∧
-        w'.drv.lastSeenUsed = wCur.drv.lastSeenUsed + UInt16.ofNat cs.length ∧
+        w'.drv.lastSeenUsed = wCur.drv.lastSeenUsed + BitVec.ofNat 16 cs.length ∧
         splitDrvDrainAllUsed cs.length wCur.ring wCur.drv = (w'.drv, elems) := by
     intro cs
     induction cs with
     | nil =>
       intro wCur hInvCur hEq
       refine ⟨wCur, [], .refl, hInvCur, hEq, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl⟩
-      apply UInt16.toNat_inj.mp
+      apply BitVec.eq_of_toNat_eq
       simp
     | cons ac rest ih =>
       intro wCur hInvCur hEq
@@ -5480,9 +5449,8 @@ theorem DriverStar.consumeUsed_complete
         hComp', hUnp', hInF', hDev', hMem', hRing', hCfg', hAv', ?_, ?_⟩
       · rw [hLc']
         dsimp only [wNext]
-        apply UInt16.toNat_inj.mp
-        simp only [List.length_cons, UInt16.toNat_add, UInt16.toNat_ofNat', UInt16.toNat_ofNat]
-        omega
+        rw [List.length_cons, Nat.add_comm rest.length, BitVec.ofNat_add, BitVec.add_assoc]
+        rfl
       · simp only [List.length_cons, splitDrvDrainAllUsed, hCons]
         dsimp only [wNext] at hDrainRest
         rw [hDrainRest]
@@ -5492,15 +5460,11 @@ theorem DriverStar.consumeUsed_complete
   have hNone : splitDrvConsumeUsed w.ring w'.drv = none := by
     rw [← hRing']
     exact splitDrvConsumeUsed_of_inv_nil hInv' hComp'
-  let devUsedIdx := w.drv.lastSeenUsed + UInt16.ofNat w.completed.length
-  have hModEq : mod16Sub devUsedIdx.toNat w.drv.lastSeenUsed.toNat =
+  let devUsedIdx := w.drv.lastSeenUsed + BitVec.ofNat 16 w.completed.length
+  have hModEq : (devUsedIdx - w.drv.lastSeenUsed).toNat =
       w.completed.length := by
-    unfold mod16Sub U16_MOD
-    have hL : w.drv.lastSeenUsed.toNat < 65536 := w.drv.lastSeenUsed.toBitVec.isLt
-    have hD : devUsedIdx.toNat = (w.drv.lastSeenUsed.toNat + w.completed.length) % 65536 := by
-      simp [devUsedIdx, UInt16.toNat_add]
-    rw [hD]
-    omega
+    unfold devUsedIdx
+    rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hDrvProj :
       { w'.toSplitDrvState with activeHeads := w.toSplitDrvState.activeHeads } =
       { w.toSplitDrvState with lastConsumedUsed := devUsedIdx } := by
@@ -5511,23 +5475,15 @@ theorem DriverStar.consumeUsed_complete
     { spurious_noop := fun hEq => by
         dsimp only [DriverWorld.toSplitDrvState] at hEq
         have hZero : w.completed.length = 0 := by
-          rw [← hModEq, hEq]
-          unfold mod16Sub U16_MOD
-          have := w.drv.lastSeenUsed.toBitVec.isLt
-          omega
+          rw [← hModEq, hEq, BitVec.sub_self]; rfl
         refine ⟨?_, hZero⟩
         rw [hDrvProj, hEq]
         rfl
       genuine_advance := fun _ => ⟨hDrvProj, hModEq.symm⟩ }
   have hExec : splitDrvHandleNotification w.toSplitDrvState devUsedIdx =
       ({ w'.toSplitDrvState with activeHeads := w.toSplitDrvState.activeHeads },
-       w.completed.length) := by
-    unfold splitDrvHandleNotification
-    dsimp only [DriverWorld.toSplitDrvState] at hModEq ⊢
-    rw [hModEq]
-    by_cases h0 : w.completed.length = 0
-    · simp [h0, hCfg', hAv', hRing', hLc']
-    · simp [h0, hCfg', hAv', hRing', hLc', devUsedIdx]
+       w.completed.length) :=
+    (LeanVirtio.Strong.splitDrvHandleNotification_iff ..).mpr hNotif
   exact ⟨w', hStar, hInv', hComp', hUnp', hInF', hDev', hMem',
     hAv', by rw [hRing'], by rw [hRing'], ⟨elems, hDrainEq, hNone⟩, hNotif, hExec⟩
 

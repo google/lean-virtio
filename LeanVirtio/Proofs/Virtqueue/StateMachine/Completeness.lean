@@ -92,7 +92,7 @@ theorem splitCoupled_consumeUsed_head_of_witness
     omega
   have hc0 := wit.completed_ok 0 (by rw [hcp]; simp)
   simp only [hcp, List.getElem_cons_zero, Nat.add_zero] at hc0
-  have hpend_eq : mod16Sub w.ring.usedIdx.toNat w.drv.lastSeenUsed.toNat =
+  have hpend_eq : (w.ring.usedIdx - w.drv.lastSeenUsed).toNat =
       w.totalCompleted - w.totalConsumed := by
     rw [hinv.ring_used_eq, hinv.drv_used_eq]
     exact mod16Sub_ofNat_eq_sub hinv.c_le_u
@@ -100,24 +100,22 @@ theorem splitCoupled_consumeUsed_head_of_witness
   have hslot_eq : w.drv.lastSeenUsed.toNat % w.drv.cfg.size =
       w.totalConsumed % w.dev.cfg.size := by
     rw [hinv.cfg_eq, hinv.drv_used_eq]
-    simp only [UInt16.toNat_ofNat']
+    simp only [BitVec.toNat_ofNat]
     exact splitWF_free_running_idx hinv.wf _
   have hreq0_act : req0 ∈ w.drv.activeReqs := (wit.active_mem req0).mpr (by rw [hcp]; simp)
   obtain ⟨hin, _, hsbnd, _⟩ := wit.heads_ok req0 hreq0_act
   have hlt := hsbnd _ hin
   have helem0_id : elem0.id.toNat = req0.headIdx.toNat := by
     rw [hc0.2.1]
-    simp only [UInt32.toNat_ofNat']
-    unfold MAX_QUEUE_SIZE at hsz_max
-    omega
+    simp; omega
   have hfind := find?_key_eq_some_of_mem (fun r => r.headIdx.toNat) wit.active_nodup hreq0_act
   unfold splitDrvConsumeUsed
   have hcond_f : (w.drv.cfg.size == 0 ||
-      mod16Sub w.ring.usedIdx.toNat w.drv.lastSeenUsed.toNat == 0) = false := by
+      (w.ring.usedIdx - w.drv.lastSeenUsed).toNat == 0) = false := by
     rw [hinv.cfg_eq, hpend_eq]
     simp
     omega
-  rw [ite_eq_right (by simp [hcond_f])]
+  rw [ite_eq_right (by rw [hcond_f]; decide)]
   dsimp only
   rw [hslot_eq, hc0.1]
   dsimp only
@@ -288,8 +286,8 @@ theorem splitCoupled_completeById_fifo_consumption
     let (w1, outComp) := stepSplitCoupled pol ram w (.devCompleteById ireq.headIdx bytesWritten)
     let (drvFinal, allElems) := splitDrvDrainAllUsed w1.drv.cfg.size w1.ring w1.drv
     let expectedElem : UsedElem := {
-      id  := UInt32.ofNat ireq.headIdx.toNat
-      len := UInt32.ofNat bytesWritten
+      id  := ireq.headIdx.zeroExtend 32
+      len := BitVec.ofNat 32 bytesWritten
     }
     SplitCoupledInv pol ram w1 ∧
     outComp = .devStep (.completed expectedElem true) ∧
@@ -324,12 +322,12 @@ theorem splitCoupled_completeById_fifo_consumption
       funext r
       cases h1 : r.headIdx == ireq.headIdx <;> cases h2 : r.headIdx.toNat == ireq.headIdx.toNat
       · rfl
-      · exfalso; exact Bool.false_ne_true (h1 ▸ beq_iff_eq.mpr (UInt16.toNat_inj.mp (beq_iff_eq.mp h2)))
-      · exfalso; exact Bool.false_ne_true (h2 ▸ beq_iff_eq.mpr (congrArg UInt16.toNat (beq_iff_eq.mp h1)))
+      · exfalso; exact Bool.false_ne_true (h1 ▸ beq_iff_eq.mpr (BitVec.eq_of_toNat_eq (beq_iff_eq.mp h2)))
+      · exfalso; exact Bool.false_ne_true (h2 ▸ beq_iff_eq.mpr (congrArg BitVec.toNat (beq_iff_eq.mp h1)))
       · rfl
     rw [hcongr]
     exact find?_key_eq_some_of_mem (fun r => r.headIdx.toNat) hinF_nodup hmem
-  let expectedElem : UsedElem := { id := UInt32.ofNat ireq.headIdx.toNat, len := UInt32.ofNat bytesWritten }
+  let expectedElem : UsedElem := { id := ireq.headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten }
   let usedSlot := w.dev.nextUsed.toNat % w.dev.cfg.size
   let dev1 : SplitDevState := {
     w.dev with
@@ -389,7 +387,7 @@ theorem splitCoupled_completeById_fifo_consumption
   have hinv1 := hstep_all.1
   -- Relate `wit1.completedPairs` on `w1` to `wit.completedPairs ++ [(pair.1, expectedElem)]`
   have hused_slot_eq : w.dev.nextUsed.toNat % w.dev.cfg.size = w.totalCompleted % w.dev.cfg.size := by
-    rw [hinv.dev_used_eq]; simp only [UInt16.toNat_ofNat']; exact splitWF_free_running_idx hinv.wf _
+    rw [hinv.dev_used_eq]; simp only [BitVec.toNat_ofNat]; exact splitWF_free_running_idx hinv.wf _
   have hinF1_nodup : (wit.inFlightPairs.map (fun p => p.1.headIdx.toNat)).Nodup := by
     have hall := wit.all_nodup
     simp only [List.map_append, List.map_map] at hall
@@ -531,7 +529,7 @@ theorem splitCoupled_completeById_fifo_consumption
           exact List.getElem?_set_self (by rw [hinv.used_len]; exact Nat.mod_lt _ hsz_pos)
         · dsimp only [expectedElem]; rw [← hpair2, hmatch.1]
         · dsimp only [expectedElem]
-          simp only [UInt32.toNat_ofNat']
+          simp only [BitVec.toNat_ofNat]
           unfold U32_MOD at hbw_u32
           rw [Nat.mod_eq_of_lt hbw_u32, hmatch.2.2.2, hpair2]
           exact hcap
@@ -580,11 +578,13 @@ theorem packedCoupled_consumeUsed_head_of_witness
   have ⟨hsz, _⟩ := packedWF_size_bounds hinv.wf
   have hcomp := wit.completed_ok
   rw [hcs] at hcomp
-  rcases hcomp with ⟨_, _, hc0_ring, _⟩
+  rcases hcomp with ⟨_, hc0_bw, hc0_ring, _⟩
   have hc0_act : c0.req ∈ w.drv.activeReqs := (wit.active_mem c0.req).mpr (by rw [hcs]; simp)
   have hfind := find?_key_eq_some_of_mem (fun r => r.bufferId) wit.active_nodup hc0_act
   have ⟨_, _, _, hcons_desc⟩ := packedEncodeUsedFlags_bits_and_write
     c0.req.bufferId c0.writtenBytes (packedPos w.dev.cfg.size w.consumedSlots).wrapCounter
+    (wit.reqs_valid c0.req hc0_act).2.1
+    (by have := (wit.reqs_valid c0.req hc0_act).2.2; omega)
   unfold packedDrvConsumeUsed
   have hsz0 : (w.drv.cfg.size == 0) = false := by rw [hinv.cfg_eq]; simp; omega
   rw [ite_eq_right (by simp [hsz0]), hinv.drv_used_eq, packedPos_index hsz w.consumedSlots, hc0_ring]
@@ -774,11 +774,11 @@ theorem packedCoupled_completeById_fifo_consumption
     inFlight            := w.dev.inFlight.erase ireq
     deviceOwnedSlots    := w.dev.deviceOwnedSlots.filter (fun s => !releasedSlots.contains s)
   }
-  let writeFlag := if bytesWritten > 0 then VIRTQ_DESC_F_WRITE else 0
+  let writeFlag := if bytesWritten > 0 then VIRTQ_DESC_F_WRITE else 0#16
   let usedDesc : PackedDesc := {
-    addr  := 0
-    len   := bytesWritten
-    id    := ireq.bufferId
+    addr  := 0#64
+    len   := BitVec.ofNat 32 bytesWritten
+    id    := BitVec.ofNat 16 ireq.bufferId
     flags := packedEncodeUsedFlags writeFlag usedAt.wrapCounter
   }
   let ring1 : PackedSharedRing := {
@@ -1052,7 +1052,7 @@ theorem splitCoupled_drainAllAvail_drains_to_empty
     dsimp only
     have hsp : stepSplitDevice pol ram w.ring w.dev .popAvail = (w.ring, w.dev, .spuriousKick) := by
       dsimp only [stepSplitDevice, stepSplitDeviceWithCommitEvents]
-      have hp0 : (mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat == 0) = true := by
+      have hp0 : ((w.ring.availIdx - w.dev.nextAvail).toNat == 0) = true := by
         rw [hinv.ring_avail_eq, hinv.dev_avail_eq, hap,
             mod16Sub_ofNat_eq_sub (Nat.le_refl _) (by unfold U16_MOD; omega)]
         simp
@@ -1060,9 +1060,9 @@ theorem splitCoupled_drainAllAvail_drains_to_empty
       unfold stepSplitQueue
       have hnr : (SplitQueueAction.popAvail w.ring.availIdx 0 [] [] != .resetQueue &&
           w.dev.needsReset) = false := by simp [hinv.no_fault.1]
-      rw [ite_eq_right (by simp [hnr])]
+      rw [ite_eq_right (by rw [hnr]; decide)]
       dsimp only
-      have hm : mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat = 0 := beq_iff_eq.mp hp0
+      have hm : (w.ring.availIdx - w.dev.nextAvail).toNat = 0 := beq_iff_eq.mp hp0
       rw [hm]; simp
     refine ⟨rfl, by simp; omega, by simp, rfl, ?_, hsp, ?_⟩
     · rw [hinv.dev_avail_eq, hinv.ring_avail_eq, hap]
@@ -1074,7 +1074,7 @@ theorem splitCoupled_drainAllAvail_drains_to_empty
     by_cases hap : w.totalPublished = w.totalPopped
     · have hsp : stepSplitDevice pol ram w.ring w.dev .popAvail = (w.ring, w.dev, .spuriousKick) := by
         dsimp only [stepSplitDevice, stepSplitDeviceWithCommitEvents]
-        have hp0 : (mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat == 0) = true := by
+        have hp0 : ((w.ring.availIdx - w.dev.nextAvail).toNat == 0) = true := by
           rw [hinv.ring_avail_eq, hinv.dev_avail_eq, hap,
               mod16Sub_ofNat_eq_sub (Nat.le_refl _) (by unfold U16_MOD; omega)]
           simp
@@ -1082,9 +1082,9 @@ theorem splitCoupled_drainAllAvail_drains_to_empty
         unfold stepSplitQueue
         have hnr : (SplitQueueAction.popAvail w.ring.availIdx 0 [] [] != .resetQueue &&
             w.dev.needsReset) = false := by simp [hinv.no_fault.1]
-        rw [ite_eq_right (by simp [hnr])]
+        rw [ite_eq_right (by rw [hnr]; decide)]
         dsimp only
-        have hm : mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat = 0 := beq_iff_eq.mp hp0
+        have hm : (w.ring.availIdx - w.dev.nextAvail).toNat = 0 := beq_iff_eq.mp hp0
         rw [hm]; simp
       rw [hsp]
       dsimp only
@@ -1095,7 +1095,7 @@ theorem splitCoupled_drainAllAvail_drains_to_empty
         rw [hw_eq]; exact hinv
     · have ha_lt_p : w.totalPopped < w.totalPublished := by have := hinv.a_le_p; omega
       have ⟨_, hsz_max⟩ := splitWF_size_bounds hinv.wf
-      have hpend_pos : 0 < mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat := by
+      have hpend_pos : 0 < (w.ring.availIdx - w.dev.nextAvail).toNat := by
         rw [hinv.ring_avail_eq, hinv.dev_avail_eq,
             mod16Sub_ofNat_eq_sub hinv.a_le_p
               (by unfold U16_MOD; unfold MAX_QUEUE_SIZE at hsz_max; have := hinv.c_le_u; have := hinv.u_le_a; have := hinv.p_le_cap; omega)]
@@ -1117,9 +1117,9 @@ theorem splitCoupled_drainAllAvail_drains_to_empty
           -- Since `pending > 0` and `out1` neither faults nor halts, `out1` MUST be `.popped req`!
           have hout_popped : ∃ req, out1 = .popped req ∧ dev1.inFlight = w.dev.inFlight ++ [req] := by
             dsimp only [stepSplitDevice, stepSplitDeviceWithCommitEvents] at hpop
-            have hp_f : (mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat == 0) = false := by
-              simp; omega
-            rw [ite_eq_right (by simp [hp_f])] at hpop
+            have hp_f : ((w.ring.availIdx - w.dev.nextAvail).toNat == 0) = false := by
+              simp only [beq_eq_false_iff_ne]; omega
+            rw [ite_eq_right (by rw [hp_f]; decide)] at hpop
             injection hpop with _ hp_dev_out
             have hq : stepSplitQueue pol ram w.dev
                 (.popAvail w.ring.availIdx
@@ -1135,7 +1135,7 @@ theorem splitCoupled_drainAllAvail_drains_to_empty
             simp only [hinv.no_fault.1, hsz0, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at hq
             split at hq
             · injection hq with _ ho; exact False.elim (hf1 _ (congrArg SplitCoupledOutcome.devStep ho.symm))
-            · rw [ite_eq_right (by simp [hp_f])] at hq
+            · rw [ite_eq_right (by rw [hp_f]; decide)] at hq
               split at hq
               · injection hq with _ ho; exact False.elim (hf1 _ (congrArg SplitCoupledOutcome.devStep ho.symm))
               · split at hq
@@ -1261,7 +1261,7 @@ theorem splitCoupled_drainAvailWithRecheck_complete_and_kick
       let drvSync := (splitDrvCheckAvailNotify finalRing wRace.drv).1
       drvAfter.lastNotifiedAvail = drvSync.lastNotifiedAvail →
       drvAfter.publishedSinceNotify > 0 →
-      drvAfter.availIdxShadow = drvAfter.lastNotifiedAvail + UInt16.ofNat drvAfter.publishedSinceNotify →
+      drvAfter.availIdxShadow = drvAfter.lastNotifiedAvail + BitVec.ofNat 16 drvAfter.publishedSinceNotify →
       (splitDrvCheckAvailNotify finalRing drvAfter).2 = true) := by
   have hfuel1 : w0.totalPublished - w0.totalPopped ≤ w0.dev.cfg.size := by
     have := hinv0.c_le_u; have := hinv0.u_le_a; have := hinv0.p_le_cap; omega
@@ -1296,7 +1296,7 @@ theorem splitCoupled_drainAvailWithRecheck_complete_and_kick
         have hnr1 : dev1.needsReset = false := by rw [← hdevR]; exact hinvR.no_fault.1
         have hnotReset : (SplitQueueAction.updateAvailEvent 0 dev1.nextAvail != .resetQueue &&
             dev1.needsReset) = false := by simp [hnr1]
-        rw [ite_eq_right (by simp [hnotReset])]
+        rw [ite_eq_right (by rw [hnotReset]; decide)]
         dsimp only
         rw [huf_ok]; simp
       rw [hupd1]
@@ -1315,8 +1315,8 @@ theorem splitCoupled_drainAvailWithRecheck_complete_and_kick
       · rw [ite_eq_left hrechk]
         have heq_u16 : dev1.nextAvail = wRace.ring.availIdx := beq_iff_eq.mp hrechk
         have hno_race_pub : wRace.totalPublished = w0.totalPublished := by
-          have hmod0 : mod16Sub wRace.ring.availIdx.toNat wRace.dev.nextAvail.toNat = 0 := by
-            rw [hdevR, heq_u16]; unfold mod16Sub U16_MOD; omega
+          have hmod0 : (wRace.ring.availIdx - wRace.dev.nextAvail).toNat = 0 := by
+            rw [hdevR, heq_u16]; simp
           rw [hinvR.ring_avail_eq, hinvR.dev_avail_eq,
               mod16Sub_ofNat_eq_sub hinvR.a_le_p
                 (by unfold U16_MOD; unfold MAX_QUEUE_SIZE at hsz_maxR; have := hinvR.c_le_u; have := hinvR.u_le_a; have := hinvR.p_le_cap; omega),
@@ -1326,14 +1326,14 @@ theorem splitCoupled_drainAvailWithRecheck_complete_and_kick
             (reenabledRing, devArmed, .spuriousKick) := by
           dsimp only [stepSplitDevice, stepSplitDeviceWithCommitEvents, reenabledRing, devArmed]
           rw [← heq_u16]
-          have hm0 : mod16Sub dev1.nextAvail.toNat dev1.nextAvail.toNat = 0 := by
-            unfold mod16Sub U16_MOD; omega
+          have hm0 : (dev1.nextAvail - dev1.nextAvail).toNat = 0 := by
+            simp
           rw [hm0]; simp only [beq_self_eq_true, ↓reduceIte]
           unfold stepSplitQueue
           have hnr1 : dev1.needsReset = false := by rw [← hdevR]; exact hinvR.no_fault.1
           have hnotReset : (SplitQueueAction.popAvail dev1.nextAvail 0 [] [] != .resetQueue &&
               dev1.needsReset) = false := by simp [hnr1]
-          rw [ite_eq_right (by simp [hnotReset])]; dsimp only
+          rw [ite_eq_right (by rw [hnotReset]; decide)]; dsimp only
           rw [hm0]; simp
         have hev_eq : dev1.nextAvail = wRace.drv.availIdxShadow := by
           rw [heq_u16, hinvR.ring_avail_eq, ← hinvR.drv_avail_eq]
@@ -1379,7 +1379,7 @@ theorem splitCoupled_drainAvailWithRecheck_complete_and_kick
               have hnr2 : dev2.needsReset = false := hinv2.no_fault.1
               have hnotReset : (SplitQueueAction.updateAvailEvent 0 dev2.nextAvail != .resetQueue &&
                   dev2.needsReset) = false := by simp [hnr2]
-              rw [ite_eq_right (by simp [hnotReset])]; dsimp only; rw [huf2_ok]; simp
+              rw [ite_eq_right (by rw [hnotReset]; decide)]; dsimp only; rw [huf2_ok]; simp
             rw [hupd2]
             dsimp only
             let finalRing : SplitSharedRing := { ring2 with usedFlags := 0, availEvent := dev2.nextAvail }
@@ -1392,14 +1392,14 @@ theorem splitCoupled_drainAvailWithRecheck_complete_and_kick
               dsimp only [stepSplitDevice, stepSplitDeviceWithCommitEvents, finalRing, devFinal]
               rw [hring2_eq]; dsimp only [reenabledRing]
               rw [← hna_final]
-              have hm0 : mod16Sub dev2.nextAvail.toNat dev2.nextAvail.toNat = 0 := by
-                unfold mod16Sub U16_MOD; omega
+              have hm0 : (dev2.nextAvail - dev2.nextAvail).toNat = 0 := by
+                simp
               rw [hm0]; simp only [beq_self_eq_true, ↓reduceIte]
               unfold stepSplitQueue
               have hnr2 : dev2.needsReset = false := hinv2.no_fault.1
               have hnotReset : (SplitQueueAction.popAvail dev2.nextAvail 0 [] [] != .resetQueue &&
                   dev2.needsReset) = false := by simp [hnr2]
-              rw [ite_eq_right (by simp [hnotReset])]; dsimp only
+              rw [ite_eq_right (by rw [hnotReset]; decide)]; dsimp only
               rw [hm0]; simp
             have hinv_final : SplitCoupledInv pol ram
                 { wRace with ring := finalRing, dev := devFinal, totalPopped := wRace.totalPublished } := by
@@ -1950,7 +1950,7 @@ theorem take_eq_init_append_getElem {α : Type} (xs : List α) (n : Nat)
     requests via `stepSplitDeviceCompleteInOrderBatch` (writing a single `UsedElem` carrying
     `lastReq.headIdx` and advancing `used.idx` by `batchSize`), calling the non-batch consumer
     `splitDrvConsumeUsed`:
-    1. Leaves `batchSize - 1 > 0` unconsumed entries in `mod16Sub ring1.usedIdx drvWrong.lastSeenUsed`
+    1. Leaves `batchSize - 1 > 0` unconsumed entries in `(ring1.usedIdx - drvWrong.lastSeenUsed).toNat`
        pointing at an **unwritten skipped `used.ring` slot**, and
     2. Reclaims only `1` request instead of `batchSize`, leaking all `batchSize - 1 ≥ 1` skipped
        prefix requests in `drvWrong.activeReqs`! -/
@@ -1965,15 +1965,15 @@ theorem splitDrvConsumeUsed_desyncs_on_inOrder_batch
     (hcap : lastBytesWritten ≤ (w.dev.inFlight[batchSize - 1]'(by omega)).writableCap) :
     let lastReq := w.dev.inFlight[batchSize - 1]'(by omega)
     let elem : UsedElem := {
-      id  := UInt32.ofNat lastReq.headIdx.toNat
-      len := UInt32.ofNat lastBytesWritten
+      id  := lastReq.headIdx.zeroExtend 32
+      len := BitVec.ofNat 32 lastBytesWritten
     }
     ∃ ring1 dev1 drvWrong reqLast,
       stepSplitDeviceCompleteInOrderBatch w.ring w.dev batchSize lastBytesWritten =
         some (ring1, dev1, elem) ∧
       splitDrvConsumeUsed ring1 w.drv = some (drvWrong, elem, reqLast) ∧
-      mod16Sub ring1.usedIdx.toNat drvWrong.lastSeenUsed.toNat = batchSize - 1 ∧
-      0 < mod16Sub ring1.usedIdx.toNat drvWrong.lastSeenUsed.toNat ∧
+      (ring1.usedIdx - drvWrong.lastSeenUsed).toNat = batchSize - 1 ∧
+      0 < (ring1.usedIdx - drvWrong.lastSeenUsed).toNat ∧
       drvWrong.activeReqs.length = w.drv.activeReqs.length - 1 ∧
       w.drv.activeReqs.length - batchSize < drvWrong.activeReqs.length := by
   have ⟨hsz_pos, hsz_max⟩ := splitWF_size_bounds hinv.wf
@@ -1997,16 +1997,16 @@ theorem splitDrvConsumeUsed_desyncs_on_inOrder_batch
     simp only [List.length_map, wit.inflight_len] at hinF_len
     have hc := hinv.c_le_u; have hu := hinv.u_le_a; have ha := hinv.a_le_p; have hp := hinv.p_le_cap
     omega
-  let elem : UsedElem := { id := UInt32.ofNat lastReq.headIdx.toNat, len := UInt32.ofNat lastBytesWritten }
+  let elem : UsedElem := { id := lastReq.headIdx.zeroExtend 32, len := BitVec.ofNat 32 lastBytesWritten }
   let usedSlot := w.dev.nextUsed.toNat % w.dev.cfg.size
   let ring1 : SplitSharedRing := {
     w.ring with
     usedRing := w.ring.usedRing.set usedSlot elem
-    usedIdx  := w.dev.nextUsed + UInt16.ofNat batchSize
+    usedIdx  := w.dev.nextUsed + BitVec.ofNat 16 batchSize
   }
   let dev1 : SplitDevState := {
     w.dev with
-    nextUsed            := w.dev.nextUsed + UInt16.ofNat batchSize
+    nextUsed            := w.dev.nextUsed + BitVec.ofNat 16 batchSize
     completedSinceCheck := w.dev.completedSinceCheck + batchSize
     inFlight            := w.dev.inFlight.drop batchSize
     usedRing            := (usedSlot, elem) :: w.dev.usedRing.filter (fun p => p.1 != usedSlot)
@@ -2027,10 +2027,10 @@ theorem splitDrvConsumeUsed_desyncs_on_inOrder_batch
     rw [ite_eq_right (by simp [hbw_ok]), ite_eq_right (by simp [hsz0])]
     simp only [applySplitUsedCommit_emitSplitUsedCommit_eq]
     rfl
-  have hpend1 : mod16Sub ring1.usedIdx.toNat w.drv.lastSeenUsed.toNat = batchSize := by
+  have hpend1 : (ring1.usedIdx - w.drv.lastSeenUsed).toNat = batchSize := by
     dsimp only [ring1]
-    have hnu : w.dev.nextUsed + UInt16.ofNat batchSize = UInt16.ofNat (w.totalConsumed + batchSize) := by
-      rw [hinv.dev_used_eq, hcu, ← UInt16.ofNat_add]
+    have hnu : w.dev.nextUsed + BitVec.ofNat 16 batchSize = BitVec.ofNat 16 (w.totalConsumed + batchSize) := by
+      rw [hinv.dev_used_eq, hcu, ← BitVec.ofNat_add]
     rw [hnu, hinv.drv_used_eq]
     have hle1 : w.totalConsumed ≤ w.totalConsumed + batchSize := Nat.le_add_right _ _
     have hlt1 : (w.totalConsumed + batchSize) - w.totalConsumed < U16_MOD := by
@@ -2045,9 +2045,8 @@ theorem splitDrvConsumeUsed_desyncs_on_inOrder_batch
     exact List.getElem?_set_self (by rw [hinv.used_len]; exact Nat.mod_lt _ hsz_pos)
   have helem_id : elem.id.toNat = pair.1.headIdx.toNat := by
     dsimp only [elem]
-    simp only [UInt32.toNat_ofNat']
-    have hlt32 : lastReq.headIdx.toNat < 2 ^ 32 := by unfold MAX_QUEUE_SIZE at hsz_max; omega
-    rw [Nat.mod_eq_of_lt hlt32, ← hpair2, (wit.inflight_match pair hp_mem).1]
+    rw [← hpair2, (wit.inflight_match pair hp_mem).1]
+    simp; omega
   have hfind := find?_key_eq_some_of_mem (fun r => r.headIdx.toNat) wit.active_nodup hp1_act
   let drvWrong : SplitDriverState := {
     w.drv with
@@ -2057,20 +2056,20 @@ theorem splitDrvConsumeUsed_desyncs_on_inOrder_batch
   }
   have hcons : splitDrvConsumeUsed ring1 w.drv = some (drvWrong, elem, pair.1) := by
     unfold splitDrvConsumeUsed
-    have hc_f : (w.drv.cfg.size == 0 || mod16Sub ring1.usedIdx.toNat w.drv.lastSeenUsed.toNat == 0) = false := by
+    have hc_f : (w.drv.cfg.size == 0 || (ring1.usedIdx - w.drv.lastSeenUsed).toNat == 0) = false := by
       rw [hinv.cfg_eq, hpend1]; simp; omega
-    rw [ite_eq_right (by simp [hc_f])]
+    rw [ite_eq_right (by rw [hc_f]; decide)]
     dsimp only
     rw [hslot_eq, hget_elem]
     dsimp only
     rw [helem_id, hfind]
-  have hrem_pend : mod16Sub ring1.usedIdx.toNat drvWrong.lastSeenUsed.toNat = batchSize - 1 := by
+  have hrem_pend : (ring1.usedIdx - drvWrong.lastSeenUsed).toNat = batchSize - 1 := by
     dsimp only [ring1, drvWrong]
-    have hnu : w.dev.nextUsed + UInt16.ofNat batchSize = UInt16.ofNat (w.totalConsumed + batchSize) := by
-      rw [hinv.dev_used_eq, hcu, ← UInt16.ofNat_add]
-    have hlu : w.drv.lastSeenUsed + 1 = UInt16.ofNat (w.totalConsumed + 1) := by
+    have hnu : w.dev.nextUsed + BitVec.ofNat 16 batchSize = BitVec.ofNat 16 (w.totalConsumed + batchSize) := by
+      rw [hinv.dev_used_eq, hcu, ← BitVec.ofNat_add]
+    have hlu : w.drv.lastSeenUsed + 1 = BitVec.ofNat 16 (w.totalConsumed + 1) := by
       rw [hinv.drv_used_eq]
-      exact (UInt16.ofNat_add w.totalConsumed 1).symm
+      exact (BitVec.ofNat_add w.totalConsumed 1).symm
     rw [hnu, hlu]
     have hle2 : w.totalConsumed + 1 ≤ w.totalConsumed + batchSize := by omega
     have hlt2 : (w.totalConsumed + batchSize) - (w.totalConsumed + 1) < U16_MOD := by
@@ -2169,11 +2168,11 @@ theorem packedDrvConsumeUsed_desyncs_on_inOrder_batch
     have hc := hinv.c_le_u; have hu := hinv.u_le_a; have ha := hinv.a_le_p; have hp := hinv.p_le_cap
     omega
   let usedAt := packedPos w.dev.cfg.size w.completedSlots
-  let writeFlag := if lastBytesWritten > 0 then VIRTQ_DESC_F_WRITE else 0
+  let writeFlag := if lastBytesWritten > 0 then VIRTQ_DESC_F_WRITE else 0#16
   let usedDesc : PackedDesc := {
-    addr  := 0
-    len   := lastBytesWritten
-    id    := lastReq.bufferId
+    addr  := 0#64
+    len   := BitVec.ofNat 32 lastBytesWritten
+    id    := BitVec.ofNat 16 lastReq.bufferId
     flags := packedEncodeUsedFlags writeFlag usedAt.wrapCounter
   }
   let ring1 : PackedSharedRing := {
@@ -2207,9 +2206,10 @@ theorem packedDrvConsumeUsed_desyncs_on_inOrder_batch
     dsimp only [ring1, usedAt]
     rw [hinv.drv_used_eq, ← hcu, packedPos_index hsz]
     exact List.getElem?_set_self (by rw [hinv.ring_len]; exact Nat.mod_lt _ hsz)
+  have hbid1 : pair.1.bufferId = lastReq.bufferId := by rw [hmatch.1, hpair2]
   have ⟨_, _, _, hcons_desc⟩ := packedEncodeUsedFlags_bits_and_write
     lastReq.bufferId lastBytesWritten (packedPos w.dev.cfg.size w.consumedSlots).wrapCounter
-  have hbid1 : pair.1.bufferId = lastReq.bufferId := by rw [hmatch.1, hpair2]
+    (by rw [← hbid1]; exact (wit.reqs_valid pair.1 hp1_act).2.1) hbw_u32
   have hfind := find?_key_eq_some_of_mem (fun r => r.bufferId) wit.active_nodup hp1_act
   rw [hbid1] at hfind
   let drvWrong : PackedDriverState := {
@@ -2258,7 +2258,7 @@ def SplitInOrderCompletedOk (size : Nat) (usedRing : List UsedElem) :
     ∃ init lastReq,
       batch = init ++ [lastReq] ∧
       usedRing[cur % size]? = some elem ∧
-      elem.id = UInt32.ofNat lastReq.headIdx.toNat ∧
+      elem.id = lastReq.headIdx.zeroExtend 32 ∧
       elem.len.toNat ≤ lastReq.writableCap ∧
       SplitInOrderCompletedOk size usedRing (cur + batch.length) rest
 
@@ -2269,7 +2269,7 @@ theorem SplitInOrderCompletedOk_snoc {size : Nat} {usedRing : List UsedElem}
     (hsz : 0 < size) (hlen : usedRing.length = size)
     (hok : SplitInOrderCompletedOk size usedRing cur batches)
     (hbatch : newBatch = init ++ [lastReq])
-    (hid : newElem.id = UInt32.ofNat lastReq.headIdx.toNat)
+    (hid : newElem.id = lastReq.headIdx.zeroExtend 32)
     (hcap : newElem.len.toNat ≤ lastReq.writableCap)
     (hwin : (batches.map (fun b => b.1.length)).sum + newBatch.length ≤ size) :
     let u := cur + (batches.map (fun b => b.1.length)).sum
@@ -2380,12 +2380,12 @@ structure SplitInOrderInv (pol : QueuePolicy) (ram : RamLayout) (w : SplitCouple
   u_le_a           : w.totalCompleted ≤ w.totalPopped
   a_le_p           : w.totalPopped ≤ w.totalPublished
   p_le_cap         : w.totalPublished ≤ w.totalConsumed + w.dev.cfg.size
-  drv_avail_eq     : w.drv.availIdxShadow = UInt16.ofNat w.totalPublished
-  ring_avail_eq    : w.ring.availIdx = UInt16.ofNat w.totalPublished
-  dev_avail_eq     : w.dev.nextAvail = UInt16.ofNat w.totalPopped
-  dev_used_eq      : w.dev.nextUsed = UInt16.ofNat w.totalCompleted
-  ring_used_eq     : w.ring.usedIdx = UInt16.ofNat w.totalCompleted
-  drv_used_eq      : w.drv.lastSeenUsed = UInt16.ofNat w.totalConsumed
+  drv_avail_eq     : w.drv.availIdxShadow = BitVec.ofNat 16 w.totalPublished
+  ring_avail_eq    : w.ring.availIdx = BitVec.ofNat 16 w.totalPublished
+  dev_avail_eq     : w.dev.nextAvail = BitVec.ofNat 16 w.totalPopped
+  dev_used_eq      : w.dev.nextUsed = BitVec.ofNat 16 w.totalCompleted
+  ring_used_eq     : w.ring.usedIdx = BitVec.ofNat 16 w.totalCompleted
+  drv_used_eq      : w.drv.lastSeenUsed = BitVec.ofNat 16 w.totalConsumed
   witness          : Nonempty (SplitInOrderWitness pol ram w)
 
 /-- Initial Split Virtqueue world with `inOrder = true` satisfies `SplitInOrderInv`. -/
@@ -2513,7 +2513,7 @@ theorem splitInOrderInv_empty_to_coupledInv
        arbitrary multiple queued batches before Driver drain!), and
     4. **Skipped-Offset `EVENT_IDX` Notification Progress**: if `w.dev.lastCheckedUsed = w.dev.nextUsed`
        and `w.dev.completedSinceCheck = 0`, then whenever `(!eventIdx ∧ ring1.availFlags = 0)` or
-       `(eventIdx ∧ ∃ j < batchSize, ring1.usedEvent = w.dev.nextUsed + UInt16.ofNat j)` (even when
+       `(eventIdx ∧ ∃ j < batchSize, ring1.usedEvent = w.dev.nextUsed + BitVec.ofNat 16 j)` (even when
        `used_event` points to one of the `batchSize - 1` **skipped** indices!),
        `(stepSplitDevice pol ram ring1 dev1 .checkUsedNotify).2.2 = .notified true`! -/
 theorem stepSplitDeviceCompleteInOrderBatch_preserves_inv_and_offset
@@ -2526,8 +2526,8 @@ theorem stepSplitDeviceCompleteInOrderBatch_preserves_inv_and_offset
     (hcap : lastBytesWritten ≤ (w.dev.inFlight[batchSize - 1]'(by omega)).writableCap) :
     let lastReq := w.dev.inFlight[batchSize - 1]'(by omega)
     let elem : UsedElem := {
-      id  := UInt32.ofNat lastReq.headIdx.toNat
-      len := UInt32.ofNat lastBytesWritten
+      id  := lastReq.headIdx.zeroExtend 32
+      len := BitVec.ofNat 32 lastBytesWritten
     }
     let usedSlot := w.dev.nextUsed.toNat % w.dev.cfg.size
     ∃ ring1 dev1,
@@ -2541,7 +2541,7 @@ theorem stepSplitDeviceCompleteInOrderBatch_preserves_inv_and_offset
       (w.dev.lastCheckedUsed = w.dev.nextUsed →
        w.dev.completedSinceCheck = 0 →
        (if w.dev.cfg.features.eventIdx then
-          ∃ j < batchSize, ring1.usedEvent = w.dev.nextUsed + UInt16.ofNat j
+          ∃ j < batchSize, ring1.usedEvent = w.dev.nextUsed + BitVec.ofNat 16 j
         else
           ring1.availFlags = 0) →
        (stepSplitDevice pol ram ring1 dev1 .checkUsedNotify).2.2 = .notified true) := by
@@ -2570,9 +2570,9 @@ theorem stepSplitDeviceCompleteInOrderBatch_preserves_inv_and_offset
   have hbw_u32 : lastBytesWritten < U32_MOD := by
     have hm := hmatch_last.2.2.2; rw [hlast_snd] at hm; omega
   have hnr : w.dev.needsReset = false := hinv.no_fault.1
-  let elem : UsedElem := { id := UInt32.ofNat lastReq.headIdx.toNat, len := UInt32.ofNat lastBytesWritten }
+  let elem : UsedElem := { id := lastReq.headIdx.zeroExtend 32, len := BitVec.ofNat 32 lastBytesWritten }
   let usedSlot := w.dev.nextUsed.toNat % w.dev.cfg.size
-  let nextUsed := w.dev.nextUsed + UInt16.ofNat batchSize
+  let nextUsed := w.dev.nextUsed + BitVec.ofNat 16 batchSize
   let dev1 : SplitDevState := {
     w.dev with
     nextUsed            := nextUsed
@@ -2603,7 +2603,7 @@ theorem stepSplitDeviceCompleteInOrderBatch_preserves_inv_and_offset
     rfl
   have hus_eq : usedSlot = w.totalCompleted % w.dev.cfg.size := by
     dsimp only [usedSlot]; rw [hinv.dev_used_eq]
-    simp only [UInt16.toNat_ofNat']
+    simp only [BitVec.toNat_ofNat]
     exact splitWF_free_running_idx hinv.wf _
   -- Live `availRing[usedSlot]` offset alignment with `firstReq.headIdx`
   have hav_first : w.ring.availRing[usedSlot]? = some firstReq.headIdx := by
@@ -2647,10 +2647,10 @@ theorem stepSplitDeviceCompleteInOrderBatch_preserves_inv_and_offset
       dev_avail_eq     := hinv.dev_avail_eq
       dev_used_eq      := by
         dsimp only [dev1, nextUsed]
-        rw [hinv.dev_used_eq, ← UInt16.ofNat_add]
+        rw [hinv.dev_used_eq, ← BitVec.ofNat_add]
       ring_used_eq     := by
         dsimp only [ring1, nextUsed]
-        rw [hinv.dev_used_eq, ← UInt16.ofNat_add]
+        rw [hinv.dev_used_eq, ← BitVec.ofNat_add]
       drv_used_eq      := hinv.drv_used_eq
       witness          := ⟨{
         completedBatches    := wit.completedBatches ++ [(newBatch, elem)]
@@ -2708,11 +2708,11 @@ theorem stepSplitDeviceCompleteInOrderBatch_preserves_inv_and_offset
           have hcu_eq : w.totalConsumed + (wit.completedBatches.map (fun b => b.1.length)).sum =
               w.totalCompleted := by
             rw [wit.comp_span]; have hc := hinv.c_le_u; omega
-          have hid_eq : elem.id = UInt32.ofNat lastP.1.headIdx.toNat := by
+          have hid_eq : elem.id = lastP.1.headIdx.zeroExtend 32 := by
             dsimp only [elem]; rw [← hlast_snd, hmatch_last.1]
           have hcap_eq : elem.len.toNat ≤ lastP.1.writableCap := by
             dsimp only [elem]
-            simp only [UInt32.toNat_ofNat']
+            simp only [BitVec.toNat_ofNat]
             unfold U32_MOD at hbw_u32
             rw [Nat.mod_eq_of_lt hbw_u32, hmatch_last.2.2.2, hlast_snd]
             exact hcap
@@ -2753,8 +2753,8 @@ theorem stepSplitDeviceCompleteInOrderBatch_preserves_inv_and_offset
       have hb_u16 : batchSize < U16_MOD := by
         unfold U16_MOD; unfold MAX_QUEUE_SIZE at hsz_max; omega
       rw [hlnu, hue]
-      have hfire : virtqNeedEvent (w.dev.nextUsed + UInt16.ofNat j)
-          (w.dev.nextUsed + UInt16.ofNat batchSize) w.dev.nextUsed = true := by
+      have hfire : virtqNeedEvent (w.dev.nextUsed + BitVec.ofNat 16 j)
+          (w.dev.nextUsed + BitVec.ofNat 16 batchSize) w.dev.nextUsed = true := by
         rw [T5_virtqNeedEvent_iff_step_crossed _ _ _ hb_u16]
         exact ⟨j, hj, rfl⟩
       simp [hfire]
@@ -2786,7 +2786,7 @@ private theorem splitPublishCore_preserves_inOrderInv
     let effRead := readable.filter (fun r => r.len > 0)
     let effWrite := writable.filter (fun w => w.len > 0)
     let writableCap := (effWrite.map GuestRange.len).sum
-    let headU16 := UInt16.ofNat headSlot
+    let headU16 := BitVec.ofNat 16 headSlot
     let availSlot := w.drv.availIdxShadow.toNat % w.drv.cfg.size
     let nextAvailIdx := w.drv.availIdxShadow + 1
     let ring' : SplitSharedRing := {
@@ -2819,7 +2819,7 @@ private theorem splitPublishCore_preserves_inOrderInv
   obtain ⟨_, _, _, hcap_lt, hlim_ok, hring_ok, hself_ok⟩ := splitDrvBufferPolicyOk_unpack hbuf
   have hhead_lt : headSlot < w.dev.cfg.size := (hslots_free headSlot hhead_mem).2
   have hhead_u16 : headU16.toNat = headSlot := by
-    dsimp only [headU16]; simp only [UInt16.toNat_ofNat']
+    dsimp only [headU16]; simp only [BitVec.toNat_ofNat]
     unfold MAX_QUEUE_SIZE at hsz_max; omega
   have hflat_len : ∀ (bs : List (List SplitDrvActiveReq × UsedElem)),
       (bs.flatMap Prod.fst).length = (bs.map (fun b => b.1.length)).sum := by
@@ -2843,7 +2843,7 @@ private theorem splitPublishCore_preserves_inOrderInv
   have havail_slot_eq : w.drv.availIdxShadow.toNat % w.drv.cfg.size =
       w.totalPublished % w.dev.cfg.size := by
     rw [hinv.cfg_eq, hinv.drv_avail_eq]
-    simp only [UInt16.toNat_ofNat']
+    simp only [BitVec.toNat_ofNat]
     exact splitWF_free_running_idx hinv.wf _
   let vc : ValidatedChain := {
     readable            := effRead
@@ -2884,13 +2884,13 @@ private theorem splitPublishCore_preserves_inOrderInv
     drv_avail_eq     := by
       dsimp only [drv', nextAvailIdx]
       rw [hinv.drv_avail_eq]
-      apply UInt16.toNat_inj.mp
-      simp [UInt16.toNat_add, UInt16.toNat_ofNat']
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_add, BitVec.toNat_ofNat]
     ring_avail_eq    := by
       dsimp only [ring', nextAvailIdx]
       rw [hinv.drv_avail_eq]
-      apply UInt16.toNat_inj.mp
-      simp [UInt16.toNat_add, UInt16.toNat_ofNat']
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_add, BitVec.toNat_ofNat]
     dev_avail_eq     := hinv.dev_avail_eq
     dev_used_eq      := hinv.dev_used_eq
     ring_used_eq     := hinv.ring_used_eq
@@ -3149,9 +3149,13 @@ theorem stepSplitCoupled_preserves_inOrderInv
                 rw [← hneed_eq]; revert hg4
                 cases splitDrvBufferPolicyOk pol ram w.drv.cfg w.drv.activeReqs needed readable writable none <;> simp
               obtain ⟨hram_r, hram_w, htot, _, _, _, _⟩ := splitDrvBufferPolicyOk_unpack hbuf
+              obtain ⟨hfit_r, hfit_w⟩ := splitDrvBufferPolicyOk_descBounds hbuf
+              have hsz_le : w.dev.cfg.size ≤ MAX_QUEUE_SIZE := by
+                rw [← hinv.cfg_eq]; revert hg1
+                simp only [Bool.or_eq_true, decide_eq_true_eq]; omega
               have hacc := splitDrvDirectChain_accepted pol w.dev.cfg ram (headSlot :: tlSlots)
-                readable writable hneed_pos hslots_len hneed_le hslots_nd
-                (fun s hs => (hslots_free s hs).2) hslots_inOrd hram_r hram_w htot
+                readable writable hneed_pos hslots_len hneed_le hsz_le hslots_nd
+                (fun s hs => (hslots_free s hs).2) hslots_inOrd hram_r hram_w hfit_r hfit_w htot
               simp only [List.getElem_cons_zero] at hacc
               have hcd_fst : (splitDrvBuildDirectChainAux (headSlot :: tlSlots) segs).map Prod.fst =
                   headSlot :: tlSlots :=
@@ -3215,8 +3219,12 @@ theorem stepSplitCoupled_preserves_inOrderInv
                   cases splitDrvBufferPolicyOk pol ram w.drv.cfg w.drv.activeReqs entryCount
                     readable writable (some indReg) <;> simp
               obtain ⟨hram_r, hram_w, htot, _, _, _, _⟩ := splitDrvBufferPolicyOk_unpack hbuf
+              obtain ⟨hfit_r, hfit_w⟩ := splitDrvBufferPolicyOk_descBounds hbuf
+              have hsz_le : w.dev.cfg.size ≤ MAX_QUEUE_SIZE := by
+                rw [← hinv.cfg_eq]; revert hg1
+                simp only [Bool.or_eq_true, decide_eq_true_eq]; omega
               have hacc := splitDrvIndirectChain_accepted pol w.dev.cfg ram headSlot indTableAddr
-                readable writable hfeat hhead_lt hent_pos hent_le hind_ram hram_r hram_w htot
+                readable writable hfeat hhead_lt hent_pos hent_le hsz_le hind_ram hram_r hram_w hfit_r hfit_w htot
               have hhead_in : headSlot ∈ w.drv.freeSlots := by rw [hfl]; exact List.mem_cons_self
               have hslots_free : ∀ s ∈ [headSlot], s ∈ w.drv.freeSlots ∧ s < w.dev.cfg.size := by
                 intro s hs; simp only [List.mem_singleton] at hs; subst hs; exact ⟨hhead_in, hhead_lt⟩
@@ -3234,16 +3242,16 @@ theorem stepSplitCoupled_preserves_inOrderInv
       have hnr : (SplitQueueAction.kick w.ring.availIdx != .resetQueue && w.dev.needsReset) = false := by
         simp [hinv.no_fault.1]
       rw [ite_eq_right (by simp [hnr])]; dsimp only
-      have hpend : mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat ≤ w.dev.cfg.size := by
+      have hpend : (w.ring.availIdx - w.dev.nextAvail).toNat ≤ w.dev.cfg.size := by
         rw [hinv.ring_avail_eq, hinv.dev_avail_eq,
             mod16Sub_ofNat_eq_sub hinv.a_le_p
               (by unfold U16_MOD; unfold MAX_QUEUE_SIZE at hsz_max
                   have := hinv.c_le_u; have := hinv.u_le_a; have := hinv.p_le_cap; omega)]
         have := hinv.c_le_u; have := hinv.u_le_a; have := hinv.p_le_cap; omega
       have hcond : (pol.checkAvailIdxBounds &&
-          decide (mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat > w.dev.cfg.size)) = false := by
-        cases pol.checkAvailIdxBounds <;> simp <;> omega
-      rw [ite_eq_right (by simp [hcond])]
+          decide ((w.ring.availIdx - w.dev.nextAvail).toNat > w.dev.cfg.size)) = false := by
+        simp only [decide_eq_false (Nat.not_lt_of_le hpend), Bool.and_false]
+      rw [ite_eq_right (by rw [hcond]; decide)]
     rcases hinv.witness with ⟨wit⟩
     by_cases hsend : (splitDrvStatefulShouldNotify w.drv w.ring.usedFlags w.ring.availEvent || forceSpurious) = true
     · simp only [hsend, ↓reduceIte, hkick_eq]
@@ -3294,7 +3302,7 @@ theorem stepSplitCoupled_preserves_inOrderInv
   | devPopAvail =>
     dsimp only [stepSplitCoupled, stepSplitDevice, stepSplitDeviceWithCommitEvents]
     rcases hinv.witness with ⟨wit⟩
-    have hpend_eq : mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat =
+    have hpend_eq : (w.ring.availIdx - w.dev.nextAvail).toNat =
         w.totalPublished - w.totalPopped := by
       rw [hinv.ring_avail_eq, hinv.dev_avail_eq]
       exact mod16Sub_ofNat_eq_sub hinv.a_le_p
@@ -3303,7 +3311,7 @@ theorem stepSplitCoupled_preserves_inOrderInv
     have hpend_le : w.totalPublished - w.totalPopped ≤ w.dev.cfg.size := by
       have := hinv.c_le_u; have := hinv.u_le_a; have := hinv.p_le_cap; omega
     by_cases hap : w.totalPublished = w.totalPopped
-    · have hp0 : (mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat == 0) = true := by
+    · have hp0 : ((w.ring.availIdx - w.dev.nextAvail).toNat == 0) = true := by
         rw [hpend_eq, hap, Nat.sub_self]; rfl
       rw [ite_eq_left hp0]
       have hstep0 : stepSplitQueue pol ram w.dev (.popAvail w.ring.availIdx 0 [] []) =
@@ -3311,14 +3319,14 @@ theorem stepSplitCoupled_preserves_inOrderInv
         unfold stepSplitQueue
         have hnr : (SplitQueueAction.popAvail w.ring.availIdx 0 [] [] != .resetQueue && w.dev.needsReset) = false := by
           simp [hinv.no_fault.1]
-        rw [ite_eq_right (by simp [hnr])]; dsimp only
+        rw [ite_eq_right (by rw [hnr]; decide)]; dsimp only
         rw [hpend_eq, hap, Nat.sub_self]; simp
       rw [hstep0]; dsimp only
       refine ⟨by simpa using hinv, ?_, ?_, ?_, ?_⟩ <;> intros <;> intro hc <;> cases hc
     · have ha_lt_p : w.totalPopped < w.totalPublished := by have := hinv.a_le_p; omega
-      have hp_nz : (mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat == 0) = false := by
+      have hp_nz : ((w.ring.availIdx - w.dev.nextAvail).toNat == 0) = false := by
         rw [hpend_eq]; simp; omega
-      rw [ite_eq_right (by simp [hp_nz])]
+      rw [ite_eq_right (by rw [hp_nz]; decide)]
       cases hunp : wit.unpopped with
       | nil =>
         have hlen0 := wit.unpopped_len
@@ -3331,7 +3339,7 @@ theorem stepSplitCoupled_preserves_inOrderInv
         have hsz_b : (w.dev.cfg.size == 0) = false := by simp; omega
         have havail_slot_eq : w.dev.nextAvail.toNat % w.dev.cfg.size =
             w.totalPopped % w.dev.cfg.size := by
-          rw [hinv.dev_avail_eq]; simp only [UInt16.toNat_ofNat']
+          rw [hinv.dev_avail_eq]; simp only [BitVec.toNat_ofNat]
           exact splitWF_free_running_idx hinv.wf _
         rw [ite_eq_right (by simp [hsz_b]), havail_slot_eq, ha_ring]
         dsimp only [Option.getD]
@@ -3384,9 +3392,9 @@ theorem stepSplitCoupled_preserves_inOrderInv
             simp [hinv.no_fault.1]
           rw [ite_eq_right (by simp [hnr])]; dsimp only
           have hjump_f : (pol.checkAvailIdxBounds &&
-              decide (mod16Sub w.ring.availIdx.toNat w.dev.nextAvail.toNat > w.dev.cfg.size)) = false := by
+              decide ((w.ring.availIdx - w.dev.nextAvail).toNat > w.dev.cfg.size)) = false := by
             rw [hpend_eq]; cases pol.checkAvailIdxBounds <;> simp <;> omega
-          rw [ite_eq_right (by simp [hjump_f]), ite_eq_right (by simp [hp_nz]), ite_eq_right (by omega)]
+          rw [ite_eq_right (by rw [hjump_f]; decide), ite_eq_right (by rw [hp_nz]; decide), ite_eq_right (by omega)]
           have hcap_f : (pol.forbidInFlightCollision && decide (w.dev.inFlight.length ≥ w.dev.cfg.size)) = false := by
             cases pol.forbidInFlightCollision <;> simp <;> omega
           rw [ite_eq_right (by simp [hcap_f])]
@@ -3438,7 +3446,7 @@ theorem stepSplitCoupled_preserves_inOrderInv
             ring_avail_eq    := hinv.ring_avail_eq
             dev_avail_eq     := by
               dsimp only; rw [hinv.dev_avail_eq]
-              apply UInt16.toNat_inj.mp; simp [UInt16.toNat_add, UInt16.toNat_ofNat']
+              apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]
             dev_used_eq      := hinv.dev_used_eq
             ring_used_eq     := hinv.ring_used_eq
             drv_used_eq      := hinv.drv_used_eq
@@ -3516,7 +3524,7 @@ theorem stepSplitCoupled_preserves_inOrderInv
           pol ram w 1 capped req0 hinv (Nat.le_refl 1) (by rw [hinF]; simp)
           (by rw [hinF]; rfl) (by simp [hinF, capped, Nat.min_le_right])
       have hdev_eq : stepSplitDevice pol ram w.ring w.dev (.completeUsed req0.headIdx capped) =
-          (r1, d1, .completed { id := UInt32.ofNat req0.headIdx.toNat, len := UInt32.ofNat capped } true) := by
+          (r1, d1, .completed { id := req0.headIdx.zeroExtend 32, len := BitVec.ofNat 32 capped } true) := by
         rcases hinv.witness with ⟨wit⟩
         have hmem_map : req0 ∈ wit.inFlightPairs.map Prod.snd := by rw [← wit.inflight_eq, hinF]; simp
         rcases List.mem_map.mp hmem_map with ⟨p0, hp0_mem, hp0_2⟩
@@ -3574,7 +3582,7 @@ theorem stepSplitCoupled_preserves_inOrderInv
             pol ram w 1 bytesWritten req0 hinv (Nat.le_refl 1) (by rw [hinF]; simp)
             (by rw [hinF]; rfl) (by simpa [hinF] using hbw_cap)
         have hdev_eq : stepSplitDevice pol ram w.ring w.dev (.completeUsed req0.headIdx bytesWritten) =
-            (r1, d1, .completed { id := UInt32.ofNat req0.headIdx.toNat, len := UInt32.ofNat bytesWritten } true) := by
+            (r1, d1, .completed { id := req0.headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten } true) := by
           have hsz0 : (w.dev.cfg.size == 0) = false := by simp; omega
           have hnr : w.dev.needsReset = false := hinv.no_fault.1
           unfold stepSplitDeviceCompleteInOrderBatch stepSplitDeviceCompleteInOrderBatchWithCommitEvents at hbatch
@@ -3773,7 +3781,7 @@ theorem splitInOrder_consumeUsed_head_of_witness
     let reclaimedSlots := batch0.foldr (fun r acc => r.slots ++ acc) []
     let drv1 : SplitDriverState := {
       w.drv with
-      lastSeenUsed := w.drv.lastSeenUsed + UInt16.ofNat batch0.length
+      lastSeenUsed := w.drv.lastSeenUsed + BitVec.ofNat 16 batch0.length
       freeSlots    := w.drv.freeSlots ++ reclaimedSlots
       activeReqs   := restBatches.flatMap Prod.fst ++ wit.inFlightPairs.map Prod.fst ++ wit.unpopped.map (·.req)
     }
@@ -3791,7 +3799,7 @@ theorem splitInOrder_consumeUsed_head_of_witness
   have hb0_pos : 0 < batch0.length := by rw [hb0_eq]; simp
   have hb0_le_pend : batch0.length ≤ w.totalCompleted - w.totalConsumed := by
     have hsp := wit.comp_span; rw [hcb] at hsp; simp at hsp; omega
-  have hpend_eq : mod16Sub w.ring.usedIdx.toNat w.drv.lastSeenUsed.toNat =
+  have hpend_eq : (w.ring.usedIdx - w.drv.lastSeenUsed).toNat =
       w.totalCompleted - w.totalConsumed := by
     rw [hinv.ring_used_eq, hinv.drv_used_eq]
     exact mod16Sub_ofNat_eq_sub hinv.c_le_u
@@ -3799,7 +3807,7 @@ theorem splitInOrder_consumeUsed_head_of_witness
           have hu := hinv.u_le_a; have ha := hinv.a_le_p; have hp := hinv.p_le_cap; omega)
   have hslot_eq : w.drv.lastSeenUsed.toNat % w.drv.cfg.size = w.totalConsumed % w.dev.cfg.size := by
     rw [hinv.cfg_eq, hinv.drv_used_eq]
-    simp only [UInt16.toNat_ofNat']
+    simp only [BitVec.toNat_ofNat]
     exact splitWF_free_running_idx hinv.wf _
   let restActive := restBatches.flatMap Prod.fst ++ wit.inFlightPairs.map Prod.fst ++ wit.unpopped.map (·.req)
   have hact_split : w.drv.activeReqs = batch0 ++ restActive := by
@@ -3810,9 +3818,7 @@ theorem splitInOrder_consumeUsed_head_of_witness
   obtain ⟨hin_l0, _, hsbnd_l0, _⟩ := wit.heads_ok last0 hlast0_act
   have hl0_lt_sz : last0.headIdx.toNat < w.dev.cfg.size := hsbnd_l0 _ hin_l0
   have helem0_id : elem0.id.toNat = last0.headIdx.toNat := by
-    rw [hid0]; simp only [UInt32.toNat_ofNat']
-    have hlt32 : last0.headIdx.toNat < 2 ^ 32 := by unfold MAX_QUEUE_SIZE at hsz_max; omega
-    exact Nat.mod_eq_of_lt hlt32
+    rw [hid0]; simp; omega
   have hnd_split : (((init0 ++ [last0]) ++ restActive).map (fun r => r.headIdx.toNat)).Nodup := by
     rw [← hb0_eq, ← hact_split]; exact wit.active_nodup
   obtain ⟨hfind_idx, htake_idx, hdrop_idx⟩ :=
@@ -3822,14 +3828,14 @@ theorem splitInOrder_consumeUsed_head_of_witness
   rw [hb0_len_idx] at htake_idx hdrop_idx
   have hcons : splitDrvConsumeUsedInOrder w.ring w.drv =
       some ({ w.drv with
-              lastSeenUsed := w.drv.lastSeenUsed + UInt16.ofNat batch0.length
+              lastSeenUsed := w.drv.lastSeenUsed + BitVec.ofNat 16 batch0.length
               freeSlots    := w.drv.freeSlots ++ batch0.foldr (fun r acc => r.slots ++ acc) []
               activeReqs   := restActive }, elem0, batch0) := by
     unfold splitDrvConsumeUsedInOrder
     have hg_f : (!w.drv.cfg.features.inOrder || w.drv.cfg.size == 0 ||
-        mod16Sub w.ring.usedIdx.toNat w.drv.lastSeenUsed.toNat == 0) = false := by
+        (w.ring.usedIdx - w.drv.lastSeenUsed).toNat == 0) = false := by
       rw [hinv.cfg_eq, hpend_eq]; simp [hinv.in_order]; omega
-    rw [ite_eq_right (by simp [hg_f])]
+    rw [ite_eq_right (by rw [hg_f]; decide)]
     dsimp only
     rw [hslot_eq, hget0]
     dsimp only
@@ -3847,7 +3853,7 @@ theorem splitInOrder_consumeUsed_head_of_witness
       { w with
         drv := {
           w.drv with
-          lastSeenUsed := w.drv.lastSeenUsed + UInt16.ofNat batch0.length
+          lastSeenUsed := w.drv.lastSeenUsed + BitVec.ofNat 16 batch0.length
           freeSlots    := w.drv.freeSlots ++ batch0.foldr (fun r acc => r.slots ++ acc) []
           activeReqs   := restActive }
         totalConsumed := w.totalConsumed + batch0.length } := {
@@ -3908,7 +3914,7 @@ theorem splitInOrder_consumeUsed_head_of_witness
     ring_used_eq     := hinv.ring_used_eq
     drv_used_eq      := by
       dsimp only
-      rw [hinv.drv_used_eq, ← UInt16.ofNat_add]
+      rw [hinv.drv_used_eq, ← BitVec.ofNat_add]
     witness          := ⟨wit1⟩
   }
 
@@ -4003,7 +4009,7 @@ theorem splitInOrder_drainAllUsed_complete
         have hih := ihb wit1 hinv1 (by dsimp only; omega)
         cases hd : splitDrvDrainAllUsedInOrder fuel' w0.ring
             { w0.drv with
-              lastSeenUsed := w0.drv.lastSeenUsed + UInt16.ofNat reqs0.length
+              lastSeenUsed := w0.drv.lastSeenUsed + BitVec.ofNat 16 reqs0.length
               freeSlots := w0.drv.freeSlots ++ reqs0.foldr (fun r acc => r.slots ++ acc) []
               activeReqs := restB.flatMap Prod.fst ++ wit0.inFlightPairs.map Prod.fst ++ wit0.unpopped.map (·.req) } with
         | mk drvF restOut =>
@@ -4066,7 +4072,7 @@ theorem splitInOrder_drainAllUsed_complete
         dsimp only at hih
         cases hd : splitDrvDrainAllUsedInOrder fuel' w0.ring
             { w0.drv with
-              lastSeenUsed := w0.drv.lastSeenUsed + UInt16.ofNat reqs0.length
+              lastSeenUsed := w0.drv.lastSeenUsed + BitVec.ofNat 16 reqs0.length
               freeSlots := w0.drv.freeSlots ++ reqs0.foldr (fun r acc => r.slots ++ acc) []
               activeReqs := restB.flatMap Prod.fst ++ wit0.inFlightPairs.map Prod.fst ++ wit0.unpopped.map (·.req) } with
         | mk drvFinal restOut =>
@@ -4093,10 +4099,10 @@ def PackedInOrderCompletedOk (size : Nat) (ring : List PackedDesc) :
       batch = init ++ [lastReq] ∧
       writtenBytes ≤ lastReq.writableCap ∧
       ring[cur % size]? = some {
-        addr  := 0
-        len   := writtenBytes
-        id    := lastReq.bufferId
-        flags := packedEncodeUsedFlags (if writtenBytes > 0 then VIRTQ_DESC_F_WRITE else 0)
+        addr  := 0#64
+        len   := BitVec.ofNat 32 writtenBytes
+        id    := BitVec.ofNat 16 lastReq.bufferId
+        flags := packedEncodeUsedFlags (if writtenBytes > 0 then VIRTQ_DESC_F_WRITE else 0#16)
                    (packedPos size cur).wrapCounter
       } ∧
       PackedInOrderCompletedOk size ring (cur + (batch.map PackedDrvActiveReq.slotCount).sum) rest
@@ -4119,10 +4125,10 @@ theorem PackedInOrderCompletedOk_snoc {size : Nat} {ring : List PackedDesc}
     let u := cur + packedInOrderBatchSpan batches
     PackedInOrderCompletedOk size
       (ring.set (u % size) {
-        addr  := 0
-        len   := writtenBytes
-        id    := lastReq.bufferId
-        flags := packedEncodeUsedFlags (if writtenBytes > 0 then VIRTQ_DESC_F_WRITE else 0)
+        addr  := 0#64
+        len   := BitVec.ofNat 32 writtenBytes
+        id    := BitVec.ofNat 16 lastReq.bufferId
+        flags := packedEncodeUsedFlags (if writtenBytes > 0 then VIRTQ_DESC_F_WRITE else 0#16)
                    (packedPos size u).wrapCounter })
       cur (batches ++ [(newBatch, writtenBytes)]) := by
   induction batches generalizing cur with
@@ -4533,11 +4539,11 @@ theorem stepPackedDeviceCompleteInOrderBatch_preserves_inv_and_alignment
   let usedAt := packedPos w.dev.cfg.size w.completedSlots
   let nextUsed := usedAt.advance w.dev.cfg.size batchSlots
   let releasedSlots := packedChainSlots w.dev.cfg.size usedAt.index batchSlots
-  let writeFlag := if lastBytesWritten > 0 then VIRTQ_DESC_F_WRITE else 0
+  let writeFlag := if lastBytesWritten > 0 then VIRTQ_DESC_F_WRITE else 0#16
   let usedDesc : PackedDesc := {
-    addr  := 0
-    len   := lastBytesWritten
-    id    := lastReq.bufferId
+    addr  := 0#64
+    len   := BitVec.ofNat 32 lastBytesWritten
+    id    := BitVec.ofNat 16 lastReq.bufferId
     flags := packedEncodeUsedFlags writeFlag usedAt.wrapCounter
   }
   let dev1 : PackedDevState := {
@@ -4587,6 +4593,7 @@ theorem stepPackedDeviceCompleteInOrderBatch_preserves_inv_and_alignment
         (by have hc := hinv.c_le_u; have ha := hinv.a_le_p; have hp := hinv.p_le_cap; omega)
     exact List.getElem?_set_ne hne
   have hus_bits := packedEncodeUsedFlags_bits_and_write lastReq.bufferId lastBytesWritten usedAt.wrapCounter
+    (by rw [← hlast_snd, ← hmatch_last.1]; exact (wit.reqs_valid lastP.1 hlastP1_act).2.1) hbw_u32
   rw [hdu_eq]
   refine ⟨ring1, dev1, hbatch_eq, hnr, hhead_align, hskip_untouched, ?_, ?_⟩
   · -- `PackedInOrderInv` preservation
@@ -5109,7 +5116,7 @@ theorem stepPackedCoupled_preserves_inOrderInv
                   (readable.length + writable.length) readable writable none = true := by
                 rw [← hslen]; revert hg4
                 cases packedDrvBufferPolicyOk pol ram w.drv.cfg w.drv.activeReqs slotCount readable writable none <;> simp
-              obtain ⟨hram_r, hram_w, hcap_u32, hlim, hring_pol, hself_pol⟩ :=
+              obtain ⟨hram_r, hram_w, hbounds_r, hbounds_w, hcap_u32, hlim, hring_pol, hself_pol⟩ :=
                 packedDrvBufferPolicyOk_unpack hbuf
               let pairs := packedDrvBuildDirectListAux w.dev.cfg.size bufferId
                 (packedPos w.dev.cfg.size w.publishedSlots) segs
@@ -5119,11 +5126,11 @@ theorem stepPackedCoupled_preserves_inOrderInv
               have hpairs_nd : (pairs.map Prod.fst).Nodup := by
                 rw [hpairs_slots]; exact packedChainSlots_nodup hsz (by omega)
               have hacc := packedDrvDirectChain_accepted pol w.dev.cfg ram bufferId w.publishedSlots
-                readable writable hsz (by rw [← hslen]; exact hsp_ok.2) (by rw [← hslen]; omega)
-                hram_r hram_w
+                readable writable hsz hbid_u16 (by rw [← hslen]; exact hsp_ok.2) (by rw [← hslen]; omega)
+                hbounds_r hbounds_w hram_r hram_w
               dsimp only at hacc
               let vc : ValidatedPackedChain := {
-                bufferId            := bufferId
+                wireId              := BitVec.ofNat 16 bufferId
                 readable            := readable.filter (fun r => r.len > 0)
                 writable            := writable.filter (fun w => w.len > 0)
                 totalBytes          := (readable.map GuestRange.len).sum + (writable.map GuestRange.len).sum
@@ -5159,7 +5166,7 @@ theorem stepPackedCoupled_preserves_inOrderInv
                   rw [← hsc_req]
                   exact packedDrvBuildDirectListAux_entry_props hsz w.publishedSlots segs p hp)
                 hacc
-                (by rw [← hreq'])
+                (by rw [← hreq']; dsimp only [vc, ValidatedPackedChain.bufferId]; simp [BitVec.toNat_ofNat]; unfold U16_MOD at hbid_u16; omega)
                 (by dsimp only [vc]; rw [← hslen, hsc_req])
                 (by rw [← hreq'])
                 (by rw [← hreq'])
@@ -5245,20 +5252,25 @@ theorem stepPackedCoupled_preserves_inOrderInv
                       readable writable (some indReg)
                   · exfalso; apply hg5; rw [Bool.or_eq_true]; right; rw [hb]; rfl
                   · rfl
-                obtain ⟨hram_r, hram_w, hcap_u32, hlim, hring_pol, hself_pol⟩ :=
+                obtain ⟨hram_r, hram_w, hbounds_r, hbounds_w, hcap_u32, hlim, hring_pol, hself_pol⟩ :=
                   packedDrvBufferPolicyOk_unpack hbuf
+                have hind_addr : indTableAddr < U64_MOD := by
+                  have hwf_ind := covers_wf_of_pos ((RamLayout.validRange_iff _ _).mp hind_ram) (by dsimp; omega)
+                  exact Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.mul_pos (by decide) hcnt_pos)) hwf_ind
+                have hsz_le := (packedWF_size_bounds hinv.wf).2
                 have hacc := packedDrvIndirectChain_accepted pol w.dev.cfg ram bufferId w.publishedSlots
-                  indTableAddr readable writable hfeat hsz hcnt_pos hcnt_le hind_ram hram_r hram_w
+                  indTableAddr readable writable hfeat hsz hsz_le hbid_u16 hind_addr
+                  hcnt_pos hcnt_le hind_ram hbounds_r hbounds_w hram_r hram_w
                 dsimp only at hacc
                 let ptrDesc : PackedDesc := {
-                  addr  := indTableAddr
-                  len   := 16 * indEntries.length
-                  id    := bufferId
-                  flags := packedEncodeAvailFlags VIRTQ_DESC_F_INDIRECT
+                  addr  := BitVec.ofNat 64 indTableAddr
+                  len   := BitVec.ofNat 32 (16 * indEntries.length)
+                  id    := BitVec.ofNat 16 bufferId
+                  flags := packedEncodeAvailFlags (VIRTQ_DESC_F_INDIRECT)
                              (packedPos w.dev.cfg.size w.publishedSlots).wrapCounter
                 }
                 let vc : ValidatedPackedChain := {
-                  bufferId            := bufferId
+                  wireId              := BitVec.ofNat 16 bufferId
                   readable            := readable.filter (fun r => r.len > 0)
                   writable            := writable.filter (fun w => w.len > 0)
                   totalBytes          := (readable.map GuestRange.len).sum + (writable.map GuestRange.len).sum
@@ -5283,8 +5295,9 @@ theorem stepPackedCoupled_preserves_inOrderInv
                   rw [← hdrv', ← hreq']; dsimp only
                   rw [hinv.cfg_eq, hinv.drv_avail_eq, packedPos_stepOne]
                 rw [hring_eq, hdrv_eq]
-                have hptr_bits := packedEncodeAvailFlags_bits indTableAddr (16 * indEntries.length) bufferId
-                  VIRTQ_DESC_F_INDIRECT (packedPos w.dev.cfg.size w.publishedSlots).wrapCounter
+                have hptr_bits := packedEncodeAvailFlags_bits (BitVec.ofNat 64 indTableAddr)
+                  (BitVec.ofNat 32 (16 * indEntries.length)) (BitVec.ofNat 16 bufferId)
+                  (VIRTQ_DESC_F_INDIRECT) (packedPos w.dev.cfg.size w.publishedSlots).wrapCounter
                 rw [packedPos_index hsz] at hacc
                 refine ⟨packedPublishCore_preserves_inOrderInv hinv
                   (pairs := [(w.publishedSlots % w.dev.cfg.size, ptrDesc)])
@@ -5305,7 +5318,7 @@ theorem stepPackedCoupled_preserves_inOrderInv
                     rw [← hsc_req]
                     exact ⟨0, by decide, by simp, hptr_bits.1, hptr_bits.2⟩)
                   hacc
-                  (by rw [← hreq'])
+                  (by rw [← hreq']; dsimp only [vc, ValidatedPackedChain.bufferId]; simp [BitVec.toNat_ofNat]; unfold U16_MOD at hbid_u16; omega)
                   (by rw [← hsc_req])
                   (by rw [← hreq'])
                   (by rw [← hreq'])
@@ -5497,7 +5510,7 @@ theorem stepPackedCoupled_preserves_inOrderInv
             exact mod_ne_of_lt_sub (a := w.completedSlots + j) (b := w.poppedSlots + i)
               (by omega) (by have := hinv.c_le_u; have := hinv.p_le_cap; omega) hmod.symm
         let ireq0 : PackedInFlightReq := {
-          bufferId    := e0.vc.bufferId
+          wireId      := e0.vc.wireId
           headSlot    := w.dev.availCursor.index
           slotCount   := e0.req.slotCount
           readable    := e0.vc.readable
@@ -5877,6 +5890,8 @@ theorem packedInOrder_consumeUsed_head_of_witness
   rw [hb0_len_idx] at htake_idx hdrop_idx
   have ⟨_, _, _, hcons_desc⟩ := packedEncodeUsedFlags_bits_and_write
     last0.bufferId wb0 (packedPos w.dev.cfg.size w.consumedSlots).wrapCounter
+    (wit.reqs_valid last0 hlast0_act).2.1
+    (by have := (wit.reqs_valid last0 hlast0_act).2.2; omega)
   have hbs_le_used : batchSlots ≤ w.drv.usedSlotsInRing := by
     rw [hinv.drv_slots_eq]
     have hu := hinv.u_le_a; have ha := hinv.a_le_p; omega
@@ -6376,10 +6391,10 @@ theorem runPackedCompleteHeadSeq_characterization
       let usedAt0 := w.dev.usedCursor
       let rel0 := packedChainSlots w.dev.cfg.size usedAt0.index req0.slotCount
       let ud0 : PackedDesc := {
-        addr  := 0
-        len   := wb0
-        id    := req0.bufferId
-        flags := packedEncodeUsedFlags (if wb0 > 0 then VIRTQ_DESC_F_WRITE else 0) usedAt0.wrapCounter
+        addr  := 0#64
+        len   := BitVec.ofNat 32 wb0
+        id    := BitVec.ofNat 16 req0.bufferId
+        flags := packedEncodeUsedFlags (if wb0 > 0 then VIRTQ_DESC_F_WRITE else 0#16) usedAt0.wrapCounter
       }
       let ring1 : PackedSharedRing := { w.ring with descRing := w.ring.descRing.set usedAt0.index ud0 }
       let dev1 : PackedDevState := {
@@ -7269,8 +7284,8 @@ theorem splitCoupled_payload_request_and_response_fidelity
     let mem1 := writeBytes memRing (flatRanges ireq.writable) respPayload
     let (w1, out) := stepSplitCoupled pol ram w (.devCompleteById ireq.headIdx respPayload.length)
     let elem : UsedElem := {
-      id  := UInt32.ofNat ireq.headIdx.toNat
-      len := UInt32.ofNat respPayload.length
+      id  := ireq.headIdx.zeroExtend 32
+      len := BitVec.ofNat 32 respPayload.length
     }
     SplitReqNonInterfering w.dev.cfg ireq ∧
     ireq.readable = dreq.readable ∧
@@ -7315,8 +7330,6 @@ theorem splitCoupled_payload_request_and_response_fidelity
   obtain ⟨hin_s, _, hsbnd, hcap_u32⟩ := wit.heads_ok dreq hdreq_act
   have hresp_u32 : respPayload.length < U32_MOD := by
     have hm := (wit.inflight_match (dreq, ireq) hp_mem).2.2.2; dsimp only at hm; omega
-  have hid_lt : dreq.headIdx.toNat < U32_MOD := by
-    have hs := hsbnd _ hin_s; unfold MAX_QUEUE_SIZE at hsz_max; unfold U32_MOD; omega
   let mem0 := writeBytes baseMem (flatRanges dreq.readable) reqPayload
   let memRing := writeSpan mem0 ringBase ringBytes
   let mem1 := writeBytes memRing (flatRanges ireq.writable) respPayload
@@ -7337,12 +7350,11 @@ theorem splitCoupled_payload_request_and_response_fidelity
     · exact hh
   have hcomp := splitCoupled_completeById_fifo_consumption pol ram w ireq respPayload.length
     hinv hireq_inF hinOrd hresp_len
-  let elem : UsedElem := { id := UInt32.ofNat ireq.headIdx.toNat, len := UInt32.ofNat respPayload.length }
+  let elem : UsedElem := { id := ireq.headIdx.zeroExtend 32, len := BitVec.ofNat 32 respPayload.length }
   have hel_id : elem.id.toNat = dreq.headIdx.toNat := by
-    dsimp only [elem]; rw [← hhead_eq]; simp only [UInt32.toNat_ofNat']
-    unfold U32_MOD at hid_lt; exact Nat.mod_eq_of_lt hid_lt
+    dsimp only [elem]; rw [← hhead_eq]; simp; omega
   have hel_len : elem.len.toNat = respPayload.length := by
-    dsimp only [elem]; simp only [UInt32.toNat_ofNat']
+    dsimp only [elem]; simp only [BitVec.toNat_ofNat]
     unfold U32_MOD at hresp_u32; exact Nat.mod_eq_of_lt hresp_u32
   cases hd0 : splitDrvDrainAllUsed w.drv.cfg.size w.ring w.drv with
   | mk d0 prior0 =>
@@ -7543,58 +7555,54 @@ theorem decodePackedEventSuppressLE_encodePackedEventSuppressLE
     packedEventSuppressReservedZeroCheck (encodePackedEventSuppressLE mode off) = true := by
   rcases off with ⟨oi, ow⟩
   dsimp only at hoff
-  let descWord := (oi % MAX_QUEUE_SIZE) + (if ow then MAX_QUEUE_SIZE else 0)
-  let flagsWord := (ringEventModeCode mode).toNat
-  have hdesc_lt : descWord < U16_MOD := by
-    dsimp only [descWord]; unfold MAX_QUEUE_SIZE at hoff ⊢; unfold U16_MOD; cases ow <;> simp <;> omega
-  have hflags_lt : flagsWord < 4 := by
-    dsimp only [flagsWord]; cases mode <;> decide
-  have hflags_u16 : flagsWord < U16_MOD := by unfold U16_MOD; omega
-  have h1 := decodeU16LE_encodeU16LE descWord hdesc_lt
-  have h2 := decodeU16LE_encodeU16LE flagsWord hflags_u16
+  let descWord : BitVec 16 := (if ow then 1#1 else 0#1) ++ BitVec.ofNat 15 oi
+  let flagsWord : BitVec 16 := 0#14 ++ ringEventModeCode mode
+  have h1 := decodeLE16_encodeLE16 descWord
+  have h2 := decodeLE16_encodeLE16 flagsWord
   unfold encodePackedEventSuppressLE decodePackedEventSuppressLE packedEventSuppressReservedZeroCheck
-  unfold encodeU16LE at h1 h2 ⊢
-  simp only [List.cons_append, List.nil_append] at h1 h2 ⊢
+  simp only [encodeLE16, List.cons_append, List.nil_append] at h1 h2 ⊢
+  rw [h1, h2]
   refine ⟨?_, ?_⟩
-  · rw [h1, h2, Nat.mod_eq_of_lt hflags_lt]
-    have hmod_idx : descWord % MAX_QUEUE_SIZE = oi := by
-      dsimp only [descWord]; unfold MAX_QUEUE_SIZE at hoff ⊢
-      cases ow <;> simp [Nat.mod_eq_of_lt hoff]
-    have hwrap_eq : decide (descWord ≥ MAX_QUEUE_SIZE) = ow := by
-      dsimp only [descWord]; unfold MAX_QUEUE_SIZE at hoff ⊢
-      cases ow <;> simp <;> omega
-    rw [hmod_idx, hwrap_eq]
+  · have hoi : (descWord.extractLsb' 0 15).toNat = oi := by
+      have heq : descWord.extractLsb' 0 15 = BitVec.ofNat 15 oi := by
+        dsimp only [descWord]; cases ow <;> bv_normalize
+      rw [heq, BitVec.toNat_ofNat]
+      exact Nat.mod_eq_of_lt hoff
+    have how : descWord.getLsbD 15 = ow := by
+      dsimp only [descWord]; cases ow <;> bv_normalize
+    have hmode : flagsWord.extractLsb' 0 2 = ringEventModeCode mode := by
+      dsimp only [flagsWord]; cases mode <;> bv_normalize
+    rw [hoi, how, hmode]
     cases mode <;> rfl
-  · rw [h2]
-    exact decide_eq_true hflags_lt
+  · dsimp only [flagsWord]
+    cases mode <;> bv_normalize
 
 /-- **Architectural 2-Bit Extraction & Writer Reserved-Zero Characterization for
     `struct pvirtq_event_suppress` (§2.8.14, §2.8.10.1)**:
     1. Reader-side `decodePackedEventSuppressLE [b0, b1, b2, b3]` unconditionally extracts the
-       architectural 2-bit `desc_event_flags` (`decodeU16LE b2 b3 % 4`) without imposing a
-       non-OASIS reader-side fault on the upper 14 `reserved` bits; in particular,
-       `decodeU16LE b2 b3 % 4 = 3` decodes to `.Reserved` (subsequently rejected by
+       architectural 2-bit `desc_event_flags` (`(decodeLE16 b2 b3).extractLsb' 0 2`) without
+       imposing a non-OASIS reader-side fault on the upper 14 `reserved` bits; in particular,
+       `(decodeLE16 b2 b3).extractLsb' 0 2 = 3#2` decodes to `.Reserved` (subsequently rejected by
        `packedDevCheckEventParamsOk` per §2.8.10.1).
     2. Writer-side `packedEventSuppressReservedZeroCheck [b0, b1, b2, b3] = true` holds iff the
-       upper 14 `reserved` bits are zero (`decodeU16LE b2 b3 < 4`, §2.8.14). -/
+       upper 14 `reserved` bits are zero (`(decodeLE16 b2 b3).extractLsb' 2 14 = 0#14`, §2.8.14). -/
 theorem decodePackedEventSuppressLE_reserved_characterization (b0 b1 b2 b3 : UInt8) :
     (∃ mode off, decodePackedEventSuppressLE [b0, b1, b2, b3] = some (mode, off)) ∧
-    (decodeU16LE b2 b3 % 4 = 3 →
+    ((decodeLE16 b2 b3).extractLsb' 0 2 = 3#2 →
       (decodePackedEventSuppressLE [b0, b1, b2, b3]).map Prod.fst = some .Reserved) ∧
-    (packedEventSuppressReservedZeroCheck [b0, b1, b2, b3] = true ↔ decodeU16LE b2 b3 < 4) := by
+    (packedEventSuppressReservedZeroCheck [b0, b1, b2, b3] = true ↔
+      (decodeLE16 b2 b3).extractLsb' 2 14 = 0#14) := by
   refine ⟨⟨_, _, rfl⟩, ?_, ?_⟩
-  · intro hmod3
+  · intro h3
     unfold decodePackedEventSuppressLE
     dsimp only
-    rw [hmod3]
+    rw [h3]
     rfl
   · unfold packedEventSuppressReservedZeroCheck
     simp
 
 theorem readPackedDescAt_writeSpan_eq (mem : GuestByteMem)
-    (table idx : Nat) (d : PackedDesc)
-    (haddr : d.addr < U64_MOD) (hlen : d.len < U32_MOD)
-    (hid : d.id < U16_MOD) (hflags : d.flags < U16_MOD) :
+    (table idx : Nat) (d : PackedDesc) :
     readPackedDescAt
       (writeSpan mem (table + 16 * idx) (encodePackedDescLE d)) table idx = some d := by
   have hLen : (encodePackedDescLE d).length = 16 := encodePackedDescLE_length d
@@ -7602,7 +7610,7 @@ theorem readPackedDescAt_writeSpan_eq (mem : GuestByteMem)
   have hRead := readBytesAt_writeSpan_eq mem (table + 16 * idx) (encodePackedDescLE d)
   rw [hLen] at hRead
   rw [hRead]
-  exact decodePackedDescLE_encodePackedDescLE d haddr hlen hid hflags
+  exact decodePackedDescLE_encodePackedDescLE d
 
 theorem readPackedDescAt_writeSpan_disjoint (mem : GuestByteMem)
     (base table idx : Nat) (vals : List UInt8)
@@ -7656,7 +7664,6 @@ theorem packedByteMem_write_nonInterference
     (hmatch : PackedByteMemMatches cfg mem ring) :
     (∀ (slot : Nat) (d : PackedDesc),
       slot < cfg.size →
-      d.addr < U64_MOD → d.len < U32_MOD → d.id < U16_MOD → d.flags < U16_MOD →
       PackedByteMemMatches cfg
         (writeSpan mem (cfg.descAddr + 16 * slot) (encodePackedDescLE d))
         { ring with descRing := ring.descRing.set slot d }) ∧
@@ -7672,14 +7679,14 @@ theorem packedByteMem_write_nonInterference
         { ring with deviceEventMode := mode, deviceEventOff := off }) := by
   obtain ⟨_, _, _, _, _, _, _, _, hda, hdu, hau⟩ := (packedWF_iff cfg ram).mp hwf
   refine ⟨?_, ?_, ?_⟩
-  · intro slot d hslot haddr hlen hid hflags
+  · intro slot d hslot
     have hslot_in := packedDescEntry_within cfg hslot
     refine {
       descRing_len := by simp [List.length_set, hmatch.descRing_len]
       descs_match  := fun i hi => by
         by_cases his : i = slot
         · subst his
-          rw [readPackedDescAt_writeSpan_eq mem cfg.descAddr i d haddr hlen hid hflags]
+          rw [readPackedDescAt_writeSpan_eq mem cfg.descAddr i d]
           simp
         · have hdisj_i : GuestRange.disjoint
               ⟨cfg.descAddr + 16 * slot, (encodePackedDescLE d).length⟩

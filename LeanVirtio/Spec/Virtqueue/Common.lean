@@ -34,12 +34,12 @@ import all LeanVirtio.Trace.Attr
 namespace LeanVirtio
 
 /-- Flag bit `1` (`VIRTQ_DESC_F_NEXT`): buffer continues via `next` (§2.7.5). -/
-def VIRTQ_DESC_F_NEXT     : Nat := 1
+def VIRTQ_DESC_F_NEXT     : BitVec 16 := 1
 /-- Flag bit `2` (`VIRTQ_DESC_F_WRITE`): buffer is device-writable rather than device-readable (§2.7.5). -/
 @[oasis "split.desc.no_write_readable" definition]
-def VIRTQ_DESC_F_WRITE    : Nat := 2
+def VIRTQ_DESC_F_WRITE    : BitVec 16 := 2
 /-- Flag bit `4` (`VIRTQ_DESC_F_INDIRECT`): descriptor points to an indirect descriptor table (§2.7.5.3). -/
-def VIRTQ_DESC_F_INDIRECT : Nat := 4
+def VIRTQ_DESC_F_INDIRECT : BitVec 16 := 4
 
 /-- Configuration parameters describing an active Virtqueue instance in guest RAM. -/
 structure VqConfig where
@@ -54,7 +54,7 @@ structure VqConfig where
 inductive ChainErr where
   | IndexOutOfBounds (idx : Nat)
   | ReadFault (step : StepIdx) (idx : Nat)
-  | UnnegotiatedFlag (flags : Nat)
+  | UnnegotiatedFlag (flags : BitVec 16)
   | WriteFollowedByRead (idx : Nat)
   | RangeInvalid (addr len : Nat)
   | TotalLenOverflow (accum nextLen : Nat)

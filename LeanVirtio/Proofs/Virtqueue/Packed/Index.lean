@@ -298,95 +298,125 @@ end PackedIndex
 /-! ## Available / used encoding (§2.8.1) -/
 
 /-- `flags` with the AVAIL and USED bits cleared and all other bits unchanged. -/
-def clearAvailUsed (flags : Nat) : Nat :=
-  flags ^^^ (flags &&& (VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED))
+def clearAvailUsed (flags : BitVec 16) : BitVec 16 :=
+  flags &&& ~~~(VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED)
 
 /-- Flags after the driver makes a descriptor available with wrap counter `w`: AVAIL = `w`,
     USED = `!w`, all other bits unchanged. -/
 @[oasis "packed.wrap.counter_and_avail_used_bits" decision]
-def markAvailFlags (flags : Nat) (w : Bool) : Nat :=
+def markAvailFlags (flags : BitVec 16) (w : Bool) : BitVec 16 :=
   clearAvailUsed flags ||| (if w then VIRTQ_DESC_F_AVAIL else VIRTQ_DESC_F_USED)
 
 /-- Flags after the device marks a descriptor used with wrap counter `w`: AVAIL = USED = `w`. -/
 @[oasis "packed.wrap.counter_and_avail_used_bits" decision]
-def markUsedFlags (flags : Nat) (w : Bool) : Nat :=
-  clearAvailUsed flags ||| (if w then VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED else 0)
+def markUsedFlags (flags : BitVec 16) (w : Bool) : BitVec 16 :=
+  clearAvailUsed flags ||| (if w then VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED else 0#16)
 
 namespace PackedIndexAux
 
-/-- Masking with a single bit `2 ^ k` is testing bit `k`. -/
-theorem and_two_pow_ne_zero (x k : Nat) : (x &&& 2 ^ k != 0) = x.testBit k := by
-  cases hb : x.testBit k
-  · have : x &&& 2 ^ k = 0 := by
-      apply Nat.eq_of_testBit_eq
-      intro i
-      rw [Nat.testBit_and, Nat.zero_testBit, Nat.testBit_two_pow]
-      by_cases hik : k = i
-      · subst hik; simp [hb]
-      · simp [hik]
+/-- Masking a `BitVec 16` with `1#16 <<< k` (`k < 16`) tests bit `k`. -/
+theorem and_shiftLeft_ne_zero (x : BitVec 16) (k : Nat) (hk : k < 16) :
+    (x &&& (1#16 <<< k) != 0#16) = x.getLsbD k := by
+  have hbit : ∀ i, i < 16 → (1#16 <<< k).getLsbD i = decide (i = k) := by
+    intro i hi
+    simp only [BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and, BitVec.getLsbD_one]
+    by_cases h : i = k
+    · subst h; simp
+    · by_cases hlt : i < k
+      · simp [h, hlt]
+      · simp [h, hlt]; omega
+  cases hb : x.getLsbD k
+  · have : x &&& (1#16 <<< k) = 0#16 := by
+      apply BitVec.eq_of_getLsbD_eq
+      intro i hi
+      rw [BitVec.getLsbD_and, hbit i hi, BitVec.getLsbD_zero]
+      by_cases hki : i = k
+      · subst hki; simp [hb]
+      · simp [hki]
     simp [this]
-  · have : (x &&& 2 ^ k).testBit k = true := by
-      rw [Nat.testBit_and, hb, Nat.testBit_two_pow_self]; rfl
-    have hne : x &&& 2 ^ k ≠ 0 := by
-      intro h0
-      rw [h0, Nat.zero_testBit] at this
-      exact Bool.false_ne_true this
+  · have htrue : (x &&& (1#16 <<< k)).getLsbD k = true := by
+      rw [BitVec.getLsbD_and, hb, hbit k hk]; simp
+    have hne : x &&& (1#16 <<< k) ≠ 0#16 := by
+      intro h0; rw [h0, BitVec.getLsbD_zero] at htrue; exact Bool.false_ne_true htrue
     simp [hne]
 
-theorem avail_eq : VIRTQ_DESC_F_AVAIL = 2 ^ 7 := by decide
+theorem availBit_eq (d : PackedDesc) : d.availBit = d.flags.getLsbD 7 :=
+  and_shiftLeft_ne_zero d.flags 7 (by decide)
 
-theorem used_eq : VIRTQ_DESC_F_USED = 2 ^ 15 := by decide
+theorem usedBit_eq (d : PackedDesc) : d.usedBit = d.flags.getLsbD 15 :=
+  and_shiftLeft_ne_zero d.flags 15 (by decide)
 
-theorem availBit_eq (d : PackedDesc) : d.availBit = d.flags.testBit 7 := by
-  unfold PackedDesc.availBit
-  rw [avail_eq, and_two_pow_ne_zero]
+private theorem getLsbD_avail (k : Nat) (hk : k < 16) :
+    VIRTQ_DESC_F_AVAIL.getLsbD k = decide (k = 7) := by
+  unfold VIRTQ_DESC_F_AVAIL
+  simp only [BitVec.getLsbD_shiftLeft, hk, decide_true, Bool.true_and, BitVec.getLsbD_one]
+  by_cases h : k = 7
+  · subst h; simp
+  · by_cases hlt : k < 7
+    · simp [h, hlt]
+    · simp [h, hlt]; omega
 
-theorem usedBit_eq (d : PackedDesc) : d.usedBit = d.flags.testBit 15 := by
-  unfold PackedDesc.usedBit
-  rw [used_eq, and_two_pow_ne_zero]
-
-theorem testBit_avail (k : Nat) : VIRTQ_DESC_F_AVAIL.testBit k = decide (k = 7) := by
-  rw [avail_eq, Nat.testBit_two_pow]
-  exact decide_eq_decide.mpr ⟨Eq.symm, Eq.symm⟩
-
-theorem testBit_used (k : Nat) : VIRTQ_DESC_F_USED.testBit k = decide (k = 15) := by
-  rw [used_eq, Nat.testBit_two_pow]
-  exact decide_eq_decide.mpr ⟨Eq.symm, Eq.symm⟩
+private theorem getLsbD_used (k : Nat) (hk : k < 16) :
+    VIRTQ_DESC_F_USED.getLsbD k = decide (k = 15) := by
+  unfold VIRTQ_DESC_F_USED
+  simp only [BitVec.getLsbD_shiftLeft, hk, decide_true, Bool.true_and, BitVec.getLsbD_one]
+  by_cases h : k = 15
+  · subst h; simp
+  · by_cases hlt : k < 15
+    · simp [h, hlt]
+    · simp [h, hlt]; omega
 
 /-- `clearAvailUsed` clears AVAIL (bit 7) and USED (bit 15) and keeps every other bit. -/
-theorem testBit_clearAvailUsed (f k : Nat) :
-    (clearAvailUsed f).testBit k = if k = 7 ∨ k = 15 then false else f.testBit k := by
+theorem testBit_clearAvailUsed (f : BitVec 16) (k : Nat) (hk : k < 16) :
+    (clearAvailUsed f).getLsbD k = if k = 7 ∨ k = 15 then false else f.getLsbD k := by
   unfold clearAvailUsed
-  rw [Nat.testBit_xor, Nat.testBit_and, Nat.testBit_or, testBit_avail, testBit_used]
+  rw [BitVec.getLsbD_and, BitVec.getLsbD_not, decide_eq_true hk, Bool.true_and, BitVec.getLsbD_or,
+    getLsbD_avail k hk, getLsbD_used k hk]
   by_cases h7 : k = 7
-  · subst h7; cases f.testBit 7 <;> decide
+  · subst h7; simp
   · by_cases h15 : k = 15
-    · subst h15; cases f.testBit 15 <;> decide
+    · subst h15; simp
     · simp [h7, h15]
 
 /-- `markAvailFlags f w` sets AVAIL (bit 7) to `w` and USED (bit 15) to `!w`, and keeps every
     other bit of `f`. -/
-theorem testBit_markAvailFlags (f : Nat) (w : Bool) (k : Nat) :
-    (markAvailFlags f w).testBit k = if k = 7 then w else if k = 15 then !w else f.testBit k := by
+theorem testBit_markAvailFlags (f : BitVec 16) (w : Bool) (k : Nat) (hk : k < 16) :
+    (markAvailFlags f w).getLsbD k = if k = 7 then w else if k = 15 then !w else f.getLsbD k := by
   unfold markAvailFlags
-  rw [Nat.testBit_or, testBit_clearAvailUsed]
-  by_cases h7 : k = 7
-  · subst h7; cases w <;> simp [testBit_avail, testBit_used]
-  · by_cases h15 : k = 15
-    · subst h15; cases w <;> simp [testBit_avail, testBit_used]
-    · cases w <;> simp [testBit_avail, testBit_used, h7, h15]
+  rw [BitVec.getLsbD_or, testBit_clearAvailUsed f k hk]
+  cases w
+  · simp only [Bool.false_eq_true, ite_false, getLsbD_used k hk]
+    by_cases h7 : k = 7
+    · subst h7; simp
+    · by_cases h15 : k = 15
+      · subst h15; simp
+      · simp [h7, h15]
+  · simp only [ite_true, getLsbD_avail k hk]
+    by_cases h7 : k = 7
+    · subst h7; simp
+    · by_cases h15 : k = 15
+      · subst h15; simp
+      · simp [h7, h15]
 
 /-- `markUsedFlags f w` sets AVAIL (bit 7) and USED (bit 15) to `w`, and keeps every other bit
     of `f`. -/
-theorem testBit_markUsedFlags (f : Nat) (w : Bool) (k : Nat) :
-    (markUsedFlags f w).testBit k = if k = 7 ∨ k = 15 then w else f.testBit k := by
+theorem testBit_markUsedFlags (f : BitVec 16) (w : Bool) (k : Nat) (hk : k < 16) :
+    (markUsedFlags f w).getLsbD k = if k = 7 ∨ k = 15 then w else f.getLsbD k := by
   unfold markUsedFlags
-  rw [Nat.testBit_or, testBit_clearAvailUsed]
-  by_cases h7 : k = 7
-  · subst h7; cases w <;> simp [testBit_avail, testBit_used, Nat.testBit_or]
-  · by_cases h15 : k = 15
-    · subst h15; cases w <;> simp [testBit_avail, testBit_used, Nat.testBit_or]
-    · cases w <;> simp [testBit_avail, testBit_used, Nat.testBit_or, h7, h15]
+  rw [BitVec.getLsbD_or, testBit_clearAvailUsed f k hk]
+  cases w
+  · simp only [Bool.false_eq_true, ite_false, BitVec.getLsbD_zero]
+    by_cases h7 : k = 7
+    · subst h7; simp
+    · by_cases h15 : k = 15
+      · subst h15; simp
+      · simp [h7, h15]
+  · simp only [ite_true, BitVec.getLsbD_or, getLsbD_avail k hk, getLsbD_used k hk]
+    by_cases h7 : k = 7
+    · subst h7; simp
+    · by_cases h15 : k = 15
+      · subst h15; simp
+      · simp [h7, h15]
 
 end PackedIndexAux
 
@@ -397,15 +427,20 @@ open PackedIndexAux in
 theorem isAvailable_markAvail (d : PackedDesc) (w : Bool) :
     ({ d with flags := markAvailFlags d.flags w } : PackedDesc).isAvailable w = true ∧
     ({ d with flags := markAvailFlags d.flags w } : PackedDesc).isAvailable (!w) = false := by
-  cases w <;> simp [PackedDesc.isAvailable, availBit_eq, usedBit_eq, testBit_markAvailFlags]
+  have h7 := testBit_markAvailFlags d.flags w 7 (by decide)
+  have h15 := testBit_markAvailFlags d.flags w 15 (by decide)
+  simp only [PackedDesc.isAvailable, availBit_eq, usedBit_eq, h7, h15]
+  cases w <;> simp
 
 open PackedIndexAux in
 /-- A descriptor the device marked used is not available for either counter value. -/
 @[oasis "packed.wrap.counter_and_avail_used_bits" refinement]
 theorem isAvailable_markUsed (d : PackedDesc) (w w' : Bool) :
     ({ d with flags := markUsedFlags d.flags w } : PackedDesc).isAvailable w' = false := by
-  cases w <;> cases w' <;>
-    simp [PackedDesc.isAvailable, availBit_eq, usedBit_eq, testBit_markUsedFlags]
+  have h7 := testBit_markUsedFlags d.flags w 7 (by decide)
+  have h15 := testBit_markUsedFlags d.flags w 15 (by decide)
+  simp only [PackedDesc.isAvailable, availBit_eq, usedBit_eq, h7, h15]
+  cases w <;> cases w' <;> simp
 
 /-- Exact bit-level characterization of `PackedDesc.isAvailable` (§2.8.1). -/
 @[oasis "packed.wrap.counter_and_avail_used_bits" refinement]

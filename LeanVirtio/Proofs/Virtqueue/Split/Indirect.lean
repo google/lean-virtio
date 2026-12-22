@@ -42,58 +42,35 @@ open LeanVirtio
 theorem encodeSplitDescLE_length (d : SplitDesc) : (encodeSplitDescLE d).length = 16 := rfl
 
 /-- Exact round-trip decoding theorem for 16-byte little-endian Split descriptors (§2.7.5). -/
-theorem decodeSplitDescLE_encodeSplitDescLE (d : SplitDesc)
-    (haddr : d.addr < U64_MOD) (hlen : d.len < U32_MOD)
-    (hflags : d.flags < U16_MOD) (hnext : d.next < U16_MOD) :
+theorem decodeSplitDescLE_encodeSplitDescLE (d : SplitDesc) :
     decodeSplitDescLE (encodeSplitDescLE d) = some d := by
-  have h1 := decodeU64LE_encodeU64LE d.addr haddr
-  have h2 := decodeU32LE_encodeU32LE d.len hlen
-  have h3 := decodeU16LE_encodeU16LE d.flags hflags
-  have h4 := decodeU16LE_encodeU16LE d.next hnext
+  have h1 := decodeLE64_encodeLE64 d.addr
+  have h2 := decodeLE32_encodeLE32 d.len
+  have h3 := decodeLE16_encodeLE16 d.flags
+  have h4 := decodeLE16_encodeLE16 d.next
   unfold encodeSplitDescLE decodeSplitDescLE
-  unfold encodeU64LE encodeU32LE at h1 h2 ⊢
-  unfold encodeU16LE at h3 h4 ⊢
-  simp only [List.cons_append, List.nil_append] at h1 h2 h3 h4 ⊢
+  simp only [encodeLE64, encodeLE32, encodeLE16, List.cons_append, List.nil_append] at h1 h2 h3 h4 ⊢
   rw [h1, h2, h3, h4]
 
-/-- Every Split descriptor decoded from 16 little-endian bytes has field values strictly within
-    their architectural bit-widths (`addr < 2^64`, `len < 2^32`, `flags < 2^16`, `next < 2^16`). -/
+/-- Decoding a Split descriptor requires exactly 16 bytes. Its field widths bound each value. -/
 theorem decodeSplitDescLE_bounds {bytes : List UInt8} {d : SplitDesc}
     (h : decodeSplitDescLE bytes = some d) :
-    bytes.length = 16 ∧ d.addr < U64_MOD ∧ d.len < U32_MOD ∧ d.flags < U16_MOD ∧ d.next < U16_MOD := by
-  match bytes with
-  | [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] =>
-    simp only [decodeSplitDescLE, Option.some.injEq] at h
-    subst h
-    exact ⟨rfl, decodeU64LE_lt _ _ _ _ _ _ _ _, decodeU32LE_lt _ _ _ _, decodeU16LE_lt _ _, decodeU16LE_lt _ _⟩
-  | [] => simp [decodeSplitDescLE] at h
-  | [_] => simp [decodeSplitDescLE] at h
-  | [_, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _, _, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _, _, _, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _, _, _, _, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _, _, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _, _, _, _, _] => simp [decodeSplitDescLE] at h
-  | [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _] => simp [decodeSplitDescLE] at h
-  | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ =>
-    simp [decodeSplitDescLE] at h
+    bytes.length = 16 ∧ d.addr.toNat < U64_MOD ∧ d.len.toNat < U32_MOD ∧
+    d.flags.toNat < U16_MOD ∧ d.next.toNat < U16_MOD := by
+  unfold decodeSplitDescLE at h
+  split at h
+  · exact ⟨rfl, d.addr.isLt, d.len.isLt, d.flags.isLt, d.next.isLt⟩
+  · contradiction
 
 theorem splitRingInOrderNextOk_iff (size idx : Nat) (d : SplitDesc) :
     splitRingInOrderNextOk size idx d = true ↔
-      (d.hasNext = true → d.next = (if idx + 1 = size then 0 else idx + 1)) := by
+      (d.hasNext = true → d.next.toNat = (if idx + 1 = size then 0 else idx + 1)) := by
   unfold splitRingInOrderNextOk
   cases d.hasNext <;> simp
 
 theorem splitIndirectInOrderNextOk_iff (idx : Nat) (d : SplitDesc) :
     splitIndirectInOrderNextOk idx d = true ↔
-      (d.hasNext = true → d.next = idx + 1) := by
+      (d.hasNext = true → d.next.toNat = idx + 1) := by
   unfold splitIndirectInOrderNextOk
   cases d.hasNext <;> simp
 
@@ -102,7 +79,7 @@ theorem splitIndirectInOrderNextOk_iff (idx : Nat) (d : SplitDesc) :
 namespace SplitIndirectAux
 
 def LaterRead (pol : ChainPolicy) (d : SplitDesc) : Prop :=
-  d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0)
+  d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)
 
 theorem not_readAfterWrite_iff {pol : ChainPolicy} {a b : SplitDesc} :
     ¬ ReadAfterWrite pol a b ↔ (SplitChainAux.EarlierWrite pol a → ¬ LaterRead pol b) :=
@@ -118,14 +95,14 @@ def AccFrom (pol : ChainPolicy) (ram : RamLayout) (inOrder : Bool) (sw : Bool) (
   (∀ p ∈ tr, SplitIndirectEntryLocalOk ram inOrder p.1 p.2) ∧
   (sw = true → ∀ d ∈ ds, ¬ LaterRead pol d) ∧
   ds.Pairwise (fun a b => ¬ ReadAfterWrite pol a b) ∧
-  total + (ds.map SplitDesc.len).sum ≤ U32_MOD
+  total + (ds.map (fun d => d.len.toNat)).sum ≤ U32_MOD
 
 theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {inOrder : Bool} {sw : Bool} {total : Nat}
     {idx : Nat} {d : SplitDesc} {rest : List (Nat × SplitDesc)} :
     AccFrom pol ram inOrder sw total ((idx, d) :: rest) ↔
       SplitIndirectEntryLocalOk ram inOrder idx d ∧
       ¬ (sw = true ∧ LaterRead pol d) ∧
-      AccFrom pol ram inOrder (sw || SplitChainAux.earlierWriteBool pol d) (total + d.len) rest := by
+      AccFrom pol ram inOrder (sw || SplitChainAux.earlierWriteBool pol d) (total + d.len.toNat) rest := by
   unfold AccFrom
   simp only [List.mem_cons, forall_eq_or_imp, List.map_cons, List.pairwise_cons, List.sum_cons]
   constructor
@@ -142,28 +119,28 @@ theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {inOrder : Bool} {sw 
         rw [Bool.or_eq_true, SplitChainAux.earlierWriteBool_eq_true_iff]; exact Or.inr hw) e he), hp⟩, by omega⟩
 
 theorem segOk_iff (ram : RamLayout) (d : SplitDesc) :
-    (if d.len > 0 then ram.validRange d.toRange else true) = true ↔
-      (d.len > 0 → ram.Covers d.toRange) := by
-  by_cases h : d.len > 0
+    (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true ↔
+      (d.len.toNat > 0 → ram.Covers d.toRange) := by
+  by_cases h : d.len.toNat > 0
   · rw [ite_eq_left h, RamLayout.validRange_iff]
     exact ⟨fun hc _ => hc, fun hc => hc h⟩
   · rw [ite_eq_right h]
     exact ⟨fun _ hp => False.elim (h hp), fun _ => rfl⟩
 
 theorem inOrderCheck_iff (inOrder : Bool) (idx : Nat) (d : SplitDesc) :
-    (inOrder && d.hasNext && decide (d.next != idx + 1)) = false ↔
-      (inOrder = true → d.hasNext = true → d.next = idx + 1) := by
+    (inOrder && d.hasNext && decide (d.next.toNat != idx + 1)) = false ↔
+      (inOrder = true → d.hasNext = true → d.next.toNat = idx + 1) := by
   cases inOrder <;> cases d.hasNext <;> simp
 
 theorem readAfterWrite_check_iff (pol : ChainPolicy) (sw : Bool) (d : SplitDesc) :
-    (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false ↔
+    (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false ↔
       ¬ (sw = true ∧ LaterRead pol d) := by
   unfold LaterRead
   cases sw <;> cases d.isWrite <;> cases pol.zeroLenReadAfterWriteIsViolation <;> simp
 
 theorem directInOrderCheck_iff (inOrder : Bool) (size idx : Nat) (d : SplitDesc) :
     (inOrder && !splitRingInOrderNextOk size idx d) = false ↔
-      (inOrder = true → d.hasNext = true → d.next = (if idx + 1 = size then 0 else idx + 1)) := by
+      (inOrder = true → d.hasNext = true → d.next.toNat = (if idx + 1 = size then 0 else idx + 1)) := by
   cases inOrder with
   | false => simp
   | true =>
@@ -206,13 +183,13 @@ theorem walkSplitIndirectTable_ok_iff_aux
         simp only []
         by_cases hind : d.isIndirect = false
         · rw [ite_eq_right (by simp [hind])]
-          by_cases hio : (inOrder && d.hasNext && decide (d.next != indIdx + 1)) = false
+          by_cases hio : (inOrder && d.hasNext && decide (d.next.toNat != indIdx + 1)) = false
           · rw [ite_eq_right (by rw [hio]; decide)]
-            by_cases hseg : (if d.len > 0 then ram.validRange d.toRange else true) = true
+            by_cases hseg : (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true
             · rw [ite_eq_right (by simp [hseg])]
-              by_cases hraw : (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false
+              by_cases hraw : (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false
               · rw [ite_eq_right (by rw [hraw]; decide)]
-                by_cases htot : total + d.len ≤ U32_MOD
+                by_cases htot : total + d.len.toNat ≤ U32_MOD
                 · rw [ite_eq_right (by omega)]
                   have hloc : SplitIndirectEntryLocalOk ram inOrder indIdx d :=
                     ⟨hind, (inOrderCheck_iff inOrder indIdx d).mp hio, (segOk_iff ram d).mp hseg⟩
@@ -244,9 +221,9 @@ theorem walkSplitIndirectTable_ok_iff_aux
                           cases hn
                   | true =>
                     rw [ite_eq_left rfl]
-                    rw [ih (step + 1) d.next
-                      (sw || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))))
-                      _ _ (total + d.len) vc]
+                    rw [ih (step + 1) d.next.toNat
+                      (sw || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))))
+                      _ _ (total + d.len.toNat) vc]
                     constructor
                     · rintro ⟨rest, hlen, hlinks, hacc, rfl⟩
                       refine ⟨(indIdx, d) :: rest, by simp [hlen],
@@ -282,7 +259,7 @@ theorem walkSplitIndirectTable_ok_iff_aux
                     have ⟨_, _, hacc'⟩ := accFrom_cons.mp hacc
                     unfold AccFrom at hacc'
                     omega
-              · rw [ite_eq_left (by revert hraw; cases (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) <;> simp)]
+              · rw [ite_eq_left (by revert hraw; cases (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) <;> simp)]
                 simp only [reduceCtorEq, false_iff]
                 rintro ⟨tr, _, hlinks, hacc, _⟩
                 cases tr with
@@ -295,7 +272,7 @@ theorem walkSplitIndirectTable_ok_iff_aux
                   subst hd_eq
                   have ⟨_, hnraw, _⟩ := accFrom_cons.mp hacc
                   exact hraw ((readAfterWrite_check_iff pol sw d).mpr hnraw)
-            · rw [ite_eq_left (by revert hseg; cases (if d.len > 0 then ram.validRange d.toRange else true) <;> simp)]
+            · rw [ite_eq_left (by revert hseg; cases (if d.len.toNat > 0 then ram.validRange d.toRange else true) <;> simp)]
               simp only [reduceCtorEq, false_iff]
               rintro ⟨tr, _, hlinks, hacc, _⟩
               cases tr with
@@ -308,7 +285,7 @@ theorem walkSplitIndirectTable_ok_iff_aux
                 subst hd_eq
                 have ⟨hloc, _, _⟩ := accFrom_cons.mp hacc
                 exact hseg ((segOk_iff ram d).mpr hloc.2.2)
-          · rw [ite_eq_left (by revert hio; cases (inOrder && d.hasNext && decide (d.next != indIdx + 1)) <;> simp)]
+          · rw [ite_eq_left (by revert hio; cases (inOrder && d.hasNext && decide (d.next.toNat != indIdx + 1)) <;> simp)]
             simp only [reduceCtorEq, false_iff]
             rintro ⟨tr, _, hlinks, hacc, _⟩
             cases tr with
@@ -440,23 +417,23 @@ theorem walkSplitChainWithIndirect_ok_iff
             · rw [ite_eq_right (by simp [hfeat])] at hok
               by_cases hnext : d.hasNext = false
               · rw [ite_eq_right (by simp [hnext])] at hok
-                by_cases hlen : d.len > 0 ∧ d.len % 16 = 0
-                · have hlen_cond : (d.len == 0 || d.len % 16 != 0) = false := by
+                by_cases hlen : d.len.toNat > 0 ∧ d.len.toNat % 16 = 0
+                · have hlen_cond : (d.len.toNat == 0 || d.len.toNat % 16 != 0) = false := by
                     simp [Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq]
                     omega
                   rw [ite_eq_right (by rw [hlen_cond]; decide)] at hok
                   by_cases hram : ram.validRange d.toRange = true
                   · rw [ite_eq_right (by simp [hram])] at hok
-                    cases hwalk : walkSplitIndirectTable pol ram cfg.features.inOrder (d.len / 16) indRd
-                        (min (fuel' + 1) (d.len / 16)) (step + 1) 0 seenWrite readAcc writeAcc totalBytes with
+                    cases hwalk : walkSplitIndirectTable pol ram cfg.features.inOrder (d.len.toNat / 16) indRd
+                        (min (fuel' + 1) (d.len.toNat / 16)) (step + 1) 0 seenWrite readAcc writeAcc totalBytes with
                     | error e => rw [hwalk] at hok; cases hok
                     | ok indVc =>
                       rw [hwalk] at hok
                       injection hok with hvc
                       subst hvc
                       obtain ⟨indTr, htr_len, htr_links, htr_acc, hindVc⟩ :=
-                        (walkSplitIndirectTable_ok_iff pol ram cfg.features.inOrder (d.len / 16) indRd
-                          (min (fuel' + 1) (d.len / 16)) (step + 1) seenWrite readAcc writeAcc totalBytes indVc).mp hwalk
+                        (walkSplitIndirectTable_ok_iff pol ram cfg.features.inOrder (d.len.toNat / 16) indRd
+                          (min (fuel' + 1) (d.len.toNat / 16)) (step + 1) seenWrite readAcc writeAcc totalBytes indVc).mp hwalk
                       have hne : indTr.length ≥ 1 := by
                         cases indTr with
                         | nil => exact False.elim htr_links
@@ -479,7 +456,7 @@ theorem walkSplitChainWithIndirect_ok_iff
                       exact SplitChainWithIndirectRel.terminal_indirect hbnd hrd hptr htr_len htr_links htr_acc
                   · rw [ite_eq_left (by revert hram; cases ram.validRange d.toRange <;> simp)] at hok
                     cases hok
-                · have hlen_cond : (d.len == 0 || d.len % 16 != 0) = true := by
+                · have hlen_cond : (d.len.toNat == 0 || d.len.toNat % 16 != 0) = true := by
                     simp [Bool.or_eq_true, beq_iff_eq, bne_iff_ne]
                     omega
                   rw [ite_eq_left hlen_cond] at hok
@@ -497,15 +474,15 @@ theorem walkSplitChainWithIndirect_ok_iff
             | terminal_indirect _ hrd' hptr htr_len hlinks' htr_acc =>
               rw [hrd] at hrd'; injection hrd' with heq; subst heq
               rcases hptr with ⟨_, hfeat, hnext, hlen, hcov⟩
-              have hlen_cond : (d.len == 0 || d.len % 16 != 0) = false := by
+              have hlen_cond : (d.len.toNat == 0 || d.len.toNat % 16 != 0) = false := by
                 simp [Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq]
                 omega
               have hram : ram.validRange d.toRange = true :=
                 (RamLayout.validRange_iff _ _).mpr hcov
               rw [ite_eq_right (by simp [hfeat]), ite_eq_right (by simp [hnext]),
                   ite_eq_right (by rw [hlen_cond]; decide), ite_eq_right (by simp [hram])]
-              have hwalk := (walkSplitIndirectTable_ok_iff pol ram cfg.features.inOrder (d.len / 16) indRd
-                (min (fuel' + 1) (d.len / 16)) (step + 1) seenWrite readAcc writeAcc totalBytes _).mpr
+              have hwalk := (walkSplitIndirectTable_ok_iff pol ram cfg.features.inOrder (d.len.toNat / 16) indRd
+                (min (fuel' + 1) (d.len.toNat / 16)) (step + 1) seenWrite readAcc writeAcc totalBytes _).mpr
                 ⟨_, htr_len, hlinks', htr_acc, rfl⟩
               rw [hwalk]
               unfold SplitChainAux.resultFrom splitChainAccumView
@@ -519,16 +496,16 @@ theorem walkSplitChainWithIndirect_ok_iff
             have hio_prop := (SplitIndirectAux.directInOrderCheck_iff cfg.features.inOrder cfg.size currIdx d).mp hio_chk
             constructor
             · intro hok
-              by_cases hseg : (if d.len > 0 then ram.validRange d.toRange else true) = true
+              by_cases hseg : (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true
               · rw [ite_eq_right (by simp [hseg])] at hok
-                by_cases hraw : (seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false
+                by_cases hraw : (seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false
                 · rw [ite_eq_right (by rw [hraw]; decide)] at hok
-                  by_cases htot : totalBytes + d.len ≤ U32_MOD
+                  by_cases htot : totalBytes + d.len.toNat ≤ U32_MOD
                   · rw [ite_eq_right (by omega)] at hok
-                    have hseg' : d.len > 0 → ram.Covers d.toRange :=
+                    have hseg' : d.len.toNat > 0 → ram.Covers d.toRange :=
                       (SplitIndirectAux.segOk_iff ram d).mp hseg
                     have hnraw : ¬ (seenWrite = true ∧ d.isWrite = false ∧
-                        (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0)) :=
+                        (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)) :=
                       (SplitIndirectAux.readAfterWrite_check_iff pol seenWrite d).mp hraw
                     cases hnext : d.hasNext with
                     | false =>
@@ -538,16 +515,16 @@ theorem walkSplitChainWithIndirect_ok_iff
                       exact SplitChainWithIndirectRel.direct_last hbnd hrd hind hseg' hnraw htot hnext
                     | true =>
                       rw [ite_eq_left (by simp [hnext])] at hok
-                      have htail := (ih (step + 1) d.next
-                        (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))))
-                        _ _ (totalBytes + d.len) vc).mp hok
+                      have htail := (ih (step + 1) d.next.toNat
+                        (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))))
+                        _ _ (totalBytes + d.len.toNat) vc).mp hok
                       exact SplitChainWithIndirectRel.direct_cons hbnd hrd hind
                         (fun hio => hio_prop hio hnext) hseg' hnraw htot hnext htail
                   · rw [ite_eq_left (by omega)] at hok
                     cases hok
-                · rw [ite_eq_left (by revert hraw; cases (seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) <;> simp)] at hok
+                · rw [ite_eq_left (by revert hraw; cases (seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) <;> simp)] at hok
                   cases hok
-              · rw [ite_eq_left (by revert hseg; cases (if d.len > 0 then ram.validRange d.toRange else true) <;> simp)] at hok
+              · rw [ite_eq_left (by revert hseg; cases (if d.len.toNat > 0 then ram.validRange d.toRange else true) <;> simp)] at hok
                 cases hok
             · intro hrel
               cases hrel with
@@ -567,9 +544,9 @@ theorem walkSplitChainWithIndirect_ok_iff
                 have hraw := (SplitIndirectAux.readAfterWrite_check_iff pol seenWrite d).mpr hnraw
                 rw [ite_eq_right (by simp [hseg]), ite_eq_right (by rw [hraw]; decide),
                     ite_eq_right (by omega), ite_eq_left (by simp [hhasNext])]
-                exact (ih (step + 1) d.next
-                  (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))))
-                  _ _ (totalBytes + d.len) vc).mpr htail
+                exact (ih (step + 1) d.next.toNat
+                  (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))))
+                  _ _ (totalBytes + d.len.toNat) vc).mpr htail
           · rw [ite_eq_left (by revert hio_chk; cases (cfg.features.inOrder && !splitRingInOrderNextOk cfg.size currIdx d) <;> simp)]
             simp only [reduceCtorEq, false_iff]
             intro hrel
@@ -605,39 +582,33 @@ theorem chainSpecWithIndirect_ok_iff
       SplitDeviceIndirectChainAccepted pol cfg ram directRd indRd headIdx vc :=
   walkSplitChainWithIndirect_ok_iff pol cfg ram directRd indRd cfg.size 0 headIdx false [] [] 0 vc
 
-private theorem xor_two_and_one (n : Nat) : (n ^^^ 2) &&& 1 = n &&& 1 := by
-  apply Nat.eq_of_testBit_eq
-  intro k
-  cases k with
-  | zero =>
-    have h2 : Nat.testBit 2 0 = false := by decide
-    simp only [Nat.testBit_and, Nat.testBit_xor, h2, Bool.bne_false]
-  | succ k1 =>
-    have h1 : Nat.testBit 1 (k1 + 1) = false := by
-      rw [Nat.testBit_succ]; simp
-    simp only [Nat.testBit_and, h1, Bool.and_false]
+private theorem xor_two_and_one (n : BitVec 16) : (n ^^^ 2#16) &&& 1#16 = n &&& 1#16 := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor]
+  cases i with
+  | zero => simp
+  | succ k =>
+    have h1 : (1#16 : BitVec 16).getLsbD (k + 1) = false := by
+      simp [BitVec.getLsbD_ofNat, Nat.testBit_succ]
+    simp [h1]
 
-private theorem xor_two_and_four (n : Nat) : (n ^^^ 2) &&& 4 = n &&& 4 := by
-  apply Nat.eq_of_testBit_eq
-  intro k
-  cases k with
-  | zero =>
-    have h4 : Nat.testBit 4 0 = false := by decide
-    simp only [Nat.testBit_and, h4, Bool.and_false]
+private theorem xor_two_and_four (n : BitVec 16) : (n ^^^ 2#16) &&& 4#16 = n &&& 4#16 := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor]
+  cases i with
+  | zero => simp
   | succ k1 =>
     cases k1 with
-    | zero =>
-      have h4 : Nat.testBit 4 1 = false := by decide
-      simp only [Nat.testBit_and, h4, Bool.and_false]
+    | zero => simp
     | succ k2 =>
       cases k2 with
-      | zero =>
-        have h2 : Nat.testBit 2 2 = false := by decide
-        simp only [Nat.testBit_and, Nat.testBit_xor, h2, Bool.bne_false]
+      | zero => simp
       | succ k3 =>
-        have h4 : Nat.testBit 4 (k3 + 3) = false := by
-          rw [Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]; simp
-        simp only [Nat.testBit_and, h4, Bool.and_false]
+        have h4 : (4#16 : BitVec 16).getLsbD (k3 + 3) = false := by
+          simp [BitVec.getLsbD_ofNat, Nat.testBit_succ]
+        simp [h4]
 
 private theorem walkSplitChainWithIndirect_ignores_ptr_write_flag
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
@@ -677,9 +648,9 @@ private theorem walkSplitChainWithIndirect_ignores_ptr_write_flag
             simp only [hind, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
           | true =>
             have hind' : ({ d with flags := d.flags ^^^ VIRTQ_DESC_F_WRITE } : SplitDesc).isIndirect = true := by
-              simpa only [SplitDesc.isIndirect, VIRTQ_DESC_F_INDIRECT, VIRTQ_DESC_F_WRITE, xor_two_and_four] using hind
+              simpa only [SplitDesc.isIndirect, VIRTQ_DESC_F_INDIRECT, VIRTQ_DESC_F_WRITE, BitVec.ofNat_eq_ofNat, xor_two_and_four] using hind
             have hnext' : ({ d with flags := d.flags ^^^ VIRTQ_DESC_F_WRITE } : SplitDesc).hasNext = d.hasNext := by
-              simp only [SplitDesc.hasNext, VIRTQ_DESC_F_NEXT, VIRTQ_DESC_F_WRITE, xor_two_and_one]
+              simp only [SplitDesc.hasNext, VIRTQ_DESC_F_NEXT, VIRTQ_DESC_F_WRITE, BitVec.ofNat_eq_ofNat, xor_two_and_one]
             have hreg' : ({ d with flags := d.flags ^^^ VIRTQ_DESC_F_WRITE } : SplitDesc).toRange = d.toRange := rfl
             simp only [Bool.and_true, ↓reduceIte, hind', hnext', hreg']
 
@@ -755,12 +726,12 @@ theorem chainSpecWithIndirect_ok_iff_chainSpec_of_no_indirect
       | some d =>
         have hind : d.isIndirect = false := hnoInd step currIdx d hrd
         simp only [hind, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-        by_cases hlen0 : d.len > 0
+        by_cases hlen0 : d.len.toNat > 0
         · simp only [hlen0, ↓reduceIte, decide_true, Bool.or_true, Bool.and_true]
           cases hram : ram.validRange d.toRange with
           | false =>
             cases sw && !d.isWrite <;>
-              by_cases htot : tot + d.len > U32_MOD <;>
+              by_cases htot : tot + d.len.toNat > U32_MOD <;>
               simp [htot]
           | true =>
             simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
@@ -768,14 +739,14 @@ theorem chainSpecWithIndirect_ok_iff_chainSpec_of_no_indirect
             | true => simp
             | false =>
               simp only [Bool.false_eq_true, ↓reduceIte]
-              by_cases htot : tot + d.len > U32_MOD
+              by_cases htot : tot + d.len.toNat > U32_MOD
               · simp [htot]
               · simp only [htot, ↓reduceIte]
                 cases d.hasNext <;> simp [ih]
         · simp only [hlen0, decide_false, ↓reduceIte, Bool.not_true, Bool.false_eq_true, Bool.or_false, Bool.false_and, Bool.and_false]
           cases sw && !d.isWrite && pol.zeroLenReadAfterWriteIsViolation
           · simp only [Bool.false_eq_true, ↓reduceIte]
-            by_cases htot : tot + d.len > U32_MOD
+            by_cases htot : tot + d.len.toNat > U32_MOD
             · simp [htot]
             · simp only [htot, ↓reduceIte]
               cases d.hasNext <;> simp [ih]

@@ -72,20 +72,12 @@ theorem T4_mkUsedElem_bounds_exact
     elem.len.toNat = bytesWritten := by
   unfold mkUsedElem at h_some
   split at h_some
-  · rename_i hcond
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
-    rcases hcond with ⟨⟨h_head, h_le⟩, h_cap⟩
+  · rename_i h
     cases h_some
-    have h_bw_lt : bytesWritten < 4294967296 := by
-      unfold U32_MOD at h_cap
-      omega
-    have h_id_lt : headIdx < 4294967296 := by
-      unfold MAX_QUEUE_SIZE at h_head
-      omega
-    refine ⟨h_head, h_le, h_cap, ?_, ?_⟩
-    · simp [Nat.mod_eq_of_lt h_id_lt]
-    · simp [Nat.mod_eq_of_lt h_bw_lt]
-  · simp at h_some
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨hh, hw⟩, hl⟩ := h
+    exact ⟨hh, hw, hl, Nat.mod_eq_of_lt (Nat.lt_trans hh (by decide)), Nat.mod_eq_of_lt hl⟩
+  · contradiction
 
 /-- Rejection of over-capacity writes and of lengths the `le32 len` field cannot hold (§2.7.8;
     see `Strong.mkUsedElem_eq_none_iff` for the biconditional characterization). -/
@@ -93,13 +85,8 @@ theorem T4_oversized_write_rejected
     (headIdx bytesWritten writableCap : Nat)
     (h_bad : bytesWritten > writableCap ∨ bytesWritten ≥ U32_MOD) :
     mkUsedElem headIdx bytesWritten writableCap = none := by
-  unfold mkUsedElem
-  split
-  · rename_i hcond
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
-    rcases hcond with ⟨⟨_, h_le⟩, h_cap⟩
-    rcases h_bad with h1 | h2 <;> omega
-  · rfl
+  simp [mkUsedElem]
+  omega
 
 end LeanVirtio
 
@@ -243,11 +230,11 @@ theorem splitWF_freeRunningMod16_exact
   unfold Ambiguities.freeRunningMod16 Ambiguities.exactPackedSlot
   exact splitWF_free_running_idx h_wf (idx + delta)
 
-/-- Wire `UInt16` counter reduction modulo `cfg.size` is exact on any well-formed Split queue. -/
+/-- Wire `BitVec 16` counter reduction modulo `cfg.size` is exact on any well-formed Split queue. -/
 theorem splitWF_ring_index_exact_uint16
     (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true) (counter : Nat) :
-    (UInt16.ofNat counter).toNat % cfg.size = counter % cfg.size := by
-  rw [UInt16.toNat_ofNat']
+    (BitVec.ofNat 16 counter).toNat % cfg.size = counter % cfg.size := by
+  rw [BitVec.toNat_ofNat]
   exact splitWF_free_running_idx h_wf counter
 
 /-- Well-formedness of a Split queue implies 64-bit wrap-freedom of all three ring tables. -/

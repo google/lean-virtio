@@ -48,7 +48,7 @@ namespace LeanVirtio
 
 /-- Driver-side tracking record for an active (exposed and not yet reclaimed) Split request. -/
 structure SplitDrvActiveReq where
-  headIdx            : UInt16
+  headIdx            : BitVec 16
   slots              : List Nat
   readable           : List GuestRange
   writable           : List GuestRange
@@ -84,6 +84,8 @@ def splitDrvBufferPolicyOk
   let writableCap := (effWrite.map GuestRange.len).sum
   effRead.all ram.validRange &&
   effWrite.all ram.validRange &&
+  readable.all (fun r => decide (r.addr < U64_MOD && r.len < U32_MOD)) &&
+  writable.all (fun w => decide (w.addr < U64_MOD && w.len < U32_MOD)) &&
   decide (totalBytes ≤ U32_MOD) &&
   decide (writableCap < U32_MOD) &&
   deviceChainLimitOk pol.maxChainDescriptors descCount &&
@@ -100,10 +102,10 @@ def splitDrvBufferPolicyOk
 /-- Stateful Driver for a Split Virtqueue (§2.7.12, §2.7.13, §2.7.14). -/
 structure SplitDriverState where
   cfg                  : VqConfig
-  availIdxShadow       : UInt16
-  lastNotifiedAvail    : UInt16
+  availIdxShadow       : BitVec 16
+  lastNotifiedAvail    : BitVec 16
   publishedSinceNotify : Nat
-  lastSeenUsed         : UInt16
+  lastSeenUsed         : BitVec 16
   freeSlots            : List Nat
   activeReqs           : List SplitDrvActiveReq
   deriving DecidableEq, Repr
@@ -128,10 +130,12 @@ def splitDrvBuildDirectChainAux : List Nat → List (GuestRange × Bool) → Lis
   | [], _ => []
   | _, [] => []
   | [s], [(reg, isW)] =>
-    [(s, { addr := reg.addr, len := reg.len, flags := if isW then VIRTQ_DESC_F_WRITE else 0, next := 0 })]
+    [(s, { addr := BitVec.ofNat 64 reg.addr, len := BitVec.ofNat 32 reg.len,
+           flags := if isW then VIRTQ_DESC_F_WRITE else 0, next := 0 })]
   | s :: nextSlot :: restSlots, (reg, isW) :: restSegs =>
-    let baseFlags := if isW then VIRTQ_DESC_F_WRITE else 0
-    (s, { addr := reg.addr, len := reg.len, flags := baseFlags ||| VIRTQ_DESC_F_NEXT, next := nextSlot }) ::
+    let baseFlags : BitVec 16 := if isW then VIRTQ_DESC_F_WRITE else 0
+    (s, { addr := BitVec.ofNat 64 reg.addr, len := BitVec.ofNat 32 reg.len,
+          flags := baseFlags ||| VIRTQ_DESC_F_NEXT, next := BitVec.ofNat 16 nextSlot }) ::
       splitDrvBuildDirectChainAux (nextSlot :: restSlots) restSegs
   | _, _ => []
 
@@ -178,7 +182,7 @@ def splitDrvPublishDirectBuffer
         let effRead := readable.filter (fun r => r.len > 0)
         let effWrite := writable.filter (fun w => w.len > 0)
         let writableCap := (effWrite.map GuestRange.len).sum
-        let headU16 := UInt16.ofNat headSlot
+        let headU16 := BitVec.ofNat 16 headSlot
         let availSlot := drv.availIdxShadow.toNat % drv.cfg.size
         let nextAvailIdx := drv.availIdxShadow + 1
         let ring' : SplitSharedRing := {
@@ -237,8 +241,8 @@ def splitDrvPublishIndirect
         none
       else
         let ptrDesc : SplitDesc := {
-          addr  := indTableAddr
-          len   := 16 * entryCount
+          addr  := BitVec.ofNat 64 indTableAddr
+          len   := BitVec.ofNat 32 (16 * entryCount)
           flags := VIRTQ_DESC_F_INDIRECT
           next  := 0
         }
@@ -246,7 +250,7 @@ def splitDrvPublishIndirect
         let effRead := readable.filter (fun r => r.len > 0)
         let effWrite := writable.filter (fun w => w.len > 0)
         let writableCap := (effWrite.map GuestRange.len).sum
-        let headU16 := UInt16.ofNat headSlot
+        let headU16 := BitVec.ofNat 16 headSlot
         let availSlot := drv.availIdxShadow.toNat % drv.cfg.size
         let nextAvailIdx := drv.availIdxShadow + 1
         let ring' : SplitSharedRing := {
@@ -279,7 +283,7 @@ def splitDrvPublishIndirect
       wraparound guard) OR `virtqNeedEvent availEvent drv.availIdxShadow drv.lastNotifiedAvail`.
     - Without `VIRTIO_F_EVENT_IDX`: notifies iff `(usedFlags &&& VIRTQ_USED_F_NO_NOTIFY) == 0`. -/
 def splitDrvStatefulShouldNotify
-    (drv : SplitDriverState) (usedFlags availEvent : UInt16) : Bool :=
+    (drv : SplitDriverState) (usedFlags availEvent : BitVec 16) : Bool :=
   if drv.publishedSinceNotify == 0 then
     false
   else if drv.cfg.features.eventIdx then
@@ -307,7 +311,7 @@ def splitDrvCheckAvailNotify
 def splitDrvConsumeUsed
     (ring : SplitSharedRing) (drv : SplitDriverState) :
     Option (SplitDriverState × UsedElem × SplitDrvActiveReq) :=
-  if drv.cfg.size == 0 || mod16Sub ring.usedIdx.toNat drv.lastSeenUsed.toNat == 0 then
+  if drv.cfg.size == 0 || (ring.usedIdx - drv.lastSeenUsed).toNat == 0 then
     none
   else
     let usedSlot := drv.lastSeenUsed.toNat % drv.cfg.size
@@ -329,7 +333,7 @@ def splitDrvConsumeUsed
     enforcing `splitDriverAvailFlagsCheck`. -/
 def splitDrvSetUsedNotifyHints
     (ring : SplitSharedRing) (drv : SplitDriverState)
-    (newAvailFlags newUsedEvent : UInt16) : Option SplitSharedRing :=
+    (newAvailFlags newUsedEvent : BitVec 16) : Option SplitSharedRing :=
   if !splitDriverAvailFlagsCheck drv.cfg.features newAvailFlags then
     none
   else
@@ -382,7 +386,7 @@ def splitDrvDrainUsedWithRecheck
 def splitDrvConsumeUsedInOrder
     (ring : SplitSharedRing) (drv : SplitDriverState) :
     Option (SplitDriverState × UsedElem × List SplitDrvActiveReq) :=
-  let pending := mod16Sub ring.usedIdx.toNat drv.lastSeenUsed.toNat
+  let pending := (ring.usedIdx - drv.lastSeenUsed).toNat
   if !drv.cfg.features.inOrder || drv.cfg.size == 0 || pending == 0 then
     none
   else
@@ -402,7 +406,7 @@ def splitDrvConsumeUsedInOrder
           let reclaimedSlots := batch.foldr (fun r acc => r.slots ++ acc) []
           let drv' : SplitDriverState := {
             drv with
-            lastSeenUsed := drv.lastSeenUsed + UInt16.ofNat batchSize
+            lastSeenUsed := drv.lastSeenUsed + BitVec.ofNat 16 batchSize
             freeSlots    := drv.freeSlots ++ reclaimedSlots
             activeReqs   := restActive
           }
@@ -447,6 +451,8 @@ def packedDrvBufferPolicyOk
   let writableCap := (effWrite.map GuestRange.len).sum
   effRead.all ram.validRange &&
   effWrite.all ram.validRange &&
+  readable.all (fun r => decide (r.addr < U64_MOD) && decide (r.len < U32_MOD)) &&
+  writable.all (fun w => decide (w.addr < U64_MOD)) &&
   decide (writableCap < U32_MOD) &&
   deviceChainLimitOk pol.maxChainDescriptors descCount &&
   (!pol.forbidBufferRingAliasing ||
@@ -489,19 +495,20 @@ def packedDrvBuildDirectListAux (ringSize bufferId : Nat) :
     PackedIndex → List (GuestRange × Bool) → List (Nat × PackedDesc)
   | _, [] => []
   | cur, [(reg, isW)] =>
-    let baseFlags := if isW then VIRTQ_DESC_F_WRITE else 0
+    let baseFlags : BitVec 16 := if isW then VIRTQ_DESC_F_WRITE else 0#16
     [(cur.index,
-      { addr  := reg.addr
-        len   := reg.len
-        id    := bufferId
+      { addr  := BitVec.ofNat 64 reg.addr
+        len   := BitVec.ofNat 32 reg.len
+        id    := BitVec.ofNat 16 bufferId
         flags := packedEncodeAvailFlags baseFlags cur.wrapCounter })]
   | cur, (reg, isW) :: nextSeg :: rest =>
-    let baseFlags := (if isW then VIRTQ_DESC_F_WRITE else 0) ||| VIRTQ_DESC_F_NEXT
+    let baseFlags : BitVec 16 :=
+      (if isW then VIRTQ_DESC_F_WRITE else 0#16) ||| VIRTQ_DESC_F_NEXT
     let headPair :=
       (cur.index,
-       { addr  := reg.addr
-         len   := reg.len
-         id    := 0
+       { addr  := BitVec.ofNat 64 reg.addr
+         len   := BitVec.ofNat 32 reg.len
+         id    := 0#16
          flags := packedEncodeAvailFlags baseFlags cur.wrapCounter })
     headPair :: packedDrvBuildDirectListAux ringSize bufferId (cur.stepOne ringSize) (nextSeg :: rest)
 
@@ -509,8 +516,8 @@ def packedDrvBuildDirectListAux (ringSize bufferId : Nat) :
     segments before writable segments with only `VIRTQ_DESC_F_WRITE` set where applicable
     (§2.8.7, §2.8.19). -/
 def packedDrvBuildIndirectEntries (readable writable : List GuestRange) : List PackedDesc :=
-  readable.map (fun r => { addr := r.addr, len := r.len, id := 0, flags := 0 }) ++
-  writable.map (fun w => { addr := w.addr, len := w.len, id := 0, flags := VIRTQ_DESC_F_WRITE })
+  readable.map (fun r => { addr := BitVec.ofNat 64 r.addr, len := BitVec.ofNat 32 r.len, id := 0#16, flags := 0#16 }) ++
+  writable.map (fun w => { addr := BitVec.ofNat 64 w.addr, len := BitVec.ofNat 32 w.len, id := 0#16, flags := VIRTQ_DESC_F_WRITE })
 
 /-- Stage tail descriptors `[1 .. n-1]` into `descRing` first and write head descriptor `0` last,
     enforcing §2.8.17 & §2.8.21.3 ("Don't mark the 1st descriptor available until all of them
@@ -605,9 +612,9 @@ def packedDrvPublishIndirect
     none
   else
     let ptrDesc : PackedDesc := {
-      addr  := indTableAddr
-      len   := 16 * entryCount
-      id    := bufferId
+      addr  := BitVec.ofNat 64 indTableAddr
+      len   := BitVec.ofNat 32 (16 * entryCount)
+      id    := BitVec.ofNat 16 bufferId
       flags := packedEncodeAvailFlags VIRTQ_DESC_F_INDIRECT drv.availCursor.wrapCounter
     }
     let effRead := readable.filter (fun r => r.len > 0)
@@ -824,20 +831,20 @@ def writeSpan (mem : GuestByteMem) (base : Nat) (vals : List UInt8) :
     else mem a
 
 /-- Helper for 2-byte little-endian fields read from `GuestByteMem`. -/
-def readU16At (mem : GuestByteMem) (addr : Nat) : Nat :=
-  decodeU16LE (mem addr) (mem (addr + 1))
+def readU16At (mem : GuestByteMem) (addr : Nat) : BitVec 16 :=
+  decodeLE16 (mem addr) (mem (addr + 1))
 
 /-- One active descriptor chain owned by the driver until reclaimed from the used ring. -/
 structure ActiveChain where
-  headIdx : UInt16
+  headIdx : BitVec 16
   trace   : List (Nat × SplitDesc)
   deriving DecidableEq, Repr
 
 /-- Project an `ActiveChain` to its canonical `SplitDrvActiveReq` record. -/
 def ActiveChain.toDrvActiveReq (ac : ActiveChain) : SplitDrvActiveReq :=
   let ds := ac.trace.map Prod.snd
-  let effRead := (ds.filter (fun d => !d.isWrite && d.len > 0)).map SplitDesc.toRange
-  let effWrite := (ds.filter (fun d => d.isWrite && d.len > 0)).map SplitDesc.toRange
+  let effRead := (ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange
+  let effWrite := (ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange
   { headIdx := ac.headIdx
     slots := ac.trace.map Prod.fst
     readable := effRead
@@ -870,7 +877,7 @@ structure DriverWorld where
   unpopped     : List ActiveChain
   inFlight     : List ActiveChain
   completed    : List ActiveChain
-  devNextAvail : UInt16
+  devNextAvail : BitVec 16
 
 /-- All currently active chains in `w`. -/
 def DriverWorld.allActive (w : DriverWorld) : List ActiveChain :=
@@ -914,19 +921,19 @@ structure DriverWorld.Inv (ram : RamLayout) (cfg : VqConfig) (w : DriverWorld) :
   ring_descTable_len : w.ring.descTable.length = cfg.size
   ring_availRing_len : w.ring.availRing.length = cfg.size
   usedRing_len       : w.ring.usedRing.length = cfg.size
-  usedIdx_eq         : w.ring.usedIdx = w.drv.lastSeenUsed + UInt16.ofNat w.completed.length
+  usedIdx_eq         : w.ring.usedIdx = w.drv.lastSeenUsed + BitVec.ofNat 16 w.completed.length
   usedSlots_ok       : ∀ (j : Nat) (hj : j < w.completed.length),
     ∃ elem : UsedElem,
       w.ring.usedRing[(w.drv.lastSeenUsed.toNat + j) % cfg.size]? = some elem ∧
-      elem.id = UInt32.ofNat (w.completed[j]'hj).headIdx.toNat
+      elem.id = (w.completed[j]'hj).headIdx.zeroExtend 32
   unpopped_len       : w.unpopped.length =
-    mod16Sub w.drv.availIdxShadow.toNat w.devNextAvail.toNat
-  availIdx_eq        : readU16At w.mem (availIdxAddr cfg) = w.drv.availIdxShadow.toNat
-  availFlags_eq      : readU16At w.mem (availFlagsAddr cfg) = w.ring.availFlags.toNat
-  usedEvent_eq       : readU16At w.mem (usedEventAddr cfg) = w.ring.usedEvent.toNat
+    (w.drv.availIdxShadow - w.devNextAvail).toNat
+  availIdx_eq        : readU16At w.mem (availIdxAddr cfg) = w.drv.availIdxShadow
+  availFlags_eq      : readU16At w.mem (availFlagsAddr cfg) = w.ring.availFlags
+  usedEvent_eq       : readU16At w.mem (usedEventAddr cfg) = w.ring.usedEvent
   slots_ok           : ∀ (j : Nat) (hj : j < w.unpopped.length),
     readU16At w.mem (availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size)) =
-      (w.unpopped[j]'hj).headIdx.toNat
+      (w.unpopped[j]'hj).headIdx
   chains_trace       : ∀ ac ∈ w.allActive,
     SplitChainTrace cfg
       (fun _ idx => readSplitDescAt w.mem cfg.descTableAddr idx)
@@ -952,13 +959,13 @@ inductive DriverStep (ram : RamLayout) :
   /-- Stage a head index into the driver's next unexposed `avail.ring` slot
       (`w.drv.availIdxShadow.toNat % w.drv.cfg.size`) in both `w.ring` and `w.mem`
       under the driver-local capacity condition `w.drv.activeReqs.length < w.drv.cfg.size`. -/
-  | stageAvailSlot {w : DriverWorld} (headIdx : UInt16) :
+  | stageAvailSlot {w : DriverWorld} (headIdx : BitVec 16) :
       w.drv.activeReqs.length < w.drv.cfg.size →
       DriverStep ram w
         { w with
           mem := writeSpan w.mem
             (availSlotAddr w.drv.cfg (w.drv.availIdxShadow.toNat % w.drv.cfg.size))
-            (encodeU16LE headIdx.toNat)
+            (encodeLE16 headIdx)
           ring :=
             { w.ring with
               availRing := w.ring.availRing.set
@@ -971,7 +978,7 @@ inductive DriverStep (ram : RamLayout) :
       ac.headIdx ∉ w.allActive.map (·.headIdx) →
       (∀ old ∈ w.allActive, DisjointChainSlots ac old) →
       readU16At w.mem (availSlotAddr w.drv.cfg (w.drv.availIdxShadow.toNat % w.drv.cfg.size)) =
-        ac.headIdx.toNat →
+        ac.headIdx →
       SplitChainTrace w.drv.cfg
         (fun _ idx => readSplitDescAt w.mem w.drv.cfg.descTableAddr idx)
         ac.headIdx.toNat ac.trace →
@@ -980,7 +987,7 @@ inductive DriverStep (ram : RamLayout) :
       DriverStep ram w
         { w with
           mem := writeSpan w.mem (availIdxAddr w.drv.cfg)
-            (encodeU16LE (w.drv.availIdxShadow.toNat + 1))
+            (encodeLE16 (w.drv.availIdxShadow + 1))
           ring := { w.ring with availIdx := w.drv.availIdxShadow + 1 }
           drv := { w.drv with
             availIdxShadow := w.drv.availIdxShadow + 1
@@ -1001,14 +1008,14 @@ inductive DriverStep (ram : RamLayout) :
   /-- Update notification-suppression fields (`avail.flags`, `used_event`) via
       `splitDrvSetUsedNotifyHints` (§2.7.6, §2.7.10), enforcing `splitDriverAvailFlagsCheck`
       and leaving `avail.idx`, `avail.ring`, and `desc_table` untouched. -/
-  | updateHints {w : DriverWorld} (flags usedEvent : UInt16)
+  | updateHints {w : DriverWorld} (flags usedEvent : BitVec 16)
       {ring' : SplitSharedRing} :
       splitDrvSetUsedNotifyHints w.ring w.drv flags usedEvent = some ring' →
       DriverStep ram w
         { w with
           mem := writeSpan
-            (writeSpan w.mem (availFlagsAddr w.drv.cfg) (encodeU16LE flags.toNat))
-            (usedEventAddr w.drv.cfg) (encodeU16LE usedEvent.toNat)
+            (writeSpan w.mem (availFlagsAddr w.drv.cfg) (encodeLE16 flags))
+            (usedEventAddr w.drv.cfg) (encodeLE16 usedEvent)
           ring := ring' }
   /-- Pure driver available-buffer notification check (§2.7.10.1) via
       `splitDrvCheckAvailNotify`, recording `lastNotifiedAvail` in `w.drv`
@@ -1073,25 +1080,25 @@ def takeByPositions {α : Type _} (xs : List α) (positions : List Nat) : List �
 /-- Write `UsedElem` entries for `cs` into `usedRing` starting at free-running index `startIdx`
     mod `size`. -/
 def writeUsedEntries (size : Nat) (usedRing : List UsedElem)
-    (startIdx : Nat) (cs : List (ActiveChain × UInt32)) : List UsedElem :=
+    (startIdx : Nat) (cs : List (ActiveChain × BitVec 32)) : List UsedElem :=
   match cs with
   | [] => usedRing
   | (ac, writtenLen) :: rest =>
     writeUsedEntries size
-      (usedRing.set (startIdx % size) { id := UInt32.ofNat ac.headIdx.toNat, len := writtenLen })
+      (usedRing.set (startIdx % size) { id := ac.headIdx.zeroExtend 32, len := writtenLen })
       (startIdx + 1) rest
 
 /-- Device-side world update when batch completion completes `completions`
     (`(inFlightPos, bytesWritten)` pairs) from `w.inFlight`, updating both `w.ring`
     (`usedRing` and `usedIdx`) and `w.inFlight`/`w.completed`. -/
-def DriverWorld.devComplete (w : DriverWorld) (completions : List (Nat × UInt32)) : DriverWorld :=
+def DriverWorld.devComplete (w : DriverWorld) (completions : List (Nat × BitVec 32)) : DriverWorld :=
   let takenWithLen := completions.filterMap (fun (p, len) => w.inFlight[p]?.map (·, len))
   let taken := takenWithLen.map Prod.fst
   let startIdx := w.drv.lastSeenUsed.toNat + w.completed.length
   { w with
     ring :=
       { w.ring with
-        usedIdx := w.ring.usedIdx + UInt16.ofNat taken.length
+        usedIdx := w.ring.usedIdx + BitVec.ofNat 16 taken.length
         usedRing := writeUsedEntries w.drv.cfg.size w.ring.usedRing startIdx takenWithLen }
     inFlight := dropPositions w.inFlight (completions.map Prod.fst)
     completed := w.completed ++ taken }

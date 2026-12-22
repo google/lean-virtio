@@ -87,20 +87,20 @@ def hasFeatureBit (mask idx : Nat) : Bool :=
   (mask &&& featureBit idx) != 0
 
 /-- Extract the 32-bit feature word selected by `sel` (§4.1.4.3, §4.2.2). -/
-def featureWord (mask sel : Nat) : Nat :=
+def featureWord (mask sel : Nat) : BitVec 32 :=
   if sel < MAX_FEATURE_WORDS then
-    (mask >>> (sel * 32)) % U32_MOD
+    BitVec.ofNat 32 (mask >>> (sel * 32))
   else
-    0
+    0#32
 
-/-- Update the 32-bit feature word at page `sel` with `word` (mod `2^32`).
+/-- Update the 32-bit feature word at page `sel` with `word`.
     Pages `sel ≥ MAX_FEATURE_WORDS` have no defined bits and leave `mask` unchanged. -/
-def writeFeatureWord (mask sel word : Nat) : Nat :=
+def writeFeatureWord (mask sel : Nat) (word : BitVec 32) : Nat :=
   if sel < MAX_FEATURE_WORDS then
     let shift := sel * 32
     let loPart := mask % (1 <<< shift)
     let hiPart := (mask >>> (shift + 32)) <<< (shift + 32)
-    loPart + ((word % U32_MOD) <<< shift) + hiPart
+    loPart + (word.toNat <<< shift) + hiPart
   else
     mask
 

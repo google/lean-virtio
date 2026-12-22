@@ -78,14 +78,14 @@ set_option maxRecDepth 4096
 
 /-- PCI init sequence bringing queue 0 (Split, size 8, MSI-X config=0 queue=1) to `DRIVER_OK`. -/
 @[expose] def pciSplitInitActs (featLo featHi : Nat) (qSize : Nat := 8) : List PciDeviceAction :=
-  [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK)
-  , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER)
+  [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
+  , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
   , .transport (.writeCommon PCI_COMMON_DFSELECT 4 0)
   , .transport (.writeCommon PCI_COMMON_GFSELECT 4 0)
   , .transport (.writeCommon PCI_COMMON_GF 4 featLo)
   , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
   , .transport (.writeCommon PCI_COMMON_GF 4 featHi)
-  , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK)
+  , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
   , .transport (.writeCommon PCI_COMMON_MSIX_CONFIG 2 0)
   , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
   , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 qSize)
@@ -97,17 +97,17 @@ set_option maxRecDepth 4096
   , .transport (.writeCommon PCI_COMMON_Q_DEVICELO 4 0x00003000)
   , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 0x00000001)
   , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)
-  , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK) ]
+  , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat) ]
 
 /-- MMIO init sequence bringing queue 0 to `DRIVER_OK`. -/
 @[expose] def mmioInitActs (featLo featHi : Nat) (qSize : Nat := 8) : List MmioDeviceAction :=
-  [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK)
-  , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER)
+  [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat)
+  , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat)
   , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 0)
   , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 featLo)
   , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)
   , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 featHi)
-  , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK)
+  , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat)
   , .transport (.writeReg MMIO_REG_QUEUE_SEL 4 0)
   , .transport (.writeReg MMIO_REG_QUEUE_SIZE 4 qSize)
   , .transport (.writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x00001000)
@@ -117,7 +117,7 @@ set_option maxRecDepth 4096
   , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x00003000)
   , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 0x00000001)
   , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1)
-  , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK) ]
+  , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat) ]
 
 /-! ## Positive Witnesses (`pos_*`) -/
 
@@ -163,15 +163,15 @@ theorem pos_entropy_mmio_packed_indirect_and_ring_reset :
     let featLo := featureWord mmioCfg.offeredFeatures 0
     let featHi := featureWord mmioCfg.offeredFeatures 1
     let ds0 := initEntropyMmioState entCfg mmioCfg sentinelMem
-    let (dsLive, _) := runEntropyMmioTrace entCfg mmioCfg witnessPol ds0 (mmioInitActs featLo featHi 7)
+    let (dsLive, _) := runEntropyMmioTrace entCfg mmioCfg witnessPol ds0 (mmioInitActs featLo.toNat featHi.toNat 7)
     let indPtr : PackedDesc :=
-      { addr := 0x100010000, len := 32, id := 9, flags := VIRTQ_DESC_F_INDIRECT ||| VIRTQ_DESC_F_AVAIL }
-    let ind0 : PackedDesc := { addr := 0x100020000, len := 3, id := 0, flags := VIRTQ_DESC_F_WRITE }
-    let ind1 : PackedDesc := { addr := 0x100020100, len := 5, id := 0, flags := VIRTQ_DESC_F_WRITE }
+      { addr := 0x100010000#64, len := 32#32, id := 9#16, flags := VIRTQ_DESC_F_INDIRECT ||| VIRTQ_DESC_F_AVAIL }
+    let ind0 : PackedDesc := { addr := 0x100020000#64, len := 3#32, id := 0#16, flags := VIRTQ_DESC_F_WRITE }
+    let ind1 : PackedDesc := { addr := 0x100020100#64, len := 5#32, id := 0#16, flags := VIRTQ_DESC_F_WRITE }
     let (ds1, r1) := stepEntropyMmio entCfg mmioCfg witnessPol dsLive
       (.queue (.servePacked 0 [(0, indPtr)] [(0, ind0), (1, ind1)] .Enable { index := 0, wrapCounter := true }))
     -- Pop a second request and reset queue 0 while it is in-flight
-    let dPop : PackedDesc := { addr := 0x100022000, len := 4, id := 10, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
+    let dPop : PackedDesc := { addr := 0x100022000#64, len := 4#32, id := 10#16, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
     let (ds2, rPop) := stepEntropyMmio entCfg mmioCfg witnessPol ds1 (.queue (.popPacked 0 [(1, dPop)] []))
     let resetActs : List MmioDeviceAction :=
       [ .transport (.writeReg MMIO_REG_QUEUE_SEL 4 0)
@@ -186,7 +186,7 @@ theorem pos_entropy_mmio_packed_indirect_and_ring_reset :
       , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 0x00000001)
       , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1) ]
     let (ds3, _) := runEntropyMmioTrace entCfg mmioCfg witnessPol ds2 resetActs
-    let dPost : PackedDesc := { addr := 0x100023000, len := 4, id := 11, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
+    let dPost : PackedDesc := { addr := 0x100023000#64, len := 4#32, id := 11#16, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
     let (ds4, rPost) := stepEntropyMmio entCfg mmioCfg witnessPol ds3
       (.queue (.servePacked 0 [(0, dPost)] [] .Enable { index := 0, wrapCounter := true }))
     entropyProfile.mmioConfigValid mmioCfg = true ∧
@@ -228,10 +228,10 @@ theorem pos_entropy_in_order_fifo_and_out_of_order_without_feature :
     let entCfg := witnessEntCfg none
     let (dsIn0, _) := runEntropyPciTrace entCfg pciInOrd witnessPol
       (initEntropyPciState entCfg pciInOrd sentinelMem)
-      (pciSplitInitActs 0 (featureWord pciInOrd.offeredFeatures 1) 8)
+      (pciSplitInitActs 0 (featureWord pciInOrd.offeredFeatures 1).toNat 8)
     let (dsNo0, _) := runEntropyPciTrace entCfg pciNoOrd witnessPol
       (initEntropyPciState entCfg pciNoOrd sentinelMem)
-      (pciSplitInitActs 0 (featureWord pciNoOrd.offeredFeatures 1) 8)
+      (pciSplitInitActs 0 (featureWord pciNoOrd.offeredFeatures 1).toNat 8)
     let d0 : SplitDesc := { addr := 0x100020000, len := 4, flags := VIRTQ_DESC_F_WRITE, next := 0 }
     let d1 : SplitDesc := { addr := 0x100021000, len := 4, flags := VIRTQ_DESC_F_WRITE, next := 0 }
     let (dsIn1, _) := stepEntropyPci entCfg pciInOrd witnessPol dsIn0 (.queue (.popSplit 0 1 0 [(0, d0)] []))
@@ -315,8 +315,8 @@ theorem pos_entropy_explicitFill_pci_split_and_packed :
     let pciPackedCfg := mkEntropyPciConfig witnessRam 7 (featureBit VIRTIO_F_RING_PACKED) false 0 false
     let (pPackLive, _) := runEntropyPciTrace entCfg pciPackedCfg witnessPol
       (initEntropyPciState entCfg pciPackedCfg sentinelMem)
-      (pciSplitInitActs 0 (featureWord pciPackedCfg.offeredFeatures 1) 7)
-    let dPack : PackedDesc := { addr := 0x100022000, len := 6, id := 7, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
+      (pciSplitInitActs 0 (featureWord pciPackedCfg.offeredFeatures 1).toNat 7)
+    let dPack : PackedDesc := { addr := 0x100022000#64, len := 6#32, id := 7#16, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
     let (pPackPop, _) := stepEntropyPci entCfg pciPackedCfg witnessPol pPackLive
       (.queue (.popPacked 0 [(0, dPack)] []))
     let (pPackDone, rPackDone) := stepEntropyPciExplicitFill pciPackedCfg witnessPol EntropyPolicy.oasisStrict
@@ -356,8 +356,8 @@ theorem pos_entropy_explicitFill_mmio_split_and_packed :
     let mmioPackedCfg := mkEntropyMmioConfig witnessRam 7 (featureBit VIRTIO_F_RING_PACKED) 0
     let (mPackLive, _) := runEntropyMmioTrace entCfg mmioPackedCfg witnessPol
       (initEntropyMmioState entCfg mmioPackedCfg sentinelMem)
-      (mmioInitActs 0 (featureWord mmioPackedCfg.offeredFeatures 1) 7)
-    let dPack : PackedDesc := { addr := 0x100022000, len := 6, id := 8, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
+      (mmioInitActs 0 (featureWord mmioPackedCfg.offeredFeatures 1).toNat 7)
+    let dPack : PackedDesc := { addr := 0x100022000#64, len := 6#32, id := 8#16, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
     let (mPackPop, _) := stepEntropyMmio entCfg mmioPackedCfg witnessPol mPackLive
       (.queue (.popPacked 0 [(0, dPack)] []))
     let (mPackDone, rPackDone) := stepEntropyMmioExplicitFill mmioPackedCfg witnessPol EntropyPolicy.oasisStrict
@@ -387,25 +387,25 @@ theorem neg_entropy_device_specific_feature_bits_and_profile_deps_rejected :
       { mkEntropyMmioConfig witnessRam 8 0 0 with offeredFeatures := v1 ||| featureBit 0 }
     let entCfg := witnessEntCfg none
     let pActs : List PciDeviceAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER)
+      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
       , .transport (.writeCommon PCI_COMMON_GFSELECT 4 0)
       , .transport (.writeCommon PCI_COMMON_GF 4 1)
       , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
       , .transport (.writeCommon PCI_COMMON_GF 4 1) ]
     let (pPre, _) := runEntropyPciTrace entCfg badPciCfg witnessPol (initEntropyPciState entCfg badPciCfg sentinelMem) pActs
     let (_, pFok) := stepEntropyPci entCfg badPciCfg witnessPol pPre
-      (.transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK))
+      (.transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat))
     let mActs : List MmioDeviceAction :=
-      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER)
+      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat)
+      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat)
       , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 0)
       , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 1)
       , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)
       , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 1) ]
     let (mPre, _) := runEntropyMmioTrace entCfg badMmioCfg witnessPol (initEntropyMmioState entCfg badMmioCfg sentinelMem) mActs
     let (_, mFok) := stepEntropyMmio entCfg badMmioCfg witnessPol mPre
-      (.transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK))
+      (.transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat))
     -- Custom profile with deviceFeatureDeps := [(1, 0)] rejects accepting bit 1 without bit 0
     let depProto : DeviceProtocol Unit :=
       { profile :=
@@ -417,15 +417,15 @@ theorem neg_entropy_device_specific_feature_bits_and_profile_deps_rejected :
     let depPciCfg : PciDeviceConfig :=
       { mkEntropyPciConfig witnessRam 8 0 false 0 false with offeredFeatures := v1 ||| featureBit 0 ||| featureBit 1 }
     let depActs : List PciDeviceAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER)
+      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
       , .transport (.writeCommon PCI_COMMON_GFSELECT 4 0)
       , .transport (.writeCommon PCI_COMMON_GF 4 (featureBit 1))
       , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
       , .transport (.writeCommon PCI_COMMON_GF 4 1) ]
     let (dPre, _) := runPciDeviceTrace depProto depPciCfg witnessPol (initPciDeviceState depProto depPciCfg sentinelMem) depActs
     let (_, dFok) := stepPciDevice depProto depPciCfg witnessPol dPre
-      (.transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK))
+      (.transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat))
     entropyOfferedFeaturesCheck .pci (v1 ||| featureBit 0) true = false ∧
     entropyOfferedFeaturesCheck .pci (v1 ||| featureBit 23) true = false ∧
     entropyOfferedFeaturesCheck .pci (v1 ||| featureBit 50) true = false ∧
@@ -637,7 +637,7 @@ theorem neg_entropy_in_order_violation_and_partial_batch_skip_rejected :
     let entCfg := witnessEntCfg none
     let (ds0, _) := runEntropyPciTrace entCfg pciCfg witnessPol
       (initEntropyPciState entCfg pciCfg sentinelMem)
-      (pciSplitInitActs 0 (featureWord pciCfg.offeredFeatures 1) 8)
+      (pciSplitInitActs 0 (featureWord pciCfg.offeredFeatures 1).toNat 8)
     let d0 : SplitDesc := { addr := 0x100020000, len := 4, flags := VIRTQ_DESC_F_WRITE, next := 0 }
     let d1 : SplitDesc := { addr := 0x100021000, len := 4, flags := VIRTQ_DESC_F_WRITE, next := 0 }
     let (ds1, _) := stepEntropyPci entCfg pciCfg witnessPol ds0 (.queue (.popSplit 0 1 0 [(0, d0)] []))
@@ -721,7 +721,7 @@ theorem neg_deviceProfile_pciConfigValid_edge_clauses_rejected :
         adminQueueIndex := 0, adminQueueNum := 1 }
     let adminOverflowCfg : PciDeviceConfig :=
       { mkEntropyPciConfig witnessRam 8 adminFeat false 0 false with
-        adminQueueIndex := U16_MOD - 1, adminQueueNum := 2 }
+        adminQueueIndex := 0xffff#16, adminQueueNum := 2 }
     let notifDataShortCfg : PciDeviceConfig :=
       { mkEntropyPciConfig witnessRam 8 (featureBit VIRTIO_F_NOTIFICATION_DATA) false 0 false with
         notifyCapLength := 2 }
@@ -745,7 +745,7 @@ theorem neg_deviceProfile_mmioConfigValid_edge_clauses_rejected :
     let zeroIdProf : DeviceProfile := { entropyProfile with deviceId := VIRTIO_DEV_ID_RESERVED }
     let cfgSpaceProf : DeviceProfile :=
       { entropyProfile with minConfigSpaceSize := 8, hasConfigSpace := true }
-    zeroIdProf.mmioConfigValid { baseCfg with deviceId := VIRTIO_DEV_ID_RESERVED } = false ∧
+    zeroIdProf.mmioConfigValid { baseCfg with deviceId := BitVec.ofNat 32 VIRTIO_DEV_ID_RESERVED } = false ∧
     entropyProfile.mmioConfigValid { baseCfg with deviceId := MMIO_DEVICE_ID_PLACEHOLDER } = false ∧
     entropyProfile.mmioConfigValid { baseCfg with deviceId := 1 } = false ∧
     entropyProfile.mmioConfigValid { baseCfg with configSpaceSize := 4 } = false ∧
@@ -768,7 +768,7 @@ theorem neg_entropy_explicitFill_inOrder_precedence_over_bad_payload :
     let pciSplitCfg := mkEntropyPciConfig witnessRam 8 fInOrd false 0 false
     let (ps0, _) := runEntropyPciTrace entCfg pciSplitCfg witnessPol
       (initEntropyPciState entCfg pciSplitCfg sentinelMem)
-      (pciSplitInitActs 0 (featureWord pciSplitCfg.offeredFeatures 1) 8)
+      (pciSplitInitActs 0 (featureWord pciSplitCfg.offeredFeatures 1).toNat 8)
     let sd0 : SplitDesc := { addr := 0x100020000, len := 4, flags := VIRTQ_DESC_F_WRITE, next := 0 }
     let sd1 : SplitDesc := { addr := 0x100021000, len := 4, flags := VIRTQ_DESC_F_WRITE, next := 0 }
     let (ps1, _) := stepEntropyPci entCfg pciSplitCfg witnessPol ps0 (.queue (.popSplit 0 1 0 [(0, sd0)] []))
@@ -778,9 +778,9 @@ theorem neg_entropy_explicitFill_inOrder_precedence_over_bad_payload :
     let pciPackCfg := mkEntropyPciConfig witnessRam 7 fPackInOrd false 0 false
     let (pp0, _) := runEntropyPciTrace entCfg pciPackCfg witnessPol
       (initEntropyPciState entCfg pciPackCfg sentinelMem)
-      (pciSplitInitActs 0 (featureWord pciPackCfg.offeredFeatures 1) 7)
-    let pd0 : PackedDesc := { addr := 0x100020000, len := 4, id := 10, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
-    let pd1 : PackedDesc := { addr := 0x100021000, len := 4, id := 11, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
+      (pciSplitInitActs 0 (featureWord pciPackCfg.offeredFeatures 1).toNat 7)
+    let pd0 : PackedDesc := { addr := 0x100020000#64, len := 4#32, id := 10#16, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
+    let pd1 : PackedDesc := { addr := 0x100021000#64, len := 4#32, id := 11#16, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
     let (pp1, _) := stepEntropyPci entCfg pciPackCfg witnessPol pp0 (.queue (.popPacked 0 [(0, pd0)] []))
     let (pp2, _) := stepEntropyPci entCfg pciPackCfg witnessPol pp1 (.queue (.popPacked 0 [(1, pd1)] []))
     let (ppBad, rPpBad) := stepEntropyPciExplicitFill pciPackCfg witnessPol EntropyPolicy.oasisStrict pp2 11 [] 0
@@ -788,7 +788,7 @@ theorem neg_entropy_explicitFill_inOrder_precedence_over_bad_payload :
     let mmioSplitCfg := mkEntropyMmioConfig witnessRam 8 fInOrd 0
     let (ms0, _) := runEntropyMmioTrace entCfg mmioSplitCfg witnessPol
       (initEntropyMmioState entCfg mmioSplitCfg sentinelMem)
-      (mmioInitActs 0 (featureWord mmioSplitCfg.offeredFeatures 1) 8)
+      (mmioInitActs 0 (featureWord mmioSplitCfg.offeredFeatures 1).toNat 8)
     let (ms1, _) := stepEntropyMmio entCfg mmioSplitCfg witnessPol ms0 (.queue (.popSplit 0 1 0 [(0, sd0)] []))
     let (ms2, _) := stepEntropyMmio entCfg mmioSplitCfg witnessPol ms1 (.queue (.popSplit 0 2 1 [(1, sd1)] []))
     let (msBad, rMsBad) := stepEntropyMmioExplicitFill mmioSplitCfg witnessPol EntropyPolicy.oasisStrict ms2 1 [] 0
@@ -796,7 +796,7 @@ theorem neg_entropy_explicitFill_inOrder_precedence_over_bad_payload :
     let mmioPackCfg := mkEntropyMmioConfig witnessRam 7 fPackInOrd 0
     let (mp0, _) := runEntropyMmioTrace entCfg mmioPackCfg witnessPol
       (initEntropyMmioState entCfg mmioPackCfg sentinelMem)
-      (mmioInitActs 0 (featureWord mmioPackCfg.offeredFeatures 1) 7)
+      (mmioInitActs 0 (featureWord mmioPackCfg.offeredFeatures 1).toNat 7)
     let (mp1, _) := stepEntropyMmio entCfg mmioPackCfg witnessPol mp0 (.queue (.popPacked 0 [(0, pd0)] []))
     let (mp2, _) := stepEntropyMmio entCfg mmioPackCfg witnessPol mp1 (.queue (.popPacked 0 [(1, pd1)] []))
     let (mpBad, rMpBad) := stepEntropyMmioExplicitFill mmioPackCfg witnessPol EntropyPolicy.oasisStrict mp2 11 [] 0

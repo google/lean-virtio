@@ -219,17 +219,17 @@ theorem nonvacuity_split_device_used_flags :
 @[oasis "packed.wrap.counter_and_avail_used_bits" witness,
   oasis "packed.desc.use_only_available" witness]
 theorem nonvacuity_packed_zero_init_unavailable :
-    let zeroDesc : PackedDesc := { addr := 0, len := 0, id := 0, flags := 0 }
-    let availDesc : PackedDesc := { addr := 0x10000, len := 64, id := 7, flags := VIRTQ_DESC_F_AVAIL }
+    let zeroDesc : PackedDesc := { addr := 0#64, len := 0#32, id := 0#16, flags := 0#16 }
+    let availDesc : PackedDesc := { addr := 0x10000#64, len := 64#32, id := 7#16, flags := VIRTQ_DESC_F_AVAIL }
     zeroDesc.isAvailable true = false ∧
     availDesc.isAvailable true = true := by
   decide
 
 /-- Concrete 2-descriptor Packed scatter-gather list (`wrapCounter = true`, terminal `bufferId = 42`). -/
 def sampleValidPackedOracle : PackedDescOracle
-  | 0, 0 => some { addr := 0x10000, len := 32, id := 0,
+  | 0, 0 => some { addr := 0x10000#64, len := 32#32, id := 0#16,
                    flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
-  | 1, 1 => some { addr := 0x20000, len := 64, id := 42,
+  | 1, 1 => some { addr := 0x20000#64, len := 64#32, id := 42#16,
                    flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE }
   | _, _ => none
 
@@ -245,7 +245,7 @@ def sampleValidPackedOracle : PackedDescOracle
 theorem nonvacuity_packed_chain_accepts :
     packedChainSpec (.oasis true) samplePackedCfg sampleGuestRam256MiB sampleValidPackedOracle ⟨0, true⟩ =
       .ok (some {
-        bufferId := 42
+        wireId := 42#16
         readable := [⟨0x10000, 32⟩]
         writable := [⟨0x20000, 64⟩]
         totalBytes := 96
@@ -256,7 +256,7 @@ theorem nonvacuity_packed_chain_accepts :
 /-- Non-vacuity witness (§2.8.19): Packed `VIRTQ_DESC_F_INDIRECT` requires `VIRTIO_F_INDIRECT_DESC`. -/
 @[oasis "packed.indirect.negotiated" witness]
 theorem nonvacuity_packed_indirect_flag :
-    let dInd : PackedDesc := { addr := 0x10000, len := 16, id := 1,
+    let dInd : PackedDesc := { addr := 0x10000#64, len := 16#32, id := 1#16,
                                flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT }
     packedIndirectFlagCheck { samplePackedCfg with features := { indirectDesc := true, ringPacked := true } } dInd = true ∧
     packedIndirectFlagCheck { samplePackedCfg with features := { indirectDesc := false, ringPacked := true } } dInd = false := by

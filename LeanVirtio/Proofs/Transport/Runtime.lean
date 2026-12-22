@@ -79,7 +79,7 @@ theorem ActiveQueueRuntime.isPacked_iff (aq : ActiveQueueRuntime) :
 /-- `exec ↔ decl` equivalence between executable `canStepBridgedQueue` and independent declarative
     `CanStepBridgedQueue` (§2.1, §2.6.1, §3.1.1, §3.4, §4.1.4.3, §4.2.2.1). -/
 theorem canStepBridgedQueue_iff
-    (status : Nat) (q : QueueSlotConfig) (op : BridgedQueueOp)
+    (status : BitVec 8) (q : QueueSlotConfig) (op : BridgedQueueOp)
     (suspendTransition : SuspendTransition := .none) :
     canStepBridgedQueue status q op suspendTransition = true ↔
       CanStepBridgedQueue status q op suspendTransition := by
@@ -240,9 +240,9 @@ theorem QueueSlotConfig.resetSlot_vs_resetQueueOnly (kind : TransportKind) (q : 
     (q.resetQueueOnly kind).deviceAreaAddr = 0 ∧
     (q.resetQueueOnly kind).msixVector = q.msixVector ∧
     (q.resetQueueOnly kind).maxSize = q.maxSize := by
-  cases kind <;> simp [QueueSlotConfig.resetSlot, QueueSlotConfig.resetQueueOnly,
-    QueueSlotConfig.descAddr, QueueSlotConfig.driverAreaAddr, QueueSlotConfig.deviceAreaAddr,
-    assembleAddr64]
+  have h0 : assembleAddr64 0#32 0#32 = 0#64 := by decide
+  simp [QueueSlotConfig.resetSlot, QueueSlotConfig.resetQueueOnly, QueueSlotConfig.descAddr,
+    QueueSlotConfig.driverAreaAddr, QueueSlotConfig.deviceAreaAddr, h0]
 
 private theorem find_filter_ne_key
     (qs : List (Nat × ActiveQueueRuntime)) (qIdx j : Nat) (hj : j ≠ qIdx) :
@@ -437,7 +437,7 @@ private theorem pciInv_lookup_enabled
   | none =>
     rw [hReg] at hLkp; dsimp only at hLkp
     split at hLkp
-    · exact hInv.2.2.2.2.2 (i - cfg.adminQueueIndex) q hLkp hEn
+    · exact hInv.2.2.2.2.2 (i - cfg.adminQueueIndex.toNat) q hLkp hEn
     · cases hLkp
 
 private theorem updatePciQueue_lookup_cases
@@ -465,13 +465,13 @@ private theorem updatePciQueue_lookup_cases
         unfold updatePciQueue at hLkp
         simp only [hge, ↓reduceIte] at hLkp
         by_cases hAdm : (pciAdminVqActive cfg st &&
-            decide (cfg.adminQueueIndex ≤ i) &&
-            decide (i < cfg.adminQueueIndex + cfg.adminQueueNum)) = true
+            decide (cfg.adminQueueIndex.toNat ≤ i) &&
+            decide (i < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat)) = true
         · simp only [hAdm, ↓reduceIte] at hPrev hLkp
           unfold lookupPciQueue? at hLkp
-          have hAdm' : (pciAdminVqActive cfg { st with adminQueues := updateListAt st.adminQueues (i - cfg.adminQueueIndex) upd } &&
-              decide (cfg.adminQueueIndex ≤ i) &&
-              decide (i < cfg.adminQueueIndex + cfg.adminQueueNum)) = true := by
+          have hAdm' : (pciAdminVqActive cfg { st with adminQueues := updateListAt st.adminQueues (i - cfg.adminQueueIndex.toNat) upd } &&
+              decide (cfg.adminQueueIndex.toNat ≤ i) &&
+              decide (i < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat)) = true := by
             simpa [pciAdminVqActive] using hAdm
           simp only [hReg, hAdm', ↓reduceIte] at hLkp
           rw [updateListAt_getElem?_eq, hPrev] at hLkp; cases hLkp
@@ -657,7 +657,7 @@ private theorem writePciQueueAddrHalf_ok_preserves_enabled
     (∀ (i : Nat) (q' : QueueSlotConfig), lookupPciQueue? cfg st' i = some q' → q'.enabled = true →
       lookupPciQueue? cfg st i = some q') := by
   unfold writePciQueueAddrHalf at hOk
-  cases hq0 : lookupPciQueue? cfg st st.queueSelect with
+  cases hq0 : lookupPciQueue? cfg st st.queueSelect.toNat with
   | none => simp [hq0] at hOk
   | some q0 =>
     simp only [hq0] at hOk
@@ -668,11 +668,11 @@ private theorem writePciQueueAddrHalf_ok_preserves_enabled
         cases hOk
         refine ⟨updatePciQueue_driverFeatures _ _ _ _, updatePciQueue_featuresLocked _ _ _ _, ?_, ?_⟩
         · intro i q hqi hEni
-          have hne : i ≠ st.queueSelect := by
+          have hne : i ≠ st.queueSelect.toNat := by
             intro hEq; subst hEq; rw [hq0] at hqi; cases hqi; exact hEn0 hEni
-          rw [updatePciQueue_lookup_ne cfg st st.queueSelect i upd hne]; exact hqi
+          rw [updatePciQueue_lookup_ne cfg st st.queueSelect.toNat i upd hne]; exact hqi
         · intro i q' hqi hEni
-          rcases updatePciQueue_lookup_cases cfg st st.queueSelect i upd hqi with
+          rcases updatePciQueue_lookup_cases cfg st st.queueSelect.toNat i upd hqi with
             ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨_, hOld⟩
           · rw [hq0] at hPrev; cases hPrev; rw [hPresEn] at hEni; exact absurd hEni hEn0
           · exact hOld
@@ -721,15 +721,15 @@ private theorem stepPciWriteCommon_other_ok_preserves_active
         rw [hReg] at hqi; dsimp only at hqi
         split at hqi
         · rw [hAQ] at hqi
-          have hLock := (hInv.2.2.2.2.2 (i - cfg.adminQueueIndex) q' hqi hEn).1
+          have hLock := (hInv.2.2.2.2.2 (i - cfg.adminQueueIndex.toNat) q' hqi hEn).1
           have hge : ¬ (i < st.queues.length) := by
             rw [← hQ]; intro hlt; exact absurd (List.getElem?_eq_getElem hlt) (by simp [hReg])
           have hAdmS : (pciAdminVqActive cfg s &&
-              decide (cfg.adminQueueIndex ≤ i) &&
-              decide (i < cfg.adminQueueIndex + cfg.adminQueueNum)) = true := by assumption
+              decide (cfg.adminQueueIndex.toNat ≤ i) &&
+              decide (i < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat)) = true := by assumption
           have hAdmSt : (pciAdminVqActive cfg st &&
-              decide (cfg.adminQueueIndex ≤ i) &&
-              decide (i < cfg.adminQueueIndex + cfg.adminQueueNum)) = true := by
+              decide (cfg.adminQueueIndex.toNat ≤ i) &&
+              decide (i < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat)) = true := by
             simpa [pciAdminVqActive, hQ, hF, hLock, hL hLock] using hAdmS
           exact ⟨q', lookupPciQueue?_of_admin cfg st hge hAdmSt hqi, hEn, by rw [hF]⟩
         · cases hqi
@@ -804,7 +804,7 @@ private theorem stepPciWriteCommon_other_ok_preserves_active
     | featuresOkRejected _ => rw [hVal] at hOk; cases hOk
     | rejected _ => rw [hVal] at hOk; cases hOk
   -- 0x18, 2 (queue_size)
-  · cases hq0 : lookupPciQueue? cfg st st.queueSelect with
+  · cases hq0 : lookupPciQueue? cfg st st.queueSelect.toNat with
     | none => simp [hq0] at hOk
     | some q0 =>
       simp only [hq0] at hOk
@@ -816,22 +816,23 @@ private theorem stepPciWriteCommon_other_ok_preserves_active
             cases hOk
             refine ⟨fun hl => ⟨by rw [updatePciQueue_featuresLocked]; exact hl, updatePciQueue_driverFeatures _ _ _ _⟩, ?_, ?_⟩
             · intro i q hqi hEn
-              have hne : i ≠ st.queueSelect := by
+              have hne : i ≠ st.queueSelect.toNat := by
                 intro hEq; subst hEq; rw [hq0] at hqi; cases hqi; exact hEn0 hEn
-              exact ⟨q, by rw [updatePciQueue_lookup_ne cfg st st.queueSelect i _ hne]; exact hqi, hEn,
+              exact ⟨q, by rw [updatePciQueue_lookup_ne cfg st st.queueSelect.toNat i _ hne]; exact hqi, hEn,
                 by rw [updatePciQueue_driverFeatures]⟩
             · intro i q' hqi hEn
-              rcases updatePciQueue_lookup_cases cfg st st.queueSelect i
+              rcases updatePciQueue_lookup_cases cfg st st.queueSelect.toNat i
                   (fun slot => { slot with size := val }) hqi with
                 ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨_, hOld⟩
               · rw [hq0] at hPrev; cases hPrev; exact absurd hEn hEn0
               · exact ⟨q', hOld, hEn, by rw [updatePciQueue_driverFeatures]⟩
-          · simp [hEn0, hMut, hSz] at hOk
+          · simp only [hEn0, hMut, hSz, Bool.false_eq_true, Bool.not_true, ↓reduceIte] at hOk
+            contradiction
         · simp [hEn0, hMut] at hOk
   -- 0x1A, 2 (queue_msix_vector)
   · split at hOk
     · cases hOk
-    · cases hq0 : lookupPciQueue? cfg st st.queueSelect with
+    · cases hq0 : lookupPciQueue? cfg st st.queueSelect.toNat with
       | none => simp [hq0] at hOk
       | some q0 =>
         simp only [hq0] at hOk
@@ -840,15 +841,15 @@ private theorem stepPciWriteCommon_other_ok_preserves_active
         · simp only [hZero, Bool.false_eq_true, ↓reduceIte] at hOk; cases hOk
           refine ⟨fun hl => ⟨by rw [updatePciQueue_featuresLocked]; exact hl, updatePciQueue_driverFeatures _ _ _ _⟩, ?_, ?_⟩
           · intro i q hqi hEn
-            by_cases hi : i = st.queueSelect
+            by_cases hi : i = st.queueSelect.toNat
             · subst hi
               exact ⟨{ q with msixVector := mapMsixVector cfg val },
                 updatePciQueue_lookup_eq cfg st hqi _,
                 hEn, by rw [updatePciQueue_driverFeatures]; rfl⟩
-            · exact ⟨q, by rw [updatePciQueue_lookup_ne cfg st st.queueSelect i _ hi]; exact hqi, hEn,
+            · exact ⟨q, by rw [updatePciQueue_lookup_ne cfg st st.queueSelect.toNat i _ hi]; exact hqi, hEn,
                 by rw [updatePciQueue_driverFeatures]⟩
           · intro i q' hqi hEn
-            rcases updatePciQueue_lookup_cases cfg st st.queueSelect i
+            rcases updatePciQueue_lookup_cases cfg st st.queueSelect.toNat i
                 (fun slot => { slot with msixVector := mapMsixVector cfg val }) hqi with
               ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨_, hOld⟩
             · exact ⟨qPrev, hPrev, hEn, by rw [updatePciQueue_driverFeatures]; rfl⟩
@@ -870,7 +871,7 @@ private theorem stepPciWriteCommon_other_ok_preserves_active
       · cases hOk
       · split at hOk
         · cases hOk
-        · cases hq0 : lookupPciQueue? cfg st st.queueSelect with
+        · cases hq0 : lookupPciQueue? cfg st st.queueSelect.toNat with
           | none => simp [hq0] at hOk
           | some q0 =>
             simp only [hq0] at hOk
@@ -879,15 +880,15 @@ private theorem stepPciWriteCommon_other_ok_preserves_active
             · simp only [hZero, Bool.false_eq_true, ↓reduceIte] at hOk; cases hOk
               refine ⟨fun hl => ⟨by rw [updatePciQueue_featuresLocked]; exact hl, updatePciQueue_driverFeatures _ _ _ _⟩, ?_, ?_⟩
               · intro i q hqi hEn
-                by_cases hi : i = st.queueSelect
+                by_cases hi : i = st.queueSelect.toNat
                 · subst hi
                   exact ⟨{ q with resetting := true },
                     updatePciQueue_lookup_eq cfg st hqi _,
                     hEn, by rw [updatePciQueue_driverFeatures]; rfl⟩
-                · exact ⟨q, by rw [updatePciQueue_lookup_ne cfg st st.queueSelect i _ hi]; exact hqi, hEn,
+                · exact ⟨q, by rw [updatePciQueue_lookup_ne cfg st st.queueSelect.toNat i _ hi]; exact hqi, hEn,
                     by rw [updatePciQueue_driverFeatures]⟩
               · intro i q' hqi hEn
-                rcases updatePciQueue_lookup_cases cfg st st.queueSelect i
+                rcases updatePciQueue_lookup_cases cfg st st.queueSelect.toNat i
                     (fun slot => { slot with resetting := true }) hqi with
                   ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨_, hOld⟩
                 · exact ⟨qPrev, hPrev, hEn, by rw [updatePciQueue_driverFeatures]; rfl⟩
@@ -977,7 +978,7 @@ private theorem stepPci_non_ok_preserves_core
 theorem stepPciBridged_preserves_inv
     (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {bs : PciBridgedState} (hInv : PciBridgedInv cfg bs)
-    (act : PciAction) (memAvailIdx : Option UInt16 := none) :
+    (act : PciAction) (memAvailIdx : Option (BitVec 16) := none) :
     PciBridgedInv cfg (stepPciBridged cfg pol bs act memAvailIdx).1 := by
   rcases hInv with ⟨hTInv, hSound, hComp⟩
   have hInv0 : PciBridgedInv cfg bs := ⟨hTInv, hSound, hComp⟩
@@ -1028,7 +1029,7 @@ theorem stepPciBridged_preserves_inv
           simp only [Bool.and_eq_true, beq_iff_eq] at hEnW
           rcases hEnW with ⟨⟨rfl, rfl⟩, rfl⟩
           simp only [stepPci, stepPciWriteCommon, PCI_COMMON_Q_ENABLE] at hOut
-          cases hq0 : lookupPciQueue? cfg bs.transport bs.transport.queueSelect with
+          cases hq0 : lookupPciQueue? cfg bs.transport bs.transport.queueSelect.toNat with
           | none => simp [hq0] at hOut
           | some q0 =>
             simp only [hq0] at hOut
@@ -1039,14 +1040,14 @@ theorem stepPciBridged_preserves_inv
                 · simp only [hEn0, hMut, hCan, Bool.false_eq_true, Bool.not_true, ↓reduceIte] at hOut
                   cases hOut
                   have hqNew : lookupPciQueue? cfg
-                      (updatePciQueue cfg bs.transport bs.transport.queueSelect
+                      (updatePciQueue cfg bs.transport bs.transport.queueSelect.toNat
                         (fun slot => { slot with enabled := true, resetting := false }))
-                      bs.transport.queueSelect =
+                      bs.transport.queueSelect.toNat =
                       some { q0 with enabled := true, resetting := false } :=
                     updatePciQueue_lookup_eq cfg bs.transport hq0 _
                   simp only [hqNew]
                   have hDisp := initActiveQueueRuntime_dispatch { q0 with enabled := true, resetting := false }
-                    (updatePciQueue cfg bs.transport bs.transport.queueSelect
+                    (updatePciQueue cfg bs.transport bs.transport.queueSelect.toNat
                       (fun slot => { slot with enabled := true, resetting := false })).driverFeatures
                   have hSlotInv := pciInv_lookup_enabled hPostT hqNew rfl
                   refine ⟨hPostT, ?_, ?_⟩
@@ -1056,18 +1057,18 @@ theorem stepPciBridged_preserves_inv
                         hDisp.1, hDisp.2.2.1, by rw [hDisp.1]; exact hSlotInv.2.2⟩
                     · have ⟨hL, qP, hqP, hEnP, hCfgP, hPackP, hLayP⟩ := hSound p hOld
                       exact ⟨by rw [updatePciQueue_featuresLocked]; exact hL, qP,
-                        by rw [updatePciQueue_lookup_ne cfg bs.transport bs.transport.queueSelect p.1 _ hne]; exact hqP,
+                        by rw [updatePciQueue_lookup_ne cfg bs.transport bs.transport.queueSelect.toNat p.1 _ hne]; exact hqP,
                         hEnP, by rw [updatePciQueue_driverFeatures]; exact hCfgP,
                         by rw [updatePciQueue_driverFeatures]; exact hPackP, hLayP⟩
                   · intro i qi hqi hEni
-                    by_cases hi : i = bs.transport.queueSelect
+                    by_cases hi : i = bs.transport.queueSelect.toNat
                     · subst hi
                       rw [hqNew] at hqi; cases hqi
                       exact ⟨initActiveQueueRuntime { q0 with enabled := true, resetting := false }
-                          (updatePciQueue cfg bs.transport bs.transport.queueSelect
+                          (updatePciQueue cfg bs.transport bs.transport.queueSelect.toNat
                             (fun slot => { slot with enabled := true, resetting := false })).driverFeatures,
                         lookupActiveQueue_upsert_eq _ _ _, hDisp.1, hDisp.2.2.1⟩
-                    · rw [updatePciQueue_lookup_ne cfg bs.transport bs.transport.queueSelect i _ hi] at hqi
+                    · rw [updatePciQueue_lookup_ne cfg bs.transport bs.transport.queueSelect.toNat i _ hi] at hqi
                       rcases hComp i qi hqi hEni with ⟨aqI, hLookI, hCfgI, hPackI⟩
                       exact ⟨aqI, by rw [lookupActiveQueue_upsert_ne _ _ _ _ hi]; exact hLookI,
                         by rw [updatePciQueue_driverFeatures]; exact hCfgI,
@@ -1416,10 +1417,10 @@ private theorem writeMmioQueueAddrHalf_ok_preserves_other_slots
     (hPresEn : ∀ q, (upd q).enabled = q.enabled) :
     st'.driverFeatures = st.driverFeatures ∧
     st'.featuresLocked = st.featuresLocked ∧
-    (∀ j, j ≠ st.queueSelect → st'.queues[j]? = st.queues[j]?) ∧
-    (∀ q', st'.queues[st.queueSelect]? = some q' → q'.enabled = false) := by
+    (∀ j, j ≠ st.queueSelect.toNat → st'.queues[j]? = st.queues[j]?) ∧
+    (∀ q', st'.queues[st.queueSelect.toNat]? = some q' → q'.enabled = false) := by
   unfold writeMmioQueueAddrHalf at hOk
-  cases hq0 : st.queues[st.queueSelect]? with
+  cases hq0 : st.queues[st.queueSelect.toNat]? with
   | none => simp [hq0] at hOk
   | some q0 =>
     simp only [hq0] at hOk
@@ -1445,8 +1446,8 @@ private theorem stepMmioWrite_config_ok_preserves_other_slots
     (hOk : stepMmioWrite cfg st offset width val = .ok st') :
     st'.driverFeatures = st.driverFeatures ∧
     st'.featuresLocked = st.featuresLocked ∧
-    (∀ j, j ≠ st.queueSelect → st'.queues[j]? = st.queues[j]?) ∧
-    (∀ q', st'.queues[st.queueSelect]? = some q' → q'.enabled = false) := by
+    (∀ j, j ≠ st.queueSelect.toNat → st'.queues[j]? = st.queues[j]?) ∧
+    (∀ q', st'.queues[st.queueSelect.toNat]? = some q' → q'.enabled = false) := by
   subst hW
   by_cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = true
   · simp [stepMmioWrite, hPh] at hOk
@@ -1456,14 +1457,14 @@ private theorem stepMmioWrite_config_ok_preserves_other_slots
   · simp only [stepMmioWrite, hPh, MMIO_REG_QUEUE_SIZE, MMIO_REG_CONFIG_BASE,
       show ¬(0x038 ≥ 0x100) by decide, show (4 != 4 || 0x038 % 4 != 0) = false by decide,
       Bool.false_eq_true, ↓reduceIte] at hOk
-    cases hq0 : st.queues[st.queueSelect]? with
+    cases hq0 : st.queues[st.queueSelect.toNat]? with
     | none => simp [hq0] at hOk
     | some q0 =>
       simp only [hq0] at hOk
       by_cases hEn0 : q0.enabled = true
       · simp [hEn0] at hOk
       · by_cases hMut : q0.canMutateConfig st.status st.driverFeatures = true
-        · by_cases hSz : q0.sizeValueValid st.driverFeatures (val % U32_MOD) = true
+        · by_cases hSz : q0.sizeValueValid st.driverFeatures (BitVec.ofNat 32 val).toNat = true
           · simp only [hEn0, hMut, hSz, Bool.false_eq_true, Bool.not_true, ↓reduceIte] at hOk
             cases hOk
             refine ⟨rfl, rfl, fun j hj => updateListAt_getElem?_ne _ _ _ _ hj, ?_⟩
@@ -1472,7 +1473,8 @@ private theorem stepMmioWrite_config_ok_preserves_other_slots
             simp only [Option.map_some, Option.some.injEq] at hq'
             subst hq'
             exact Bool.eq_false_iff.mpr hEn0
-          · simp [hEn0, hMut, hSz] at hOk
+          · simp only [hEn0, hMut, hSz, Bool.false_eq_true, Bool.not_true, ↓reduceIte] at hOk
+            contradiction
         · simp [hEn0, hMut] at hOk
   all_goals
     simp only [stepMmioWrite, hPh, Bool.false_eq_true, ↓reduceIte,
@@ -1486,7 +1488,7 @@ private theorem stepMmioWrite_config_ok_preserves_other_slots
       · exact writeMmioQueueAddrHalf_ok_preserves_other_slots hOk (fun _ => rfl)
 
 private theorem validateStatusWrite_reset_val_zero
-    (curStatus val : Nat) (acc suspNeg : Bool)
+    (curStatus : BitVec 8) (val : Nat) (acc suspNeg : Bool)
     (h : validateStatusWrite curStatus val acc suspNeg = .reset) : val = 0 := by
   cases (validateStatusWrite_iff_rel _ _ _ _ _).mp h
   rfl
@@ -1555,19 +1557,20 @@ private theorem stepMmioWrite_other_ok_preserves_active
           intro i q' hqi hEn
           exact absurd (hInv.2.2.2 i q' hqi hEn).1 (by simp [hNotLock])
       -- 0x044 QueueReady
-      · cases hq0 : st.queues[st.queueSelect]? with
+      · cases hq0 : st.queues[st.queueSelect.toNat]? with
         | none => simp [hq0] at hOk
         | some q0 =>
           simp only [hq0] at hOk
-          by_cases hw0 : ((val % U32_MOD) == 0) = true
-          · exact absurd ⟨rfl, hW4, beq_iff_eq.mp hw0⟩ hNotReady0
-          · by_cases hw1 : ((val % U32_MOD) == 1) = true
-            · exact absurd ⟨rfl, hW4, beq_iff_eq.mp hw1⟩ hNotReady1
-            · simp [hw0, hw1] at hOk
+          by_cases hw0 : (BitVec.ofNat 32 val == 0#32) = true
+          · exact absurd ⟨rfl, hW4, congrArg BitVec.toNat (beq_iff_eq.mp hw0)⟩ hNotReady0
+          · by_cases hw1 : (BitVec.ofNat 32 val == 1#32) = true
+            · exact absurd ⟨rfl, hW4, congrArg BitVec.toNat (beq_iff_eq.mp hw1)⟩ hNotReady1
+            · simp only [hw0, hw1, Bool.false_eq_true, ↓reduceIte] at hOk
+              contradiction
       -- 0x050 QueueNotify
       · repeat (first | (cases hOk <;> exact hId _ rfl rfl id) | split at hOk | dsimp only at hOk)
       -- 0x070 Status
-      · cases hVal : validateStatusWrite st.status (val % U32_MOD)
+      · cases hVal : validateStatusWrite st.status (BitVec.ofNat 32 val).toNat
             (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
              driverAcceptedFeaturesValid .mmio cfg.offeredFeatures st.driverFeatures cfg.featureDeps)
             (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) with
@@ -1594,7 +1597,7 @@ private theorem stepMmioWrite_other_ok_preserves_active
           · cases hOk
           · split at hOk
             · cases hOk
-            · cases hq0 : st.queues[st.queueSelect]? with
+            · cases hq0 : st.queues[st.queueSelect.toNat]? with
               | none => simp [hq0] at hOk
               | some q0 =>
                 simp only [hq0] at hOk
@@ -1603,13 +1606,13 @@ private theorem stepMmioWrite_other_ok_preserves_active
                 · simp only [hZero, Bool.false_eq_true, ↓reduceIte] at hOk; cases hOk
                   refine ⟨fun hl => ⟨hl, rfl⟩, ?_, ?_⟩
                   · intro _ i q hqi
-                    by_cases hi : i = st.queueSelect
+                    by_cases hi : i = st.queueSelect.toNat
                     · subst hi; rw [hq0] at hqi; cases hqi
                       exact ⟨{ q0 with resetting := true },
                         by rw [updateListAt_getElem?_eq, hq0]; rfl, rfl, rfl⟩
                     · exact ⟨q, by rw [updateListAt_getElem?_ne _ _ _ _ hi]; exact hqi, rfl, rfl⟩
                   · intro i q' hqi hEn
-                    rcases updateListAt_getElem?_cases st.queues st.queueSelect i
+                    rcases updateListAt_getElem?_cases st.queues st.queueSelect.toNat i
                         (fun slot => { slot with resetting := true }) hqi with
                       ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨_, hOld⟩
                     · exact ⟨qPrev, hPrev, hEn, rfl⟩
@@ -1675,7 +1678,7 @@ private theorem stepMmio_non_ok_preserves_core
 theorem stepMmioBridged_preserves_inv
     (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {bs : MmioBridgedState} (hInv : MmioBridgedInv cfg bs)
-    (act : MmioAction) (memAvailIdx : Option UInt16 := none) :
+    (act : MmioAction) (memAvailIdx : Option (BitVec 16) := none) :
     MmioBridgedInv cfg (stepMmioBridged cfg pol bs act memAvailIdx).1 := by
   rcases hInv with ⟨hTInv, hSound, hComp⟩
   have hInv0 : MmioBridgedInv cfg bs := ⟨hTInv, hSound, hComp⟩
@@ -1716,6 +1719,7 @@ theorem stepMmioBridged_preserves_inv
       · simp only [hRst, ↓reduceIte]
         simp only [Bool.and_eq_true, beq_iff_eq] at hRst
         rcases hRst with ⟨⟨rfl, rfl⟩, hW0⟩
+        change (BitVec.ofNat 32 val).toNat = 0 at hW0
         simp only [stepMmio, stepMmioWrite, hPh, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE,
           show ¬(0x070 ≥ 0x100) by decide, show (4 != 4 || 0x070 % 4 != 0) = false by decide,
           Bool.false_eq_true, ↓reduceIte, hW0, validateStatusWrite_zero_always_resets] at hOut
@@ -1729,10 +1733,11 @@ theorem stepMmioBridged_preserves_inv
         · simp only [hRdy1, ↓reduceIte]
           simp only [Bool.and_eq_true, beq_iff_eq] at hRdy1
           rcases hRdy1 with ⟨⟨rfl, rfl⟩, hW1⟩
+          have hw : BitVec.ofNat 32 val = 1#32 := BitVec.eq_of_toNat_eq hW1
           simp only [stepMmio, stepMmioWrite, hPh, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE,
             show ¬(0x044 ≥ 0x100) by decide, show (4 != 4 || 0x044 % 4 != 0) = false by decide,
-            Bool.false_eq_true, ↓reduceIte, hW1] at hOut
-          cases hq0 : bs.transport.queues[bs.transport.queueSelect]? with
+            Bool.false_eq_true, ↓reduceIte, hw, show (1#32 == 0#32) = false by decide, beq_self_eq_true] at hOut
+          cases hq0 : bs.transport.queues[bs.transport.queueSelect.toNat]? with
           | none => simp [hq0] at hOut
           | some q0 =>
             simp only [hq0] at hOut
@@ -1743,15 +1748,15 @@ theorem stepMmioBridged_preserves_inv
                 · simp only [hEn0, hMut, hCan, Bool.false_eq_true, Bool.not_true, ↓reduceIte] at hOut
                   cases hOut
                   let qNew : QueueSlotConfig := { q0 with enabled := true, resetting := false }
-                  have hqNew : (updateListAt bs.transport.queues bs.transport.queueSelect
-                      (fun slot => { slot with enabled := true, resetting := false }))[bs.transport.queueSelect]? =
+                  have hqNew : (updateListAt bs.transport.queues bs.transport.queueSelect.toNat
+                      (fun slot => { slot with enabled := true, resetting := false }))[bs.transport.queueSelect.toNat]? =
                       some qNew := by
                     rw [updateListAt_getElem?_eq, hq0]; rfl
                   simp only [hqNew]
-                  have hSlotInv := hPostT.2.2.2 bs.transport.queueSelect qNew hqNew rfl
+                  have hSlotInv := hPostT.2.2.2 bs.transport.queueSelect.toNat qNew hqNew rfl
                   have hDisp := initActiveQueueRuntime_dispatch qNew bs.transport.driverFeatures
                   let aqNew :=
-                    match lookupActiveQueue bs.activeQueues bs.transport.queueSelect with
+                    match lookupActiveQueue bs.activeQueues bs.transport.queueSelect.toNat with
                     | some existing =>
                       if existing.vqConfig == qNew.toVqConfig bs.transport.driverFeatures &&
                          existing.isPacked == hasFeatureBit bs.transport.driverFeatures VIRTIO_F_RING_PACKED then
@@ -1762,7 +1767,7 @@ theorem stepMmioBridged_preserves_inv
                   have hAqProps : aqNew.vqConfig = qNew.toVqConfig bs.transport.driverFeatures ∧
                       aqNew.isPacked = hasFeatureBit bs.transport.driverFeatures VIRTIO_F_RING_PACKED := by
                     dsimp only [aqNew]
-                    cases lookupActiveQueue bs.activeQueues bs.transport.queueSelect with
+                    cases lookupActiveQueue bs.activeQueues bs.transport.queueSelect.toNat with
                     | none => exact ⟨hDisp.1, hDisp.2.2.1⟩
                     | some ex =>
                       by_cases hMatch : (ex.vqConfig == qNew.toVqConfig bs.transport.driverFeatures &&
@@ -1782,7 +1787,7 @@ theorem stepMmioBridged_preserves_inv
                       exact ⟨hL, qP, by rw [updateListAt_getElem?_ne _ _ _ _ hne]; exact hqP,
                         hCfgP, hPackP, hLayP⟩
                   · intro i qi hqi hEni
-                    by_cases hi : i = bs.transport.queueSelect
+                    by_cases hi : i = bs.transport.queueSelect.toNat
                     · subst hi
                       rw [hqNew] at hqi; cases hqi
                       exact ⟨aqNew, lookupActiveQueue_upsert_eq _ _ _, hAqProps.1, hAqProps.2⟩
@@ -1797,10 +1802,11 @@ theorem stepMmioBridged_preserves_inv
           · simp only [hRdy0, ↓reduceIte]
             simp only [Bool.and_eq_true, beq_iff_eq] at hRdy0
             rcases hRdy0 with ⟨⟨rfl, rfl⟩, hW0⟩
+            have hw : BitVec.ofNat 32 val = 0#32 := BitVec.eq_of_toNat_eq hW0
             simp only [stepMmio, stepMmioWrite, hPh, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE,
               show ¬(0x044 ≥ 0x100) by decide, show (4 != 4 || 0x044 % 4 != 0) = false by decide,
-              Bool.false_eq_true, ↓reduceIte, hW0, beq_self_eq_true] at hOut
-            cases hq0 : bs.transport.queues[bs.transport.queueSelect]? with
+              Bool.false_eq_true, ↓reduceIte, hw, beq_self_eq_true] at hOut
+            cases hq0 : bs.transport.queues[bs.transport.queueSelect.toNat]? with
             | none => simp [hq0] at hOut
             | some q0 =>
               simp only [hq0] at hOut
@@ -1810,7 +1816,7 @@ theorem stepMmioBridged_preserves_inv
                 refine ⟨hPostT, ?_, ?_⟩
                 · intro p hp
                   have ⟨hL, qP, hqP, hCfgP, hPackP, hLayP⟩ := hSound p hp
-                  by_cases hpSel : p.1 = bs.transport.queueSelect
+                  by_cases hpSel : p.1 = bs.transport.queueSelect.toNat
                   · rw [hpSel, hq0] at hqP; cases hqP
                     exact ⟨hL, { q0 with enabled := false },
                       by rw [hpSel, updateListAt_getElem?_eq, hq0]; rfl,
@@ -1818,7 +1824,7 @@ theorem stepMmioBridged_preserves_inv
                   · exact ⟨hL, qP, by rw [updateListAt_getElem?_ne _ _ _ _ hpSel]; exact hqP,
                       hCfgP, hPackP, hLayP⟩
                 · intro i qi hqi hEni
-                  rcases updateListAt_getElem?_cases bs.transport.queues bs.transport.queueSelect i
+                  rcases updateListAt_getElem?_cases bs.transport.queues bs.transport.queueSelect.toNat i
                       (fun slot => { slot with enabled := false }) hqi with
                     ⟨rfl, _, _, rfl⟩ | ⟨_, hOld⟩
                   · simp at hEni
@@ -1836,7 +1842,7 @@ theorem stepMmioBridged_preserves_inv
                 exact ⟨hL' ▸ hL, qP, by rw [hOther p.1 hne]; exact hqP,
                   by rw [hF']; exact hCfgP, by rw [hF']; exact hPackP, hLayP⟩
               · intro i qi hqi hEni
-                have hne : i ≠ bs.transport.queueSelect := by
+                have hne : i ≠ bs.transport.queueSelect.toNat := by
                   intro hEq; subst hEq
                   have hF := hSelDis qi hqi
                   simp [hF] at hEni
@@ -1860,7 +1866,7 @@ theorem stepMmioBridged_preserves_inv
                   dsimp only at hInv0 ⊢
                   cases lookupActiveQueue aqs0
                       (if hasFeatureBit t0.driverFeatures VIRTIO_F_NOTIFICATION_DATA then
-                        (decodeDriverNotify32 (val % U32_MOD)).vqId else val % U32_MOD) with
+                        (decodeDriverNotify32 (BitVec.ofNat 32 (val % U32_MOD))).vqId.toNat else val % U32_MOD) with
                   | none => exact hInv0
                   | some aq =>
                     cases aq with
@@ -2044,11 +2050,11 @@ theorem bridged_pci_post_enable_preserves_activeQueue
     · simp only [hEnW, ↓reduceIte]
       simp only [Bool.and_eq_true, beq_iff_eq] at hEnW
       rcases hEnW with ⟨⟨rfl, rfl⟩, rfl⟩
-      have hne : i ≠ bs.transport.queueSelect := by
+      have hne : i ≠ bs.transport.queueSelect.toNat := by
         intro hEq; subst hEq
         simp only [stepPci, stepPciWriteCommon, PCI_COMMON_Q_ENABLE, hq, hEn, ↓reduceIte] at hOut
         cases hOut
-      cases lookupPciQueue? cfg t' bs.transport.queueSelect with
+      cases lookupPciQueue? cfg t' bs.transport.queueSelect.toNat with
       | none => rfl
       | some qNew => exact lookupActiveQueue_upsert_ne _ _ _ _ hne
     · simp only [hEnW, Bool.false_eq_true, ↓reduceIte]
@@ -2068,20 +2074,20 @@ theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_sibl
       op.isRawReset = false →
       isDeviceLive bs.transport.status = true →
       statusHasBit bs.transport.status VIRTIO_STATUS_FEATURES_OK = true →
-      bs.transport.queues[bs.transport.queueSelect]? = some q →
+      bs.transport.queues[bs.transport.queueSelect.toNat]? = some q →
       0 < q.maxSize → q.enabled = true → q.resetting = false →
-      lookupActiveQueue bs.activeQueues bs.transport.queueSelect = some aq →
+      lookupActiveQueue bs.activeQueues bs.transport.queueSelect.toNat = some aq →
       aq.vqConfig = q.toVqConfig bs.transport.driverFeatures →
       aq.isPacked = hasFeatureBit bs.transport.driverFeatures VIRTIO_F_RING_PACKED →
       let (bsStopped, tStop, kStop) := stepMmioBridged cfg pol bs (.writeReg MMIO_REG_QUEUE_READY 4 0)
       kStop = none ∧
       bsStopped.activeQueues = bs.activeQueues ∧
-      stepMmioBridgedQueueOp cfg pol bsStopped bs.transport.queueSelect op =
+      stepMmioBridgedQueueOp cfg pol bsStopped bs.transport.queueSelect.toNat op =
         (bsStopped, .blockedQueueDisabled) ∧
       (hasFeatureBit bs.transport.driverFeatures VIRTIO_F_RING_RESET = true →
        q.canEnable bs.transport.driverFeatures cfg.ram = true →
        let (bsResumed, _, _) := stepMmioBridged cfg pol bsStopped (.writeReg MMIO_REG_QUEUE_READY 4 1)
-       lookupActiveQueue bsResumed.activeQueues bs.transport.queueSelect = some aq) ∧
+       lookupActiveQueue bsResumed.activeQueues bs.transport.queueSelect.toNat = some aq) ∧
       tStop = .ok bsStopped.transport) ∧
     (∀ (cfg : PciDeviceConfig) (bs : PciBridgedState) (qIdx : Nat) (q : QueueSlotConfig),
       canResetQueueStatus bs.transport.status = true →
@@ -2107,17 +2113,17 @@ theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_sibl
       exact ⟨hLive.1.1.1, hLive.1.1.2, hLive.1.2, hLive.2⟩
     have hStep0 : stepMmio cfg bs.transport (.writeReg MMIO_REG_QUEUE_READY 4 0) =
         .ok { bs.transport with
-          queues := updateListAt bs.transport.queues bs.transport.queueSelect
+          queues := updateListAt bs.transport.queues bs.transport.queueSelect.toNat
             (fun slot => { slot with enabled := false }) } := by
       simp [stepMmio, stepMmioWrite, hPh, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE,
         hq, hNRst, hFok, hLiveParts.2.1, hLiveParts.2.2.1, hLiveParts.2.2.2, Nat.ne_of_gt hMax]
     have hStopEq : stepMmioBridged cfg pol bs (.writeReg MMIO_REG_QUEUE_READY 4 0) =
         ({ transport := { bs.transport with
-             queues := updateListAt bs.transport.queues bs.transport.queueSelect
+             queues := updateListAt bs.transport.queues bs.transport.queueSelect.toNat
                (fun slot => { slot with enabled := false }) }
            activeQueues := bs.activeQueues },
          .ok { bs.transport with
-           queues := updateListAt bs.transport.queues bs.transport.queueSelect
+           queues := updateListAt bs.transport.queues bs.transport.queueSelect.toNat
              (fun slot => { slot with enabled := false }) },
          none) := by
       unfold stepMmioBridged
@@ -2125,8 +2131,8 @@ theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_sibl
       simp [MMIO_REG_QUEUE_READY, MMIO_REG_STATUS, U32_MOD]
     rw [hStopEq]
     dsimp only
-    have hqStopped : (updateListAt bs.transport.queues bs.transport.queueSelect
-        (fun slot => { slot with enabled := false }))[bs.transport.queueSelect]? =
+    have hqStopped : (updateListAt bs.transport.queues bs.transport.queueSelect.toNat
+        (fun slot => { slot with enabled := false }))[bs.transport.queueSelect.toNat]? =
         some { q with enabled := false } := by
       rw [updateListAt_getElem?_eq, hq]; rfl
     refine ⟨rfl, rfl, ?_, ?_, rfl⟩
@@ -2140,22 +2146,22 @@ theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_sibl
         hCanEn
       have hStep1 : stepMmio cfg
           { bs.transport with
-            queues := updateListAt bs.transport.queues bs.transport.queueSelect
+            queues := updateListAt bs.transport.queues bs.transport.queueSelect.toNat
               (fun slot => { slot with enabled := false }) }
           (.writeReg MMIO_REG_QUEUE_READY 4 1) =
           .ok { bs.transport with
             queues := updateListAt
-              (updateListAt bs.transport.queues bs.transport.queueSelect
+              (updateListAt bs.transport.queues bs.transport.queueSelect.toNat
                 (fun slot => { slot with enabled := false }))
-              bs.transport.queueSelect
+              bs.transport.queueSelect.toNat
               (fun slot => { slot with enabled := true, resetting := false }) } := by
-        simp [stepMmio, stepMmioWrite, hPh, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE, U32_MOD,
+        simp [stepMmio, stepMmioWrite, hPh, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE,
           hqStopped, hMutStopped, hCanStopped]
       have hqResumed : (updateListAt
-          (updateListAt bs.transport.queues bs.transport.queueSelect
+          (updateListAt bs.transport.queues bs.transport.queueSelect.toNat
             (fun slot => { slot with enabled := false }))
-          bs.transport.queueSelect
-          (fun slot => { slot with enabled := true, resetting := false }))[bs.transport.queueSelect]? =
+          bs.transport.queueSelect.toNat
+          (fun slot => { slot with enabled := true, resetting := false }))[bs.transport.queueSelect.toNat]? =
           some { q with enabled := true, resetting := false } := by
         rw [updateListAt_getElem?_eq, hqStopped]; rfl
       have hVqEq : ({ q with enabled := true, resetting := false }).toVqConfig bs.transport.driverFeatures =
@@ -2234,24 +2240,24 @@ theorem bridged_operational_gate_forbids_rawReset_and_inactive_queue
     · simp [hq, canStepBridgedQueue, hNoRaw, hLive, hRst]
     · simp [hq, canStepBridgedQueue, hNoRaw, hLive, hZero]
 
-private theorem statusHasBit_or_needsReset (s : Nat) :
+private theorem statusHasBit_or_needsReset (s : BitVec 8) :
     statusHasBit (s ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET) VIRTIO_STATUS_DEVICE_NEEDS_RESET = true := by
-  simp only [statusHasBit, VIRTIO_STATUS_DEVICE_NEEDS_RESET, nat_or_64_and_64]
+  simp only [statusHasBit, VIRTIO_STATUS_DEVICE_NEEDS_RESET, bv8_or_64_and_64]
   decide
 
-private theorem isDeviceLive_or_needsReset (s : Nat) :
+private theorem isDeviceLive_or_needsReset (s : BitVec 8) :
     isDeviceLive (s ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET) = false := by
   simp [isDeviceLive, statusHasBit_or_needsReset]
 
-private theorem isDeviceSuspendingDrain_or_needsReset (s : Nat) (tr : SuspendTransition) :
+private theorem isDeviceSuspendingDrain_or_needsReset (s : BitVec 8) (tr : SuspendTransition) :
     isDeviceSuspendingDrain (s ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET) tr = false := by
   simp [isDeviceSuspendingDrain, statusHasBit_or_needsReset]
 
-private theorem or_bit1_nonzero (x : Nat) : ((x ||| MMIO_INT_CONFIG_CHANGE) &&& MMIO_INT_CONFIG_CHANGE) ≠ 0 := by
-  intro hz
-  have htb := congrArg (fun n => n.testBit 1) hz
-  have ht1 : (MMIO_INT_CONFIG_CHANGE : Nat).testBit 1 = true := by decide
-  simp [Nat.testBit_and, Nat.testBit_or, ht1] at htb
+private theorem or_bit1_nonzero (x : BitVec 32) :
+    ((x ||| MMIO_INT_CONFIG_CHANGE) &&& MMIO_INT_CONFIG_CHANGE) ≠ 0 := by
+  intro h
+  have := congrArg (fun v => v.getLsbD 1) h
+  simp [MMIO_INT_CONFIG_CHANGE] at this
 
 private theorem stepPciBridgedQueueOp_blocked_not_live
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState)
@@ -2524,16 +2530,16 @@ theorem bridged_packed_fault_latches_deviceNeedsReset_and_halts
     Packed falls back to `st.usedCursor` (distance `0`), avoiding false wrap-jump faults; with
     `VIRTIO_F_NOTIFICATION_DATA`, both forward the exact §2.9 decoded payload. -/
 theorem bridged_notify_kick_wrap_safe_and_payload
-    (rawVal : Nat) (sSt : SplitDevState) (pSt : PackedDevState) (shmIdx : UInt16) :
+    (rawVal : Nat) (sSt : SplitDevState) (pSt : PackedDevState) (shmIdx : BitVec 16) :
+    let p := decodeDriverNotify32 (BitVec.ofNat 32 rawVal)
     splitKickActionFromNotify false rawVal sSt none = .kick sSt.nextAvail ∧
     splitKickActionFromNotify false rawVal sSt (some shmIdx) = .kick shmIdx ∧
-    splitKickActionFromNotify true rawVal sSt none =
-      .kick (UInt16.ofNat ((decodeDriverNotify32 rawVal).nextOff +
-        if (decodeDriverNotify32 rawVal).nextWrap then 32768 else 0)) ∧
+    splitKickActionFromNotify true rawVal sSt none = .kick ((BitVec.ofNat 32 rawVal).extractLsb' 16 16) ∧
     packedKickActionFromNotify false rawVal pSt = .kick pSt.usedCursor.index pSt.usedCursor.wrapCounter ∧
-    packedKickActionFromNotify true rawVal pSt =
-      .kick (decodeDriverNotify32 rawVal).nextOff (decodeDriverNotify32 rawVal).nextWrap := by
-  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+    packedKickActionFromNotify true rawVal pSt = .kick p.nextOff.toNat p.nextWrap := by
+  refine ⟨rfl, rfl, ?_, rfl, rfl⟩
+  simp only [splitKickActionFromNotify, decodeDriverNotify32, ↓reduceIte, SplitQueueAction.kick.injEq]
+  bv_normalize
 
 /-- **Universally-Quantified PCI MSI-X Vector Mapping & Interrupt Delivery Theorem (§4.1.4.3, §4.1.5.3–4)**:
     For every PCI configuration `cfg`, state `st`, and queue `(qIdx, q)`:
@@ -2548,9 +2554,9 @@ theorem bridged_notify_kick_wrap_safe_and_payload
 theorem T_pci_msix_vector_mapping_and_irq_delivery
     (cfg : PciDeviceConfig) (st : PciState) (qIdx : Nat) (q : QueueSlotConfig)
     (hq : lookupPciQueue? cfg st qIdx = some q) :
-    (∀ v, v < min cfg.msixTableSize 0x800 →
+    (∀ v : BitVec 16, v.toNat < min cfg.msixTableSize 0x800 →
       mapMsixVector cfg v = v) ∧
-    (∀ v, v % U16_MOD = VIRTIO_MSI_NO_VECTOR ∨ min cfg.msixTableSize 0x800 ≤ v % U16_MOD →
+    (∀ v : BitVec 16, v = VIRTIO_MSI_NO_VECTOR ∨ min cfg.msixTableSize 0x800 ≤ v.toNat →
       mapMsixVector cfg v = VIRTIO_MSI_NO_VECTOR) ∧
     (cfg.msixEnabled = false →
       (deliverPciQueueIrq cfg st qIdx).isrStatus = (st.isrStatus ||| PCI_ISR_QUEUE) ∧
@@ -2571,21 +2577,15 @@ theorem T_pci_msix_vector_mapping_and_irq_delivery
       pciConfigIrqWillDeliver cfg st = true) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro v hv
-    have hMod : v % U16_MOD = v := Nat.mod_eq_of_lt (by unfold U16_MOD; omega)
-    unfold mapMsixVector VIRTIO_MSI_NO_VECTOR
-    rw [hMod]
-    have hNe : ¬ (v = 0xFFFF) := by omega
-    have hLt : v < cfg.msixTableSize ∧ v < 0x800 := ⟨by omega, by omega⟩
-    simp [hNe, hLt]
+    have hLt : v.toNat < cfg.msixTableSize ∧ v.toNat < 0x800 := by omega
+    simp [mapMsixVector, hLt]
+    intro h
+    exact h.symm
   · intro v hv
-    unfold mapMsixVector VIRTIO_MSI_NO_VECTOR
-    rcases hv with hEq | hGe
-    · unfold VIRTIO_MSI_NO_VECTOR at hEq
-      simp [hEq]
-    · by_cases hEq : v % U16_MOD = 0xFFFF
-      · simp [hEq]
-      · have hNotBoth : ¬ (v % U16_MOD < cfg.msixTableSize ∧ v % U16_MOD < 0x800) := by omega
-        simp [hEq, hNotBoth]
+    rcases hv with rfl | hGe
+    · simp [mapMsixVector]
+    · have hNotBoth : ¬ (v.toNat < cfg.msixTableSize ∧ v.toNat < 0x800) := by omega
+      simp [mapMsixVector, hNotBoth]
   · intro hDis
     simp [deliverPciQueueIrq, deliverPciConfigIrq, pciQueueIrqWillDeliver,
       pciConfigIrqWillDeliver, hDis]
@@ -2687,11 +2687,11 @@ theorem pos_bridged_pci_split_end_to_end_and_ring_reset :
     let desc0 : SplitDesc := { addr := 0x100020000, len := 64, flags := 0, next := 0 }
     let kickWord := encodeDriverNotify32 { vqId := 0, nextOff := 1, nextWrap := false }
     let acts : List PciBridgedAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER)
+      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
       , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord bridgeSplitNotifFeatures 1))
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK)
+      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord bridgeSplitNotifFeatures 1).toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
       , .transport (.writeCommon PCI_COMMON_MSIX_CONFIG 2 0)
       -- Queue 0 setup & enable
       , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
@@ -2715,8 +2715,8 @@ theorem pos_bridged_pci_split_end_to_end_and_ring_reset :
       , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 1)
       , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)
       -- Go live & execute Split doorbell + pop + complete + used-notify IRQ on queue 0
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK)
-      , .transport (.notifyQueue 4 kickWord)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat)
+      , .transport (.notifyQueue 4 kickWord.toNat)
       , .queueOp 0 (.split (.popAvail 1 0 [(0, desc0)] []))
       , .queueOp 0 (.split (.completeUsed 0 0))
       , .queueOp 0 (.split (.checkUsedNotify 0 0)) ]
@@ -2743,13 +2743,13 @@ set_option maxRecDepth 4096 in
     exercises `initActiveQueueRuntime` Packed branch, `.notifyQueue` wrap-safe kick,
     `popAvail`/`completeUsed`/`checkUsedNotify`, and INT#x `PCI_ISR_QUEUE` assertion. -/
 theorem pos_bridged_pci_packed_end_to_end :
-    let pDesc0 : PackedDesc := { addr := 0x100030000, len := 32, id := 4, flags := VIRTQ_DESC_F_AVAIL }
+    let pDesc0 : PackedDesc := { addr := 0x100030000#64, len := 32#32, id := 4#16, flags := VIRTQ_DESC_F_AVAIL }
     let acts : List PciBridgedAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER)
+      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
       , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord bridgePackedResetFeatures 1))
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK)
+      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord bridgePackedResetFeatures 1).toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
       , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
       , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 7)
       , .transport (.writeCommon PCI_COMMON_Q_DESCLO 4 0x4000)
@@ -2759,7 +2759,7 @@ theorem pos_bridged_pci_packed_end_to_end :
       , .transport (.writeCommon PCI_COMMON_Q_DEVICELO 4 0x6000)
       , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 1)
       , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat)
       , .transport (.notifyQueue 2 0)
       , .queueOp 0 (.packed (.popAvail [(0, pDesc0)] []))
       , .queueOp 0 (.packed (.completeUsed 4 0))
@@ -2777,13 +2777,13 @@ set_option maxRecDepth 4096 in
     exercises `initMmioBridgedState`, `stepMmioBridged`, `stepMmioBridgedQueueOp`,
     `stepMmioBridgedAction`, `MmioBridgedOutcome.state`, and `runMmioBridgedTrace`. -/
 theorem pos_bridged_mmio_packed_stop_resume_and_ring_reset :
-    let pDesc0 : PackedDesc := { addr := 0x100030000, len := 32, id := 4, flags := VIRTQ_DESC_F_AVAIL }
+    let pDesc0 : PackedDesc := { addr := 0x100030000#64, len := 32#32, id := 4#16, flags := VIRTQ_DESC_F_AVAIL }
     let acts : List MmioBridgedAction :=
-      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER)
+      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat)
+      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat)
       , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord bridgePackedResetFeatures 1))
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK)
+      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord bridgePackedResetFeatures 1).toNat)
+      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat)
       -- Queue 0 setup & ready
       , .transport (.writeReg MMIO_REG_QUEUE_SEL 4 0)
       , .transport (.writeReg MMIO_REG_QUEUE_SIZE 4 7)
@@ -2805,7 +2805,7 @@ theorem pos_bridged_mmio_packed_stop_resume_and_ring_reset :
       , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 1)
       , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1)
       -- Go live & execute on queue 0
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK)
+      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat)
       , .transport (.writeReg MMIO_REG_QUEUE_NOTIFY 4 0)
       , .queueOp 0 (.packed (.popAvail [(0, pDesc0)] []))
       , .queueOp 0 (.packed (.completeUsed 4 0))
@@ -2843,11 +2843,11 @@ set_option maxRecDepth 4096 in
     7. Unmapped MSI-X `VIRTIO_MSI_NO_VECTOR` suppresses queue IRQ delivery (`usedIrqDelivered = false`). -/
 theorem neg_bridged_single_violations_pci_and_mmio :
     let pciPreActs : List PciBridgedAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER)
+      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
       , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord bridgeSplitNotifFeatures 1))
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK)
+      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord bridgeSplitNotifFeatures 1).toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
       , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
       , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 8)
       , .transport (.writeCommon PCI_COMMON_Q_DESCLO 4 0x1000)
@@ -2860,7 +2860,7 @@ theorem neg_bridged_single_violations_pci_and_mmio :
     let bsPciPre := (runPciBridgedTrace bridgePciCfgMsix QueuePolicy.oasisStrict
       (initPciBridgedState bridgePciCfgMsix) pciPreActs).1
     let bsPciLive := (stepPciBridged bridgePciCfgMsix QueuePolicy.oasisStrict bsPciPre
-      (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK)).1
+      (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat)).1
     let bsPciResetting := (stepPciBridged bridgePciCfgMsix QueuePolicy.oasisStrict bsPciLive
       (.writeCommon PCI_COMMON_Q_RESET 2 1)).1
     let desc0 : SplitDesc := { addr := 0x100020000, len := 64, flags := 0, next := 0 }
@@ -2873,11 +2873,11 @@ theorem neg_bridged_single_violations_pci_and_mmio :
     let (bsPciSplitFault, oPciSplitFault) := stepPciBridgedQueueOp bridgePciCfgIntx QueuePolicy.oasisStrict
       bsPciLive 0 (.split (.kick 99))
     let mmioPackedActs : List MmioBridgedAction :=
-      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER)
+      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat)
+      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat)
       , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord bridgePackedResetFeatures 1))
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK)
+      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord bridgePackedResetFeatures 1).toNat)
+      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat)
       , .transport (.writeReg MMIO_REG_QUEUE_SEL 4 0)
       , .transport (.writeReg MMIO_REG_QUEUE_SIZE 4 7)
       , .transport (.writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x4000)
@@ -2887,7 +2887,7 @@ theorem neg_bridged_single_violations_pci_and_mmio :
       , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x6000)
       , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 1)
       , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK) ]
+      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat) ]
     let bsMmioPacked := (runMmioBridgedTrace bridgeMmioCfg QueuePolicy.oasisStrict
       (initMmioBridgedState bridgeMmioCfg) mmioPackedActs).1
     let (bsMmioPackedFault, oMmioPackedFault) := stepMmioBridgedQueueOp bridgeMmioCfg QueuePolicy.oasisStrict
@@ -2972,13 +2972,13 @@ theorem T_bridged_suspend_blocks_queue_ops_and_preserves_active_queues
     (∀ (cfg : MmioDeviceConfig) (bs : MmioBridgedState) (ok : Bool),
       (stepMmioBridged cfg pol bs (.deviceCompleteSuspend ok)).1.activeQueues = bs.activeQueues ∧
       (stepMmioBridged cfg pol bs (.deviceCompleteResume ok)).1.activeQueues = bs.activeQueues) := by
-  have hSuspNotDrain : ∀ (s : Nat) (tr : SuspendTransition),
+  have hSuspNotDrain : ∀ (s : BitVec 8) (tr : SuspendTransition),
       isDeviceSuspended s = true → isDeviceSuspendingDrain s tr = false := by
     intro s tr hS
     unfold isDeviceSuspended at hS
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hS
     simp [isDeviceSuspendingDrain, hS.1.1.2]
-  have hSuspNotLive : ∀ (s : Nat), isDeviceSuspended s = true → isDeviceLive s = false := by
+  have hSuspNotLive : ∀ (s : BitVec 8), isDeviceSuspended s = true → isDeviceLive s = false := by
     intro s hS
     unfold isDeviceSuspended at hS
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hS
@@ -3043,11 +3043,11 @@ theorem pos_bridged_suspend_drain_and_resume :
       { bridgePciCfgIntx with offeredFeatures := feats }
     let desc0 : SplitDesc := { addr := 0x100020000, len := 64, flags := 0, next := 0 }
     let initAndPop : List PciBridgedAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER)
+      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
       , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord feats 1))
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK)
+      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
       , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
       , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 8)
       , .transport (.writeCommon PCI_COMMON_Q_DESCLO 4 0x1000)
@@ -3057,11 +3057,11 @@ theorem pos_bridged_suspend_drain_and_resume :
       , .transport (.writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000)
       , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 1)
       , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat)
       , .queueOp 0 (.split (.popAvail 1 0 [(0, desc0)] [])) ]
     let bsInFlight := (runPciBridgedTrace cfg QueuePolicy.oasisStrict (initPciBridgedState cfg) initAndPop).1
     let bsSuspReq := (stepPciBridged cfg QueuePolicy.oasisStrict bsInFlight
-      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING)).1
+      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat)).1
     let bsDrain1 := (stepPciBridgedQueueOp cfg QueuePolicy.oasisStrict bsSuspReq 0
       (.split (.completeUsed 0 0))).1
     let bsDrained := (stepPciBridgedQueueOp cfg QueuePolicy.oasisStrict bsDrain1 0
@@ -3069,7 +3069,7 @@ theorem pos_bridged_suspend_drain_and_resume :
     let bsSuspended := (stepPciBridged cfg QueuePolicy.oasisStrict bsDrained
       (.deviceCompleteSuspend true)).1
     let bsResReq := (stepPciBridged cfg QueuePolicy.oasisStrict bsSuspended
-      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING)).1
+      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat)).1
     let bsResumed := (stepPciBridged cfg QueuePolicy.oasisStrict bsResReq
       (.deviceCompleteResume true)).1
     bridgedSuspendDrainReady bsDrained.activeQueues = true ∧
@@ -3096,11 +3096,11 @@ theorem neg_bridged_suspend_blocks_ops_and_undrained_queue :
       { bridgeMmioCfg with offeredFeatures := feats }
     let desc0 : SplitDesc := { addr := 0x100020000, len := 64, flags := 0, next := 0 }
     let livePciActs : List PciBridgedAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER)
+      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
       , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord feats 1))
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK)
+      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat)
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
       , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
       , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 8)
       , .transport (.writeCommon PCI_COMMON_Q_DESCLO 4 0x1000)
@@ -3110,28 +3110,28 @@ theorem neg_bridged_suspend_blocks_ops_and_undrained_queue :
       , .transport (.writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000)
       , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 1)
       , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK) ]
+      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat) ]
     let bsLive := (runPciBridgedTrace pcfg QueuePolicy.oasisStrict (initPciBridgedState pcfg) livePciActs).1
     let bsInFlight := (stepPciBridgedQueueOp pcfg QueuePolicy.oasisStrict bsLive 0
       (.split (.popAvail 1 0 [(0, desc0)] []))).1
     let bsUnnotified := (stepPciBridgedQueueOp pcfg QueuePolicy.oasisStrict bsInFlight 0
       (.split (.completeUsed 0 0))).1
     let bsInFlightSusp := (stepPciBridged pcfg QueuePolicy.oasisStrict bsInFlight
-      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING)).1
+      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat)).1
     let bsUnnotifiedSusp := (stepPciBridgedQueueOp pcfg QueuePolicy.oasisStrict bsInFlightSusp 0
       (.split (.completeUsed 0 0))).1
     let bsInFlightFail := (stepPciBridged pcfg QueuePolicy.oasisStrict bsInFlightSusp
       (.deviceCompleteSuspend false)).1
     let bsSuspReq := (stepPciBridged pcfg QueuePolicy.oasisStrict bsLive
-      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING)).1
+      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat)).1
     let bsSuspended := (stepPciBridged pcfg QueuePolicy.oasisStrict bsSuspReq
       (.deviceCompleteSuspend true)).1
     let liveMmioActs : List MmioBridgedAction :=
-      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER)
+      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat)
+      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat)
       , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1))
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK)
+      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1).toNat)
+      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat)
       , .transport (.writeReg MMIO_REG_QUEUE_SEL 4 0)
       , .transport (.writeReg MMIO_REG_QUEUE_SIZE 4 8)
       , .transport (.writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x1000)
@@ -3141,9 +3141,9 @@ theorem neg_bridged_suspend_blocks_ops_and_undrained_queue :
       , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x3000)
       , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 1)
       , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK)
+      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat)
       , .queueOp 0 (.split (.popAvail 1 0 [(0, desc0)] []))
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING) ]
+      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat) ]
     let bsMmioUndrained := (runMmioBridgedTrace mcfg QueuePolicy.oasisStrict
       (initMmioBridgedState mcfg) liveMmioActs).1
     bridgedSuspendDrainReady bsInFlight.activeQueues = false ∧

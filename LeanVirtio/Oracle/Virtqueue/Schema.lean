@@ -227,9 +227,9 @@ def parseU16NatM (s : String) : ParseM Nat := do
   let n ← parseNatM s
   if n < U16_MOD then .ok n else .error .range
 
-def parseU16M (s : String) : ParseM UInt16 := do
+def parseU16M (s : String) : ParseM (BitVec 16) := do
   let n ← parseU16NatM s
-  .ok (UInt16.ofNat n)
+  .ok (BitVec.ofNat 16 n)
 
 def parseU32NatM (s : String) : ParseM Nat := do
   let n ← parseNatM s
@@ -263,7 +263,8 @@ def parseSplitEntryM (s : String) : ParseM (Nat × SplitDesc) := do
     let len ← parseU32NatM lenS
     let flags ← parseU16NatM flagsS
     let next ← parseU16NatM nextS
-    .ok (idx, { addr := addr, len := len, flags := flags, next := next })
+    .ok (idx, { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len,
+                flags := BitVec.ofNat 16 flags, next := BitVec.ofNat 16 next })
   | _ => .error .parse
 
 def parseSplitEntriesSepM (sep : String) (s : String) : ParseM (List (Nat × SplitDesc)) :=
@@ -281,7 +282,7 @@ def parsePackedEntryM (s : String) : ParseM (Nat × PackedDesc) := do
     let len ← parseU32NatM lenS
     let id ← parseU16NatM idS
     let flags ← parseU16NatM flagsS
-    .ok (idx, { addr := addr, len := len, id := id, flags := flags })
+    .ok (idx, { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len, id := BitVec.ofNat 16 id, flags := BitVec.ofNat 16 flags })
   | _ => .error .parse
 
 def parsePackedEntriesSepM (sep : String) (s : String) : ParseM (List (Nat × PackedDesc)) :=
@@ -320,7 +321,8 @@ def parseSplitTableM (raw : String) : ParseM (Array SplitDesc) := do
         let l ← parseU32NatM lS
         let f ← parseU16NatM fS
         let n ← parseU16NatM nS
-        .ok ({ addr := a, len := l, flags := f, next := n } : SplitDesc)
+        .ok ({ addr := BitVec.ofNat 64 a, len := BitVec.ofNat 32 l,
+               flags := BitVec.ofNat 16 f, next := BitVec.ofNat 16 n } : SplitDesc)
       | _ => .error .parse
     .ok list.toArray
 
@@ -336,7 +338,7 @@ def parsePackedTableM (raw : String) : ParseM (Array PackedDesc) := do
         let l ← parseU32NatM lS
         let id ← parseU16NatM idS
         let f ← parseU16NatM fS
-        .ok ({ addr := a, len := l, id := id, flags := f } : PackedDesc)
+        .ok ({ addr := BitVec.ofNat 64 a, len := BitVec.ofNat 32 l, id := BitVec.ofNat 16 id, flags := BitVec.ofNat 16 f } : PackedDesc)
       | _ => .error .parse
     .ok list.toArray
 
@@ -454,7 +456,7 @@ def parseSplitTraceActionM (s : String) : ParseM SplitQueueAction := do
     let addr ← parseU64NatM addrS
     let len ← parseU32NatM lenS
     let fl ← parseU16NatM flS
-    .ok (.popAvail av (UInt16.ofNat hdNat)
+    .ok (.popAvail av (BitVec.ofNat 16 hdNat)
       [(hdNat, { addr := addr, len := len, flags := fl, next := 0 })] [])
   | ["PM", avS, hdS, dirS, indS] =>
     let av ← parseU16M avS

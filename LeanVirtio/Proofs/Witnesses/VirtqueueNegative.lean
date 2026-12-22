@@ -504,7 +504,7 @@ theorem neg_packed_init_single_violations :
     (b) a Packed descriptor whose buffer lies outside RAM (`0x2000_0000`) is rejected with `RangeInvalid`. -/
 theorem neg_packed_chaining_head_id_and_oob_buffer :
     let rdOob : PackedDescOracle := fun _ idx =>
-      if idx == 0 then some { addr := 0x2000_0000, len := 32, id := 7, flags := VIRTQ_DESC_F_AVAIL } else none
+      if idx == 0 then some { addr := 0x2000_0000#64, len := 32#32, id := 7#16, flags := VIRTQ_DESC_F_AVAIL } else none
     ((packedChainSpec (.oasis true) samplePackedCfg sampleGuestRam256MiB sampleValidPackedOracle ⟨0, true⟩).toOption.bind
       (fun o => o.map (fun vc => vc.bufferId)) == some 0) = false ∧
     packedChainSpec (.oasis true) samplePackedCfg sampleGuestRam256MiB rdOob ⟨0, true⟩ =
@@ -517,7 +517,7 @@ theorem neg_packed_chaining_head_id_and_oob_buffer :
     setting the reserved `VIRTQ_DESC_F_NEXT` bit on a used descriptor produces the exact same result
     as clearing it. -/
 theorem neg_packed_used_next_ignored_and_not_used :
-    let dUsed : PackedDesc := { addr := 0x10000, len := 64, id := 9,
+    let dUsed : PackedDesc := { addr := 0x10000#64, len := 64#32, id := 9#16,
                                 flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED ||| VIRTQ_DESC_F_WRITE }
     let dUsedWithNext : PackedDesc := { dUsed with flags := dUsed.flags ||| VIRTQ_DESC_F_NEXT }
     let dNotUsed : PackedDesc := { dUsed with flags := VIRTQ_DESC_F_AVAIL }
@@ -553,9 +553,9 @@ theorem neg_packed_order_single_violations :
     Writing to the disjoint writable Packed descriptor buffer (`0x20000`) preserves every byte of
     the readable Packed descriptor buffer (`0x10000..0x10020`). -/
 theorem pos_packed_write_confined_preserves_readable :
-    let rdDesc : PackedDesc := { addr := 0x10000, len := 32, id := 0,
+    let rdDesc : PackedDesc := { addr := 0x10000#64, len := 32#32, id := 0#16,
                                  flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
-    let wrDesc : PackedDesc := { addr := 0x20000, len := 64, id := 42,
+    let wrDesc : PackedDesc := { addr := 0x20000#64, len := 64#32, id := 42#16,
                                  flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE }
     let m0 : ByteMem := fun _ => 0xCC
     rdDesc.isWrite = false ∧
@@ -571,9 +571,9 @@ theorem pos_packed_write_confined_preserves_readable :
        under `QueuePolicy.oasisStrict` with `QueueFaultReason.bufferSelfAliasing`. -/
 theorem neg_packed_write_into_readable_corrupts_and_faults :
     let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
-    let rdDesc : PackedDesc := { addr := 0x10000, len := 32, id := 0,
+    let rdDesc : PackedDesc := { addr := 0x10000#64, len := 32#32, id := 0#16,
                                  flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
-    let wrAlias : PackedDesc := { addr := 0x10000, len := 32, id := 42,
+    let wrAlias : PackedDesc := { addr := 0x10000#64, len := 32#32, id := 42#16,
                                   flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE }
     let m0 : ByteMem := fun _ => 0xCC
     rdDesc.isWrite = false ∧
@@ -588,7 +588,7 @@ theorem neg_packed_write_into_readable_corrupts_and_faults :
     Descriptors with `AVAIL == USED` (`flags = 0` or `flags = AVAIL | USED`) satisfy
     `isAvailable = false` and return `.ok none` (not popped) in `packedChainSpec`. -/
 theorem neg_packed_unavailable_head_not_popped :
-    let dBoth : PackedDesc := { addr := 0x10000, len := 64, id := 1,
+    let dBoth : PackedDesc := { addr := 0x10000#64, len := 64#32, id := 1#16,
                                 flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED }
     let rdBoth : PackedDescOracle := fun _ idx => if idx == 0 then some dBoth else none
     dBoth.isAvailable true = false ∧
@@ -634,9 +634,9 @@ theorem neg_packed_sg_exceeds_device_list_limit :
 theorem neg_packed_sg_exceeds_queue_size :
     let cfg2 : VqConfig := { samplePackedCfg with size := 2 }
     let rd : PackedDescOracle
-      | 0, 0 => some { addr := 0x10000, len := 16, id := 0, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
-      | 1, 1 => some { addr := 0x20000, len := 16, id := 0, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
-      | 2, 0 => some { addr := 0x30000, len := 16, id := 9, flags := VIRTQ_DESC_F_USED ||| VIRTQ_DESC_F_WRITE }
+      | 0, 0 => some { addr := 0x10000#64, len := 16#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
+      | 1, 1 => some { addr := 0x20000#64, len := 16#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
+      | 2, 0 => some { addr := 0x30000#64, len := 16#32, id := 9#16, flags := VIRTQ_DESC_F_USED ||| VIRTQ_DESC_F_WRITE }
       | _, _ => none
     packedChainSpec (.oasis true) cfg2 sampleGuestRam256MiB rd ⟨0, true⟩ = .error (.LoopOrTooLong 2) :=
   rfl
@@ -646,14 +646,14 @@ theorem neg_packed_sg_exceeds_queue_size :
     (`flags = AVAIL | WRITE | NEXT`) fails with `WriteFollowedByRead 1`. -/
 theorem neg_packed_writable_followed_by_readable :
     let rd : PackedDescOracle
-      | 0, 0 => some { addr := 0x10000, len := 32, id := 0,
+      | 0, 0 => some { addr := 0x10000#64, len := 32#32, id := 0#16,
                        flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_NEXT }
-      | 1, 1 => some { addr := 0x20000, len := 32, id := 7,
+      | 1, 1 => some { addr := 0x20000#64, len := 32#32, id := 7#16,
                        flags := VIRTQ_DESC_F_AVAIL }
       | _, _ => none
     PackedReadAfterWrite (.oasis true)
-      { addr := 0x10000, len := 32, id := 0, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_NEXT }
-      { addr := 0x20000, len := 32, id := 7, flags := VIRTQ_DESC_F_AVAIL } ∧
+      { addr := 0x10000#64, len := 32#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_NEXT }
+      { addr := 0x20000#64, len := 32#32, id := 7#16, flags := VIRTQ_DESC_F_AVAIL } ∧
     packedChainSpec (.oasis true) samplePackedCfg sampleGuestRam256MiB rd ⟨0, true⟩ =
       .error (.WriteFollowedByRead 1) := by
   refine ⟨?_, rfl⟩
@@ -686,7 +686,7 @@ theorem pos_packed_head_unavail_clean_none :
     rejected with `.error (.MidChainUnavailable 1)` rather than masked as `.ok none`. -/
 theorem neg_packed_mid_chain_unavailable_rejected :
     let rdMid : PackedDescOracle
-      | 0, 0 => some { addr := 0x10000, len := 32, id := 0,
+      | 0, 0 => some { addr := 0x10000#64, len := 32#32, id := 0#16,
                        flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
       | 1, 1 => some zeroPackedDesc
       | _, _ => none
@@ -702,9 +702,9 @@ theorem neg_packed_mid_chain_unavailable_rejected :
 theorem neg_packed_chained_order_wrap_mismatch :
     let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
     let rdWrongWrap : PackedDescOracle
-      | 0, 3 => some { addr := 0x10000, len := 32, id := 0,
+      | 0, 3 => some { addr := 0x10000#64, len := 32#32, id := 0#16,
                        flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
-      | 1, 0 => some { addr := 0x20000, len := 16, id := 55,
+      | 1, 0 => some { addr := 0x20000#64, len := 16#32, id := 55#16,
                        flags := VIRTQ_DESC_F_AVAIL }
       | _, _ => none
     packedChainSpec (.oasis true) cfg4 sampleGuestRam256MiB rdWrongWrap ⟨3, true⟩ =
@@ -715,7 +715,7 @@ theorem neg_packed_chained_order_wrap_mismatch :
     Setting `VIRTQ_DESC_F_INDIRECT` on a Packed descriptor when `VIRTIO_F_INDIRECT_DESC` is not
     negotiated fails `packedIndirectFlagCheck` and returns `UnnegotiatedFlag` in `packedChainSpec`. -/
 theorem neg_packed_indirect_unnegotiated_chain :
-    let dInd : PackedDesc := { addr := 0x10000, len := 16, id := 1,
+    let dInd : PackedDesc := { addr := 0x10000#64, len := 16#32, id := 1#16,
                                flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT }
     let rd : PackedDescOracle := fun _ idx => if idx == 0 then some dInd else none
     packedIndirectFlagCheck samplePackedCfg dInd = false ∧
@@ -729,20 +729,20 @@ theorem neg_packed_indirect_unnegotiated_chain :
     indirect entry (`packedIndirectEntryFlagsOk = false`), and unaligned indirect table length (`24`). -/
 theorem neg_packed_indirect_table_and_chaining_violations :
     let cfgInd : VqConfig := { samplePackedCfg with features := { indirectDesc := true, ringPacked := true } }
-    let eOk : PackedDesc := { addr := 0x10000, len := 16, id := 0, flags := VIRTQ_DESC_F_WRITE }
-    let eBadFlags : PackedDesc := { addr := 0x10000, len := 16, id := 0, flags := VIRTQ_DESC_F_NEXT }
+    let eOk : PackedDesc := { addr := 0x10000#64, len := 16#32, id := 0#16, flags := VIRTQ_DESC_F_WRITE }
+    let eBadFlags : PackedDesc := { addr := 0x10000#64, len := 16#32, id := 0#16, flags := VIRTQ_DESC_F_NEXT }
     let indOk : PackedIndirectOracle := fun _ idx => if idx == 0 then some eOk else none
     let indBad : PackedIndirectOracle := fun _ idx => if idx == 0 then some eBadFlags else none
     let rdWithNext : PackedDescOracle := fun _ idx =>
-      if idx == 0 then some { addr := 0x50000, len := 16, id := 9,
+      if idx == 0 then some { addr := 0x50000#64, len := 16#32, id := 9#16,
                               flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT ||| VIRTQ_DESC_F_NEXT }
       else none
     let rdBadLen : PackedDescOracle := fun _ idx =>
-      if idx == 0 then some { addr := 0x50000, len := 24, id := 9,
+      if idx == 0 then some { addr := 0x50000#64, len := 24#32, id := 9#16,
                               flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT }
       else none
     let rdPtrOk : PackedDescOracle := fun _ idx =>
-      if idx == 0 then some { addr := 0x50000, len := 16, id := 9,
+      if idx == 0 then some { addr := 0x50000#64, len := 16#32, id := 9#16,
                               flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT }
       else none
     packedIndirectEntryFlagsOk eBadFlags = false ∧
@@ -751,7 +751,7 @@ theorem neg_packed_indirect_table_and_chaining_violations :
     packedChainSpecWithIndirect (.oasis true) cfgInd sampleGuestRam256MiB rdBadLen indOk ⟨0, true⟩ =
       .error (.invalidIndirectTableLen 0 0 24) ∧
     packedChainSpecWithIndirect (.oasis true) cfgInd sampleGuestRam256MiB rdPtrOk indBad ⟨0, true⟩ =
-      .error (.invalidIndirectEntryFlags 1 0 VIRTQ_DESC_F_NEXT) := by
+      .error (.invalidIndirectEntryFlags 1 0 VIRTQ_DESC_F_NEXT.toNat) := by
   dsimp only []
   exact ⟨by decide, rfl, rfl, rfl⟩
 
@@ -1005,7 +1005,7 @@ theorem pos_split_device_used_flags :
 @[oasis "packed.wrap.counter_and_avail_used_bits" witness,
   oasis "packed.desc.use_only_available" witness]
 theorem pos_packed_avail_desc_available :
-    ({ addr := 0x10000, len := 64, id := 7, flags := VIRTQ_DESC_F_AVAIL } : PackedDesc).isAvailable true = true := by
+    ({ addr := 0x10000#64, len := 64#32, id := 7#16, flags := VIRTQ_DESC_F_AVAIL } : PackedDesc).isAvailable true = true := by
   decide
 
 /-- Pure positive witness (`packed.init.wrap_counter_and_zero_ring`):
@@ -1090,7 +1090,7 @@ theorem pos_packed_sg_ring_space_before_publish :
 @[oasis "packed.indirect.negotiated" witness]
 theorem pos_packed_indirect_flag_accepted :
     let cfgInd : VqConfig := { samplePackedCfg with features := { indirectDesc := true, ringPacked := true } }
-    let dInd : PackedDesc := { addr := 0x10000, len := 16, id := 1,
+    let dInd : PackedDesc := { addr := 0x10000#64, len := 16#32, id := 1#16,
                                flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT }
     packedIndirectFlagCheck cfgInd dInd = true ∧
     PackedIndirectFlagValid cfgInd dInd := by
@@ -1103,16 +1103,16 @@ theorem pos_packed_indirect_flag_accepted :
 @[oasis "packed.indirect.table_and_chaining_rules" witness]
 theorem pos_packed_indirect_accepts :
     let directPtr : List (Nat × PackedDesc) := [
-      (0, { addr := 0x50000, len := 32, id := 99, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT })
+      (0, { addr := 0x50000#64, len := 32#32, id := 99#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT })
     ]
     let indValid : List (Nat × PackedDesc) := [
-      (0, { addr := 0x20000, len := 256, id := 0, flags := 0 }),
-      (1, { addr := 0x30000, len := 64,  id := 0, flags := VIRTQ_DESC_F_WRITE })
+      (0, { addr := 0x20000#64, len := 256#32, id := 0#16, flags := 0#16 }),
+      (1, { addr := 0x30000#64, len := 64#32,  id := 0#16, flags := VIRTQ_DESC_F_WRITE })
     ]
     packedChainSpecWithIndirect (ChainPolicy.oasis true) samplePackedIndirectCfg sampleGuestRam256MiB
       (oracleOfPackedList directPtr) (oracleOfPackedList indValid) { index := 0, wrapCounter := true } =
       .ok (some {
-        bufferId            := 99
+        wireId              := 99#16
         readable            := [⟨0x20000, 256⟩]
         writable            := [⟨0x30000, 64⟩]
         totalBytes          := 320

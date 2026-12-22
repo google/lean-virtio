@@ -40,24 +40,22 @@ namespace LeanVirtio.Transport
 /-- Decoded payload of a driver available-buffer notification (§2.9, §4.1.5.2, §4.2.3.3). -/
 structure DriverNotifyPayload where
   /-- Virtqueue index (or `queue_notif_config_data` when `VIRTIO_F_NOTIF_CONFIG_DATA` is set). -/
-  vqId     : Nat
+  vqId     : BitVec 16
   /-- 15-bit ring offset (low 15 bits of `avail.idx` for Split; slot offset for Packed). -/
-  nextOff  : Nat
+  nextOff  : BitVec 15
   /-- 1-bit wrap counter (bit 15 of `avail.idx` for Split; wrap counter for Packed). -/
   nextWrap : Bool
   deriving DecidableEq, Repr, Inhabited
 
 /-- Decode a 32-bit little-endian notification word (`VIRTIO_F_NOTIFICATION_DATA`, §2.9). -/
-def decodeDriverNotify32 (raw : Nat) : DriverNotifyPayload :=
-  { vqId     := raw % U16_MOD
-    nextOff  := (raw >>> 16) % 32768
-    nextWrap := ((raw >>> 31) % 2) == 1 }
+def decodeDriverNotify32 (raw : BitVec 32) : DriverNotifyPayload :=
+  { vqId     := raw.extractLsb 15 0
+    nextOff  := raw.extractLsb 30 16
+    nextWrap := raw.getLsbD 31 }
 
 /-- Encode a `DriverNotifyPayload` into its 32-bit little-endian notification word (§2.9). -/
-def encodeDriverNotify32 (p : DriverNotifyPayload) : Nat :=
-  (p.vqId % U16_MOD) |||
-  ((p.nextOff % 32768) <<< 16) |||
-  (if p.nextWrap then (1 <<< 31) else 0)
+def encodeDriverNotify32 (p : DriverNotifyPayload) : BitVec 32 :=
+  BitVec.ofBool p.nextWrap ++ p.nextOff ++ p.vqId
 
 /-- Mode-tagged decoded payload of a driver available-buffer notification (§2.9, §4.1.5.2, §4.2.3.3):
     - `vqOnly`: `VIRTIO_F_NOTIFICATION_DATA` not negotiated (16-bit queue identifier / config data).
@@ -66,51 +64,50 @@ def encodeDriverNotify32 (p : DriverNotifyPayload) : Nat :=
     - `packedWithData`: `VIRTIO_F_NOTIFICATION_DATA` with `VIRTIO_F_RING_PACKED`; bits `30:16`
       carry 15-bit `nextOff` (`0..32767`) and bit `31` carries 1-bit `nextWrap`. -/
 inductive DecodedNotifyData where
-  | vqOnly (vqToken : Nat)
-  | splitWithData (vqToken : Nat) (availIdx : Nat)
-  | packedWithData (vqToken : Nat) (nextOff : Nat) (nextWrap : Bool)
+  | vqOnly (vqToken : BitVec 16)
+  | splitWithData (vqToken : BitVec 16) (availIdx : BitVec 16)
+  | packedWithData (vqToken : BitVec 16) (nextOff : BitVec 15) (nextWrap : Bool)
   deriving DecidableEq, Repr
 
 /-- Explicit decode/validation errors for a driver notification write (§2.9, §4.1.5.2.1, §4.2.2.2, §6). -/
 inductive NotifyDecodeErr where
   | notifConfigDataUnsupportedOnMmio
   | invalidAccessWidth (widthBytes : Nat)
-  | highBitsNonZeroWithoutNotifData (raw : Nat)
-  | tokenMismatch (expected actual : Nat)
+  | highBitsNonZeroWithoutNotifData (raw : BitVec 32)
+  | tokenMismatch (expected actual : BitVec 16)
   deriving DecidableEq, Repr
 
 /-- §2.9, §4.1.5.2.1: Expected 16-bit queue identifier in bits `15:0` of a driver notification:
-    `queueNotifConfigData % U16_MOD` when `notifConfigData = true`, else `vqIndex % U16_MOD`. -/
-def expectedNotifyToken (notifConfigData : Bool) (vqIndex queueNotifConfigData : Nat) : Nat :=
-  (if notifConfigData then queueNotifConfigData else vqIndex) % U16_MOD
+    `queueNotifConfigData` when `notifConfigData = true`, else `vqIndex`. -/
+def expectedNotifyToken (notifConfigData : Bool) (vqIndex queueNotifConfigData : BitVec 16) : BitVec 16 :=
+  if notifConfigData then queueNotifConfigData else vqIndex
 
 /-- §2.9, §4.1.5.2, §4.2.3.3: Encode a 32-bit Split Virtqueue driver notification with
     `VIRTIO_F_NOTIFICATION_DATA`: `vqToken` in bits `15:0` and 16-bit `availIdx` in bits `31:16`. -/
-def encodeSplitNotify32 (vqToken availIdx : Nat) : Nat :=
-  (vqToken % U16_MOD) ||| ((availIdx % U16_MOD) <<< 16)
+def encodeSplitNotify32 (vqToken availIdx : BitVec 16) : BitVec 32 :=
+  availIdx ++ vqToken
 
 /-- §2.9, §4.1.5.2, §4.2.3.3: Encode a 32-bit Packed Virtqueue driver notification with
     `VIRTIO_F_NOTIFICATION_DATA`: `vqToken` in bits `15:0`, 15-bit `nextOff` in bits `30:16`,
-    and 1-bit `nextWrap` in bit `31`. Returns `none` if `nextOff ≥ MAX_QUEUE_SIZE`. -/
-def encodePackedNotify32 (vqToken nextOff : Nat) (nextWrap : Bool) : Option Nat :=
-  if nextOff ≥ MAX_QUEUE_SIZE then
-    none
-  else
-    some ((vqToken % U16_MOD) ||| (nextOff <<< 16) ||| (if nextWrap then (1 <<< 31) else 0))
+    and 1-bit `nextWrap` in bit `31`. -/
+def encodePackedNotify32 (vqToken : BitVec 16) (nextOff : BitVec 15) (nextWrap : Bool) : BitVec 32 :=
+  BitVec.ofBool nextWrap ++ nextOff ++ vqToken
 
 /-- §2.9, §4.1.5.2.1, §4.2.2.2, §4.2.3.3, §6: Validate and decode a driver notification write across
     all valid combinations of `(kind, notificationData, notifConfigData)` and Split vs. Packed modes:
     - `VIRTIO_F_NOTIF_CONFIG_DATA` is PCI-only and forbidden on MMIO (§6).
     - Access byte width: PCI requires `2` when `!notificationData` and `4` when `notificationData`
       (§4.1.5.2.1); MMIO control writes are always `4` bytes (§4.2.2.2).
-    - Without `notificationData`: upper bits (`raw >>> 16`) MUST be `0`.
+    - Without `notificationData`: upper bits (`raw.extractLsb 31 16`) MUST be `0#16`.
     - Bits `15:0` MUST equal `expectedNotifyToken notifConfigData vqIndex queueNotifConfigData`.
     - With `notificationData`: Split decodes 16-bit `availIdx` (`31:16`), while Packed decodes
-      15-bit `nextOff` (`(raw >>> 16) &&& 0x7FFF`) and 1-bit `nextWrap` (`((raw >>> 31) &&& 1) == 1`). -/
+      15-bit `nextOff` (`30:16`) and 1-bit `nextWrap` (`bit 31`). -/
 def decodeDriverNotify
     (kind : TransportKind)
     (notificationData notifConfigData ringPacked : Bool)
-    (vqIndex queueNotifConfigData widthBytes raw : Nat) : Except NotifyDecodeErr DecodedNotifyData :=
+    (vqIndex queueNotifConfigData : BitVec 16)
+    (widthBytes : Nat)
+    (raw : BitVec 32) : Except NotifyDecodeErr DecodedNotifyData :=
   let expectedWidth :=
     match kind with
     | .pci  => if notificationData then 4 else 2
@@ -119,41 +116,41 @@ def decodeDriverNotify
     .error .notifConfigDataUnsupportedOnMmio
   else if widthBytes != expectedWidth then
     .error (.invalidAccessWidth widthBytes)
-  else if !notificationData && (raw >>> 16) != 0 then
+  else if !notificationData && raw.extractLsb 31 16 != 0#16 then
     .error (.highBitsNonZeroWithoutNotifData raw)
   else
     let expectedTok := expectedNotifyToken notifConfigData vqIndex queueNotifConfigData
-    let actualTok := raw % U16_MOD
+    let actualTok := raw.extractLsb 15 0
     if actualTok != expectedTok then
       .error (.tokenMismatch expectedTok actualTok)
     else if !notificationData then
       .ok (.vqOnly actualTok)
     else if !ringPacked then
-      .ok (.splitWithData actualTok ((raw >>> 16) % U16_MOD))
+      .ok (.splitWithData actualTok (raw.extractLsb 31 16))
     else
-      let nextOff := (raw >>> 16) &&& 0x7FFF
-      let nextWrap := ((raw >>> 31) &&& 1) == 1
-      .ok (.packedWithData actualTok nextOff nextWrap)
+      .ok (.packedWithData actualTok (raw.extractLsb 30 16) (raw.getLsbD 31))
 
 /-- §2.9, §4.1.5.2.1, §4.2.2.2, §4.2.3.3, §6: Independent declarative specification of a valid
     driver notification write and its decoded payload `decoded`. -/
 def DriverNotifyEncodedOk
     (kind : TransportKind)
     (notificationData notifConfigData ringPacked : Bool)
-    (vqIndex queueNotifConfigData widthBytes raw : Nat)
+    (vqIndex queueNotifConfigData : BitVec 16)
+    (widthBytes : Nat)
+    (raw : BitVec 32)
     (decoded : DecodedNotifyData) : Prop :=
   (kind = .mmio → notifConfigData = false) ∧
   widthBytes = (match kind with | .pci => if notificationData then 4 else 2 | .mmio => 4) ∧
-  (notificationData = false → (raw >>> 16) = 0) ∧
-  raw % U16_MOD = expectedNotifyToken notifConfigData vqIndex queueNotifConfigData ∧
+  (notificationData = false → raw.extractLsb 31 16 = 0#16) ∧
+  raw.extractLsb 15 0 = expectedNotifyToken notifConfigData vqIndex queueNotifConfigData ∧
   decoded =
-    (let tok := raw % U16_MOD
+    (let tok := raw.extractLsb 15 0
      if !notificationData then
        .vqOnly tok
      else if !ringPacked then
-       .splitWithData tok ((raw >>> 16) % U16_MOD)
+       .splitWithData tok (raw.extractLsb 31 16)
      else
-       .packedWithData tok ((raw >>> 16) &&& 0x7FFF) (((raw >>> 31) &&& 1) == 1))
+       .packedWithData tok (raw.extractLsb 30 16) (raw.getLsbD 31))
 
 /-! ## 5. Standalone Transport-Agnostic Lifecycle State Machine (§2.1–§2.4, §3.1–§3.4, §6) -/
 
@@ -168,7 +165,7 @@ structure LifecycleConfig where
 
 /-- Dynamic state of the transport-agnostic device lifecycle FSM. -/
 structure LifecycleState where
-  status               : Nat := 0
+  status               : BitVec 8 := 0#8
   driverFeatures       : Nat := 0
   featuresLocked       : Bool := false
   configChangePending  : Bool := false
@@ -192,9 +189,9 @@ inductive LifecycleAction where
 
 /-- Rejection reasons for `stepLifecycle`. -/
 inductive LifecycleError where
-  | featureWriteNotAllowed (status : Nat)
+  | featureWriteNotAllowed (status : BitVec 8)
   | statusError (err : StatusTransitionError)
-  | suspendTransitionNotPending (status : Nat)
+  | suspendTransitionNotPending (status : BitVec 8)
   deriving DecidableEq, Repr
 
 /-- Outcome of a single `stepLifecycle` transition. -/
@@ -216,7 +213,7 @@ def stepLifecycle (cfg : LifecycleConfig) (st : LifecycleState) : LifecycleActio
     if !canWriteDriverFeatures st.status || st.featuresLocked then
       .rejected (.featureWriteNotAllowed st.status) st
     else
-      .ok { st with driverFeatures := writeFeatureWord st.driverFeatures sel word }
+      .ok { st with driverFeatures := writeFeatureWord st.driverFeatures sel (BitVec.ofNat 32 word) }
   | .writeStatus val =>
     let acceptable :=
       deviceOfferedFeaturesValid cfg.kind cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
@@ -295,14 +292,14 @@ inductive LifecycleStepRel (cfg : LifecycleConfig) :
       (hCan : canWriteDriverFeatures st.status = true)
       (hUnlocked : st.featuresLocked = false) :
       LifecycleStepRel cfg st (.writeDriverFeatureWord sel word)
-        (.ok { st with driverFeatures := writeFeatureWord st.driverFeatures sel word })
+        (.ok { st with driverFeatures := writeFeatureWord st.driverFeatures sel (BitVec.ofNat 32 word) })
   | status_reset {st : LifecycleState} {val : Nat} {acc : Bool}
       (hAcc : acc = true ↔
         (DeviceOfferedFeaturesProp cfg.kind cfg.offeredFeatures cfg.featureDeps cfg.sriovCap ∧
          DriverAcceptedFeaturesProp cfg.kind cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap))
       (hRel : StatusWriteRel st.status val acc (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) .reset) :
       LifecycleStepRel cfg st (.writeStatus val) (.ok initLifecycleState)
-  | status_advanced {st : LifecycleState} {val nextStatus : Nat} {acc : Bool}
+  | status_advanced {st : LifecycleState} {val : Nat} {nextStatus : BitVec 8} {acc : Bool}
       (hAcc : acc = true ↔
         (DeviceOfferedFeaturesProp cfg.kind cfg.offeredFeatures cfg.featureDeps cfg.sriovCap ∧
          DriverAcceptedFeaturesProp cfg.kind cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap))
@@ -312,28 +309,28 @@ inductive LifecycleStepRel (cfg : LifecycleConfig) :
           status := nextStatus
           featuresLocked := st.featuresLocked || statusHasBit nextStatus VIRTIO_STATUS_FEATURES_OK
           suspendTransition := .none })
-  | status_suspend_requested {st : LifecycleState} {val nextStatus : Nat} {acc : Bool}
+  | status_suspend_requested {st : LifecycleState} {val : Nat} {nextStatus : BitVec 8} {acc : Bool}
       (hAcc : acc = true ↔
         (DeviceOfferedFeaturesProp cfg.kind cfg.offeredFeatures cfg.featureDeps cfg.sriovCap ∧
          DriverAcceptedFeaturesProp cfg.kind cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap))
       (hRel : StatusWriteRel st.status val acc (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) (.suspendRequested nextStatus)) :
       LifecycleStepRel cfg st (.writeStatus val)
         (.ok { st with status := nextStatus, suspendTransition := .suspending })
-  | status_resume_requested {st : LifecycleState} {val nextStatus : Nat} {acc : Bool}
+  | status_resume_requested {st : LifecycleState} {val : Nat} {nextStatus : BitVec 8} {acc : Bool}
       (hAcc : acc = true ↔
         (DeviceOfferedFeaturesProp cfg.kind cfg.offeredFeatures cfg.featureDeps cfg.sriovCap ∧
          DriverAcceptedFeaturesProp cfg.kind cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap))
       (hRel : StatusWriteRel st.status val acc (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) (.resumeRequested nextStatus)) :
       LifecycleStepRel cfg st (.writeStatus val)
         (.ok { st with status := nextStatus, suspendTransition := .resuming })
-  | status_failed_latched {st : LifecycleState} {val nextStatus : Nat} {acc : Bool}
+  | status_failed_latched {st : LifecycleState} {val : Nat} {nextStatus : BitVec 8} {acc : Bool}
       (hAcc : acc = true ↔
         (DeviceOfferedFeaturesProp cfg.kind cfg.offeredFeatures cfg.featureDeps cfg.sriovCap ∧
          DriverAcceptedFeaturesProp cfg.kind cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap))
       (hRel : StatusWriteRel st.status val acc (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) (.failedLatched nextStatus)) :
       LifecycleStepRel cfg st (.writeStatus val)
         (.ok { st with status := nextStatus, suspendTransition := .none, deferredConfigChange := false })
-  | status_features_rejected {st : LifecycleState} {val nextStatus : Nat} {acc : Bool}
+  | status_features_rejected {st : LifecycleState} {val : Nat} {nextStatus : BitVec 8} {acc : Bool}
       (hAcc : acc = true ↔
         (DeviceOfferedFeaturesProp cfg.kind cfg.offeredFeatures cfg.featureDeps cfg.sriovCap ∧
          DriverAcceptedFeaturesProp cfg.kind cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap))

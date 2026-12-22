@@ -90,13 +90,13 @@ def readLE? (cs : ConfigSpaceState kind) (offset width : Nat) : Option Nat :=
     | 2 => do
       let b0 ← cs.deviceConfig[offset]?
       let b1 ← cs.deviceConfig[offset + 1]?
-      return decodeU16LE b0 b1
+      return (decodeLE16 b0 b1).toNat
     | 4 => do
       let b0 ← cs.deviceConfig[offset]?
       let b1 ← cs.deviceConfig[offset + 1]?
       let b2 ← cs.deviceConfig[offset + 2]?
       let b3 ← cs.deviceConfig[offset + 3]?
-      return decodeU32LE b0 b1 b2 b3
+      return (decodeLE32 b0 b1 b2 b3).toNat
     | _ => none -- §4.1.3.1, §4.2.2.2: widths other than 1, 2, or 4 are invalid
 
 /-- Helper: replace `vals.length` bytes starting at `offset` in `bs`. -/
@@ -111,8 +111,8 @@ def writeLE? (cs : ConfigSpaceState kind) (offset width val : Nat) : Option (Con
     let encoded : Option (List UInt8) :=
       match width with
       | 1 => some [UInt8.ofNat (val % 256)]
-      | 2 => some (encodeU16LE val)
-      | 4 => some (encodeU32LE val)
+      | 2 => some (encodeLE16 (BitVec.ofNat 16 val))
+      | 4 => some (encodeLE32 (BitVec.ofNat 32 val))
       | _ => none -- §4.1.3.1, §4.2.2.2: widths other than 1, 2, or 4 are invalid
     match encoded with
     | none => none
