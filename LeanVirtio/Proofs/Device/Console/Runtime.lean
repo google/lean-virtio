@@ -1248,7 +1248,7 @@ theorem stepConsoleMmioHost_preserves_inv
     On live (`isDeviceLive = true`, non-placeholder MMIO) Console devices with `VIRTIO_CONSOLE_F_SIZE`
     negotiated and `≥ 12` config bytes:
     1. Emitting `.resize 0 cols rows` updates BOTH `devState.{cols,rows}` and transport `configSpace`
-       (`cols`/`rows` bytes `0..3` + incremented `configGeneration`), returning `.controlEmitted true`,
+       (`cols`/`rows` bytes `0..3` + pending generation change), returning `.controlEmitted true`,
        and fires the transport config-change interrupt (PCI INT#x/MSI-X, MMIO `MMIO_INT_CONFIG_CHANGE`).
     2. When NOT live (e.g., pre-`DRIVER_OK` or suspended per §3.4.2), `.emitControl` and
        `.resizeSinglePort` are rejected with `.controlRejected` leaving state & `configSpace` untouched. -/
@@ -1270,14 +1270,16 @@ theorem T_console_resize_port0_syncs_config_space
     let (dsM', outM) := stepConsoleMmioHost mmioCfg dsM (.emitControl (.resize 0 cols rows))
     outP = .controlEmitted true ∧
     dsP'.devState.cols = cols ∧ dsP'.devState.rows = rows ∧
-    dsP'.bridged.transport.configSpace.configGeneration = dsP.bridged.transport.configSpace.configGeneration + 1 ∧
+    dsP'.bridged.transport.configSpace.configGeneration = dsP.bridged.transport.configSpace.configGeneration ∧
+    dsP'.bridged.transport.configSpace.dirty = true ∧
     dsP'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
     dsP'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat ∧
     (pciCfg.msixEnabled = false →
       (dsP'.bridged.transport.isrStatus &&& PCI_ISR_CONFIG) = PCI_ISR_CONFIG) ∧
     outM = .controlEmitted true ∧
     dsM'.devState.cols = cols ∧ dsM'.devState.rows = rows ∧
-    dsM'.bridged.transport.configSpace.configGeneration = dsM.bridged.transport.configSpace.configGeneration + 1 ∧
+    dsM'.bridged.transport.configSpace.configGeneration = dsM.bridged.transport.configSpace.configGeneration ∧
+    dsM'.bridged.transport.configSpace.dirty = true ∧
     dsM'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
     dsM'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat ∧
     (dsM'.bridged.transport.interruptStatus &&& MMIO_INT_CONFIG_CHANGE) = MMIO_INT_CONFIG_CHANGE := by
@@ -1305,14 +1307,14 @@ theorem T_console_resize_port0_syncs_config_space
     simp [hLiveM.1.1.2]
   have hCsUpd : ∀ {kind : TransportKind} (cs : ConfigSpaceState kind), CONSOLE_CONFIG_SPACE_SIZE ≤ cs.deviceConfig.length →
       ∃ cs', cs.deviceUpdate? CONSOLE_CFG_OFF_COLS (encodeU16LE cols ++ encodeU16LE rows) = some cs' ∧
-        cs'.configGeneration = cs.configGeneration + 1 ∧
+        cs'.configGeneration = cs.configGeneration ∧ cs'.dirty = true ∧
         cs'.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
         cs'.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat := by
     intro kind cs hLen
     have hInB : CONSOLE_CFG_OFF_COLS + (encodeU16LE cols ++ encodeU16LE rows).length ≤ cs.deviceConfig.length := by
       unfold CONSOLE_CFG_OFF_COLS CONSOLE_CONFIG_SPACE_SIZE at *; omega
     refine ⟨{ deviceConfig := ConfigSpaceState.writeBytesAt cs.deviceConfig CONSOLE_CFG_OFF_COLS (encodeU16LE cols ++ encodeU16LE rows)
-              configGeneration := cs.configGeneration + 1 }, ?_, rfl, ?_, ?_⟩
+              configGeneration := cs.configGeneration, dirty := true }, ?_, rfl, rfl, ?_, ?_⟩
     · unfold ConfigSpaceState.deviceUpdate?
       simp only [hInB, ↓reduceIte]
     · cases hBytes : cs.deviceConfig with
@@ -1347,8 +1349,8 @@ theorem T_console_resize_port0_syncs_config_space
               simp [ConfigSpaceState.readLE?, ConfigSpaceState.accessValid, ConfigSpaceState.writeBytesAt,
                 encodeU16LE, CONSOLE_CFG_OFF_COLS, CONSOLE_CFG_OFF_ROWS, LeanVirtio.decodeU16LE]
               omega
-  obtain ⟨csP', hUpdP, hGenP, hColsP, hRowsP⟩ := hCsUpd dsP.bridged.transport.configSpace hLenP
-  obtain ⟨csM', hUpdM, hGenM, hColsM, hRowsM⟩ := hCsUpd dsM.bridged.transport.configSpace hLenM
+  obtain ⟨csP', hUpdP, hGenP, hDirtyP, hColsP, hRowsP⟩ := hCsUpd dsP.bridged.transport.configSpace hLenP
+  obtain ⟨csM', hUpdM, hGenM, hDirtyM, hColsM, hRowsM⟩ := hCsUpd dsM.bridged.transport.configSpace hLenM
   have hPhF : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDevM
   have hStepP : stepPci pciCfg dsP.bridged.transport
       (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS (encodeU16LE cols ++ encodeU16LE rows)) =
@@ -1381,11 +1383,11 @@ theorem T_console_resize_port0_syncs_config_space
     cases Nat.testBit MMIO_INT_CONFIG_CHANGE i <;> simp
   unfold stepConsolePciHost stepConsoleMmioHost
   simp only [hPhF, hLiveP, hLiveM, hSizeP, hSizeM, hEmitP, hEmitM, hStepP, hStepM,
-    hCsPciEq, hGenP, hColsP, hRowsP, hGenM, hColsM, hRowsM,
+    hCsPciEq, hGenP, hDirtyP, hColsP, hRowsP, hGenM, hDirtyM, hColsM, hRowsM,
     hDevP.1, hDevP.2, hDevM'.1, hDevM'.2, UInt32.toNat_zero, beq_self_eq_true,
     Bool.not_true, Bool.false_eq_true, Bool.and_true, ↓reduceIte]
-  exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, hPciIntx,
-         trivial, trivial, trivial, trivial, trivial, trivial, hMmioIrq⟩
+  exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, hPciIntx,
+         trivial, trivial, trivial, trivial, trivial, trivial, trivial, hMmioIrq⟩
 
 /-! ## 6. Full End-to-End Console Inductive Invariants (`ConsolePciInv`, `ConsoleMmioInv`) -/
 
@@ -1413,6 +1415,15 @@ theorem T_console_resize_port0_syncs_config_space
   (ds.bridged.transport.featuresLocked = true →
     ds.devState.multiport =
       (conCfg.multiport && hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_CONSOLE_F_MULTIPORT))
+
+private theorem pendingRead_length {kind : TransportKind} {pending : Option (ConfigSpaceState kind)}
+    (h : ∀ p, pending = some p → CONSOLE_CONFIG_SPACE_SIZE ≤ p.deviceConfig.length)
+    (gen : BitVec kind.generationWidth) :
+    ∀ p, pending.map (fun q => { q with configGeneration := gen }) = some p →
+      CONSOLE_CONFIG_SPACE_SIZE ≤ p.deviceConfig.length := by
+  intro p hp
+  obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hp
+  exact h q hq
 
 private theorem ConfigSpaceState.writeBytesAt_length
     (bs vals : List UInt8) (offset : Nat) (hIn : offset + vals.length ≤ bs.length) :
@@ -1692,7 +1703,9 @@ private theorem stepPci_preserves_console_cfgLen_and_pending
   | readDeviceConfig offset width =>
     unfold stepPci; dsimp only; split
     · exact ⟨hLen, hPend⟩
-    · cases st.configSpace.readLE? offset width <;> exact ⟨hLen, hPend⟩
+    · cases st.configSpace.readLE? offset width
+      · exact ⟨hLen, hPend⟩
+      · exact ⟨hLen, pendingRead_length hPend st.configSpace.afterRead.configGeneration⟩
   | writeDeviceConfig offset width val =>
     unfold stepPci; dsimp only; split
     · exact ⟨hLen, hPend⟩
@@ -1846,7 +1859,7 @@ private theorem stepMmio_preserves_console_cfgLen_and_pending
   | readReg offset width =>
     unfold stepMmio stepMmioRead; dsimp only
     repeat (first | exact ⟨hLen, hPend⟩ | split |
-      (cases st.configSpace.readLE? (offset - MMIO_REG_CONFIG_BASE) width <;> exact ⟨hLen, hPend⟩) |
+      (exact ⟨hLen, pendingRead_length hPend st.configSpace.afterRead.configGeneration⟩) |
       (cases st.queues[st.queueSelect]? <;> exact ⟨hLen, hPend⟩) |
       (cases st.shmRegions[st.shmSel]? <;> exact ⟨hLen, hPend⟩))
   | deviceSignalUsed qIdx =>

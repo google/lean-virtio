@@ -50,6 +50,6 @@
 {"type": "reg", "dir": "w", "space": "notify", "off": 0, "width": 2, "value": 0}
 {"type": "split", "queue": 0, "avail_flags": 0, "avail_idx": 2, "used_event": 5, "descs": [{"idx": 1, "addr": "0x11000", "len": 256, "flags": 2, "next": 0}], "avail_ring": [{"slot": 1, "head": 1}], "used": [{"id": 1, "len": 32}], "dirty": [["0x11000", 32]], "irq": false}
 {"type": "dev", "event": "config_change", "off": 0, "data": "01000000"}
-{"type": "reg", "dir": "r", "space": "common", "off": "0x15", "width": 1, "value": 1}
+{"type": "reg", "dir": "r", "space": "common", "off": "0x15", "width": 1, "value": 0}
 {"type": "reg", "dir": "w", "space": "common", "off": "0x14", "width": 1, "value": 0}
 {"type": "reg", "dir": "r", "space": "common", "off": "0x14", "width": 1, "value": 0}

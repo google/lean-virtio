@@ -188,7 +188,7 @@ depend on it.
 
 ### Configuration generation
 
-In `TRANSPORT_CONFIG_TRACE`, `UC` marks device-specific configuration data dirty. The next successful data
+`UC` marks device-specific configuration data dirty. The next successful data
 read increments the generation once and clears the flag. Reading the generation
 register or attempting an invalid read leaves the flag unchanged. The register
 is 8 bits on PCI and 32 bits on MMIO.

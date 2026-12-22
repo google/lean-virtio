@@ -2495,14 +2495,14 @@ sentence_ids = [
   "content.tex:drv-device-configuration-space#452fa827",
   "content.tex:device-operation#e4c42c44",
 ]
-summary = "`ConfigSpaceState.stageUpdate?`, `configSnapshotConsistentCheck`, `readConfigSnapshotLoop`, and `readConfigU64Snapshot` formalize the §2.5.1 generation-bracketed retry loop across PCI (mod 256) and MMIO (mod `2^32`) generation counters, proving atomic snapshot soundness for observed versions with fewer than one full cycle of dirty reads (`readConfigSnapshotLoop_atomic_snapshot_sound`)."
+summary = "`ConfigSpaceState.deviceUpdate?`, `configSnapshotConsistentCheck`, `readConfigSnapshotLoop`, and `readConfigU64Snapshot` formalize the §2.5.1 generation-bracketed retry loop across PCI (mod 256) and MMIO (mod `2^32`) generation counters, proving atomic snapshot soundness for observed versions with fewer than one full cycle of dirty reads (`readConfigSnapshotLoop_atomic_snapshot_sound`)."
 declarations = [
   "LeanVirtio.Transport.ConfigSpaceState",
   "LeanVirtio.Transport.ConfigSpaceState.exposedGeneration",
   "LeanVirtio.Transport.ConfigSpaceState.accessValid",
   "LeanVirtio.Transport.ConfigSpaceState.AccessValidProp",
   "LeanVirtio.Transport.ConfigSpaceState.readLE?",
-  "LeanVirtio.Transport.ConfigSpaceState.stageUpdate?",
+  "LeanVirtio.Transport.ConfigSpaceState.deviceUpdate?",
   "LeanVirtio.Transport.ConfigSpaceState.afterRead",
   "LeanVirtio.Transport.configSnapshotConsistentCheck",
   "LeanVirtio.Transport.ConfigSnapshotConsistent",
@@ -2559,7 +2559,7 @@ perspective = "driver-step"
 [[flows.alignments]]
 sentence_id = "content.tex:device-operation#e4c42c44"
 oasis_span = "configuration change is triggered by the device"
-lean_target = "LeanVirtio.Transport.ConfigSpaceState.stageUpdate?"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.deviceUpdate?"
 perspective = "device-step"
 
 [[flows.state_map]]
@@ -2589,7 +2589,7 @@ note = "retry loop repeating reads until pre/post generation values match"
 
 [[flows.state_map]]
 oasis_term = "configuration change"
-lean = "LeanVirtio.Transport.ConfigSpaceState.stageUpdate?"
+lean = "LeanVirtio.Transport.ConfigSpaceState.deviceUpdate?"
 note = "device config mutation setting the dirty flag and triggering driver notification"
 
 [[flows]]

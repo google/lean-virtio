@@ -542,7 +542,7 @@ private def buildConfigSnapshotTrace {kind : TransportKind}
     (muts : List ConfigSnapMut) : StepIdx → ConfigSpaceState kind :=
   let (_, observed, states) := (List.range (4 * fuel)).foldl (fun (cs, observed, states) t =>
     let cs := muts.foldl (fun cur m =>
-      if m.stepIdx == t then (cur.stageUpdate? m.offset m.bytes).getD cur else cur) cs
+      if m.stepIdx == t then (cur.deviceUpdate? m.offset m.bytes).getD cur else cur) cs
     let readsData := match t % 4 with
       | 1 => cs.accessValid offset 4
       | 2 => cs.accessValid (offset + 4) 4
@@ -832,7 +832,7 @@ def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : P
         | some cs' => (cs', count, "OK" :: acc)
         | none     => (cs, count, "E:CFG_OOB" :: acc)
       | .deviceUpdate off bs =>
-        match cs.stageUpdate? off bs with
+        match cs.deviceUpdate? off bs with
         | some cs' => (cs', count, s!"UC:{cs'.exposedGeneration}" :: acc)
         | none     => (cs, count, "E:CFG_OOB" :: acc)
       | .bumpGen cnt =>
@@ -923,7 +923,7 @@ def runTransportSelfTest : IO UInt32 := do
         eval "TRANSPORT_LIFECYCLE|mmio|0x100000000|WS:1;WS:3;WF:1:1;WS:11;WS:15;WS:31" ==
           "RES|15|0x100000000|1|0|OK,OK,OK,OK,OK,E:SUSPEND_UNNEGOTIATED" &&
         eval "TRANSPORT_PCI_TRACE|0x80100000000|16|0,0x1000000|0|0|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:0x801;WC:0x14:1:11;WC:0x14:1:15;WC:0x14:1:31;CS:1;WDC:0:1:1;UC:0:42;ISR;WC:0x14:1:31;CR:1;ISR" ==
-          "RES|15|0x80100000000|1|1|0|1|65535|16:0:0:0x0:0x0:0x0:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,E:CFG_DISALLOWED,OK,R:0,OK,OK,R:2" &&
+          "RES|15|0x80100000000|1|1|0|0|65535|16:0:0:0x0:0x0:0x0:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,E:CFG_DISALLOWED,OK,R:0,OK,OK,R:2" &&
         eval "TRANSPORT_MMIO_TRACE|0x80100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:0x801;W:0x70:4:11;W:0x70:4:15;W:0x70:4:31;CS:0" ==
           "RES|95|0x80100000000|1|1|2|0|0|0:0:0:0x0:0x0:0x0|OK,OK,OK,OK,OK,OK,OK,OK")
     , ("TRANSPORT_* strict parser & range rejection",

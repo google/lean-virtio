@@ -1579,7 +1579,7 @@ theorem configSnapshotConsistentCheck_iff (genBefore genAfter : Nat) :
     forces a different generation even when the increment itself wraps. -/
 theorem T_config_generation_unchanged_implies_no_update
     {cs0 cs1 : ConfigSpaceState kind} {updates : List (Nat × List UInt8)}
-    (hRun : updates.foldl (fun cur u => (cur.stageUpdate? u.1 u.2).getD cur) cs0 = cs1)
+    (hRun : updates.foldl (fun cur u => (cur.deviceUpdate? u.1 u.2).getD cur) cs0 = cs1)
     (hGen : cs1.afterRead.configGeneration = cs0.configGeneration) :
     cs1.deviceConfig = cs0.deviceConfig := by
   have h : cs1.configGeneration = cs0.configGeneration ∧
@@ -1589,12 +1589,12 @@ theorem T_config_generation_unchanged_implies_no_update
     | nil => cases hRun; exact ⟨rfl, fun hd => ⟨hd, rfl⟩⟩
     | cons u rest ih =>
       rw [List.foldl_cons] at hRun
-      cases hStep : cs0.stageUpdate? u.1 u.2 with
+      cases hStep : cs0.deviceUpdate? u.1 u.2 with
       | none => rw [hStep] at hRun; exact ih hRun
       | some next =>
         rw [hStep] at hRun
         have ⟨hg, hclean⟩ := ih (cs0 := next) hRun
-        unfold ConfigSpaceState.stageUpdate? at hStep
+        unfold ConfigSpaceState.deviceUpdate? at hStep
         split at hStep
         · cases hStep
           exact ⟨hg, fun hd => by cases (hclean hd).1⟩

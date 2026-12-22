@@ -382,7 +382,7 @@ def stepConsoleMmioEmergWrite
     - `emitControl msg`: requires an operational (`isDeviceLive`) non-placeholder device; validates
       and enqueues a device-to-driver control message on `pendingControlRx`; when `msg = .resize 0 cols rows`
       AND `VIRTIO_CONSOLE_F_SIZE` was negotiated, atomically updates `cols`/`rows` in transport
-      `configSpace` (bytes `0..3`), increments `configSpace.configGeneration`, and delivers the config-change
+      `configSpace` (bytes `0..3`), marks `configSpace` dirty, and delivers the config-change
       interrupt per §5.3.6.2 / §2.5 (rolling back `devState` if the config-space update fails).
     - `resizeSinglePort cols rows`: resizes port `0` in single-port mode (`!devState.multiport`)
       when live and `VIRTIO_CONSOLE_F_SIZE` is negotiated, keeping `devState.{cols,rows}` and

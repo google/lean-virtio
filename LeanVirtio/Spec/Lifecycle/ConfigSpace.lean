@@ -119,21 +119,10 @@ def writeLE? (cs : ConfigSpaceState kind) (offset width val : Nat) : Option (Con
     | some enc => some { cs with deviceConfig := writeBytesAt cs.deviceConfig offset enc }
 
 /-- Stage a device update without advancing the generation until the driver reads data. -/
-def stageUpdate? (cs : ConfigSpaceState kind) (offset : Nat) (newBytes : List UInt8) :
-    Option (ConfigSpaceState kind) :=
-  if offset + newBytes.length ≤ cs.deviceConfig.length then
-    some { cs with deviceConfig := writeBytesAt cs.deviceConfig offset newBytes, dirty := true }
-  else
-    none
-
-/-- Eager generation policy used by register-level transports. -/
 def deviceUpdate? (cs : ConfigSpaceState kind) (offset : Nat) (newBytes : List UInt8) :
     Option (ConfigSpaceState kind) :=
   if offset + newBytes.length ≤ cs.deviceConfig.length then
-    some {
-      deviceConfig := writeBytesAt cs.deviceConfig offset newBytes
-      configGeneration := cs.configGeneration + 1
-    }
+    some { cs with deviceConfig := writeBytesAt cs.deviceConfig offset newBytes, dirty := true }
   else
     none
 
@@ -208,7 +197,7 @@ attribute [oasis "config.generation.atomic_snapshot_retry" definition] ConfigSna
 attribute [oasis "config.generation.atomic_snapshot_retry" decision] configSnapshotConsistentCheck
 attribute [oasis "config.generation.atomic_snapshot_retry" decision] readConfigSnapshotLoop
 attribute [oasis "config.generation.atomic_snapshot_retry" decision] readConfigU64Snapshot
-attribute [oasis "config.generation.device_bump_on_change" definition] ConfigSpaceState.stageUpdate?
+attribute [oasis "config.generation.device_bump_on_change" definition] ConfigSpaceState.deviceUpdate?
 attribute [oasis "config.generation.device_bump_on_change" definition] ConfigSpaceState.afterRead
 attribute [oasis "config.generation.device_bump_on_change" definition] ConfigSpaceState.exposedGeneration
 attribute [oasis "config.access.width_alignment_and_bounds" definition] ConfigSpaceState.AccessValidProp

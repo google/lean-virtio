@@ -85,6 +85,30 @@ class TestTransportOracle(unittest.TestCase):
         for v, got, exp in zip(doc["vectors"], actual, expected):
             self.assertEqual(got, exp, f"Vector {v['id']} mismatch")
 
+    def test_dirty_generation(self) -> None:
+        # Generation reads and invalid data reads do not consume the pending change.
+        cmds = [
+            "TRANSPORT_PCI_TRACE|0x100000000|8|0,65536|0|0|UC:0:01;UC:0:02;RC:21:1;"
+            "RDC:1:2;RC:21:1;RDC:0:1;RC:21:1;RDC:0:1;RC:21:1",
+            "TRANSPORT_MMIO_TRACE|0x100000000|8|0,65536|UC:0:01;UC:0:02;R:252:4;"
+            "R:257:2;R:252:4;R:256:1;R:252:4;R:256:1;R:252:4",
+        ]
+        self.assertEqual([result.split("|")[-1] for result in run_oracle_lines(cmds)],
+                         ["OK,OK,R:0,E:CFG_OOB,R:0,R:2,R:1,R:2,R:1"] * 2)
+
+    def test_deferred_update_preserves_observed_generation(self) -> None:
+        # Read the old dirty value during suspension, then the deferred one on resume.
+        cmds = [
+            "TRANSPORT_PCI_TRACE|0x80100000000|8|0,65536|0|0|WC:20:1:1;WC:20:1:3;WC:8:4:1;"
+            "WC:12:4:2049;WC:20:1:11;WC:20:1:15;UC:0:01;WC:20:1:31;CS:1;UC:0:02;"
+            "RDC:0:1;RC:21:1;WC:20:1:31;CR:1;RC:21:1;RDC:0:1;RC:21:1",
+            "TRANSPORT_MMIO_TRACE|0x80100000000|8|0,65536|W:112:4:1;W:112:4:3;W:36:4:1;"
+            "W:32:4:2049;W:112:4:11;W:112:4:15;UC:0:01;W:112:4:31;CS:1;UC:0:02;"
+            "R:256:1;R:252:4;W:112:4:31;CR:1;R:252:4;R:256:1;R:252:4",
+        ]
+        self.assertEqual([result.split("|")[-1] for result in run_oracle_lines(cmds)],
+                         ["OK," * 10 + "R:1,R:1,OK,OK,R:1,R:2,R:2"] * 2)
+
     def test_pci_snapshot_coalesces_256_updates(self) -> None:
         # Each version has equal halves. Reading low=0 and high=256 must not succeed.
         updates = ",".join("2=0@" + i.to_bytes(4, "little").hex() * 2 for i in range(1, 257))

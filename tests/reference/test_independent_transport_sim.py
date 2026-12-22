@@ -912,6 +912,7 @@ class CleanRoomPciTransport:
         self.notify_mult = notify_mult
         self.cfg_bytes = [0] * config_space_size
         self.cfg_gen = 0
+        self.cfg_dirty = False
         self.has_bridged = False
         self._reset_dynamic()
 
@@ -933,7 +934,7 @@ class CleanRoomPciTransport:
         self.activated = False
         self.suspend_transition = "NONE"
         self.deferred_cfg = False
-        self.pending_cfg: Optional[Tuple[List[int], int]] = None
+        self.pending_cfg: Optional[List[int]] = None
         self.msix_delivered: List[int] = []
 
     def _admin_vq_active(self) -> bool:
@@ -999,6 +1000,9 @@ class CleanRoomPciTransport:
     def _read_cfg_le(self, off: int, w: int) -> Optional[int]:
         if w not in (1, 2, 4) or off % w != 0 or off + w > len(self.cfg_bytes):
             return None
+        if self.cfg_dirty:
+            self.cfg_gen += 1
+            self.cfg_dirty = False
         return sum(self.cfg_bytes[off + i] << (8 * i) for i in range(w))
 
     def _write_cfg_le(self, off: int, w: int, val: int) -> bool:
@@ -1312,20 +1316,20 @@ class CleanRoomPciTransport:
             hs = sp[2].strip()
             bs = [] if hs in ("", "-", "NONE") else list(bytes.fromhex(hs))
             if cleanroom_is_cfg_change_deferred(self.status, self.suspend_transition):
-                base_bytes, base_gen = self.pending_cfg if self.pending_cfg is not None else (list(self.cfg_bytes), self.cfg_gen)
+                base_bytes = self.pending_cfg if self.pending_cfg is not None else self.cfg_bytes
                 if off + len(bs) > len(base_bytes):
                     return "E:CFG_OOB"
                 new_bytes = list(base_bytes)
                 for i, b in enumerate(bs):
                     new_bytes[off + i] = b
-                self.pending_cfg = (new_bytes, base_gen + 1)
+                self.pending_cfg = new_bytes
                 self.deferred_cfg = True
                 return "OK"
             if off + len(bs) > len(self.cfg_bytes):
                 return "E:CFG_OOB"
             for i, b in enumerate(bs):
                 self.cfg_bytes[off + i] = b
-            self.cfg_gen += 1
+            self.cfg_dirty = True
             if self.is_live:
                 self._deliver_cfg_irq()
             return "OK"
@@ -1369,7 +1373,8 @@ class CleanRoomPciTransport:
                 if ok_b:
                     self.status = 15
                     if self.pending_cfg is not None:
-                        self.cfg_bytes, self.cfg_gen = self.pending_cfg
+                        self.cfg_bytes = self.pending_cfg
+                        self.cfg_dirty = True
                         self.pending_cfg = None
                     self.suspend_transition = "NONE"
                     if self.deferred_cfg:
@@ -1467,6 +1472,7 @@ class CleanRoomMmioTransport:
         self.shm_regions = list(shm_regions or [])
         self.cfg_bytes = [0] * config_space_size
         self.cfg_gen = 0
+        self.cfg_dirty = False
         self.has_bridged = False
         self._reset_dynamic()
 
@@ -1486,7 +1492,7 @@ class CleanRoomMmioTransport:
         self.activated = False
         self.suspend_transition = "NONE"
         self.deferred_cfg = False
-        self.pending_cfg: Optional[Tuple[List[int], int]] = None
+        self.pending_cfg: Optional[List[int]] = None
 
     def _lookup_queue(self, qi: int) -> Optional[CleanRoomQueueSlot]:
         return self.queues[qi] if 0 <= qi < len(self.queues) else None
@@ -1498,6 +1504,9 @@ class CleanRoomMmioTransport:
     def _read_cfg_le(self, off: int, w: int) -> Optional[int]:
         if w not in (1, 2, 4) or off % w != 0 or off + w > len(self.cfg_bytes):
             return None
+        if self.cfg_dirty:
+            self.cfg_gen += 1
+            self.cfg_dirty = False
         return sum(self.cfg_bytes[off + i] << (8 * i) for i in range(w))
 
     def _write_cfg_le(self, off: int, w: int, val: int) -> bool:
@@ -1846,20 +1855,20 @@ class CleanRoomMmioTransport:
             if self.device_id == 0:
                 return "E:PLACEHOLDER_DEVICE"
             if cleanroom_is_cfg_change_deferred(self.status, self.suspend_transition):
-                base_bytes, base_gen = self.pending_cfg if self.pending_cfg is not None else (list(self.cfg_bytes), self.cfg_gen)
+                base_bytes = self.pending_cfg if self.pending_cfg is not None else self.cfg_bytes
                 if off + len(bs) > len(base_bytes):
                     return "E:CFG_OOB"
                 new_bytes = list(base_bytes)
                 for i, b in enumerate(bs):
                     new_bytes[off + i] = b
-                self.pending_cfg = (new_bytes, base_gen + 1)
+                self.pending_cfg = new_bytes
                 self.deferred_cfg = True
                 return "OK"
             if off + len(bs) > len(self.cfg_bytes):
                 return "E:CFG_OOB"
             for i, b in enumerate(bs):
                 self.cfg_bytes[off + i] = b
-            self.cfg_gen += 1
+            self.cfg_dirty = True
             if self.is_live:
                 self.int_status |= MMIO_INT_CONFIG
             return "OK"
@@ -1902,7 +1911,8 @@ class CleanRoomMmioTransport:
                 if ok_b:
                     self.status = 15
                     if self.pending_cfg is not None:
-                        self.cfg_bytes, self.cfg_gen = self.pending_cfg
+                        self.cfg_bytes = self.pending_cfg
+                        self.cfg_dirty = True
                         self.pending_cfg = None
                     if self.deferred_cfg:
                         self.int_status |= MMIO_INT_CONFIG

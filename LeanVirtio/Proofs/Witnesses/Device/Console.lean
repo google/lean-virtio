@@ -575,7 +575,7 @@ set_option maxHeartbeats 800000 in
 /-- **Positive Host-Action Witness 15 (§5.3.4, §5.3.6.2)**:
     After full `DRIVER_OK` initialization negotiating `VIRTIO_CONSOLE_F_SIZE | VIRTIO_CONSOLE_F_MULTIPORT`,
     `stepConsolePciHost` and `stepConsoleMmioHost` accept `.emitControl (.resize 0 132 43)` on a ready
-    console port 0, synchronizing `configSpace` `cols`/`rows`, bumping `configGeneration`, and asserting
+    console port 0, synchronizing `configSpace` `cols`/`rows`, marking `configSpace` dirty, and asserting
     config-change IRQs (`PCI_ISR_CONFIG`, `MMIO_INT_CONFIG_CHANGE`), and accept `.enqueueRx 0 [0x41]`.
     Pre-`DRIVER_OK` host control emission and unknown-port RX injection are rejected. -/
 theorem pos_console_host_control_rx_and_resize_config_sync :
@@ -606,7 +606,8 @@ theorem pos_console_host_control_rx_and_resize_config_sync :
     rRxBad = .rxRejected ∧
     pRes.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_COLS 2 = some 132 ∧
     pRes.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_ROWS 2 = some 43 ∧
-    pRes.bridged.transport.configSpace.configGeneration = 1 ∧
+    pRes.bridged.transport.configSpace.configGeneration = 0 ∧
+    pRes.bridged.transport.configSpace.dirty = true ∧
     pRes.bridged.transport.isrStatus = PCI_ISR_CONFIG ∧
     pRx.devState.ports.length = 1 ∧
     rMRes = .controlEmitted true ∧

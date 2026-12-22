@@ -877,7 +877,8 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
             isr = 0
             cfg_bytes = [0] * 64
             cfg_gen = 0
-            pending_cfg: Optional[Tuple[List[int], int]] = None
+            cfg_dirty = False
+            pending_cfg: Optional[List[int]] = None
             q_sel = 0
             queues = mk_queues()
             admin_queues = mk_admin_queues()
@@ -1285,6 +1286,9 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                     elif w not in (1, 2, 4) or (off % w != 0) or off + w > len(cfg_bytes):
                         outs.append("E:CFG_OOB")
                     else:
+                        if cfg_dirty and mutant != "M24_CONFIG_UPDATE_NO_GEN_BUMP":
+                            cfg_gen += 1
+                            cfg_dirty = False
                         val = sum(cfg_bytes[off + i] << (8 * i) for i in range(w))
                         outs.append(f"R:{val}")
                 elif tag == "WDC" and len(sp) == 4:
@@ -1315,20 +1319,19 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                     hs = sp[2].strip()
                     bs = [] if hs in ("", "-", "NONE") else list(bytes.fromhex(hs))
                     if is_cfg_change_deferred(status, susp_trans, mutant):
-                        base_bytes, base_gen = pending_cfg if pending_cfg is not None else (list(cfg_bytes), cfg_gen)
+                        base_bytes = pending_cfg if pending_cfg is not None else cfg_bytes
                         if off + len(bs) > len(base_bytes):
                             outs.append("E:CFG_OOB")
                         else:
                             new_bytes = list(base_bytes)
                             for i, b in enumerate(bs):
                                 new_bytes[off + i] = b
-                            new_gen = base_gen + (0 if mutant == "M24_CONFIG_UPDATE_NO_GEN_BUMP" else 1)
                             if mutant == "M36_SUSPEND_SEND_CFG_IRQ_IMMEDIATELY":
                                 cfg_bytes = new_bytes
-                                cfg_gen = new_gen
+                                cfg_dirty = True
                                 deliver_cfg_irq()
                             else:
-                                pending_cfg = (new_bytes, new_gen)
+                                pending_cfg = new_bytes
                                 def_cfg = True
                             outs.append("OK")
                     else:
@@ -1337,8 +1340,7 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                         else:
                             for i, b in enumerate(bs):
                                 cfg_bytes[off + i] = b
-                            if mutant != "M24_CONFIG_UPDATE_NO_GEN_BUMP":
-                                cfg_gen += 1
+                            cfg_dirty = True
                             if is_device_live(status, mutant):
                                 deliver_cfg_irq()
                             outs.append("OK")
@@ -1401,7 +1403,8 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                         if ok_b:
                             status = 15
                             if pending_cfg is not None:
-                                cfg_bytes, cfg_gen = pending_cfg
+                                cfg_bytes = pending_cfg
+                                cfg_dirty = True
                                 pending_cfg = None
                             susp_trans = "NONE"
                             if def_cfg and mutant != "M37_RESUME_DROP_DEFERRED_CFG_IRQ":
@@ -1483,7 +1486,8 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
             int_st = 0
             cfg_bytes = [0] * 64
             cfg_gen = 0
-            pending_cfg: Optional[Tuple[List[int], int]] = None
+            cfg_dirty = False
+            pending_cfg: Optional[List[int]] = None
             q_sel = 0
             shm_sel = 0
             queues = mk_queues()
@@ -1548,6 +1552,9 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                         elif w not in (1, 2, 4) or ((off - 0x100) % w != 0) or (off - 0x100) + w > len(cfg_bytes):
                             outs.append("E:CFG_OOB")
                         else:
+                            if cfg_dirty and mutant != "M24_CONFIG_UPDATE_NO_GEN_BUMP":
+                                cfg_gen += 1
+                                cfg_dirty = False
                             val = sum(cfg_bytes[(off - 0x100) + i] << (8 * i) for i in range(w))
                             outs.append(f"R:{val}")
                     elif w != 4 or off % 4 != 0:
@@ -1879,20 +1886,19 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                     if dev_id == 0:
                         outs.append("E:PLACEHOLDER_DEVICE")
                     elif is_cfg_change_deferred(status, susp_trans, mutant):
-                        base_bytes, base_gen = pending_cfg if pending_cfg is not None else (list(cfg_bytes), cfg_gen)
+                        base_bytes = pending_cfg if pending_cfg is not None else cfg_bytes
                         if off + len(bs) > len(base_bytes):
                             outs.append("E:CFG_OOB")
                         else:
                             new_bytes = list(base_bytes)
                             for i, b in enumerate(bs):
                                 new_bytes[off + i] = b
-                            new_gen = base_gen + (0 if mutant == "M24_CONFIG_UPDATE_NO_GEN_BUMP" else 1)
                             if mutant == "M36_SUSPEND_SEND_CFG_IRQ_IMMEDIATELY":
                                 cfg_bytes = new_bytes
-                                cfg_gen = new_gen
+                                cfg_dirty = True
                                 int_st |= MMIO_INT_CFG
                             else:
-                                pending_cfg = (new_bytes, new_gen)
+                                pending_cfg = new_bytes
                                 def_cfg = True
                             outs.append("OK")
                     else:
@@ -1901,8 +1907,7 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                         else:
                             for i, b in enumerate(bs):
                                 cfg_bytes[off + i] = b
-                            if mutant != "M24_CONFIG_UPDATE_NO_GEN_BUMP":
-                                cfg_gen += 1
+                            cfg_dirty = True
                             if is_device_live(status, mutant):
                                 int_st |= MMIO_INT_CFG
                             outs.append("OK")
@@ -1963,7 +1968,8 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                         if ok_b:
                             status = 15
                             if pending_cfg is not None:
-                                cfg_bytes, cfg_gen = pending_cfg
+                                cfg_bytes = pending_cfg
+                                cfg_dirty = True
                                 pending_cfg = None
                             if def_cfg and mutant != "M37_RESUME_DROP_DEFERRED_CFG_IRQ":
                                 int_st |= MMIO_INT_CFG

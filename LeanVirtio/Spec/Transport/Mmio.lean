@@ -163,7 +163,7 @@ structure MmioState where
   /-- Deferred configuration change notification accumulated while suspended (§3.4.2). -/
   deferredConfigChange     : Bool := false
   /-- Staged device-side configuration-space updates deferred while suspended/suspending/resuming
-      so driver-visible `configSpace` bytes and `configGeneration` remain frozen until resume (§3.4.2). -/
+      so staged bytes stay hidden until resume. Reads can acknowledge earlier updates (§3.4.2). -/
   pendingConfigSpace       : Option (ConfigSpaceState .mmio) := none
   deriving DecidableEq, Repr, Inhabited
 
@@ -269,7 +269,11 @@ def stepMmioRead (cfg : MmioDeviceConfig) (st : MmioState) (offset width : Nat) 
       .rejected (.configAccessNotAllowed st.status) st
     else
       match st.configSpace.readLE? (offset - MMIO_REG_CONFIG_BASE) width with
-      | some v => .readOk v st
+      | some v =>
+        let cs := st.configSpace.afterRead
+        -- Deferred bytes stay dirty but must not restore a stale generation on resume.
+        let pending := st.pendingConfigSpace.map fun p => { p with configGeneration := cs.configGeneration }
+        .readOk v { st with configSpace := cs, pendingConfigSpace := pending }
       | none => .rejected (.configOutOfBounds offset width) st
   else if width != 4 || offset % 4 != 0 then
     -- §4.2.2.2: Control registers MUST use 32-bit wide and aligned accesses.
