@@ -332,7 +332,7 @@ lean = "LeanVirtio.Transport.VIRTIO_F_SUSPEND"
 term = "config_generation"
 aliases = ["ConfigGeneration"]
 kind = "field"
-lean = "LeanVirtio.Transport.ConfigSpaceState.generation"
+lean = "LeanVirtio.Transport.ConfigSpaceState.configGeneration"
 
 [[glossary]]
 term = "virtio_pci_common_cfg"
@@ -1049,7 +1049,7 @@ disposition = "formalized"
 sentence_ids = [
   "content.tex:drv-device-configuration-space#23e66168",
 ]
-summary = "Multi-field and >32-bit configuration reads are bracketed by `config_generation` / `ConfigGeneration` reads (`ConfigSnapshotConsistent` <-> `configSnapshotConsistentCheck`) in `readConfigSnapshotLoop` / `readConfigU64Snapshot`, proved atomic under bounded-wrap monotonic traces (`readConfigSnapshotLoop_atomic_snapshot_sound`)."
+summary = "Multi-field and >32-bit configuration reads are bracketed by `config_generation` / `ConfigGeneration` reads (`ConfigSnapshotConsistent` <-> `configSnapshotConsistentCheck`) in `readConfigSnapshotLoop` / `readConfigU64Snapshot`, proved atomic for observed versions under a bound on dirty reads (`readConfigSnapshotLoop_atomic_snapshot_sound`)."
 positive_witnesses = ["LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery"]
 negative_witnesses = ["LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected"]
 
@@ -1067,7 +1067,7 @@ polarity = "direct"
 
 [[requirements]]
 id = "config.generation.device_bump_on_change"
-title = "Device Configuration Generation Counter Increments on Configuration Change"
+title = "Configuration Generation Must Distinguish Changes"
 actor = "device"
 modality = "must"
 disposition = "formalized"
@@ -1075,20 +1075,20 @@ sentence_ids = [
   "transport-pci.tex:dev-common-configuration-structure-layout#0d3eeb90",
   "transport-mmio.tex:dev-mmio-device-register-layout#e5966401",
 ]
-summary = "Every device-initiated configuration mutation via `ConfigSpaceState.deviceUpdate?` increments `generation` (`T_config_deviceUpdate_bumps_generation`), exposed mod 256 on PCI and mod `2^32` on MMIO (`ConfigSpaceState.exposedGeneration`), so unchanged generation guarantees unchanged bytes (`T_config_generation_unchanged_implies_no_update`)."
+summary = "PCI must present a changed `config_generation` after the driver reads a value that changed since the last configuration read. MMIO must change `ConfigGeneration` whenever the driver risks seeing inconsistent configuration data."
 positive_witnesses = ["LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery"]
 negative_witnesses = ["LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected"]
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#0d3eeb90"
 oasis_span = "present a changed config_generation"
-lean_target = "LeanVirtio.Transport.ConfigSpaceState.exposedGeneration"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.afterRead"
 polarity = "direct"
 
 [[requirements.alignments]]
 sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#e5966401"
 oasis_span = "change value returned in ConfigGeneration"
-lean_target = "LeanVirtio.Transport.ConfigSpaceState.deviceUpdate?"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.afterRead"
 polarity = "direct"
 
 [[requirements]]
@@ -2495,7 +2495,7 @@ sentence_ids = [
   "content.tex:drv-device-configuration-space#452fa827",
   "content.tex:device-operation#e4c42c44",
 ]
-summary = "`ConfigSpaceState.deviceUpdate?`, `configSnapshotConsistentCheck`, `readConfigSnapshotLoop`, and `readConfigU64Snapshot` formalize the §2.5.1 generation-bracketed retry loop across PCI (mod 256) and MMIO (mod `2^32`) generation counters, proving atomic snapshot soundness (`readConfigSnapshotLoop_atomic_snapshot_sound`)."
+summary = "`ConfigSpaceState.deviceUpdate?`, `configSnapshotConsistentCheck`, `readConfigSnapshotLoop`, and `readConfigU64Snapshot` formalize the §2.5.1 generation-bracketed retry loop across PCI (mod 256) and MMIO (mod `2^32`) generation counters, proving atomic snapshot soundness for observed versions with fewer than one full cycle of dirty reads (`readConfigSnapshotLoop_atomic_snapshot_sound`)."
 declarations = [
   "LeanVirtio.Transport.ConfigSpaceState",
   "LeanVirtio.Transport.ConfigSpaceState.exposedGeneration",
@@ -2503,6 +2503,7 @@ declarations = [
   "LeanVirtio.Transport.ConfigSpaceState.AccessValidProp",
   "LeanVirtio.Transport.ConfigSpaceState.readLE?",
   "LeanVirtio.Transport.ConfigSpaceState.deviceUpdate?",
+  "LeanVirtio.Transport.ConfigSpaceState.afterRead",
   "LeanVirtio.Transport.configSnapshotConsistentCheck",
   "LeanVirtio.Transport.ConfigSnapshotConsistent",
   "LeanVirtio.Transport.readConfigSeqAt",
@@ -2512,7 +2513,6 @@ declarations = [
 theorems = [
   "LeanVirtio.Transport.configAccessValid_iff",
   "LeanVirtio.Transport.configSnapshotConsistentCheck_iff",
-  "LeanVirtio.Transport.T_config_deviceUpdate_bumps_generation",
   "LeanVirtio.Transport.T_config_generation_unchanged_implies_no_update",
   "LeanVirtio.Transport.readConfigSnapshotLoop_atomic_snapshot_sound",
   "LeanVirtio.Transport.readConfigU64Snapshot_rejects_torn_pass_and_recovers_on_retry",
@@ -2546,7 +2546,7 @@ sentence_id = "content.tex:drv-device-configuration-space#452fa827"
 oasis_span = "before = get_config_generation(device);"
 lean_target = "LeanVirtio.Transport.ConfigSpaceState.exposedGeneration"
 in_decl = "LeanVirtio.Transport.readConfigSnapshotLoop"
-line_text = "let genBefore := (trace t0).exposedGeneration kind"
+line_text = "let genBefore := (trace t0).exposedGeneration"
 perspective = "driver-step"
 
 [[flows.alignments]]
@@ -2570,7 +2570,7 @@ note = "transport-exposed config generation (mod 256 on PCI, mod 2^32 on MMIO)"
 [[flows.state_map]]
 oasis_term = "device configuration space"
 lean = "LeanVirtio.Transport.ConfigSpaceState"
-note = "byte buffer + generation counter modeling transport device config space"
+note = "device-specific bytes, transport generation register, and internal dirty flag"
 
 [[flows.state_map]]
 oasis_term = "little-endian"
@@ -2579,8 +2579,8 @@ note = "multi-byte little-endian read helper with alignment and bounds check"
 
 [[flows.state_map]]
 oasis_term = "generation count"
-lean = "LeanVirtio.Transport.ConfigSpaceState.generation"
-note = "monotonic generation counter incremented on device config updates"
+lean = "LeanVirtio.Transport.ConfigSpaceState.configGeneration"
+note = "fixed-width generation incremented on the first data read after one or more device updates"
 
 [[flows.state_map]]
 oasis_term = "before = get_config_generation"
@@ -2590,7 +2590,7 @@ note = "retry loop repeating reads until pre/post generation values match"
 [[flows.state_map]]
 oasis_term = "configuration change"
 lean = "LeanVirtio.Transport.ConfigSpaceState.deviceUpdate?"
-note = "device config mutation bumping generation and triggering driver notification"
+note = "device config mutation setting the dirty flag and triggering driver notification"
 
 [[flows]]
 id = "pci.flow.init_queue_notify_and_reset"

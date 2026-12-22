@@ -2522,42 +2522,6 @@ theorem T_mmioDevice_profile_features_enforced {σ : Type}
   (DeviceProfile.acceptedFeaturesValid_iff proto.profile .mmio cfg.offeredFeatures
     ds.bridged.transport.driverFeatures cfg.featureDeps false).mp (hInv.2.2.2 hLocked)
 
-/-- **PCI Zero-Config-Space `deviceUpdateConfig` Rejection Theorem (§2.5, §5.4.4)**:
-    When `proto.profile.hasConfigSpace = false` (or `configSpace.bytes = []`), ANY
-    `.deviceUpdateConfig offset newBytes` — including `offset = 0, newBytes = []` — is
-    rejected with `.configOutOfBounds`, preserving state, `configSpace.generation`, and IRQ state. -/
-theorem T_pciDevice_zero_config_rejects_deviceUpdateConfig {σ : Type}
-    (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
-    (ds : PciDeviceState σ) (offset : Nat) (newBytes : List UInt8)
-    (hNoCfg : proto.profile.hasConfigSpace = false ∨ ds.bridged.transport.configSpace.bytes = []) :
-    let res := stepPciDevice proto cfg pol ds (.transport (.deviceUpdateConfig offset newBytes))
-    res.1 = ds ∧
-    res.2 = .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none := by
-  have hBlk : (!proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.bytes.isEmpty) = true := by
-    rcases hNoCfg with hF | hE
-    · simp [hF]
-    · simp [hE]
-  unfold stepPciDevice
-  simp [hBlk]
-
-/-- **MMIO Zero-Config-Space `deviceUpdateConfig` Rejection Theorem (§2.5, §5.4.4)**:
-    When `proto.profile.hasConfigSpace = false` (or `configSpace.bytes = []`), ANY
-    `.deviceUpdateConfig offset newBytes` — including `offset = 0, newBytes = []` — is
-    rejected with `.configOutOfBounds`, preserving state, `configSpace.generation`, and IRQ state. -/
-theorem T_mmioDevice_zero_config_rejects_deviceUpdateConfig {σ : Type}
-    (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
-    (ds : MmioDeviceState σ) (offset : Nat) (newBytes : List UInt8)
-    (hNoCfg : proto.profile.hasConfigSpace = false ∨ ds.bridged.transport.configSpace.bytes = []) :
-    let res := stepMmioDevice proto cfg pol ds (.transport (.deviceUpdateConfig offset newBytes))
-    res.1 = ds ∧
-    res.2 = .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none := by
-  have hBlk : (!proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.bytes.isEmpty) = true := by
-    rcases hNoCfg with hF | hE
-    · simp [hF]
-    · simp [hE]
-  unfold stepMmioDevice
-  simp [hBlk]
-
 /-- **PCI `FEATURES_OK` Dynamic Profile-Enforcement Theorem (§2.2, §4.1, §5, §6)**:
     Writing `STATUS_INIT_FEATURES_OK` from `STATUS_INIT_DRIVER` rejects with `.featuresRejected`
     and preserves state whenever `proto.profile.offeredFeaturesValid` or

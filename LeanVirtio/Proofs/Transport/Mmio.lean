@@ -67,7 +67,7 @@ theorem initMmioState_inv (cfg : MmioDeviceConfig) :
     have hDis := (initQueueSlots_all_disabled .mmio cfg.queueMaxSizes i hq).1
     simp [hDis] at hEn
 
-theorem resetMmioState_inv (cfg : MmioDeviceConfig) (cs : ConfigSpaceState) :
+theorem resetMmioState_inv (cfg : MmioDeviceConfig) (cs : ConfigSpaceState .mmio) :
     MmioInv cfg (resetMmioState cfg cs) := by
   simpa [resetMmioState, MmioInv] using initMmioState_inv cfg
 
@@ -1059,7 +1059,7 @@ theorem T_mmio_suspend_blocks_config_write_and_notify
     `deferredConfigChange = true`, and atomically exposes `cs'` + raises `MMIO_INT_CONFIG_CHANGE`
     upon resume. -/
 theorem T_mmio_suspend_defers_config_irq_until_resume
-    (cfg : MmioDeviceConfig) (st : MmioState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState}
+    (cfg : MmioDeviceConfig) (st : MmioState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState .mmio}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hSusp : st.status = STATUS_SUSPENDED)
     (hLocked : st.featuresLocked = true)
@@ -1092,7 +1092,7 @@ theorem T_mmio_suspend_defers_config_irq_until_resume
     survives `deviceCompleteSuspend true`, and exposes `cs'` + raises `MMIO_INT_CONFIG_CHANGE`
     on resume. -/
 theorem T_mmio_suspending_defers_config_irq_until_resume
-    (cfg : MmioDeviceConfig) (st : MmioState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState}
+    (cfg : MmioDeviceConfig) (st : MmioState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState .mmio}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hStatus : st.status = STATUS_SUSPENDING)
     (hTrans : st.suspendTransition = .suspending)

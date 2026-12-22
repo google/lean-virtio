@@ -450,7 +450,7 @@ theorem neg_entropy_mmio_pci_only_features_and_sriov_gate_rejected :
   decide
 
 /-- **Negative Witness 3**: Zero-size §5.4.4 PCI config space rejects EVERY read, write, AND
-    `deviceUpdateConfig` (including `0 []` and `0 [0x42]`) without incrementing `generation`
+    `deviceUpdateConfig` (including `0 []` and `0 [0x42]`) without incrementing `configGeneration`
     or raising a PCI ISR config-change interrupt (§2.5, §5.4.4). -/
 theorem neg_entropy_pci_zero_config_space_all_accesses_and_updates_rejected :
     let pciCfg := mkEntropyPciConfig witnessRam 8 0 false 0 false
@@ -465,15 +465,15 @@ theorem neg_entropy_pci_zero_config_space_all_accesses_and_updates_rejected :
     rpWr = .transportStep (.rejected (.configOutOfBounds 0 1) pLive.bridged.transport) none ∧
     rpUp0 = .transportStep (.rejected (.configOutOfBounds 0 0) pLive.bridged.transport) none ∧
     rpUp1 = .transportStep (.rejected (.configOutOfBounds 0 1) pLive.bridged.transport) none ∧
-    p1.bridged.transport.configSpace.generation = 0 ∧
-    p2.bridged.transport.configSpace.generation = 0 ∧
-    p3.bridged.transport.configSpace.generation = 0 ∧
-    p4.bridged.transport.configSpace.generation = 0 ∧
+    p1.bridged.transport.configSpace.configGeneration = 0 ∧
+    p2.bridged.transport.configSpace.configGeneration = 0 ∧
+    p3.bridged.transport.configSpace.configGeneration = 0 ∧
+    p4.bridged.transport.configSpace.configGeneration = 0 ∧
     p3.bridged.transport.isrStatus = 0 := by
   decide
 
 /-- **Negative Witness 4**: Zero-size §5.4.4 MMIO config space rejects EVERY read, write, AND
-    `deviceUpdateConfig` (including `0 []` and `0 [0x42]`) without incrementing `generation`
+    `deviceUpdateConfig` (including `0 []` and `0 [0x42]`) without incrementing `configGeneration`
     or raising an MMIO config-change interrupt (§2.5, §4.2, §5.4.4). -/
 theorem neg_entropy_mmio_zero_config_space_all_accesses_and_updates_rejected :
     let mmioCfg := mkEntropyMmioConfig witnessRam 8 0 0
@@ -488,10 +488,10 @@ theorem neg_entropy_mmio_zero_config_space_all_accesses_and_updates_rejected :
     rmWr = .transportStep (.rejected (.configOutOfBounds MMIO_REG_CONFIG_BASE 1) mLive.bridged.transport) none ∧
     rmUp0 = .transportStep (.rejected (.configOutOfBounds 0 0) mLive.bridged.transport) none ∧
     rmUp1 = .transportStep (.rejected (.configOutOfBounds 0 1) mLive.bridged.transport) none ∧
-    m1.bridged.transport.configSpace.generation = 0 ∧
-    m2.bridged.transport.configSpace.generation = 0 ∧
-    m3.bridged.transport.configSpace.generation = 0 ∧
-    m4.bridged.transport.configSpace.generation = 0 ∧
+    m1.bridged.transport.configSpace.configGeneration = 0 ∧
+    m2.bridged.transport.configSpace.configGeneration = 0 ∧
+    m3.bridged.transport.configSpace.configGeneration = 0 ∧
+    m4.bridged.transport.configSpace.configGeneration = 0 ∧
     m3.bridged.transport.interruptStatus = 0 := by
   decide
 

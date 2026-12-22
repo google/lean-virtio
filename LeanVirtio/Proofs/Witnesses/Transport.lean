@@ -31,6 +31,7 @@ module
 
 public import LeanVirtio.Proofs.Transport.Pci
 public import LeanVirtio.Proofs.Transport.Mmio
+meta import LeanVirtio.Spec.Lifecycle.ConfigSpace
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 
@@ -426,10 +427,18 @@ theorem pos_mmio_probe_shm_selector_and_selective_w1c :
       MMIO_INT_CONFIG_CHANGE := by
   decide
 
-@[expose] def witnessTornConfigTrace (t : StepIdx) : ConfigSpaceState :=
-  let snapOld : ConfigSpaceState := { bytes := encodeU64LE (0x11111111 + 0x22222222 * U32_MOD), generation := 0 }
-  let snapNew : ConfigSpaceState := { bytes := encodeU64LE (0x33333333 + 0x44444444 * U32_MOD), generation := 1 }
-  if t ≤ 1 then snapOld else snapNew
+@[expose] def witnessTornConfigTrace {kind : TransportKind} (t : StepIdx) : ConfigSpaceState kind :=
+  let initial : ConfigSpaceState kind := { deviceConfig := encodeU64LE (0x11111111 + 0x22222222 * U32_MOD) }
+  let bytes := encodeU64LE (0x33333333 + 0x44444444 * U32_MOD)
+  if t ≤ 1 then initial else ((initial.deviceUpdate? 0 bytes).getD initial).afterRead
+
+#guard (do
+  let initial : ConfigSpaceState .pci := { deviceConfig := [0], configGeneration := 255 }
+  let first ← initial.deviceUpdate? 0 [1]
+  let second ← first.deviceUpdate? 0 [2]
+  return (second.exposedGeneration, second.afterRead.exposedGeneration,
+    second.afterRead.afterRead.exposedGeneration)) == some (255, 0, 0)
+#guard readConfigU64Snapshot .pci witnessTornConfigTrace 0 1 0 == none
 
 /-- Positive witness: `readConfigU64Snapshot` retries across a torn mid-read generation bump
     and recovers the exact post-mutation 64-bit value on both PCI and MMIO (§2.5.1). -/

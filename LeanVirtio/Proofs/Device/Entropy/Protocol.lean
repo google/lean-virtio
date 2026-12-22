@@ -347,11 +347,11 @@ theorem T_entropy_mmio_forbids_pci_only_features
     Because §5.4.4 defines no device-specific configuration layout, EVERY 1-, 2-, or 4-byte
     driver read or write at ANY offset against `ConfigSpaceState.init 0` returns `none`
     (out-of-bounds). -/
-theorem T_entropy_zero_config_space_rejects_all_accesses (offset width val : Nat) :
-    (ConfigSpaceState.init 0).accessValid offset width = false ∧
-    (ConfigSpaceState.init 0).readLE? offset width = none ∧
-    (ConfigSpaceState.init 0).writeLE? offset width val = none := by
-  have hAcc : (ConfigSpaceState.init 0).accessValid offset width = false := by
+theorem T_entropy_zero_config_space_rejects_all_accesses (kind : TransportKind) (offset width val : Nat) :
+    (ConfigSpaceState.init (kind := kind) 0).accessValid offset width = false ∧
+    (ConfigSpaceState.init (kind := kind) 0).readLE? offset width = none ∧
+    (ConfigSpaceState.init (kind := kind) 0).writeLE? offset width val = none := by
+  have hAcc : (ConfigSpaceState.init (kind := kind) 0).accessValid offset width = false := by
     unfold ConfigSpaceState.accessValid ConfigSpaceState.init
     by_cases hw : (width == 1 || width == 2 || width == 4) = true
     · simp only [Bool.or_eq_true, beq_iff_eq] at hw

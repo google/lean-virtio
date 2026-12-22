@@ -142,7 +142,7 @@ theorem pos_console_pci_single_port_rx_tx_and_reset :
     dsTx.devState.txBytesConsumed = 2 ∧
     dsRst.bridged.transport.status = 0 ∧
     dsRst.devState = initConsoleState conCfg := by
-  decide
+  decide +kernel
 
 set_option maxRecDepth 2000 in
 set_option maxHeartbeats 800000 in
@@ -443,7 +443,7 @@ set_option maxHeartbeats 800000 in
     2. Integrated `stepConsolePci` `.writeDeviceConfig` at offset `8` (`emerg_wr`) succeeds BOTH
        pre-init (`status = 0`) and post-`FEATURES_OK`, updating `emergLog` without mutating
        `configSpace`.
-    3. `Status = 0` reset restores initial 12-byte `configSpace.bytes` after `.deviceUpdateConfig`. -/
+    3. `Status = 0` reset restores initial 12-byte `configSpace.deviceConfig` after `.deviceUpdateConfig`. -/
 theorem pos_console_single_port_driver_fallback_and_integrated_emerg_wr :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let pciCfg := mkConsolePciConfig witnessRam 8 true 2 extra false 0 false
@@ -476,8 +476,8 @@ theorem pos_console_single_port_driver_fallback_and_integrated_emerg_wr :
     resRx = .queueStep (.servedSplit { id := 0, len := 2 } 2 true) ∧
     dsRx.mem 0x100020000 = 0x4F ∧
     dsRx.mem 0x100020001 = 0x4B ∧
-    dsUpd.bridged.transport.configSpace.bytes != initConsoleConfigBytes conCfg ∧
-    dsRst.bridged.transport.configSpace.bytes = initConsoleConfigBytes conCfg := by
+    dsUpd.bridged.transport.configSpace.deviceConfig != initConsoleConfigBytes conCfg ∧
+    dsRst.bridged.transport.configSpace.deviceConfig = initConsoleConfigBytes conCfg := by
   decide
 
 set_option maxRecDepth 2000 in
@@ -575,7 +575,7 @@ set_option maxHeartbeats 800000 in
 /-- **Positive Host-Action Witness 15 (§5.3.4, §5.3.6.2)**:
     After full `DRIVER_OK` initialization negotiating `VIRTIO_CONSOLE_F_SIZE | VIRTIO_CONSOLE_F_MULTIPORT`,
     `stepConsolePciHost` and `stepConsoleMmioHost` accept `.emitControl (.resize 0 132 43)` on a ready
-    console port 0, synchronizing `configSpace` `cols`/`rows`, bumping `generation`, and asserting
+    console port 0, synchronizing `configSpace` `cols`/`rows`, marking `configSpace` dirty, and asserting
     config-change IRQs (`PCI_ISR_CONFIG`, `MMIO_INT_CONFIG_CHANGE`), and accept `.enqueueRx 0 [0x41]`.
     Pre-`DRIVER_OK` host control emission and unknown-port RX injection are rejected. -/
 theorem pos_console_host_control_rx_and_resize_config_sync :
@@ -606,7 +606,8 @@ theorem pos_console_host_control_rx_and_resize_config_sync :
     rRxBad = .rxRejected ∧
     pRes.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_COLS 2 = some 132 ∧
     pRes.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_ROWS 2 = some 43 ∧
-    pRes.bridged.transport.configSpace.generation = 1 ∧
+    pRes.bridged.transport.configSpace.configGeneration = 0 ∧
+    pRes.bridged.transport.configSpace.dirty = true ∧
     pRes.bridged.transport.isrStatus = PCI_ISR_CONFIG ∧
     pRx.devState.ports.length = 1 ∧
     rMRes = .controlEmitted true ∧

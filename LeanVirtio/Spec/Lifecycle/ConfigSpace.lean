@@ -34,60 +34,68 @@ import all LeanVirtio.Trace.Attr
 
 namespace LeanVirtio.Transport
 
-/-- Modulus for PCI 8-bit `config_generation` (§4.1.4.3). -/
-def PCI_CONFIG_GEN_MOD : Nat := 256
-/-- Modulus for MMIO 32-bit `ConfigGeneration` (§4.2.2). -/
-def MMIO_CONFIG_GEN_MOD : Nat := U32_MOD
+/-- Width of the transport's generation register (§4.1.4.3, §4.2.2). -/
+def TransportKind.generationWidth (kind : TransportKind) : Nat :=
+  match kind with
+  | .pci => 8
+  | .mmio => 32
 
-/-- Device-specific configuration space state (§2.5). -/
-structure ConfigSpaceState where
-  /-- Current little-endian byte contents of the device configuration space. -/
-  bytes      : List UInt8 := []
-  /-- Monotonic update counter (exposed mod 256 on PCI, mod `2^32` on MMIO). -/
-  generation : Nat := 0
+/-- Device configuration access state (§2.5), shared by PCI and MMIO.
+    This is not a representation of `virtio_pci_common_cfg`. -/
+structure ConfigSpaceState (kind : TransportKind) where
+  /-- Device-specific configuration space (§4.1.4.6, §4.2.2). -/
+  deviceConfig : List UInt8 := []
+  /-- PCI `config_generation` or MMIO `ConfigGeneration`. -/
+  configGeneration : BitVec kind.generationWidth := 0
+  /-- Internal flag suggested by §4.1.4.3.1, cleared on the next successful data read. -/
+  dirty : Bool := false
   deriving DecidableEq, Repr, Inhabited
+
+variable {kind : TransportKind}
 
 namespace ConfigSpaceState
 
-/-- Initialize a zero-filled configuration space of `size` bytes at generation `0`. -/
-def init (size : Nat) : ConfigSpaceState :=
-  { bytes := List.replicate size 0, generation := 0 }
+/-- Initialize a zero-filled configuration space of `size` bytes. -/
+def init (size : Nat) : ConfigSpaceState kind :=
+  { deviceConfig := List.replicate size 0 }
 
-/-- Exposed transport-width generation value (`u8` for PCI, `u32` for MMIO). -/
-def exposedGeneration (kind : TransportKind) (cs : ConfigSpaceState) : Nat :=
-  match kind with
-  | .pci  => cs.generation % PCI_CONFIG_GEN_MOD
-  | .mmio => cs.generation % MMIO_CONFIG_GEN_MOD
+/-- Reading the generation register does not acknowledge a configuration change. -/
+def exposedGeneration (cs : ConfigSpaceState kind) : Nat :=
+  cs.configGeneration.toNat
+
+/-- Coalesce device updates between successful data reads (§4.1.4.3.1, §4.2.2.1). -/
+def afterRead (cs : ConfigSpaceState kind) : ConfigSpaceState kind :=
+  { cs with configGeneration := if cs.dirty then cs.configGeneration + 1 else cs.configGeneration, dirty := false }
 
 /-- Check width (1, 2, or 4 bytes), natural alignment, and bounds (§4.1.3.1, §4.2.2.2). -/
-def accessValid (cs : ConfigSpaceState) (offset width : Nat) : Bool :=
+def accessValid (cs : ConfigSpaceState kind) (offset width : Nat) : Bool :=
   (width == 1 || width == 2 || width == 4) &&
   (offset % width == 0) &&
-  decide (offset + width ≤ cs.bytes.length)
+  decide (offset + width ≤ cs.deviceConfig.length)
 
 /-- Independent declarative specification matching `ConfigSpaceState.accessValid` (§4.1.3.1, §4.2.2.2). -/
-structure AccessValidProp (cs : ConfigSpaceState) (offset width : Nat) : Prop where
+structure AccessValidProp (cs : ConfigSpaceState kind) (offset width : Nat) : Prop where
   width_ok  : width = 1 ∨ width = 2 ∨ width = 4
   aligned   : offset % width = 0
-  in_bounds : offset + width ≤ cs.bytes.length
+  in_bounds : offset + width ≤ cs.deviceConfig.length
 
-/-- Read a 1-, 2-, or 4-byte little-endian value from `cs` at `offset`. -/
-def readLE? (cs : ConfigSpaceState) (offset width : Nat) : Option Nat :=
+/-- Decode bytes without side effects. A successful driver data read also applies `afterRead`. -/
+def readLE? (cs : ConfigSpaceState kind) (offset width : Nat) : Option Nat :=
   if !cs.accessValid offset width then
     none
   else
     match width with
     | 1 =>
-      (cs.bytes[offset]?).map UInt8.toNat
+      (cs.deviceConfig[offset]?).map UInt8.toNat
     | 2 => do
-      let b0 ← cs.bytes[offset]?
-      let b1 ← cs.bytes[offset + 1]?
+      let b0 ← cs.deviceConfig[offset]?
+      let b1 ← cs.deviceConfig[offset + 1]?
       return decodeU16LE b0 b1
     | 4 => do
-      let b0 ← cs.bytes[offset]?
-      let b1 ← cs.bytes[offset + 1]?
-      let b2 ← cs.bytes[offset + 2]?
-      let b3 ← cs.bytes[offset + 3]?
+      let b0 ← cs.deviceConfig[offset]?
+      let b1 ← cs.deviceConfig[offset + 1]?
+      let b2 ← cs.deviceConfig[offset + 2]?
+      let b3 ← cs.deviceConfig[offset + 3]?
       return decodeU32LE b0 b1 b2 b3
     | _ => none -- §4.1.3.1, §4.2.2.2: widths other than 1, 2, or 4 are invalid
 
@@ -96,7 +104,7 @@ def writeBytesAt (bs : List UInt8) (offset : Nat) (vals : List UInt8) : List UIn
   bs.take offset ++ vals ++ bs.drop (offset + vals.length)
 
 /-- Driver write of a 1-, 2-, or 4-byte little-endian value at `offset` (§2.5, §3.1.1 step 7). -/
-def writeLE? (cs : ConfigSpaceState) (offset width val : Nat) : Option ConfigSpaceState :=
+def writeLE? (cs : ConfigSpaceState kind) (offset width val : Nat) : Option (ConfigSpaceState kind) :=
   if !cs.accessValid offset width then
     none
   else
@@ -108,25 +116,15 @@ def writeLE? (cs : ConfigSpaceState) (offset width val : Nat) : Option ConfigSpa
       | _ => none -- §4.1.3.1, §4.2.2.2: widths other than 1, 2, or 4 are invalid
     match encoded with
     | none => none
-    | some enc => some { cs with bytes := writeBytesAt cs.bytes offset enc }
+    | some enc => some { cs with deviceConfig := writeBytesAt cs.deviceConfig offset enc }
 
-/-- Device-initiated configuration update: replaces bytes at `offset` and increments
-    `generation` so concurrent multi-word driver reads detect the change (§2.5.1, §3.2.1). -/
-def deviceUpdate? (cs : ConfigSpaceState) (offset : Nat) (newBytes : List UInt8) :
-    Option ConfigSpaceState :=
-  if offset + newBytes.length ≤ cs.bytes.length then
-    some {
-      bytes := writeBytesAt cs.bytes offset newBytes
-      generation := cs.generation + 1
-    }
+/-- Stage a device update without advancing the generation until the driver reads data. -/
+def deviceUpdate? (cs : ConfigSpaceState kind) (offset : Nat) (newBytes : List UInt8) :
+    Option (ConfigSpaceState kind) :=
+  if offset + newBytes.length ≤ cs.deviceConfig.length then
+    some { cs with deviceConfig := writeBytesAt cs.deviceConfig offset newBytes, dirty := true }
   else
     none
-
-/-- §2.5.1 atomic generation-bracketed read protocol:
-    the driver reads `genBefore`, reads fields, then reads `genAfter`; the read is
-    consistent iff `genBefore == genAfter` (assuming fewer than modulus updates occurred). -/
-def atomicReadConsistent (csBefore csAfter : ConfigSpaceState) : Bool :=
-  csBefore.generation == csAfter.generation
 
 end ConfigSpaceState
 
@@ -141,9 +139,9 @@ def ConfigSnapshotConsistent (genBefore genAfter : Nat) : Prop :=
   genBefore = genAfter
 
 /-- Execute a sequence of individual `(offset, width)` little-endian reads starting at step `t`
-    against a step-indexed configuration-space trace `trace : StepIdx → ConfigSpaceState` (§2.5.1). -/
+    against a trace of observed states, including the effect of each data read (§2.5.1). -/
 def readConfigSeqAt
-    (trace : StepIdx → ConfigSpaceState)
+    (trace : StepIdx → ConfigSpaceState kind)
     (t : StepIdx) : List (Nat × Nat) → Option (List Nat)
   | [] => some []
   | (off, w) :: rest =>
@@ -164,17 +162,17 @@ def readConfigSeqAt
        otherwise retries at `tAfter + 1` with `fuel - 1`. -/
 def readConfigSnapshotLoop
     (kind : TransportKind)
-    (trace : StepIdx → ConfigSpaceState)
+    (trace : StepIdx → ConfigSpaceState kind)
     (reqs : List (Nat × Nat)) :
     Nat → StepIdx → Option (List Nat × StepIdx × StepIdx)
   | 0,         _tExhausted => none -- §2.5.1: retry fuel exhausted
   | fuel' + 1, t0 =>
-    let genBefore := (trace t0).exposedGeneration kind
+    let genBefore := (trace t0).exposedGeneration
     let tAfter := t0 + 1 + reqs.length
     match readConfigSeqAt trace (t0 + 1) reqs with
     | none => none
     | some vals =>
-      let genAfter := (trace tAfter).exposedGeneration kind
+      let genAfter := (trace tAfter).exposedGeneration
       if configSnapshotConsistentCheck genBefore genAfter then
         some (vals, t0, tAfter)
       else
@@ -184,7 +182,7 @@ def readConfigSnapshotLoop
     32-bit (`lo`, `hi`) accesses inside `readConfigSnapshotLoop` (§2.5.1, §4.1.3.1, §4.2.2.2). -/
 def readConfigU64Snapshot
     (kind : TransportKind)
-    (trace : StepIdx → ConfigSpaceState)
+    (trace : StepIdx → ConfigSpaceState kind)
     (offset : Nat)
     (fuel : Nat)
     (t0 : StepIdx) : Option (Nat × StepIdx × StepIdx) :=
@@ -200,6 +198,7 @@ attribute [oasis "config.generation.atomic_snapshot_retry" decision] configSnaps
 attribute [oasis "config.generation.atomic_snapshot_retry" decision] readConfigSnapshotLoop
 attribute [oasis "config.generation.atomic_snapshot_retry" decision] readConfigU64Snapshot
 attribute [oasis "config.generation.device_bump_on_change" definition] ConfigSpaceState.deviceUpdate?
+attribute [oasis "config.generation.device_bump_on_change" definition] ConfigSpaceState.afterRead
 attribute [oasis "config.generation.device_bump_on_change" definition] ConfigSpaceState.exposedGeneration
 attribute [oasis "config.access.width_alignment_and_bounds" definition] ConfigSpaceState.AccessValidProp
 attribute [oasis "config.access.width_alignment_and_bounds" decision] ConfigSpaceState.accessValid

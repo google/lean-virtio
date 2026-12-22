@@ -454,7 +454,7 @@ private def evalEntropyTraceM
         (initEntropyPciState entCfg pciCfg, [])
       let st := dsF.bridged.transport
       let inFlight := activeQueueInFlightCount dsF.bridged.activeQueues ENTROPY_REQUESTQ
-      .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus}|{st.configSpace.exposedGeneration .pci}|{inFlight}|{dsF.devState.totalBytesServed}|{devJoinOrDash revOuts.reverse}"
+      .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus}|{st.configSpace.exposedGeneration}|{inFlight}|{dsF.devState.totalBytesServed}|{devJoinOrDash revOuts.reverse}"
     | .mmio =>
       let (vendorId, maxChunk) ←
         match extOpt with
@@ -480,7 +480,7 @@ private def evalEntropyTraceM
         (initEntropyMmioState entCfg mmioCfg, [])
       let st := dsF.bridged.transport
       let inFlight := activeQueueInFlightCount dsF.bridged.activeQueues ENTROPY_REQUESTQ
-      .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus}|{st.configSpace.exposedGeneration .mmio}|{inFlight}|{dsF.devState.totalBytesServed}|{devJoinOrDash revOuts.reverse}"
+      .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus}|{st.configSpace.exposedGeneration}|{inFlight}|{dsF.devState.totalBytesServed}|{devJoinOrDash revOuts.reverse}"
 
 /-- Control step token for `DEVICE_CONSOLE_CONTROL`. -/
 inductive ConsoleCtrlStep where
@@ -732,12 +732,12 @@ def evalDeviceCommandM (kind : DeviceCommandKind) (args : List String) : ParseM 
     let devFeatOk := entropyOfferedFeaturesCheck tk offered sriov
     let drvFeatOk := entropyAcceptedFeaturesCheck tk offered accepted sriov
     let bothOk := devFeatOk && drvFeatOk
-    let cs0 : ConfigSpaceState := ConfigSpaceState.init cfgSize
+    let cs0 : ConfigSpaceState tk := ConfigSpaceState.init cfgSize
     let (_, revTags) := cfgSteps.foldl (fun (cs, acc) stp =>
       match stp with
       | .readLE off w =>
         match cs.readLE? off w with
-        | some v => (cs, s!"R:{v}" :: acc)
+        | some v => (cs.afterRead, s!"R:{v}" :: acc)
         | none   => (cs, "E:CFG_OOB" :: acc)
       | .writeLE off w v =>
         match cs.writeLE? off w v with

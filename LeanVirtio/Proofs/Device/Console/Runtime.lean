@@ -189,9 +189,9 @@ theorem T_console_pci_init_config_space_sound
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (mem : ByteMem)
     (hCfg : consoleProfile.pciConfigValid pciCfg = true) :
     let ds0 := initConsolePciState conCfg pciCfg mem
-    ds0.bridged.transport.configSpace.bytes.length = pciCfg.configSpaceSize ∧
-    CONSOLE_CONFIG_SPACE_SIZE ≤ ds0.bridged.transport.configSpace.bytes.length ∧
-    decodeConsoleConfig? (ds0.bridged.transport.configSpace.bytes.take CONSOLE_CONFIG_SPACE_SIZE) =
+    ds0.bridged.transport.configSpace.deviceConfig.length = pciCfg.configSpaceSize ∧
+    CONSOLE_CONFIG_SPACE_SIZE ≤ ds0.bridged.transport.configSpace.deviceConfig.length ∧
+    decodeConsoleConfig? (ds0.bridged.transport.configSpace.deviceConfig.take CONSOLE_CONFIG_SPACE_SIZE) =
       some { cols := conCfg.initialCols, rows := conCfg.initialRows,
              maxNrPorts := UInt32.ofNat (max 1 conCfg.maxNrPorts), emergWr := 0 } ∧
     PciDeviceInv (consoleProtocol conCfg) pciCfg ds0 ∧
@@ -215,9 +215,9 @@ theorem T_console_mmio_init_config_space_sound
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (mem : ByteMem)
     (hCfg : consoleProfile.mmioConfigValid mmioCfg = true) :
     let ds0 := initConsoleMmioState conCfg mmioCfg mem
-    ds0.bridged.transport.configSpace.bytes.length = mmioCfg.configSpaceSize ∧
-    CONSOLE_CONFIG_SPACE_SIZE ≤ ds0.bridged.transport.configSpace.bytes.length ∧
-    decodeConsoleConfig? (ds0.bridged.transport.configSpace.bytes.take CONSOLE_CONFIG_SPACE_SIZE) =
+    ds0.bridged.transport.configSpace.deviceConfig.length = mmioCfg.configSpaceSize ∧
+    CONSOLE_CONFIG_SPACE_SIZE ≤ ds0.bridged.transport.configSpace.deviceConfig.length ∧
+    decodeConsoleConfig? (ds0.bridged.transport.configSpace.deviceConfig.take CONSOLE_CONFIG_SPACE_SIZE) =
       some { cols := conCfg.initialCols, rows := conCfg.initialRows,
              maxNrPorts := UInt32.ofNat (max 1 conCfg.maxNrPorts), emergWr := 0 } ∧
     MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds0 ∧
@@ -686,7 +686,7 @@ theorem T_console_pci_emergWrite_pre_init_sound
     (hPortInv : ConsolePortLifecycleInv ds.devState) :
     (hasFeatureBit pciCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
-      CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.bytes.length →
+      CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
       offset = CONSOLE_CFG_OFF_EMERG_WR → (width = 4 ∨ width = 1) →
       let (ds', out) := stepConsolePciEmergWrite pciCfg ds offset width val
       out = .written (consoleEmergWrByte val) ∧
@@ -726,7 +726,7 @@ theorem T_console_mmio_emergWrite_pre_init_sound
     (hPortInv : ConsolePortLifecycleInv ds.devState) :
     (hasFeatureBit mmioCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
-      CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.bytes.length →
+      CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
       offset = CONSOLE_CFG_OFF_EMERG_WR → (width = 4 ∨ width = 1) →
       let (ds', out) := stepConsoleMmioEmergWrite mmioCfg ds offset width val
       out = .written (consoleEmergWrByte val) ∧
@@ -787,14 +787,14 @@ theorem T_console_mmio_emergWrite_placeholder_rejected
       appending the lower byte to `devState.emergLog` without mutating `configSpace` or `mem`.
     - Writing read-only `cols`/`rows`/`max_nr_ports` (`offset < 8`, valid in-bounds width)
       through `stepConsolePci` is rejected with `.readOnlyRegister offset` leaving state unchanged.
-    - Writing `device_status = 0` restores `configSpace.bytes = initConsoleConfigBytes conCfg`. -/
+    - Writing `device_status = 0` restores `configSpace.deviceConfig = initConsoleConfigBytes conCfg`. -/
 theorem T_console_pci_config_ro_emerg_and_reset
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) :
     (∀ width val,
       hasFeatureBit pciCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
-      CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.bytes.length →
+      CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
       (width = 4 ∨ width = 1) →
       let (ds', res) := stepConsolePci conCfg pciCfg pol ds
         (.transport (.writeDeviceConfig CONSOLE_CFG_OFF_EMERG_WR width val))
@@ -806,7 +806,7 @@ theorem T_console_pci_config_ro_emerg_and_reset
       ds.bridged.transport.configSpace.accessValid offset width = true →
       stepConsolePci conCfg pciCfg pol ds (.transport (.writeDeviceConfig offset width val)) =
         (ds, .transportStep (.rejected (.readOnlyRegister offset) ds.bridged.transport) none)) ∧
-    ((stepConsolePci conCfg pciCfg pol ds (.transport (.writeCommon PCI_COMMON_STATUS 1 0))).1.bridged.transport.configSpace.bytes =
+    ((stepConsolePci conCfg pciCfg pol ds (.transport (.writeCommon PCI_COMMON_STATUS 1 0))).1.bridged.transport.configSpace.deviceConfig =
       initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize) := by
   refine ⟨?_, ?_, ?_⟩
   · intro width val hFeat hNoSusp hLen hW
@@ -836,7 +836,7 @@ theorem T_console_mmio_config_ro_emerg_and_reset
     (∀ width val,
       hasFeatureBit mmioCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
-      CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.bytes.length →
+      CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
       (width = 4 ∨ width = 1) →
       let (ds', res) := stepConsoleMmio conCfg mmioCfg pol ds
         (.transport (.writeReg (MMIO_REG_CONFIG_BASE + CONSOLE_CFG_OFF_EMERG_WR) width val))
@@ -849,7 +849,7 @@ theorem T_console_mmio_config_ro_emerg_and_reset
       stepConsoleMmio conCfg mmioCfg pol ds
         (.transport (.writeReg (MMIO_REG_CONFIG_BASE + cfgOff) width val)) =
         (ds, .transportStep (.rejected (.writeToReadOnlyRegister (MMIO_REG_CONFIG_BASE + cfgOff)) ds.bridged.transport) none)) ∧
-    ((stepConsoleMmio conCfg mmioCfg pol ds (.transport (.writeReg MMIO_REG_STATUS 4 0))).1.bridged.transport.configSpace.bytes =
+    ((stepConsoleMmio conCfg mmioCfg pol ds (.transport (.writeReg MMIO_REG_STATUS 4 0))).1.bridged.transport.configSpace.deviceConfig =
       initConsoleConfigBytesPadded conCfg mmioCfg.configSpaceSize) := by
   have hNotPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   refine ⟨?_, ?_, ?_⟩
@@ -1057,10 +1057,10 @@ private theorem stepPci_deviceUpdateConfig_ok_preserves_deviceInv
       { ds with bridged := { ds.bridged with transport := t' }, devState := dev' } := by
   have hStepDev := stepPciDevice_preserves_inv (consoleProtocol conCfg) pciCfg
     QueuePolicy.oasisStrict hInv (.transport (.deviceUpdateConfig offset newBytes) none)
-  cases hEmpty : ds.bridged.transport.configSpace.bytes.isEmpty with
+  cases hEmpty : ds.bridged.transport.configSpace.deviceConfig.isEmpty with
   | true =>
-    have hLen0 : ds.bridged.transport.configSpace.bytes.length = 0 := by
-      cases hB : ds.bridged.transport.configSpace.bytes with
+    have hLen0 : ds.bridged.transport.configSpace.deviceConfig.length = 0 := by
+      cases hB : ds.bridged.transport.configSpace.deviceConfig with
       | nil => rfl
       | cons _ _ => simp [hB] at hEmpty
     have hBr : stepPciBridged pciCfg QueuePolicy.oasisStrict ds.bridged (.deviceUpdateConfig offset newBytes) none =
@@ -1248,7 +1248,7 @@ theorem stepConsoleMmioHost_preserves_inv
     On live (`isDeviceLive = true`, non-placeholder MMIO) Console devices with `VIRTIO_CONSOLE_F_SIZE`
     negotiated and `≥ 12` config bytes:
     1. Emitting `.resize 0 cols rows` updates BOTH `devState.{cols,rows}` and transport `configSpace`
-       (`cols`/`rows` bytes `0..3` + incremented `generation`), returning `.controlEmitted true`,
+       (`cols`/`rows` bytes `0..3` + pending generation change), returning `.controlEmitted true`,
        and fires the transport config-change interrupt (PCI INT#x/MSI-X, MMIO `MMIO_INT_CONFIG_CHANGE`).
     2. When NOT live (e.g., pre-`DRIVER_OK` or suspended per §3.4.2), `.emitControl` and
        `.resizeSinglePort` are rejected with `.controlRejected` leaving state & `configSpace` untouched. -/
@@ -1261,8 +1261,8 @@ theorem T_console_resize_port0_syncs_config_space
     (hLiveM : isDeviceLive dsM.bridged.transport.status = true)
     (hSizeP : hasFeatureBit dsP.bridged.transport.driverFeatures VIRTIO_CONSOLE_F_SIZE = true)
     (hSizeM : hasFeatureBit dsM.bridged.transport.driverFeatures VIRTIO_CONSOLE_F_SIZE = true)
-    (hLenP : CONSOLE_CONFIG_SPACE_SIZE ≤ dsP.bridged.transport.configSpace.bytes.length)
-    (hLenM : CONSOLE_CONFIG_SPACE_SIZE ≤ dsM.bridged.transport.configSpace.bytes.length)
+    (hLenP : CONSOLE_CONFIG_SPACE_SIZE ≤ dsP.bridged.transport.configSpace.deviceConfig.length)
+    (hLenM : CONSOLE_CONFIG_SPACE_SIZE ≤ dsM.bridged.transport.configSpace.deviceConfig.length)
     {devP' devM' : ConsoleState}
     (hEmitP : emitConsoleDeviceControl dsP.devState (.resize 0 cols rows) = some devP')
     (hEmitM : emitConsoleDeviceControl dsM.devState (.resize 0 cols rows) = some devM') :
@@ -1270,14 +1270,16 @@ theorem T_console_resize_port0_syncs_config_space
     let (dsM', outM) := stepConsoleMmioHost mmioCfg dsM (.emitControl (.resize 0 cols rows))
     outP = .controlEmitted true ∧
     dsP'.devState.cols = cols ∧ dsP'.devState.rows = rows ∧
-    dsP'.bridged.transport.configSpace.generation = dsP.bridged.transport.configSpace.generation + 1 ∧
+    dsP'.bridged.transport.configSpace.configGeneration = dsP.bridged.transport.configSpace.configGeneration ∧
+    dsP'.bridged.transport.configSpace.dirty = true ∧
     dsP'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
     dsP'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat ∧
     (pciCfg.msixEnabled = false →
       (dsP'.bridged.transport.isrStatus &&& PCI_ISR_CONFIG) = PCI_ISR_CONFIG) ∧
     outM = .controlEmitted true ∧
     dsM'.devState.cols = cols ∧ dsM'.devState.rows = rows ∧
-    dsM'.bridged.transport.configSpace.generation = dsM.bridged.transport.configSpace.generation + 1 ∧
+    dsM'.bridged.transport.configSpace.configGeneration = dsM.bridged.transport.configSpace.configGeneration ∧
+    dsM'.bridged.transport.configSpace.dirty = true ∧
     dsM'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
     dsM'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat ∧
     (dsM'.bridged.transport.interruptStatus &&& MMIO_INT_CONFIG_CHANGE) = MMIO_INT_CONFIG_CHANGE := by
@@ -1303,19 +1305,19 @@ theorem T_console_resize_port0_syncs_config_space
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hLiveM
     unfold isDeviceConfigChangeDeferred isDeviceSuspended
     simp [hLiveM.1.1.2]
-  have hCsUpd : ∀ (cs : ConfigSpaceState), CONSOLE_CONFIG_SPACE_SIZE ≤ cs.bytes.length →
+  have hCsUpd : ∀ {kind : TransportKind} (cs : ConfigSpaceState kind), CONSOLE_CONFIG_SPACE_SIZE ≤ cs.deviceConfig.length →
       ∃ cs', cs.deviceUpdate? CONSOLE_CFG_OFF_COLS (encodeU16LE cols ++ encodeU16LE rows) = some cs' ∧
-        cs'.generation = cs.generation + 1 ∧
+        cs'.configGeneration = cs.configGeneration ∧ cs'.dirty = true ∧
         cs'.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
         cs'.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat := by
-    intro cs hLen
-    have hInB : CONSOLE_CFG_OFF_COLS + (encodeU16LE cols ++ encodeU16LE rows).length ≤ cs.bytes.length := by
+    intro kind cs hLen
+    have hInB : CONSOLE_CFG_OFF_COLS + (encodeU16LE cols ++ encodeU16LE rows).length ≤ cs.deviceConfig.length := by
       unfold CONSOLE_CFG_OFF_COLS CONSOLE_CONFIG_SPACE_SIZE at *; omega
-    refine ⟨{ bytes := ConfigSpaceState.writeBytesAt cs.bytes CONSOLE_CFG_OFF_COLS (encodeU16LE cols ++ encodeU16LE rows)
-              generation := cs.generation + 1 }, ?_, rfl, ?_, ?_⟩
+    refine ⟨{ deviceConfig := ConfigSpaceState.writeBytesAt cs.deviceConfig CONSOLE_CFG_OFF_COLS (encodeU16LE cols ++ encodeU16LE rows)
+              configGeneration := cs.configGeneration, dirty := true }, ?_, rfl, rfl, ?_, ?_⟩
     · unfold ConfigSpaceState.deviceUpdate?
       simp only [hInB, ↓reduceIte]
-    · cases hBytes : cs.bytes with
+    · cases hBytes : cs.deviceConfig with
       | nil => simp [hBytes, CONSOLE_CONFIG_SPACE_SIZE] at hLen
       | cons b0 r0 =>
         cases r0 with
@@ -1331,7 +1333,7 @@ theorem T_console_resize_port0_syncs_config_space
               simp [ConfigSpaceState.readLE?, ConfigSpaceState.accessValid, ConfigSpaceState.writeBytesAt,
                 encodeU16LE, CONSOLE_CFG_OFF_COLS, LeanVirtio.decodeU16LE]
               omega
-    · cases hBytes : cs.bytes with
+    · cases hBytes : cs.deviceConfig with
       | nil => simp [hBytes, CONSOLE_CONFIG_SPACE_SIZE] at hLen
       | cons b0 r0 =>
         cases r0 with
@@ -1347,8 +1349,8 @@ theorem T_console_resize_port0_syncs_config_space
               simp [ConfigSpaceState.readLE?, ConfigSpaceState.accessValid, ConfigSpaceState.writeBytesAt,
                 encodeU16LE, CONSOLE_CFG_OFF_COLS, CONSOLE_CFG_OFF_ROWS, LeanVirtio.decodeU16LE]
               omega
-  obtain ⟨csP', hUpdP, hGenP, hColsP, hRowsP⟩ := hCsUpd dsP.bridged.transport.configSpace hLenP
-  obtain ⟨csM', hUpdM, hGenM, hColsM, hRowsM⟩ := hCsUpd dsM.bridged.transport.configSpace hLenM
+  obtain ⟨csP', hUpdP, hGenP, hDirtyP, hColsP, hRowsP⟩ := hCsUpd dsP.bridged.transport.configSpace hLenP
+  obtain ⟨csM', hUpdM, hGenM, hDirtyM, hColsM, hRowsM⟩ := hCsUpd dsM.bridged.transport.configSpace hLenM
   have hPhF : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDevM
   have hStepP : stepPci pciCfg dsP.bridged.transport
       (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS (encodeU16LE cols ++ encodeU16LE rows)) =
@@ -1381,11 +1383,11 @@ theorem T_console_resize_port0_syncs_config_space
     cases Nat.testBit MMIO_INT_CONFIG_CHANGE i <;> simp
   unfold stepConsolePciHost stepConsoleMmioHost
   simp only [hPhF, hLiveP, hLiveM, hSizeP, hSizeM, hEmitP, hEmitM, hStepP, hStepM,
-    hCsPciEq, hGenP, hColsP, hRowsP, hGenM, hColsM, hRowsM,
+    hCsPciEq, hGenP, hDirtyP, hColsP, hRowsP, hGenM, hDirtyM, hColsM, hRowsM,
     hDevP.1, hDevP.2, hDevM'.1, hDevM'.2, UInt32.toNat_zero, beq_self_eq_true,
     Bool.not_true, Bool.false_eq_true, Bool.and_true, ↓reduceIte]
-  exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, hPciIntx,
-         trivial, trivial, trivial, trivial, trivial, trivial, hMmioIrq⟩
+  exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, hPciIntx,
+         trivial, trivial, trivial, trivial, trivial, trivial, trivial, hMmioIrq⟩
 
 /-! ## 6. Full End-to-End Console Inductive Invariants (`ConsolePciInv`, `ConsoleMmioInv`) -/
 
@@ -1396,9 +1398,9 @@ theorem T_console_resize_port0_syncs_config_space
 @[expose] def ConsolePciInv (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (ds : ConsolePciState) : Prop :=
   PciDeviceInv (consoleProtocol conCfg) pciCfg ds ∧
   ConsolePortLifecycleInv ds.devState ∧
-  CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.bytes.length ∧
+  CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length ∧
   (∀ pcs, ds.bridged.transport.pendingConfigSpace = some pcs →
-    CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) ∧
+    CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) ∧
   (ds.bridged.transport.featuresLocked = true →
     ds.devState.multiport =
       (conCfg.multiport && hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_CONSOLE_F_MULTIPORT))
@@ -1407,12 +1409,21 @@ theorem T_console_resize_port0_syncs_config_space
 @[expose] def ConsoleMmioInv (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (ds : ConsoleMmioState) : Prop :=
   MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds ∧
   ConsolePortLifecycleInv ds.devState ∧
-  CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.bytes.length ∧
+  CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length ∧
   (∀ pcs, ds.bridged.transport.pendingConfigSpace = some pcs →
-    CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) ∧
+    CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) ∧
   (ds.bridged.transport.featuresLocked = true →
     ds.devState.multiport =
       (conCfg.multiport && hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_CONSOLE_F_MULTIPORT))
+
+private theorem pendingRead_length {kind : TransportKind} {pending : Option (ConfigSpaceState kind)}
+    (h : ∀ p, pending = some p → CONSOLE_CONFIG_SPACE_SIZE ≤ p.deviceConfig.length)
+    (gen : BitVec kind.generationWidth) :
+    ∀ p, pending.map (fun q => { q with configGeneration := gen }) = some p →
+      CONSOLE_CONFIG_SPACE_SIZE ≤ p.deviceConfig.length := by
+  intro p hp
+  obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hp
+  exact h q hq
 
 private theorem ConfigSpaceState.writeBytesAt_length
     (bs vals : List UInt8) (offset : Nat) (hIn : offset + vals.length ≤ bs.length) :
@@ -1421,19 +1432,19 @@ private theorem ConfigSpaceState.writeBytesAt_length
   omega
 
 private theorem ConfigSpaceState.deviceUpdate?_length
-    {cs cs' : ConfigSpaceState} {offset : Nat} {vals : List UInt8}
+    {kind : TransportKind} {cs cs' : ConfigSpaceState kind} {offset : Nat} {vals : List UInt8}
     (h : cs.deviceUpdate? offset vals = some cs') :
-    cs'.bytes.length = cs.bytes.length := by
+    cs'.deviceConfig.length = cs.deviceConfig.length := by
   unfold ConfigSpaceState.deviceUpdate? at h
   split at h
   · rename_i hIn; cases h
-    exact ConfigSpaceState.writeBytesAt_length cs.bytes vals offset hIn
+    exact ConfigSpaceState.writeBytesAt_length cs.deviceConfig vals offset hIn
   · cases h
 
 private theorem ConfigSpaceState.writeLE?_length
-    {cs cs' : ConfigSpaceState} {offset width val : Nat}
+    {kind : TransportKind} {cs cs' : ConfigSpaceState kind} {offset width val : Nat}
     (h : cs.writeLE? offset width val = some cs') :
-    cs'.bytes.length = cs.bytes.length := by
+    cs'.deviceConfig.length = cs.deviceConfig.length := by
   unfold ConfigSpaceState.writeLE? at h
   split at h
   · cases h
@@ -1444,7 +1455,7 @@ private theorem ConfigSpaceState.writeLE?_length
       | false => simp [hA] at hAcc
     unfold ConfigSpaceState.accessValid at hAccT
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hAccT
-    have hIn : offset + width ≤ cs.bytes.length := hAccT.2
+    have hIn : offset + width ≤ cs.deviceConfig.length := hAccT.2
     dsimp only at h
     split at h
     · cases h
@@ -1456,7 +1467,7 @@ private theorem ConfigSpaceState.writeLE?_length
         · cases hEnc; rfl
         · cases hEnc; rfl
         · cases hEnc
-      exact ConfigSpaceState.writeBytesAt_length cs.bytes enc offset (by omega)
+      exact ConfigSpaceState.writeBytesAt_length cs.deviceConfig enc offset (by omega)
 
 private theorem handleConsoleChain_preserves_multiport
     (conCfg : ConsoleConfig) (st st' : ConsoleState) (qIdx : Nat)
@@ -1666,11 +1677,11 @@ theorem initConsoleMmioState_consoleInv
 private theorem stepPci_preserves_console_cfgLen_and_pending
     (pciCfg : PciDeviceConfig) (st : PciState) (act : PciAction)
     (_hMinCfg : CONSOLE_CONFIG_SPACE_SIZE ≤ pciCfg.configSpaceSize)
-    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ st.configSpace.bytes.length)
-    (hPend : ∀ pcs, st.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) :
-    CONSOLE_CONFIG_SPACE_SIZE ≤ (stepPci pciCfg st act).state.configSpace.bytes.length ∧
+    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ st.configSpace.deviceConfig.length)
+    (hPend : ∀ pcs, st.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) :
+    CONSOLE_CONFIG_SPACE_SIZE ≤ (stepPci pciCfg st act).state.configSpace.deviceConfig.length ∧
     (∀ pcs, (stepPci pciCfg st act).state.pendingConfigSpace = some pcs →
-      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) := by
+      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) := by
   have hDc : ∀ s : PciState, (deliverPciConfigIrq pciCfg s).configSpace = s.configSpace ∧
       (deliverPciConfigIrq pciCfg s).pendingConfigSpace = s.pendingConfigSpace := by
     intro s; unfold deliverPciConfigIrq; repeat (first | exact ⟨rfl, rfl⟩ | split)
@@ -1692,7 +1703,9 @@ private theorem stepPci_preserves_console_cfgLen_and_pending
   | readDeviceConfig offset width =>
     unfold stepPci; dsimp only; split
     · exact ⟨hLen, hPend⟩
-    · cases st.configSpace.readLE? offset width <;> exact ⟨hLen, hPend⟩
+    · cases st.configSpace.readLE? offset width
+      · exact ⟨hLen, hPend⟩
+      · exact ⟨hLen, pendingRead_length hPend st.configSpace.afterRead.configGeneration⟩
   | writeDeviceConfig offset width val =>
     unfold stepPci; dsimp only; split
     · exact ⟨hLen, hPend⟩
@@ -1714,7 +1727,7 @@ private theorem stepPci_preserves_console_cfgLen_and_pending
     · cases hU : st.configSpace.deviceUpdate? offset newBytes with
       | none => dsimp only; exact ⟨hLen, hPend⟩
       | some cs' =>
-        have hCsLen : CONSOLE_CONFIG_SPACE_SIZE ≤ cs'.bytes.length := by
+        have hCsLen : CONSOLE_CONFIG_SPACE_SIZE ≤ cs'.deviceConfig.length := by
           rw [ConfigSpaceState.deviceUpdate?_length hU]; exact hLen
         dsimp only; split
         · have hC := hDc { st with configSpace := cs' }
@@ -1777,7 +1790,7 @@ private theorem stepPci_preserves_console_cfgLen_and_pending
         exact ⟨by simpa [PciStepOutcome.state, hC.1] using hLen,
                fun pcs hp => by simp [PciStepOutcome.state, hC.2] at hp⟩
       · simp only [↓reduceIte]
-        have hFlushed : CONSOLE_CONFIG_SPACE_SIZE ≤ (st.pendingConfigSpace.getD st.configSpace).bytes.length := by
+        have hFlushed : CONSOLE_CONFIG_SPACE_SIZE ≤ (st.pendingConfigSpace.getD st.configSpace).deviceConfig.length := by
           cases hP0 : st.pendingConfigSpace with
           | none => exact hLen
           | some p0 => exact hPend p0 hP0
@@ -1794,9 +1807,9 @@ private theorem stepPci_preserves_console_cfgLen_and_pending
     · exact ⟨hLen, hPend⟩
   | writeCommon offset width val =>
     have hWAddr : ∀ f,
-        CONSOLE_CONFIG_SPACE_SIZE ≤ (writePciQueueAddrHalf pciCfg st f).state.configSpace.bytes.length ∧
+        CONSOLE_CONFIG_SPACE_SIZE ≤ (writePciQueueAddrHalf pciCfg st f).state.configSpace.deviceConfig.length ∧
         (∀ pcs, (writePciQueueAddrHalf pciCfg st f).state.pendingConfigSpace = some pcs →
-          CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) := by
+          CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) := by
       intro f; unfold writePciQueueAddrHalf
       repeat (first | exact ⟨hLen, hPend⟩ | split |
         exact ⟨by simpa [PciStepOutcome.state, hUpd_cs] using hLen,
@@ -1837,16 +1850,16 @@ private theorem stepPci_preserves_console_cfgLen_and_pending
 
 private theorem stepMmio_preserves_console_cfgLen_and_pending
     (mmioCfg : MmioDeviceConfig) (st : MmioState) (act : MmioAction)
-    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ st.configSpace.bytes.length)
-    (hPend : ∀ pcs, st.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) :
-    CONSOLE_CONFIG_SPACE_SIZE ≤ (stepMmio mmioCfg st act).state.configSpace.bytes.length ∧
+    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ st.configSpace.deviceConfig.length)
+    (hPend : ∀ pcs, st.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) :
+    CONSOLE_CONFIG_SPACE_SIZE ≤ (stepMmio mmioCfg st act).state.configSpace.deviceConfig.length ∧
     (∀ pcs, (stepMmio mmioCfg st act).state.pendingConfigSpace = some pcs →
-      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) := by
+      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) := by
   cases act with
   | readReg offset width =>
     unfold stepMmio stepMmioRead; dsimp only
     repeat (first | exact ⟨hLen, hPend⟩ | split |
-      (cases st.configSpace.readLE? (offset - MMIO_REG_CONFIG_BASE) width <;> exact ⟨hLen, hPend⟩) |
+      (exact ⟨hLen, pendingRead_length hPend st.configSpace.afterRead.configGeneration⟩) |
       (cases st.queues[st.queueSelect]? <;> exact ⟨hLen, hPend⟩) |
       (cases st.shmRegions[st.shmSel]? <;> exact ⟨hLen, hPend⟩))
   | deviceSignalUsed qIdx =>
@@ -1871,7 +1884,7 @@ private theorem stepMmio_preserves_console_cfgLen_and_pending
       · cases hU : st.configSpace.deviceUpdate? offset newBytes with
         | none => dsimp only; exact ⟨hLen, hPend⟩
         | some cs' =>
-          have hCsLen : CONSOLE_CONFIG_SPACE_SIZE ≤ cs'.bytes.length := by
+          have hCsLen : CONSOLE_CONFIG_SPACE_SIZE ≤ cs'.deviceConfig.length := by
             rw [ConfigSpaceState.deviceUpdate?_length hU]; exact hLen
           dsimp only; split <;> exact ⟨hCsLen, hPend⟩
   | deviceSignalNeedsReset =>
@@ -1892,7 +1905,7 @@ private theorem stepMmio_preserves_console_cfgLen_and_pending
     unfold stepMmio; dsimp only; split
     · cases succeeded
       · exact ⟨hLen, fun pcs hp => by cases hp⟩
-      · have hFlushed : CONSOLE_CONFIG_SPACE_SIZE ≤ (st.pendingConfigSpace.getD st.configSpace).bytes.length := by
+      · have hFlushed : CONSOLE_CONFIG_SPACE_SIZE ≤ (st.pendingConfigSpace.getD st.configSpace).deviceConfig.length := by
           cases hP0 : st.pendingConfigSpace with
           | none => exact hLen
           | some p0 => exact hPend p0 hP0
@@ -1934,11 +1947,11 @@ private theorem stepMmio_preserves_console_cfgLen_and_pending
 
 private theorem stepPciBridgedQueueOp_preserves_cfgLen_and_pending
     (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState) (qIdx : Nat) (op : BridgedQueueOp)
-    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.bytes.length)
-    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) :
-    CONSOLE_CONFIG_SPACE_SIZE ≤ (stepPciBridgedQueueOp pciCfg pol bs qIdx op).1.transport.configSpace.bytes.length ∧
+    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.deviceConfig.length)
+    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) :
+    CONSOLE_CONFIG_SPACE_SIZE ≤ (stepPciBridgedQueueOp pciCfg pol bs qIdx op).1.transport.configSpace.deviceConfig.length ∧
     (∀ pcs, (stepPciBridgedQueueOp pciCfg pol bs qIdx op).1.transport.pendingConfigSpace = some pcs →
-      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) := by
+      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) := by
   have hDq : ∀ s : PciState, (deliverPciQueueIrq pciCfg s qIdx).configSpace = s.configSpace ∧
       (deliverPciQueueIrq pciCfg s qIdx).pendingConfigSpace = s.pendingConfigSpace := by
     intro s; unfold deliverPciQueueIrq; repeat (first | exact ⟨rfl, rfl⟩ | split)
@@ -2000,11 +2013,11 @@ private theorem stepPciBridgedQueueOp_preserves_cfgLen_and_pending
 
 private theorem stepMmioBridgedQueueOp_preserves_cfgLen_and_pending
     (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState) (qIdx : Nat) (op : BridgedQueueOp)
-    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.bytes.length)
-    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) :
-    CONSOLE_CONFIG_SPACE_SIZE ≤ (stepMmioBridgedQueueOp mmioCfg pol bs qIdx op).1.transport.configSpace.bytes.length ∧
+    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.deviceConfig.length)
+    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) :
+    CONSOLE_CONFIG_SPACE_SIZE ≤ (stepMmioBridgedQueueOp mmioCfg pol bs qIdx op).1.transport.configSpace.deviceConfig.length ∧
     (∀ pcs, (stepMmioBridgedQueueOp mmioCfg pol bs qIdx op).1.transport.pendingConfigSpace = some pcs →
-      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) := by
+      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) := by
   unfold stepMmioBridgedQueueOp
   cases bs.transport.queues[qIdx]? with
   | none => dsimp only; repeat (first | exact ⟨hLen, hPend⟩ | split)
@@ -2046,11 +2059,11 @@ private theorem stepMmioBridgedQueueOp_preserves_cfgLen_and_pending
 
 private theorem latchPciDeviceFault_preserves_cfgLen_and_pending
     (pciCfg : PciDeviceConfig) (bs : PciBridgedState) (qIdx : Nat)
-    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.bytes.length)
-    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) :
-    CONSOLE_CONFIG_SPACE_SIZE ≤ (latchPciDeviceFault pciCfg bs qIdx).1.transport.configSpace.bytes.length ∧
+    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.deviceConfig.length)
+    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) :
+    CONSOLE_CONFIG_SPACE_SIZE ≤ (latchPciDeviceFault pciCfg bs qIdx).1.transport.configSpace.deviceConfig.length ∧
     (∀ pcs, (latchPciDeviceFault pciCfg bs qIdx).1.transport.pendingConfigSpace = some pcs →
-      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) := by
+      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) := by
   have hDc : ∀ s : PciState, (deliverPciConfigIrq pciCfg s).configSpace = s.configSpace ∧
       (deliverPciConfigIrq pciCfg s).pendingConfigSpace = s.pendingConfigSpace := by
     intro s; unfold deliverPciConfigIrq; repeat (first | exact ⟨rfl, rfl⟩ | split)
@@ -2068,11 +2081,11 @@ private theorem latchPciDeviceFault_preserves_cfgLen_and_pending
 
 private theorem latchMmioDeviceFault_preserves_cfgLen_and_pending
     (mmioCfg : MmioDeviceConfig) (bs : MmioBridgedState) (qIdx : Nat)
-    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.bytes.length)
-    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) :
-    CONSOLE_CONFIG_SPACE_SIZE ≤ (latchMmioDeviceFault mmioCfg bs qIdx).1.transport.configSpace.bytes.length ∧
+    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.deviceConfig.length)
+    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) :
+    CONSOLE_CONFIG_SPACE_SIZE ≤ (latchMmioDeviceFault mmioCfg bs qIdx).1.transport.configSpace.deviceConfig.length ∧
     (∀ pcs, (latchMmioDeviceFault mmioCfg bs qIdx).1.transport.pendingConfigSpace = some pcs →
-      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) := by
+      CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) := by
   unfold latchMmioDeviceFault; dsimp only; split
   · exact stepMmio_preserves_console_cfgLen_and_pending mmioCfg bs.transport .deviceSignalNeedsReset hLen hPend
   · exact ⟨hLen, hPend⟩
@@ -2517,11 +2530,11 @@ private theorem stepPciBridged_preserves_cfgLen_and_pending_and_feats
     (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState)
     (act : PciAction) (memAvailIdx : Option UInt16)
     (hMinCfg : CONSOLE_CONFIG_SPACE_SIZE ≤ pciCfg.configSpaceSize)
-    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.bytes.length)
-    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) :
+    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.deviceConfig.length)
+    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) :
     let (b', _, _) := stepPciBridged pciCfg pol bs act memAvailIdx
-    CONSOLE_CONFIG_SPACE_SIZE ≤ b'.transport.configSpace.bytes.length ∧
-    (∀ pcs, b'.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) ∧
+    CONSOLE_CONFIG_SPACE_SIZE ≤ b'.transport.configSpace.deviceConfig.length ∧
+    (∀ pcs, b'.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) ∧
     b'.transport.featuresLocked = (stepPci pciCfg bs.transport act).state.featuresLocked ∧
     b'.transport.driverFeatures = (stepPci pciCfg bs.transport act).state.driverFeatures ∧
     (bs.transport.featuresLocked = true → b'.transport.featuresLocked = true →
@@ -2585,11 +2598,11 @@ private theorem stepPciBridged_preserves_cfgLen_and_pending_and_feats
 private theorem stepMmioBridged_preserves_cfgLen_and_pending_and_feats
     (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState)
     (act : MmioAction) (memAvailIdx : Option UInt16)
-    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.bytes.length)
-    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) :
+    (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ bs.transport.configSpace.deviceConfig.length)
+    (hPend : ∀ pcs, bs.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) :
     let (b', _, _) := stepMmioBridged mmioCfg pol bs act memAvailIdx
-    CONSOLE_CONFIG_SPACE_SIZE ≤ b'.transport.configSpace.bytes.length ∧
-    (∀ pcs, b'.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.bytes.length) ∧
+    CONSOLE_CONFIG_SPACE_SIZE ≤ b'.transport.configSpace.deviceConfig.length ∧
+    (∀ pcs, b'.transport.pendingConfigSpace = some pcs → CONSOLE_CONFIG_SPACE_SIZE ≤ pcs.deviceConfig.length) ∧
     b'.transport.featuresLocked = (stepMmio mmioCfg bs.transport act).state.featuresLocked ∧
     b'.transport.driverFeatures = (stepMmio mmioCfg bs.transport act).state.driverFeatures ∧
     (bs.transport.featuresLocked = true → b'.transport.featuresLocked = true →

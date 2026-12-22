@@ -535,13 +535,25 @@ def parseConfigTraceStepsM (raw : String) : ParseM (List ConfigTraceStep) := do
           .ok (.snap64 off fuel muts)
       | _ => .error .parse
 
-/-- Build a step-indexed `ConfigSpaceState` trace applying all mutations with `m.stepIdx ≤ t`. -/
-private def buildConfigSnapshotTrace
-    (cs0 : ConfigSpaceState)
-    (muts : List ConfigSnapMut) : StepIdx → ConfigSpaceState :=
-  fun t =>
-    let due := muts.filter (fun m => m.stepIdx ≤ t)
-    due.foldl (fun cur m => (cur.deviceUpdate? m.offset m.bytes).getD cur) cs0
+/-- Materialize the observed states of the isolated SNAP64 probe. Each attempt reads
+    generation, low word, high word, generation. Only successful data reads clear the dirty flag. -/
+private def buildConfigSnapshotTrace {kind : TransportKind}
+    (cs0 : ConfigSpaceState kind) (offset fuel : Nat)
+    (muts : List ConfigSnapMut) : StepIdx → ConfigSpaceState kind :=
+  let (_, observed, states) := (List.range (4 * fuel)).foldl (fun (cs, observed, states) t =>
+    let cs := muts.foldl (fun cur m =>
+      if m.stepIdx == t then (cur.deviceUpdate? m.offset m.bytes).getD cur else cur) cs
+    let readsData := match t % 4 with
+      | 1 => cs.accessValid offset 4
+      | 2 => cs.accessValid (offset + 4) 4
+      | _ => false
+    if readsData then
+      let next := cs.afterRead
+      (next, next, states.push next)
+    else
+      -- A generation read does not observe bytes changed after the last data read.
+      (cs, observed, states.push observed)) (cs0, cs0, #[])
+  fun t => states[t]?.getD observed
 
 private def fmtLifecycleOutcome : LifecycleOutcome → String
   | .ok _               => "OK"
@@ -686,7 +698,7 @@ private def evalPciTraceHelper
     let qStr := joinOrDash (st.queues.map fmtPciQueueSlot)
     let msixStr := joinOrDash (st.msixDelivered.map toString)
     let outStr := joinOrDash revOuts.reverse
-    .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus}|{st.configSpace.exposedGeneration .pci}|{st.configMsixVector}|{qStr}|{msixStr}|{outStr}"
+    .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus}|{st.configSpace.exposedGeneration}|{st.configMsixVector}|{qStr}|{msixStr}|{outStr}"
 
 private def evalMmioTraceHelper
     (offeredStr maxSzStr ramStr stepsStr : String)
@@ -735,7 +747,7 @@ private def evalMmioTraceHelper
         | .bridgedOp _ _ => (cur, "B_INVALID" :: acc)) (initMmioState cfg, [])
   let qStr := joinOrDash (st.queues.map fmtMmioQueueSlot)
   let outStr := joinOrDash revOuts.reverse
-  .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus}|{st.configSpace.exposedGeneration .mmio}|{st.queueSelect}|{qStr}|{outStr}"
+  .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus}|{st.configSpace.exposedGeneration}|{st.queueSelect}|{qStr}|{outStr}"
 
 /-- Evaluate one parsed transport oracle command. -/
 def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : ParseM String := do
@@ -807,35 +819,36 @@ def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : P
     let tk ← parseTransportKindM kindStr
     let initBytes ← parseHexBytesM initHexStr
     let steps ← parseConfigTraceStepsM stepsStr
-    let cs0 : ConfigSpaceState := { bytes := initBytes, generation := 0 }
-    let (csF, revOuts) := steps.foldl (fun (cs, acc) stp =>
+    let cs0 : ConfigSpaceState tk := { deviceConfig := initBytes }
+    -- Keep the unwrapped increment count for the diagnostic output only.
+    let (csF, count, revOuts) := steps.foldl (fun (cs, count, acc) stp =>
       match stp with
       | .readLE off w =>
         match cs.readLE? off w with
-        | some v => (cs, s!"R:{v}" :: acc)
-        | none   => (cs, "E:CFG_OOB" :: acc)
+        | some v => (cs.afterRead, count + cs.dirty.toNat, s!"R:{v}" :: acc)
+        | none   => (cs, count, "E:CFG_OOB" :: acc)
       | .writeLE off w val =>
         match cs.writeLE? off w val with
-        | some cs' => (cs', "OK" :: acc)
-        | none     => (cs, "E:CFG_OOB" :: acc)
+        | some cs' => (cs', count, "OK" :: acc)
+        | none     => (cs, count, "E:CFG_OOB" :: acc)
       | .deviceUpdate off bs =>
         match cs.deviceUpdate? off bs with
-        | some cs' => (cs', s!"UC:{cs'.exposedGeneration tk}" :: acc)
-        | none     => (cs, "E:CFG_OOB" :: acc)
+        | some cs' => (cs', count, s!"UC:{cs'.exposedGeneration}" :: acc)
+        | none     => (cs, count, "E:CFG_OOB" :: acc)
       | .bumpGen cnt =>
-        let cs' := { cs with generation := cs.generation + cnt }
-        (cs', s!"GEN:{cs'.exposedGeneration tk}" :: acc)
+        let cs' := { cs with configGeneration := cs.configGeneration + BitVec.ofNat _ cnt }
+        (cs', count + cnt, s!"GEN:{cs'.exposedGeneration}" :: acc)
       | .readGen =>
-        (cs, s!"GEN:{cs.exposedGeneration tk}" :: acc)
+        (cs, count, s!"GEN:{cs.exposedGeneration}" :: acc)
       | .snap64 off fuel muts =>
-        let trace := buildConfigSnapshotTrace cs muts
+        let trace := buildConfigSnapshotTrace cs off fuel muts
         let tag :=
           match readConfigU64Snapshot tk trace off fuel 0 with
           | some (val, tStart, tEnd) => s!"SNAP_OK:{fmtHexNat val}:{tStart}:{tEnd}"
           | none                     => "SNAP_FAIL"
-        (cs, tag :: acc)) (cs0, [])
+        (cs, count, tag :: acc)) (cs0, 0, [])
     let outStr := joinOrDash revOuts.reverse
-    .ok s!"RES|{csF.generation}|{csF.exposedGeneration tk}|{fmtHexBytes csF.bytes}|{outStr}"
+    .ok s!"RES|{count}|{csF.exposedGeneration}|{fmtHexBytes csF.deviceConfig}|{outStr}"
 
   | _, _ => .error .parse
 
@@ -910,7 +923,7 @@ def runTransportSelfTest : IO UInt32 := do
         eval "TRANSPORT_LIFECYCLE|mmio|0x100000000|WS:1;WS:3;WF:1:1;WS:11;WS:15;WS:31" ==
           "RES|15|0x100000000|1|0|OK,OK,OK,OK,OK,E:SUSPEND_UNNEGOTIATED" &&
         eval "TRANSPORT_PCI_TRACE|0x80100000000|16|0,0x1000000|0|0|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:0x801;WC:0x14:1:11;WC:0x14:1:15;WC:0x14:1:31;CS:1;WDC:0:1:1;UC:0:42;ISR;WC:0x14:1:31;CR:1;ISR" ==
-          "RES|15|0x80100000000|1|1|0|1|65535|16:0:0:0x0:0x0:0x0:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,E:CFG_DISALLOWED,OK,R:0,OK,OK,R:2" &&
+          "RES|15|0x80100000000|1|1|0|0|65535|16:0:0:0x0:0x0:0x0:65535|-|OK,OK,OK,OK,OK,OK,OK,OK,E:CFG_DISALLOWED,OK,R:0,OK,OK,R:2" &&
         eval "TRANSPORT_MMIO_TRACE|0x80100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:0x801;W:0x70:4:11;W:0x70:4:15;W:0x70:4:31;CS:0" ==
           "RES|95|0x80100000000|1|1|2|0|0|0:0:0:0x0:0x0:0x0|OK,OK,OK,OK,OK,OK,OK,OK")
     , ("TRANSPORT_* strict parser & range rejection",

@@ -22,7 +22,7 @@ Proves:
 - Complete reset on writing `0` (`T_lifecycle_reset_complete`)
 - `FAILED` and `DEVICE_NEEDS_RESET` absorption until reset + recovery after reset
 - Feature lock-in after `FEATURES_OK`, §6 reserved-feature & transport constraints
-- §2.5 `config_generation` monotonicity & atomic read consistency
+- §2.5 `config_generation` coalescing & atomic read consistency
 - §2.9 32-bit driver notification encode/decode round-trip
 - Shared `updateListAt` / `initQueueSlots` / `assembleAddr64` transport-bridge lemmas
 -/
@@ -1500,8 +1500,10 @@ theorem T_suspend_feature_allowed_on_pci_and_mmio :
 
 /-! ## 3. Device Configuration Space & Generation Counter Proofs (§2.5) -/
 
+variable {kind : TransportKind}
+
 /-- Exact `exec ↔ decl` equivalence for `ConfigSpaceState.accessValid` (§4.1.3.1, §4.2.2.2). -/
-theorem configAccessValid_iff (cs : ConfigSpaceState) (offset width : Nat) :
+theorem configAccessValid_iff (cs : ConfigSpaceState kind) (offset width : Nat) :
     cs.accessValid offset width = true ↔ cs.AccessValidProp offset width := by
   unfold ConfigSpaceState.accessValid
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
@@ -1520,7 +1522,7 @@ theorem configAccessValid_iff (cs : ConfigSpaceState) (offset width : Nat) :
     · exact Or.inr h4
 
 /-- §4.1.3.1 / §4.2.2.2: `ConfigSpaceState.readLE?` succeeds iff `AccessValidProp` holds. -/
-theorem configReadLE?_isSome_iff_accessValid (cs : ConfigSpaceState) (offset width : Nat) :
+theorem configReadLE?_isSome_iff_accessValid (cs : ConfigSpaceState kind) (offset width : Nat) :
     (cs.readLE? offset width).isSome = true ↔ cs.AccessValidProp offset width := by
   rw [← configAccessValid_iff]
   unfold ConfigSpaceState.readLE?
@@ -1530,16 +1532,16 @@ theorem configReadLE?_isSome_iff_accessValid (cs : ConfigSpaceState) (offset wid
     have hp := (configAccessValid_iff cs offset width).mp hv
     rcases hp with ⟨hw, _, hbd⟩
     rcases hw with rfl | rfl | rfl
-    · simp [List.getElem?_eq_getElem (by omega : offset < cs.bytes.length)]
-    · simp [List.getElem?_eq_getElem (by omega : offset < cs.bytes.length),
-        List.getElem?_eq_getElem (by omega : offset + 1 < cs.bytes.length)]
-    · simp [List.getElem?_eq_getElem (by omega : offset < cs.bytes.length),
-        List.getElem?_eq_getElem (by omega : offset + 1 < cs.bytes.length),
-        List.getElem?_eq_getElem (by omega : offset + 2 < cs.bytes.length),
-        List.getElem?_eq_getElem (by omega : offset + 3 < cs.bytes.length)]
+    · simp [List.getElem?_eq_getElem (by omega : offset < cs.deviceConfig.length)]
+    · simp [List.getElem?_eq_getElem (by omega : offset < cs.deviceConfig.length),
+        List.getElem?_eq_getElem (by omega : offset + 1 < cs.deviceConfig.length)]
+    · simp [List.getElem?_eq_getElem (by omega : offset < cs.deviceConfig.length),
+        List.getElem?_eq_getElem (by omega : offset + 1 < cs.deviceConfig.length),
+        List.getElem?_eq_getElem (by omega : offset + 2 < cs.deviceConfig.length),
+        List.getElem?_eq_getElem (by omega : offset + 3 < cs.deviceConfig.length)]
 
 /-- §4.1.3.1 / §4.2.2.2: `ConfigSpaceState.writeLE?` succeeds iff `AccessValidProp` holds. -/
-theorem configWriteLE?_isSome_iff_accessValid (cs : ConfigSpaceState) (offset width val : Nat) :
+theorem configWriteLE?_isSome_iff_accessValid (cs : ConfigSpaceState kind) (offset width val : Nat) :
     (cs.writeLE? offset width val).isSome = true ↔ cs.AccessValidProp offset width := by
   rw [← configAccessValid_iff]
   unfold ConfigSpaceState.writeLE?
@@ -1553,7 +1555,7 @@ theorem configWriteLE?_isSome_iff_accessValid (cs : ConfigSpaceState) (offset wi
 /-- Independent consequence theorem on `ConfigSpaceState.AccessValidProp` rejecting unaligned,
     wrong-width, and out-of-bounds accesses (§4.1.3.1, §4.2.2.2). -/
 theorem configAccessValid_rejects_misaligned_and_bad_width :
-    let cs8 : ConfigSpaceState := ConfigSpaceState.init 8
+    let cs8 : ConfigSpaceState .pci := ConfigSpaceState.init 8
     (¬ cs8.AccessValidProp 2 4) ∧
     (¬ cs8.AccessValidProp 1 2) ∧
     (¬ cs8.AccessValidProp 0 3) ∧
@@ -1573,64 +1575,49 @@ theorem configSnapshotConsistentCheck_iff (genBefore genAfter : Nat) :
   unfold configSnapshotConsistentCheck ConfigSnapshotConsistent
   simp [beq_iff_eq]
 
-/-- Every successful `ConfigSpaceState.deviceUpdate?` strictly increments `generation`
-    and preserves `bytes.length` (§2.5.1). -/
-theorem T_config_deviceUpdate_bumps_generation
-    {cs cs' : ConfigSpaceState} {offset : Nat} {newBytes : List UInt8}
-    (h : cs.deviceUpdate? offset newBytes = some cs') :
-    cs'.generation = cs.generation + 1 ∧ cs'.bytes.length = cs.bytes.length := by
-  unfold ConfigSpaceState.deviceUpdate? at h
-  split at h
-  · rename_i hLen
-    cases h
-    refine ⟨rfl, ?_⟩
-    simp only [ConfigSpaceState.writeBytesAt, List.length_append, List.length_take, List.length_drop]
-    omega
-  · cases h
-
-/-- If a sequence of `deviceUpdate?` transitions leaves `generation` equal before and after,
-    zero device updates occurred and `bytes` are identically unchanged (§2.5.1). -/
+/-- No bound on device writes is needed between consecutive data reads. A changed byte
+    forces a different generation even when the increment itself wraps. -/
 theorem T_config_generation_unchanged_implies_no_update
-    {cs0 cs1 : ConfigSpaceState} {updates : List (Nat × List UInt8)}
+    {cs0 cs1 : ConfigSpaceState kind} {updates : List (Nat × List UInt8)}
     (hRun : updates.foldl (fun cur u => (cur.deviceUpdate? u.1 u.2).getD cur) cs0 = cs1)
-    (hGen : ConfigSpaceState.atomicReadConsistent cs0 cs1 = true) :
-    cs1.bytes = cs0.bytes := by
-  have hMono : ∀ (us : List (Nat × List UInt8)) (c : ConfigSpaceState),
-      c.generation ≤ (us.foldl (fun cur u => (cur.deviceUpdate? u.1 u.2).getD cur) c).generation ∧
-      ((us.foldl (fun cur u => (cur.deviceUpdate? u.1 u.2).getD cur) c).generation = c.generation →
-        (us.foldl (fun cur u => (cur.deviceUpdate? u.1 u.2).getD cur) c).bytes = c.bytes) := by
-    intro us
-    induction us with
-    | nil => intro c; exact ⟨Nat.le_refl _, fun _ => rfl⟩
+    (hGen : cs1.afterRead.configGeneration = cs0.configGeneration) :
+    cs1.deviceConfig = cs0.deviceConfig := by
+  have h : cs1.configGeneration = cs0.configGeneration ∧
+      (cs1.dirty = false → cs0.dirty = false ∧ cs1.deviceConfig = cs0.deviceConfig) := by
+    clear hGen
+    induction updates generalizing cs0 with
+    | nil => cases hRun; exact ⟨rfl, fun hd => ⟨hd, rfl⟩⟩
     | cons u rest ih =>
-      intro c
-      simp only [List.foldl_cons]
-      cases hStep : c.deviceUpdate? u.1 u.2 with
-      | none =>
-        simp only [Option.getD_none]
-        exact ih c
-      | some c' =>
-        simp only [Option.getD_some]
-        have ⟨hBump, _⟩ := T_config_deviceUpdate_bumps_generation hStep
-        have ⟨hRestLe, _⟩ := ih c'
-        constructor
-        · omega
-        · intro hEq; omega
-  have ⟨_, hEqBytes⟩ := hMono updates cs0
-  rw [hRun] at hEqBytes
-  unfold ConfigSpaceState.atomicReadConsistent at hGen
-  simp only [beq_iff_eq] at hGen
-  exact hEqBytes hGen.symm
+      rw [List.foldl_cons] at hRun
+      cases hStep : cs0.deviceUpdate? u.1 u.2 with
+      | none => rw [hStep] at hRun; exact ih hRun
+      | some next =>
+        rw [hStep] at hRun
+        have ⟨hg, hclean⟩ := ih (cs0 := next) hRun
+        unfold ConfigSpaceState.deviceUpdate? at hStep
+        split at hStep
+        · cases hStep
+          exact ⟨hg, fun hd => by cases (hclean hd).1⟩
+        · cases hStep
+  cases hd : cs1.dirty with
+  | false => exact (h.2 hd).2
+  | true =>
+    simp only [ConfigSpaceState.afterRead, hd, ↓reduceIte, h.1] at hGen
+    have heq := congrArg BitVec.toNat hGen
+    rw [BitVec.toNat_add] at heq
+    cases kind <;> simp [TransportKind.generationWidth] at heq <;> omega
 
-/-- Monotonicity contract for a step-indexed configuration-space trace (§2.5.1, §4.1.4.3.1, §4.2.2):
-    `generation` is non-decreasing over time, and any byte change strictly increments `generation`. -/
-structure MonotonicConfigTrace (trace : StepIdx → ConfigSpaceState) : Prop where
-  gen_mono : ∀ t1 t2, t1 ≤ t2 → (trace t1).generation ≤ (trace t2).generation
+/-- `ticks` counts dirty data reads, not writes. It is a proof index, not device state.
+    The trace tracks observed versions, excluding pending writes not yet read. -/
+structure MonotonicConfigTrace (trace : StepIdx → ConfigSpaceState kind)
+    (ticks : StepIdx → Nat) : Prop where
+  register : ∀ t, (trace t).configGeneration = BitVec.ofNat kind.generationWidth (ticks t)
+  gen_mono : ∀ t1 t2, t1 ≤ t2 → ticks t1 ≤ ticks t2
   change_increments_gen : ∀ t1 t2, t1 ≤ t2 →
-    (trace t1).bytes ≠ (trace t2).bytes → (trace t1).generation < (trace t2).generation
+    (trace t1).deviceConfig ≠ (trace t2).deviceConfig → ticks t1 < ticks t2
 
 private theorem readConfigSeqAt_const_step_irrel
-    (snap : ConfigSpaceState) :
+    (snap : ConfigSpaceState kind) :
     ∀ (reqs : List (Nat × Nat)) (t1 t2 : StepIdx),
       readConfigSeqAt (fun _ => snap) t1 reqs = readConfigSeqAt (fun _ => snap) t2 reqs
   | [], _t1, _t2 => rfl
@@ -1643,15 +1630,15 @@ private theorem readConfigSeqAt_const_step_irrel
       rw [readConfigSeqAt_const_step_irrel snap rest (t1 + 1) (t2 + 1)]
 
 private theorem readConfigSeqAt_eq_of_const_bytes
-    (trace : StepIdx → ConfigSpaceState)
-    (snap : ConfigSpaceState) :
+    (trace : StepIdx → ConfigSpaceState kind)
+    (snap : ConfigSpaceState kind) :
     ∀ (reqs : List (Nat × Nat)) (t : StepIdx),
-      (∀ i, i < reqs.length → (trace (t + i)).bytes = snap.bytes) →
+      (∀ i, i < reqs.length → (trace (t + i)).deviceConfig = snap.deviceConfig) →
       readConfigSeqAt trace t reqs = readConfigSeqAt (fun _ => snap) 0 reqs
   | [], _t, _h => rfl
   | (off, w) :: rest, t, h => by
     unfold readConfigSeqAt
-    have h0 : (trace t).bytes = snap.bytes := by
+    have h0 : (trace t).deviceConfig = snap.deviceConfig := by
       have := h 0 (by simp)
       simpa using this
     have hread : (trace t).readLE? off w = snap.readLE? off w := by
@@ -1668,22 +1655,21 @@ private theorem readConfigSeqAt_eq_of_const_bytes
     rw [hread, hih, readConfigSeqAt_const_step_irrel snap rest 1 0]
 
 /-- **Headline `config_generation` Snapshot Soundness Theorem (§2.5.1, §4.1.4.3.1, §4.2.2)**:
-    For any `MonotonicConfigTrace trace`, if `readConfigSnapshotLoop` returns
-    `some (vals, tStart, tEnd)` and fewer than `256` (PCI `u8`) / `2^32` (MMIO `u32`) mutations
+    For any `MonotonicConfigTrace trace ticks`, if `readConfigSnapshotLoop` returns
+    `some (vals, tStart, tEnd)` and fewer than `256` (PCI `u8`) / `2^32` (MMIO `u32`) dirty reads
     occurred between `tStart` and `tEnd`, then:
-    1. `(trace t).bytes = (trace tStart).bytes` at EVERY intermediate read step `t ∈ [tStart, tEnd]`, and
+    1. `(trace t).deviceConfig = (trace tStart).deviceConfig` at EVERY intermediate read step `t ∈ [tStart, tEnd]`, and
     2. `vals` is identical to reading `reqs` atomically from the single snapshot `trace tStart`. -/
 theorem readConfigSnapshotLoop_atomic_snapshot_sound
     (kind : TransportKind)
-    (trace : StepIdx → ConfigSpaceState)
+    (trace : StepIdx → ConfigSpaceState kind)
     (reqs : List (Nat × Nat))
-    (hMono : MonotonicConfigTrace trace) :
+    {ticks : StepIdx → Nat} (hMono : MonotonicConfigTrace trace ticks) :
     ∀ (fuel : Nat) (t0 : StepIdx) (vals : List Nat) (tStart tEnd : StepIdx),
       readConfigSnapshotLoop kind trace reqs fuel t0 = some (vals, tStart, tEnd) →
-      (trace tEnd).generation - (trace tStart).generation <
-        (match kind with | .pci => PCI_CONFIG_GEN_MOD | .mmio => MMIO_CONFIG_GEN_MOD) →
+      ticks tEnd - ticks tStart < 2 ^ kind.generationWidth →
       tEnd = tStart + 1 + reqs.length ∧
-      (∀ t, tStart ≤ t ∧ t ≤ tEnd → (trace t).bytes = (trace tStart).bytes) ∧
+      (∀ t, tStart ≤ t ∧ t ≤ tEnd → (trace t).deviceConfig = (trace tStart).deviceConfig) ∧
       readConfigSeqAt (fun _ => trace tStart) 0 reqs = some vals := by
   intro fuel
   induction fuel with
@@ -1698,8 +1684,7 @@ theorem readConfigSnapshotLoop_atomic_snapshot_sound
     | some vTry =>
       simp only [hseq] at hloop
       cases hcons : configSnapshotConsistentCheck
-          ((trace t0).exposedGeneration kind)
-          ((trace (t0 + 1 + reqs.length)).exposedGeneration kind) with
+          (trace t0).exposedGeneration (trace (t0 + 1 + reqs.length)).exposedGeneration with
       | false =>
         simp only [hcons, Bool.false_eq_true, ↓reduceIte] at hloop
         exact ih (t0 + 1 + reqs.length + 1) vals tStart tEnd hloop hnoWrap
@@ -1709,18 +1694,12 @@ theorem readConfigSnapshotLoop_atomic_snapshot_sound
         subst hvals htStart htEnd
         rw [configSnapshotConsistentCheck_iff] at hcons
         unfold ConfigSnapshotConsistent ConfigSpaceState.exposedGeneration at hcons
-        have hle_end : (trace t0).generation ≤ (trace (t0 + 1 + reqs.length)).generation :=
-          hMono.gen_mono t0 (t0 + 1 + reqs.length) (by rw [Nat.add_assoc]; exact Nat.le_add_right t0 _)
-        have hgen_eq : (trace (t0 + 1 + reqs.length)).generation = (trace t0).generation := by
-          cases kind with
-          | pci =>
-            dsimp [PCI_CONFIG_GEN_MOD] at hcons hnoWrap
-            omega
-          | mmio =>
-            dsimp [MMIO_CONFIG_GEN_MOD, U32_MOD] at hcons hnoWrap
-            omega
+        rw [hMono.register, hMono.register, BitVec.toNat_ofNat, BitVec.toNat_ofNat] at hcons
+        have hle := hMono.gen_mono t0 (t0 + 1 + reqs.length) (by rw [Nat.add_assoc]; exact Nat.le_add_right t0 _)
+        have hgen_eq : ticks (t0 + 1 + reqs.length) = ticks t0 := by
+          cases kind <;> simp only [TransportKind.generationWidth] at hcons hnoWrap <;> omega
         have hbytes_const : ∀ t, t0 ≤ t ∧ t ≤ t0 + 1 + reqs.length →
-            (trace t).bytes = (trace t0).bytes := by
+            (trace t).deviceConfig = (trace t0).deviceConfig := by
           intro t ⟨hlo, hhi⟩
           exact Classical.byContradiction fun hdiff => by
             have hlt1 := hMono.change_increments_gen t0 t hlo (Ne.symm hdiff)
@@ -1738,31 +1717,28 @@ theorem readConfigSnapshotLoop_atomic_snapshot_sound
 /-- **Retry-on-Torn-Read Theorem (§2.5.1)**:
     When a concurrent device config mutation occurs mid-read between the `lo` (`t = 1`) and `hi`
     (`t = 2`) 32-bit halves of a 64-bit config field (mutating `2 + 1 * 2^32` to `4 + 3 * 2^32`
-    and advancing `generation` from `0` to `1`, then stabilizing),
+    and advancing `configGeneration` from `0` to `1`, then stabilizing),
     1. Single-pass `fuel = 1` REJECTS the torn hybrid read (`2 + 3 * 2^32`), returning `none`.
     2. Two-pass `fuel = 2` retries and returns the exact post-mutation atomic 64-bit value
        `4 + 3 * 2^32`. -/
 theorem readConfigU64Snapshot_rejects_torn_pass_and_recovers_on_retry (kind : TransportKind) :
-    let snapOld : ConfigSpaceState := { bytes := encodeU64LE (2 + 1 * U32_MOD), generation := 0 }
-    let snapNew : ConfigSpaceState := { bytes := encodeU64LE (4 + 3 * U32_MOD), generation := 1 }
-    let trace : StepIdx → ConfigSpaceState := fun t => if t ≤ 1 then snapOld else snapNew
+    let snapOld : ConfigSpaceState kind := { deviceConfig := encodeU64LE (2 + 1 * U32_MOD), configGeneration := 0 }
+    let snapNew : ConfigSpaceState kind := { deviceConfig := encodeU64LE (4 + 3 * U32_MOD), configGeneration := 1 }
+    let trace : StepIdx → ConfigSpaceState kind := fun t => if t ≤ 1 then snapOld else snapNew
     readConfigU64Snapshot kind trace 0 1 0 = none ∧
     readConfigU64Snapshot kind trace 0 2 0 = some (4 + 3 * U32_MOD, 4, 7) := by
   cases kind <;> decide
 
-/-- **Sharpness of the 8-bit PCI `config_generation` `< 256` Non-Wrap Window (§4.1.4.3.1)**:
-    `256` blind configuration mutations wrap PCI's 8-bit `exposedGeneration .pci` back to its
-    initial value while MMIO's 32-bit `exposedGeneration .mmio` advances cleanly by `256`. -/
-theorem pci_generation_wraps_at_256_while_mmio_distinguishes (cs : ConfigSpaceState) :
-    let cs256 : ConfigSpaceState := { cs with generation := cs.generation + 256 }
-    cs256.exposedGeneration .pci = cs.exposedGeneration .pci ∧
-    cs256.exposedGeneration .mmio ≠ cs.exposedGeneration .mmio := by
-  intro cs256
-  constructor
-  · simp [cs256, ConfigSpaceState.exposedGeneration, PCI_CONFIG_GEN_MOD]
-  · simp [cs256, ConfigSpaceState.exposedGeneration, MMIO_CONFIG_GEN_MOD, U32_MOD]
-    omega
-
+/-- 256 dirty reads wrap PCI, but not MMIO (§4.1.4.3.1, §4.2.2). -/
+theorem pci_generation_wraps_at_256_while_mmio_distinguishes
+    (pci : ConfigSpaceState .pci) (mmio : ConfigSpaceState .mmio) :
+    ({ pci with configGeneration := pci.configGeneration + 256 }).exposedGeneration = pci.exposedGeneration ∧
+    ({ mmio with configGeneration := mmio.configGeneration + 256 }).exposedGeneration ≠ mmio.exposedGeneration := by
+  unfold ConfigSpaceState.exposedGeneration
+  dsimp only
+  rw [BitVec.toNat_add, BitVec.toNat_add]
+  simp [TransportKind.generationWidth]
+  omega
 
 /-! ## OASIS Traceability Bindings -/
 
@@ -1803,7 +1779,6 @@ attribute [oasis "lifecycle.reset.device_zero_and_quiesce" refinement] T_lifecyc
 attribute [oasis "config.generation.atomic_snapshot_retry" refinement] configSnapshotConsistentCheck_iff
 attribute [oasis "config.generation.atomic_snapshot_retry" refinement] readConfigSnapshotLoop_atomic_snapshot_sound
 attribute [oasis "config.generation.atomic_snapshot_retry" refinement] readConfigU64Snapshot_rejects_torn_pass_and_recovers_on_retry
-attribute [oasis "config.generation.device_bump_on_change" refinement] T_config_deviceUpdate_bumps_generation
 attribute [oasis "config.generation.device_bump_on_change" refinement] T_config_generation_unchanged_implies_no_update
 attribute [oasis "config.generation.device_bump_on_change" refinement] pci_generation_wraps_at_256_while_mmio_distinguishes
 attribute [oasis "config.access.width_alignment_and_bounds" refinement] configAccessValid_iff

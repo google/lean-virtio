@@ -535,7 +535,7 @@ private def initDevSession (args : List String) : Except String InteractiveDevSe
           adminQueueNum       := adminNum
           adminQueueMaxSize   := opts.adminMax }
       let bs0 := initPciBridgedState cfg
-      let cs' := { bs0.transport.configSpace with bytes := initBytes }
+      let cs' := { bs0.transport.configSpace with deviceConfig := initBytes }
       let bs1 := { bs0 with transport := { bs0.transport with configSpace := cs' } }
       .ok { inst := .pciTransport cfg bs1 initBytes }
     | true, "entropy" =>
@@ -576,7 +576,7 @@ private def initDevSession (args : List String) : Except String InteractiveDevSe
           configSpaceSize := cfgSize
           shmRegions      := shm }
       let bs0 := initMmioBridgedState cfg
-      let cs' := { bs0.transport.configSpace with bytes := initBytes }
+      let cs' := { bs0.transport.configSpace with deviceConfig := initBytes }
       let bs1 := { bs0 with transport := { bs0.transport with configSpace := cs' } }
       .ok { inst := .mmioTransport cfg bs1 initBytes }
     | false, "entropy" =>
@@ -779,7 +779,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
       let bs2 := finishPciPending cfg dev.pol bs1 off w val
       let bs3 :=
         if off == PCI_COMMON_STATUS && w == 1 && val == 0 && !initBytes.isEmpty then
-          let cs' := { bs2.transport.configSpace with bytes := initBytes }
+          let cs' := { bs2.transport.configSpace with deviceConfig := initBytes }
           { bs2 with transport := { bs2.transport with configSpace := cs' } }
         else bs2
       let rc := match tOut with | .ok _ => 0 | .featuresRejected _ => 2 | _ => 1
@@ -846,7 +846,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
       let bs2 := finishMmioPending cfg dev.pol bs1 off w val
       let bs3 :=
         if off == MMIO_REG_STATUS && w == 4 && val % U32_MOD == 0 && !initBytes.isEmpty then
-          let cs' := { bs2.transport.configSpace with bytes := initBytes }
+          let cs' := { bs2.transport.configSpace with deviceConfig := initBytes }
           { bs2 with transport := { bs2.transport with configSpace := cs' } }
         else bs2
       match tOut with

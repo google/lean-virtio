@@ -147,24 +147,21 @@ theorem T_entropy_mmio_config_valid_mk
 
 /-! ## 2. Zero-Size Configuration Space Invariance & Total Rejection (§5.4.4, §2.5) -/
 
-private theorem ConfigSpaceState.accessValid_empty (gen offset width : Nat) :
-    ConfigSpaceState.accessValid { bytes := [], generation := gen } offset width = false := by
-  unfold ConfigSpaceState.accessValid
-  by_cases h1 : width = 1
-  · subst h1; simp
-  · by_cases h2 : width = 2
-    · subst h2; simp
-    · by_cases h4 : width = 4
-      · subst h4; simp
-      · simp [h1, h2, h4]
+private theorem ConfigSpaceState.accessValid_empty {kind : TransportKind}
+    {cs : ConfigSpaceState kind} (h : cs.deviceConfig = []) (offset width : Nat) :
+    cs.accessValid offset width = false := by
+  simp [ConfigSpaceState.accessValid, h]
+  omega
 
-private theorem ConfigSpaceState.readLE?_empty (gen offset width : Nat) :
-    ConfigSpaceState.readLE? { bytes := [], generation := gen } offset width = none := by
-  simp [ConfigSpaceState.readLE?, ConfigSpaceState.accessValid_empty]
+private theorem ConfigSpaceState.readLE?_empty {kind : TransportKind}
+    {cs : ConfigSpaceState kind} (h : cs.deviceConfig = []) (offset width : Nat) :
+    cs.readLE? offset width = none := by
+  simp [ConfigSpaceState.readLE?, ConfigSpaceState.accessValid_empty h]
 
-private theorem ConfigSpaceState.writeLE?_empty (gen offset width val : Nat) :
-    ConfigSpaceState.writeLE? { bytes := [], generation := gen } offset width val = none := by
-  simp [ConfigSpaceState.writeLE?, ConfigSpaceState.accessValid_empty]
+private theorem ConfigSpaceState.writeLE?_empty {kind : TransportKind}
+    {cs : ConfigSpaceState kind} (h : cs.deviceConfig = []) (offset width val : Nat) :
+    cs.writeLE? offset width val = none := by
+  simp [ConfigSpaceState.writeLE?, ConfigSpaceState.accessValid_empty h]
 
 private theorem deliverPciQueueIrq_configSpace (cfg : PciDeviceConfig) (st : PciState) (qIdx : Nat) :
     (deliverPciQueueIrq cfg st qIdx).configSpace = st.configSpace := by
@@ -260,13 +257,13 @@ private theorem stepPciWriteCommon_configSpace (cfg : PciDeviceConfig) (st : Pci
     | split)
 
 /-- **§5.4.4 PCI Zero-Config-Space Total Invariance**:
-    If a PCI Entropy device starts with an empty config space (`bytes = []`), EVERY
-    `PciDeviceAction` preserves the exact `ConfigSpaceState` (both `bytes = []` and unchanged
-    `generation`). -/
+    If a PCI Entropy device starts with an empty config space (`deviceConfig = []`), EVERY
+    `PciDeviceAction` preserves the exact `ConfigSpaceState` (both `deviceConfig = []` and unchanged
+    `configGeneration`). -/
 theorem T_entropy_pci_zero_config_space_invariant
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState) (act : PciDeviceAction)
-    (hEmpty : ds.bridged.transport.configSpace.bytes = [])
+    (hEmpty : ds.bridged.transport.configSpace.deviceConfig = [])
     (hNoPending : ds.bridged.transport.pendingConfigSpace = none) :
     (stepEntropyPci entCfg pciCfg pol ds act).1.bridged.transport.configSpace =
       ds.bridged.transport.configSpace := by
@@ -292,13 +289,10 @@ theorem T_entropy_pci_zero_config_space_invariant
       | readDeviceConfig offset width =>
         unfold stepPci; dsimp only; split
         · rfl
-        · cases ds.bridged.transport.configSpace.readLE? offset width <;> rfl
+        · rw [ConfigSpaceState.readLE?_empty hEmpty]; rfl
       | writeDeviceConfig offset width val =>
         have hW : ds.bridged.transport.configSpace.writeLE? offset width val = none := by
-          cases hCs : ds.bridged.transport.configSpace with
-          | mk bs gen =>
-            simp only [hCs] at hEmpty; subst hEmpty
-            exact ConfigSpaceState.writeLE?_empty gen offset width val
+          exact ConfigSpaceState.writeLE?_empty hEmpty offset width val
         unfold stepPci; dsimp only; split
         · rfl
         · rw [hW]; rfl
@@ -579,10 +573,12 @@ private theorem latchMmioDeviceFault_configSpace (cfg : MmioDeviceConfig) (bs : 
   · exact stepMmio_deviceSignalNeedsReset_configSpace cfg bs.transport
   · rfl
 
-private theorem stepMmioRead_state (cfg : MmioDeviceConfig) (st : MmioState) (offset width : Nat) :
+private theorem stepMmioRead_state (cfg : MmioDeviceConfig) (st : MmioState) (offset width : Nat)
+    (hEmpty : st.configSpace.deviceConfig = []) :
     (stepMmioRead cfg st offset width).state = st := by
   unfold stepMmioRead
-  repeat (first | rfl | split | (cases st.configSpace.readLE? (offset - MMIO_REG_CONFIG_BASE) width <;> rfl) | (cases st.queues[st.queueSelect]? <;> rfl) | (cases st.shmRegions[st.shmSel]? <;> rfl))
+  rw [ConfigSpaceState.readLE?_empty hEmpty]
+  repeat (first | rfl | split | (cases st.queues[st.queueSelect]? <;> rfl) | (cases st.shmRegions[st.shmSel]? <;> rfl))
 
 private theorem writeMmioQueueAddrHalf_configSpace (st : MmioState) (upd : QueueSlotConfig → QueueSlotConfig) :
     (writeMmioQueueAddrHalf st upd).state.configSpace = st.configSpace := by
@@ -591,7 +587,7 @@ private theorem writeMmioQueueAddrHalf_configSpace (st : MmioState) (upd : Queue
 
 private theorem stepMmioWrite_configSpace
     (cfg : MmioDeviceConfig) (st : MmioState) (offset width val : Nat)
-    (hEmpty : st.configSpace.bytes = []) :
+    (hEmpty : st.configSpace.deviceConfig = []) :
     (stepMmioWrite cfg st offset width val).state.configSpace = st.configSpace := by
   unfold stepMmioWrite
   split
@@ -600,10 +596,7 @@ private theorem stepMmioWrite_configSpace
     · split
       · rfl
       · have hW : st.configSpace.writeLE? (offset - MMIO_REG_CONFIG_BASE) width val = none := by
-          cases hCs : st.configSpace with
-          | mk bs gen =>
-            simp only [hCs] at hEmpty; subst hEmpty
-            exact ConfigSpaceState.writeLE?_empty gen (offset - MMIO_REG_CONFIG_BASE) width val
+          exact ConfigSpaceState.writeLE?_empty hEmpty (offset - MMIO_REG_CONFIG_BASE) width val
         rw [hW]; rfl
     · split
       · rfl
@@ -619,13 +612,13 @@ private theorem stepMmioWrite_configSpace
           | (repeat (first | rfl | split | (cases st.queues[st.queueSelect]? <;> rfl)))
 
 /-- **§5.4.4 MMIO Zero-Config-Space Total Invariance**:
-    If an MMIO Entropy device starts with an empty config space (`bytes = []`), EVERY
-    `MmioDeviceAction` preserves the exact `ConfigSpaceState` (both `bytes = []` and unchanged
-    `generation`). -/
+    If an MMIO Entropy device starts with an empty config space (`deviceConfig = []`), EVERY
+    `MmioDeviceAction` preserves the exact `ConfigSpaceState` (both `deviceConfig = []` and unchanged
+    `configGeneration`). -/
 theorem T_entropy_mmio_zero_config_space_invariant
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyMmioState) (act : MmioDeviceAction)
-    (hEmpty : ds.bridged.transport.configSpace.bytes = [])
+    (hEmpty : ds.bridged.transport.configSpace.deviceConfig = [])
     (hNoPending : ds.bridged.transport.pendingConfigSpace = none) :
     (stepEntropyMmio entCfg mmioCfg pol ds act).1.bridged.transport.configSpace =
       ds.bridged.transport.configSpace := by
@@ -640,7 +633,7 @@ theorem T_entropy_mmio_zero_config_space_invariant
       cases a with
       | deviceUpdateConfig _ _ => trivial
       | readReg offset width =>
-        exact congrArg MmioState.configSpace (stepMmioRead_state mmioCfg ds.bridged.transport offset width)
+        exact congrArg MmioState.configSpace (stepMmioRead_state mmioCfg ds.bridged.transport offset width hEmpty)
       | writeReg offset width val =>
         exact stepMmioWrite_configSpace mmioCfg ds.bridged.transport offset width val hEmpty
       | deviceSignalUsed qIdx =>
@@ -830,13 +823,13 @@ theorem T_entropy_mmio_zero_config_space_invariant
           (stepMmioBridgedQueueOp_configSpace mmioCfg pol _ qIdx _).trans ((hCompPacked _ qIdx req.bufferId).trans h1))
 
 /-- **§5.4.4 PCI Zero-Config-Space Total Rejection**:
-    On a PCI Entropy device with empty config space (`bytes = []`), ALL config-space reads,
+    On a PCI Entropy device with empty config space (`deviceConfig = []`), ALL config-space reads,
     writes (when permitted by status), and device config updates (including `0 []`) are
-    rejected with `.configOutOfBounds`, leaving state and `configSpace.generation` unchanged. -/
+    rejected with `.configOutOfBounds`, leaving state and `configSpace.configGeneration` unchanged. -/
 theorem T_entropy_pci_zero_config_space_rejected
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState)
-    (hEmpty : ds.bridged.transport.configSpace.bytes = []) :
+    (hEmpty : ds.bridged.transport.configSpace.deviceConfig = []) :
     (∀ offset width, canReadConfigSpace ds.bridged.transport.status = true →
       stepEntropyPci entCfg pciCfg pol ds (.transport (.readDeviceConfig offset width)) =
         (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)) ∧
@@ -848,35 +841,27 @@ theorem T_entropy_pci_zero_config_space_rejected
         (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)) := by
   have hR : ∀ offset width, ds.bridged.transport.configSpace.readLE? offset width = none := by
     intro offset width
-    cases hCs : ds.bridged.transport.configSpace with
-    | mk bs gen =>
-      simp only [hCs] at hEmpty; subst hEmpty
-      exact ConfigSpaceState.readLE?_empty gen offset width
+    exact ConfigSpaceState.readLE?_empty hEmpty offset width
   have hW : ∀ offset width val, ds.bridged.transport.configSpace.writeLE? offset width val = none := by
     intro offset width val
-    cases hCs : ds.bridged.transport.configSpace with
-    | mk bs gen =>
-      simp only [hCs] at hEmpty; subst hEmpty
-      exact ConfigSpaceState.writeLE?_empty gen offset width val
+    exact ConfigSpaceState.writeLE?_empty hEmpty offset width val
   refine ⟨?_, ?_, ?_⟩
   · intro offset width hCan
     simp [stepEntropyPci, stepPciDevice, stepPciBridged, stepPci, hCan, hR offset width]
   · intro offset width val hCan
     simp [stepEntropyPci, stepPciDevice, stepPciBridged, stepPci, hCan, hW offset width val]
   · intro offset newBytes
-    have h := T_pciDevice_zero_config_rejects_deviceUpdateConfig
-      (entropyProtocol entCfg) pciCfg pol ds offset newBytes (Or.inl rfl)
-    exact Prod.ext h.1 h.2
+    rfl
 
 /-- **§5.4.4 MMIO Zero-Config-Space Total Rejection**:
-    On a non-placeholder MMIO Entropy device with empty config space (`bytes = []`), ALL config
+    On a non-placeholder MMIO Entropy device with empty config space (`deviceConfig = []`), ALL config
     reads (`offset ≥ 0x100`), config writes (`offset ≥ 0x100`), and `deviceUpdateConfig` calls
     (including `0 []`) are rejected with `.configOutOfBounds` and leave state unchanged. -/
 theorem T_entropy_mmio_zero_config_space_rejected
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyMmioState)
     (hDev : mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
-    (hEmpty : ds.bridged.transport.configSpace.bytes = []) :
+    (hEmpty : ds.bridged.transport.configSpace.deviceConfig = []) :
     (∀ offset width, offset ≥ MMIO_REG_CONFIG_BASE → canReadConfigSpace ds.bridged.transport.status = true →
       stepEntropyMmio entCfg mmioCfg pol ds (.transport (.readReg offset width)) =
         (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)) ∧
@@ -888,16 +873,10 @@ theorem T_entropy_mmio_zero_config_space_rejected
         (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)) := by
   have hR : ∀ off width, ds.bridged.transport.configSpace.readLE? off width = none := by
     intro off width
-    cases hCs : ds.bridged.transport.configSpace with
-    | mk bs gen =>
-      simp only [hCs] at hEmpty; subst hEmpty
-      exact ConfigSpaceState.readLE?_empty gen off width
+    exact ConfigSpaceState.readLE?_empty hEmpty off width
   have hW : ∀ off width val, ds.bridged.transport.configSpace.writeLE? off width val = none := by
     intro off width val
-    cases hCs : ds.bridged.transport.configSpace with
-    | mk bs gen =>
-      simp only [hCs] at hEmpty; subst hEmpty
-      exact ConfigSpaceState.writeLE?_empty gen off width val
+    exact ConfigSpaceState.writeLE?_empty hEmpty off width val
   have hDevEqFalse : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := by
     simp [beq_eq_false_iff_ne, hDev]
   refine ⟨?_, ?_, ?_⟩
@@ -912,9 +891,7 @@ theorem T_entropy_mmio_zero_config_space_rejected
     simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioWrite,
       hDevEqFalse, hOff, hCan, hNeSt, hW (offset - MMIO_REG_CONFIG_BASE) width val]
   · intro offset newBytes
-    have h := T_mmioDevice_zero_config_rejects_deviceUpdateConfig
-      (entropyProtocol entCfg) mmioCfg pol ds offset newBytes (Or.inl rfl)
-    exact Prod.ext h.1 h.2
+    rfl
 
 /-! ## 3. Single-Queue (`requestq = 0`) Enforcement (§5.4.2) -/
 

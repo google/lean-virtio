@@ -77,7 +77,7 @@ theorem initPciState_inv (cfg : PciDeviceConfig) :
     rcases hMem with ⟨k, _, rfl⟩
     simp [QueueSlotConfig.initFor] at hEn
 
-theorem resetPciState_inv (cfg : PciDeviceConfig) (cs : ConfigSpaceState) :
+theorem resetPciState_inv (cfg : PciDeviceConfig) (cs : ConfigSpaceState .pci) :
     PciInv cfg (resetPciState cfg cs) := by
   simpa [resetPciState, PciInv] using initPciState_inv cfg
 
@@ -1377,7 +1377,7 @@ theorem T_pci_suspend_blocks_config_write_and_notify
     `pendingConfigSpace = some cs'` with `deferredConfigChange = true`, and atomically exposes
     `cs'` and delivers the config-change interrupt upon resume. -/
 theorem T_pci_suspend_defers_config_irq_until_resume
-    (cfg : PciDeviceConfig) (st : PciState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState}
+    (cfg : PciDeviceConfig) (st : PciState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState .pci}
     (hSusp : st.status = STATUS_SUSPENDED)
     (hLocked : st.featuresLocked = true)
     (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = true)
@@ -1422,7 +1422,7 @@ theorem T_pci_suspend_defers_config_irq_until_resume
     survives `deviceCompleteSuspend true`, and exposes `cs'` + delivers the config-change
     interrupt on resume. -/
 theorem T_pci_suspending_defers_config_irq_until_resume
-    (cfg : PciDeviceConfig) (st : PciState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState}
+    (cfg : PciDeviceConfig) (st : PciState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState .pci}
     (hStatus : st.status = STATUS_SUSPENDING)
     (hTrans : st.suspendTransition = .suspending)
     (hLocked : st.featuresLocked = true)

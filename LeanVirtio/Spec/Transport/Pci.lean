@@ -155,7 +155,7 @@ structure PciState where
   featuresLocked       : Bool := false
   configMsixVector     : Nat := VIRTIO_MSI_NO_VECTOR
   isrStatus            : Nat := 0
-  configSpace          : ConfigSpaceState := {}
+  configSpace          : ConfigSpaceState .pci := {}
   queueSelect          : Nat := 0
   queues               : List QueueSlotConfig := []
   activated            : Bool := false
@@ -166,8 +166,8 @@ structure PciState where
   /-- Deferred configuration change notification accumulated while suspended (§3.4.2). -/
   deferredConfigChange : Bool := false
   /-- Staged device-side configuration-space updates deferred while suspended/suspending/resuming
-      so driver-visible `configSpace` bytes and `generation` remain frozen until resume (§3.4.2). -/
-  pendingConfigSpace   : Option ConfigSpaceState := none
+      so staged bytes stay hidden until resume. Reads can acknowledge earlier updates (§3.4.2). -/
+  pendingConfigSpace   : Option (ConfigSpaceState .pci) := none
   /-- PCI administration virtqueue slots (`adminQueueIndex .. adminQueueIndex + adminQueueNum - 1`, §4.1.4.3). -/
   adminQueues          : List QueueSlotConfig := []
   deriving DecidableEq, Repr, Inhabited
@@ -196,7 +196,7 @@ def initPciState (cfg : PciDeviceConfig) : PciState :=
 
 /-- Reset PCI state on `device_status = 0`, preserving `configSpace` bytes/generation while
     restoring status, features, all queues, MSI-X mappings, and ISR to clean defaults (§2.4, §4.1). -/
-def resetPciState (cfg : PciDeviceConfig) (cs : ConfigSpaceState) : PciState :=
+def resetPciState (cfg : PciDeviceConfig) (cs : ConfigSpaceState .pci) : PciState :=
   { (initPciState cfg) with configSpace := cs }
 
 /-! ## 4. PCI Actions, Errors & Transition Function -/
@@ -392,7 +392,7 @@ def stepPciReadCommon (cfg : PciDeviceConfig) (st : PciState) (offset width : Na
   | 0x10, 2 => .readOk st.configMsixVector st
   | 0x12, 2 => .readOk st.queues.length st
   | 0x14, 1 => .readOk st.status st
-  | 0x15, 1 => .readOk (st.configSpace.exposedGeneration .pci) st
+  | 0x15, 1 => .readOk (st.configSpace.exposedGeneration) st
   | 0x16, 2 => .readOk st.queueSelect st
   | 0x18, 2 => .readOk (match selQ? with | some q => q.size | none => 0) st
   | 0x1A, 2 => .readOk (match selQ? with | some q => q.msixVector | none => VIRTIO_MSI_NO_VECTOR) st
@@ -713,7 +713,11 @@ def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutco
       .rejected (.configAccessNotAllowed st.status) st
     else
       match st.configSpace.readLE? offset width with
-      | some v => .readOk v st
+      | some v =>
+        let cs := st.configSpace.afterRead
+        -- Deferred bytes stay dirty but must not restore a stale generation on resume.
+        let pending := st.pendingConfigSpace.map fun p => { p with configGeneration := cs.configGeneration }
+        .readOk v { st with configSpace := cs, pendingConfigSpace := pending }
       | none => .rejected (.configOutOfBounds offset width) st
   | .writeDeviceConfig offset width val =>
     if !canWriteConfigSpace st.status then

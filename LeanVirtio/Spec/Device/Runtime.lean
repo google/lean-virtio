@@ -426,7 +426,7 @@ def stepPciDeviceQueue {σ : Type}
 /-- Execute one unified `PciDeviceAction` on `ds : PciDeviceState σ`
     (§2.2, §2.4, §2.5, §2.6.1, §4.1, §5):
     - Rejects `.deviceUpdateConfig` on 0-byte config spaces (`!proto.profile.hasConfigSpace`
-      or empty `configSpace.bytes`), preventing spurious `config_generation` bumps & IRQs.
+      or empty `configSpace.deviceConfig`), preventing spurious `config_generation` bumps & IRQs.
     - Enforces `proto.profile` feature rules (`definedDeviceFeatures` & `deviceFeatureDeps`)
       at `FEATURES_OK` before delegating to Phase 2 `stepPciBridged`.
     - Invokes `proto.onReset` on `device_status = 0` and `proto.onQueueReset` on `completeQueueReset`. -/
@@ -439,7 +439,7 @@ def stepPciDevice {σ : Type}
     let blockedZeroCfg :=
       match act with
       | .deviceUpdateConfig _ _ => -- §2.5, §5.4.4: zero-size config space forbids all device config updates
-        !proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.bytes.isEmpty
+        !proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
       | _ => false -- §4.1: non-config-update actions proceed
     let blockedProfileFeatures :=
       match act with
@@ -727,7 +727,7 @@ def stepMmioDeviceQueue {σ : Type}
 /-- Execute one unified `MmioDeviceAction` on `ds : MmioDeviceState σ`
     (§2.2, §2.4, §2.5, §2.6.1, §4.2, §5):
     - Rejects `.deviceUpdateConfig` on 0-byte config spaces (`!proto.profile.hasConfigSpace`
-      or empty `configSpace.bytes`), preventing spurious `ConfigGeneration` bumps & IRQs.
+      or empty `configSpace.deviceConfig`), preventing spurious `ConfigGeneration` bumps & IRQs.
     - Enforces `proto.profile` feature rules (`definedDeviceFeatures` & `deviceFeatureDeps`)
       at `FEATURES_OK` (when `cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER`) before delegating
       to Phase 2 `stepMmioBridged`.
@@ -742,7 +742,7 @@ def stepMmioDevice {σ : Type}
     let blockedZeroCfg :=
       match act with
       | .deviceUpdateConfig _ _ => -- §2.5, §5.4.4: zero-size config space forbids all device config updates
-        !proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.bytes.isEmpty
+        !proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
       | _ => false -- §4.2: non-config-update actions proceed
     let blockedProfileFeatures :=
       match act with
