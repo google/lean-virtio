@@ -1,3 +1,5 @@
+/LeanVirtio/ @keiichiw @joehattori
+
 # OASIS clause traceability and submodule pin governance owners
 /.gitmodules @keiichiw
 /third_party/virtio-spec @keiichiw
