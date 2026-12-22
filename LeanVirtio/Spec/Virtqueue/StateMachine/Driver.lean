@@ -878,6 +878,8 @@ structure DriverWorld where
   inFlight     : List ActiveChain
   completed    : List ActiveChain
   devNextAvail : BitVec 16
+  /-- Decision at the most recent available-buffer check, or `none` before the first check. -/
+  lastAvailKick : Option Bool := none
 
 /-- All currently active chains in `w`. -/
 def DriverWorld.allActive (w : DriverWorld) : List ActiveChain :=
@@ -1018,12 +1020,10 @@ inductive DriverStep (ram : RamLayout) :
             (writeSpan w.mem (availFlagsAddr w.drv.cfg) (encodeLE16 flags))
             (usedEventAddr w.drv.cfg) (encodeLE16 usedEvent)
           ring := ring' }
-  /-- Pure driver available-buffer notification check (§2.7.10.1) via
-      `splitDrvCheckAvailNotify`, recording `lastNotifiedAvail` in `w.drv`
-      without mutating guest memory or shared rings. -/
+  /-- Record the kick decision and advance the check boundary without writing the ring (§2.7.10.1). -/
   | checkAvailNotify {w : DriverWorld} :
-      DriverStep ram w
-        { w with drv := (splitDrvCheckAvailNotify w.ring w.drv).1 }
+      DriverStep ram w (let result := splitDrvCheckAvailNotify w.ring w.drv;
+        { w with drv := result.1, lastAvailKick := some result.2 })
   /-- Stage payload bytes in guest memory at `addr` outside `splitDescArea`, `splitAvailArea`,
       and `splitUsedArea`. -/
   | stageBuffer {w : DriverWorld} (addr : Nat) (bytes : List UInt8) :

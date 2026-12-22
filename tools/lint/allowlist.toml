@@ -92,6 +92,11 @@ category = "diagnostic_output"
 justification = "Structured diagnostic reason recorded alongside `needsReset := true` and asserted in fault witnesses."
 
 [[allow]]
+proj = "LeanVirtio.DriverWorld.lastAvailKick"
+category = "result_output"
+justification = "Driver notification check result observed by the firstPublicationKicksOnce witness in both EVENT_IDX modes."
+
+[[allow]]
 proj = "LeanVirtio.ValidatedChain.totalBytes"
 category = "result_output"
 justification = "Total byte length computed during Split chain validation and asserted in chain proofs."
