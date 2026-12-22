@@ -281,7 +281,10 @@ structure InspectorSession where
   driverViolated       : Bool
   obsNeedsResetLatched : Bool
   descTable            : Array (Option SplitDesc)
+  /-- Unkeyed indirect entries (`idx + 32768`): one table shared by the whole queue. -/
   indTable             : List (Nat × SplitDesc)
+  /-- Keyed by the index of the INDIRECT descriptor, which can differ from the chain head. -/
+  splitIndTables       : Array (List (Nat × SplitDesc))
   availRing            : Array (Option UInt16)
   packedDescRing       : Array PackedDesc
   packedIndTables      : List (Option Nat × List (Nat × PackedDesc))
@@ -301,6 +304,7 @@ def mkInitialInspectorSession
     obsNeedsResetLatched := false
     descTable            := if isPacked then #[] else Array.replicate cfg'.size none
     indTable             := []
+    splitIndTables       := if isPacked then #[] else Array.replicate cfg'.size []
     availRing            := if isPacked then #[] else Array.replicate cfg'.size none
     packedDescRing       := if isPacked then Array.replicate cfg'.size zeroPackedDesc else #[]
     packedIndTables      := [] }
@@ -554,16 +558,38 @@ private def parseColonRangesSlice? (raw : ByteSlice) : Option (List GuestRange) 
     else
       none
 
-/-- Parse `-` or `idx:addr:len:flags:next,...` for Split descriptors. -/
-private def parseSessionDescsSlice? (raw : ByteSlice) : Option (List (Nat × SplitDesc)) :=
+/-- Parse a plain index or `slot@idx`. The numeric parser rejects extra separators. -/
+private def parseDescIndexToken? (s : ByteSlice) : Option (Option Nat × Nat) := do
+  match findByteInRange? s.bs 0x40 s.lo s.hi with
+  | none =>
+    let idx ← parseU16NatSlice? s
+    some (none, idx)
+  | some pos =>
+    let slot ← parseU16NatSlice? { s with hi := pos }
+    let idx ← parseU16NatSlice? { s with lo := pos + 1 }
+    some (some slot, idx)
+
+inductive SplitDescUpdate where
+  | direct (idx : Nat) (desc : SplitDesc)
+  | indirect (slot : Option Nat) (idx : Nat) (desc : SplitDesc)
+  deriving Repr
+
+/-- Split indices are direct, unkeyed indirect (32768 + i), or keyed indirect (slot@i). -/
+private def parseSessionDescsSlice? (raw : ByteSlice) : Option (List SplitDescUpdate) :=
   mapCommaSlices? raw fun item => do
     let (idxS, addrS, lenS, flS, nxtS) ← splitColon5? item
-    let idx ← parseU16NatSlice? idxS
     let addr ← parseU64NatSlice? addrS
     let len ← parseU32NatSlice? lenS
     let flags ← parseU16NatSlice? flS
     let next ← parseU16NatSlice? nxtS
-    some (idx, { addr := addr, len := len, flags := flags, next := next })
+    let d : SplitDesc := { addr := addr, len := len, flags := flags, next := next }
+    match ← parseDescIndexToken? idxS with
+    | (some slot, sub) =>
+      if slot >= MAX_QUEUE_SIZE || sub >= MAX_QUEUE_SIZE then none
+      else some (.indirect (some slot) sub d)
+    | (none, idx) =>
+      if idx >= MAX_QUEUE_SIZE then some (.indirect none (idx - MAX_QUEUE_SIZE) d)
+      else some (.direct idx d)
 
 /-- Parse `-` or `idx:addr:len:id:flags,...` (or `slot@subIdx:addr:len:id:flags,...`) for Packed descriptors. -/
 private def parsePackedDescsSlice? (raw : ByteSlice) : Option (List PackedDescUpdate) :=
@@ -574,19 +600,9 @@ private def parsePackedDescsSlice? (raw : ByteSlice) : Option (List PackedDescUp
     let bid ← parseU16NatSlice? idS
     let flags ← parseU16NatSlice? flS
     let d : PackedDesc := { addr := addr, len := len, id := bid, flags := flags }
-    let idxTrim := trimByteSlice idxS
-    match findByteInRange? idxTrim.bs 0x40 idxTrim.lo idxTrim.hi with
-    | some atPos =>
-      if (findByteInRange? idxTrim.bs 0x40 (atPos + 1) idxTrim.hi).isSome then
-        none
-      else
-        let slotS : ByteSlice := { bs := idxTrim.bs, lo := idxTrim.lo, hi := atPos }
-        let subS  : ByteSlice := { bs := idxTrim.bs, lo := atPos + 1, hi := idxTrim.hi }
-        let slot ← parseU16NatSlice? slotS
-        let sub  ← parseU16NatSlice? subS
-        some (.indirect (some slot) sub d)
-    | none =>
-      let idx ← parseU16NatSlice? idxTrim
+    match ← parseDescIndexToken? idxS with
+    | (some slot, sub) => some (.indirect (some slot) sub d)
+    | (none, idx) =>
       if idx >= MAX_QUEUE_SIZE then
         some (.indirect none (idx - MAX_QUEUE_SIZE) d)
       else
@@ -641,6 +657,19 @@ private def lookupDirectDesc (tbl : Array (Option SplitDesc)) : StepIdx → Nat 
 
 private def lookupIndDesc (entries : List (Nat × SplitDesc)) : StepIdx → Nat → Option SplitDesc :=
   oracleOfSplitList entries
+
+/-- Follow NEXT to the INDIRECT descriptor. Bound the walk in case the chain loops. -/
+private def splitIndirectSlot? (cfg : VqConfig) (tbl : Array (Option SplitDesc)) (head : Nat) : Option Nat :=
+  let rec go : Nat → Nat → Option Nat
+    | 0, _ => none
+    | fuel + 1, idx =>
+      if idx >= cfg.size then none
+      else do
+        let d ← (tbl[idx]?).join
+        if d.isIndirect then some idx
+        else if d.hasNext then go fuel d.next
+        else none
+  go cfg.size head
 
 /-- Check whether any buffer descriptor visited along a Split chain has `len = 0` when `!allowZeroLenDesc`. -/
 private def walkHasZeroLenBuffer
@@ -1073,7 +1102,7 @@ private def pushUniqueRanges (acc : List GuestRange) (rs : List GuestRange) : Li
 
 private def collectExposedPendingWritable
     (cfg : VqConfig) (ram : RamLayout)
-    (tbl : Array (Option SplitDesc)) (indEntries : List (Nat × SplitDesc))
+    (tbl : Array (Option SplitDesc)) (indFor : Nat → List (Nat × SplitDesc))
     (ringArr : Array (Option UInt16))
     (nextAvail availIdx : UInt16) : List GuestRange :=
   let pending := min (mod16Sub availIdx.toNat nextAvail.toNat) cfg.size
@@ -1084,7 +1113,7 @@ private def collectExposedPendingWritable
       match lookupAvailSlot ringArr cfg.size cur with
       | none => acc.reverse
       | some hd =>
-        let (ws, _) := extractPermissiveWritable cfg ram tbl indEntries hd.toNat
+        let (ws, _) := extractPermissiveWritable cfg ram tbl (indFor hd.toNat) hd.toNat
         go f (cur + 1) (pushUniqueRanges acc ws)
   go pending nextAvail []
 
@@ -1110,7 +1139,7 @@ def stepInspectorSession
     (sess : InspectorSession)
     (drvViolArg : Bool)
     (availFlags availIdx usedEvent : UInt16)
-    (stepDescs : List (Nat × SplitDesc))
+    (stepDescs : List SplitDescUpdate)
     (stepAvail : List (Nat × UInt16))
     (usedObs : List (Nat × Nat))
     (dirtyRanges : List GuestRange)
@@ -1123,15 +1152,38 @@ def stepInspectorSession
     let pol := sess.policy
     let latchedViol := sess.driverViolated || drvViolArg
 
-    -- 1. Apply guest RAM descriptor and avail-ring updates to session shadow tables (`O(1)` per update).
-    let (descTable, indTable) := stepDescs.foldl (fun (arr, inds) (idx, d) =>
-      if idx < cfg.size then
-        (arr.set! idx (some d), inds)
-      else if idx >= MAX_QUEUE_SIZE then
-        let subIdx := idx - MAX_QUEUE_SIZE
-        (arr, (subIdx, d) :: inds.filter (fun p => p.1 != subIdx))
-      else
-        (arr, inds)) (sess.descTable, sess.indTable)
+    -- 1. Apply descriptors first so changing a table pointer never discards this step's entries.
+    --    Rewriting a descriptor drops its slot's keyed table unless it still points to the same
+    --    table (indirect, same address and length), so a reused slot never sees an old table.
+    let (descTable, keyed0) := stepDescs.foldl (fun (arr, keyed) upd =>
+      match upd with
+      | .direct idx d =>
+        if idx < cfg.size then
+          let sameTable :=
+            match (arr[idx]?).join with
+            | some old => old.isIndirect && d.isIndirect && old.addr == d.addr && old.len == d.len
+            | none => false
+          let keyed' := if sameTable || idx >= keyed.size then keyed else keyed.set! idx []
+          (arr.set! idx (some d), keyed')
+        else (arr, keyed)
+      | .indirect _ _ _ => (arr, keyed)) (sess.descTable, sess.splitIndTables)
+    let (indTable, splitIndTables) := stepDescs.foldl (fun (inds, keyed) upd =>
+      match upd with
+      | .direct _ _ => (inds, keyed)
+      | .indirect none subIdx d =>
+        ((subIdx, d) :: inds.filter (fun p => p.1 != subIdx), keyed)
+      | .indirect (some slot) subIdx d =>
+        if slot < keyed.size then
+          let cur := keyed[slot]!
+          (inds, keyed.set! slot ((subIdx, d) :: cur.filter (fun p => p.1 != subIdx)))
+        else (inds, keyed)) (sess.indTable, keyed0)
+    -- A chain without a keyed table (unkeyed trace, or slot just reused) uses the unkeyed table.
+    let indFor (head : Nat) :=
+      match splitIndirectSlot? cfg descTable head with
+      | none => indTable
+      | some slot =>
+        let entries := (splitIndTables[slot]?).getD []
+        if entries.isEmpty then indTable else entries
     let availRing := stepAvail.foldl (fun arr (slot, hd) =>
       arr.set! (slot % cfg.size) (some hd)) sess.availRing
 
@@ -1140,6 +1192,7 @@ def stepInspectorSession
         driverViolated := latchedViol
         descTable      := descTable
         indTable       := indTable
+        splitIndTables := splitIndTables
         availRing      := availRing }
 
     let dirtyOps := dirtyRanges.map FastConsumerMemOp.discardRange
@@ -1196,7 +1249,7 @@ def stepInspectorSession
                     curFault.orElse (fun () => some (.availHeadOutOfBounds availHead.toNat cfg.size, 0)),
                     availHead)
             else
-              let (ws, wCap) := extractPermissiveWritable cfg ram descTable indTable availHead.toNat
+              let (ws, wCap) := extractPermissiveWritable cfg ram descTable (indFor availHead.toNat) availHead.toNat
               let req : SplitInFlightReq :=
                 { headIdx := availHead, readable := [], writable := ws, writableCap := wCap, stepsVisited := 1 }
               let filtered := curSt.inFlight.filter (fun r => r.headIdx != availHead)
@@ -1212,7 +1265,7 @@ def stepInspectorSession
             let f := curFault.orElse (fun () => some (.duplicateInFlightId availHead.toNat, 0))
             some ({ curSt with nextAvail := curSt.nextAvail + 1 }, f, availHead)
           else
-            match validateSessionSplitChain cfg ram pol descTable indTable availHead.toNat with
+            match validateSessionSplitChain cfg ram pol descTable (indFor availHead.toNat) availHead.toNat with
             | .ok vc =>
               let crossOk :=
                 !pol.queuePolicy.forbidBufferSelfAliasing || splitCrossReqNoAlias curSt.inFlight vc
@@ -1228,7 +1281,7 @@ def stepInspectorSession
               some ({ curSt with nextAvail := curSt.nextAvail + 1, inFlight := curSt.inFlight ++ [req] },
                     f', availHead)
             | .error (fReason, fSub) =>
-              let (ws, wCap) := extractPermissiveWritable cfg ram descTable indTable availHead.toNat
+              let (ws, wCap) := extractPermissiveWritable cfg ram descTable (indFor availHead.toNat) availHead.toNat
               let req : SplitInFlightReq :=
                 { headIdx := availHead, readable := [], writable := ws, writableCap := wCap, stepsVisited := 1 }
               let filtered := curSt.inFlight.filter (fun r => r.headIdx != availHead)
@@ -1322,7 +1375,8 @@ def stepInspectorSession
                   if dirtyRanges.isEmpty then authWRev
                   else pushUniqueRanges authWRev req.writable
                 let c0' : UInt16 :=
-                  if !indTable.isEmpty && cfg.features.indirectDesc then 14
+                  if cfg.features.indirectDesc &&
+                      (splitIndirectSlot? cfg descTable targetHead.toNat).isSome then 14
                   else if !req.readable.isEmpty && !req.writable.isEmpty then 5
                   else if cfg.features.inOrder then 9
                   else 8
@@ -1350,7 +1404,7 @@ def stepInspectorSession
             else stAfterUsed.inFlight.flatMap SplitInFlightReq.writable
           let exposedWritable :=
             if dirtyRanges.isEmpty then []
-            else collectExposedPendingWritable cfg ram descTable indTable availRing stAfterUsed.nextAvail availIdx
+            else collectExposedPendingWritable cfg ram descTable indFor availRing stAfterUsed.nextAvail availIdx
           let authorizedWritable := completedWritable ++ inFlWritable ++ exposedWritable
           let memConfined :=
             dirtyRanges.isEmpty || consumerAccessTraceCheckFast [] authorizedWritable dirtyOps
@@ -1365,7 +1419,7 @@ def stepInspectorSession
                 if hd.toNat >= cfg.size then
                   some (.availHeadOutOfBounds hd.toNat cfg.size, 0)
                 else
-                  match validateSessionSplitChain cfg ram pol descTable indTable hd.toNat with
+                  match validateSessionSplitChain cfg ram pol descTable (indFor hd.toNat) hd.toNat with
                   | .ok _ => none
                   | .error fe => some fe
             else

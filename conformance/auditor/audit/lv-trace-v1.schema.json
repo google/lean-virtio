@@ -564,6 +564,37 @@
       ],
       "additionalProperties": false
     },
+    "split_indirect": {
+      "type": "object",
+      "properties": {
+        "slot": {
+          "$ref": "#/$defs/uint",
+          "description": "Descriptor-table index of the VIRTQ_DESC_F_INDIRECT descriptor whose table holds this entry. Without it, entries of all indirect tables of the queue share one shadow table."
+        },
+        "idx": {
+          "$ref": "#/$defs/uint"
+        },
+        "addr": {
+          "$ref": "#/$defs/uint"
+        },
+        "len": {
+          "$ref": "#/$defs/uint"
+        },
+        "flags": {
+          "$ref": "#/$defs/uint"
+        },
+        "next": {
+          "$ref": "#/$defs/uint"
+        }
+      },
+      "required": [
+        "idx",
+        "addr",
+        "len",
+        "flags"
+      ],
+      "additionalProperties": false
+    },
     "split": {
       "type": "object",
       "properties": {
@@ -591,7 +622,7 @@
         "indirect": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/split_desc"
+            "$ref": "#/$defs/split_indirect"
           }
         },
         "avail_ring": {

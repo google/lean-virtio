@@ -246,6 +246,10 @@ class ToyDeviceTest(unittest.TestCase):
         self.assertTrue(first["irq"])
         # Round 3 used an indirect table; round 4 suppressed the interrupt.
         self.assertEqual(len(steps[2]["indirect"]), 2)
+        # Each split indirect entry names the INDIRECT descriptor whose table holds it.
+        ind_descs = {d["idx"] for d in steps[2]["descs"] if d["flags"] & 4}
+        self.assertEqual(len(ind_descs), 1)
+        self.assertEqual({d["slot"] for d in steps[2]["indirect"]}, ind_descs)
         self.assertEqual(steps[3]["avail_flags"], 1)
         self.assertFalse(steps[3]["irq"])
         # Every dirty range of a clean run lies inside a writable descriptor seen so far.
@@ -805,6 +809,16 @@ class ConvertLogTest(unittest.TestCase):
         self.assertIs(steps[0]["irq"], True)
         self.assertEqual(len(steps[2]["indirect"]), 2)
         self.assertIs(steps[3]["irq"], False)
+
+    def test_example_unkeyed_indirect_lines_still_convert(self) -> None:
+        """Logs without `table=` keep converting, to unkeyed indirect entries."""
+        rules = convert_log.load_rules(EXAMPLE_RULES)
+        with open(EXAMPLE_LOG, encoding="utf-8") as fp:
+            lines = [re.sub(r" table=\d+", "", ln) for ln in fp]
+        records, conv = convert_log.convert(rules, lines)
+        self.assertEqual(conv.problems, [])
+        ind = [_norm(r) for r in records if r["type"] == "split"][2]["indirect"]
+        self.assertEqual([(e["idx"], "slot" in e) for e in ind], [(0, False), (1, False)])
 
     def test_example_cli_validates(self) -> None:
         with tempfile.TemporaryDirectory() as td:
