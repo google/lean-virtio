@@ -2545,7 +2545,7 @@ sentence_id = "content.tex:drv-device-configuration-space#452fa827"
 oasis_span = "before = get_config_generation(device);"
 lean_target = "LeanVirtio.Transport.ConfigSpaceState.exposedGeneration"
 in_decl = "LeanVirtio.Transport.readConfigSnapshotLoop"
-line_text = "let genBefore := (trace t0).exposedGeneration kind"
+line_text = "let genBefore := (trace t0).exposedGeneration"
 perspective = "driver-step"
 
 [[flows.alignments]]

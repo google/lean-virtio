@@ -536,9 +536,9 @@ def parseConfigTraceStepsM (raw : String) : ParseM (List ConfigTraceStep) := do
       | _ => .error .parse
 
 /-- Build a step-indexed `ConfigSpaceState` trace applying all mutations with `m.stepIdx ≤ t`. -/
-private def buildConfigSnapshotTrace
-    (cs0 : ConfigSpaceState)
-    (muts : List ConfigSnapMut) : StepIdx → ConfigSpaceState :=
+private def buildConfigSnapshotTrace {kind : TransportKind}
+    (cs0 : ConfigSpaceState kind)
+    (muts : List ConfigSnapMut) : StepIdx → ConfigSpaceState kind :=
   fun t =>
     let due := muts.filter (fun m => m.stepIdx ≤ t)
     due.foldl (fun cur m => (cur.deviceUpdate? m.offset m.bytes).getD cur) cs0
@@ -686,7 +686,7 @@ private def evalPciTraceHelper
     let qStr := joinOrDash (st.queues.map fmtPciQueueSlot)
     let msixStr := joinOrDash (st.msixDelivered.map toString)
     let outStr := joinOrDash revOuts.reverse
-    .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus}|{st.configSpace.exposedGeneration .pci}|{st.configMsixVector}|{qStr}|{msixStr}|{outStr}"
+    .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus}|{st.configSpace.exposedGeneration}|{st.configMsixVector}|{qStr}|{msixStr}|{outStr}"
 
 private def evalMmioTraceHelper
     (offeredStr maxSzStr ramStr stepsStr : String)
@@ -735,7 +735,7 @@ private def evalMmioTraceHelper
         | .bridgedOp _ _ => (cur, "B_INVALID" :: acc)) (initMmioState cfg, [])
   let qStr := joinOrDash (st.queues.map fmtMmioQueueSlot)
   let outStr := joinOrDash revOuts.reverse
-  .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus}|{st.configSpace.exposedGeneration .mmio}|{st.queueSelect}|{qStr}|{outStr}"
+  .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus}|{st.configSpace.exposedGeneration}|{st.queueSelect}|{qStr}|{outStr}"
 
 /-- Evaluate one parsed transport oracle command. -/
 def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : ParseM String := do
@@ -807,7 +807,7 @@ def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : P
     let tk ← parseTransportKindM kindStr
     let initBytes ← parseHexBytesM initHexStr
     let steps ← parseConfigTraceStepsM stepsStr
-    let cs0 : ConfigSpaceState := { bytes := initBytes, generation := 0 }
+    let cs0 : ConfigSpaceState tk := { deviceConfig := initBytes }
     let (csF, revOuts) := steps.foldl (fun (cs, acc) stp =>
       match stp with
       | .readLE off w =>
@@ -820,13 +820,13 @@ def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : P
         | none     => (cs, "E:CFG_OOB" :: acc)
       | .deviceUpdate off bs =>
         match cs.deviceUpdate? off bs with
-        | some cs' => (cs', s!"UC:{cs'.exposedGeneration tk}" :: acc)
+        | some cs' => (cs', s!"UC:{cs'.exposedGeneration}" :: acc)
         | none     => (cs, "E:CFG_OOB" :: acc)
       | .bumpGen cnt =>
         let cs' := { cs with generation := cs.generation + cnt }
-        (cs', s!"GEN:{cs'.exposedGeneration tk}" :: acc)
+        (cs', s!"GEN:{cs'.exposedGeneration}" :: acc)
       | .readGen =>
-        (cs, s!"GEN:{cs.exposedGeneration tk}" :: acc)
+        (cs, s!"GEN:{cs.exposedGeneration}" :: acc)
       | .snap64 off fuel muts =>
         let trace := buildConfigSnapshotTrace cs muts
         let tag :=
@@ -835,7 +835,7 @@ def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : P
           | none                     => "SNAP_FAIL"
         (cs, tag :: acc)) (cs0, [])
     let outStr := joinOrDash revOuts.reverse
-    .ok s!"RES|{csF.generation}|{csF.exposedGeneration tk}|{fmtHexBytes csF.bytes}|{outStr}"
+    .ok s!"RES|{csF.generation}|{csF.exposedGeneration}|{fmtHexBytes csF.deviceConfig}|{outStr}"
 
   | _, _ => .error .parse
 

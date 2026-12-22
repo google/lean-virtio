@@ -155,7 +155,7 @@ structure PciState where
   featuresLocked       : Bool := false
   configMsixVector     : Nat := VIRTIO_MSI_NO_VECTOR
   isrStatus            : Nat := 0
-  configSpace          : ConfigSpaceState := {}
+  configSpace          : ConfigSpaceState .pci := {}
   queueSelect          : Nat := 0
   queues               : List QueueSlotConfig := []
   activated            : Bool := false
@@ -167,7 +167,7 @@ structure PciState where
   deferredConfigChange : Bool := false
   /-- Staged device-side configuration-space updates deferred while suspended/suspending/resuming
       so driver-visible `configSpace` bytes and `generation` remain frozen until resume (§3.4.2). -/
-  pendingConfigSpace   : Option ConfigSpaceState := none
+  pendingConfigSpace   : Option (ConfigSpaceState .pci) := none
   /-- PCI administration virtqueue slots (`adminQueueIndex .. adminQueueIndex + adminQueueNum - 1`, §4.1.4.3). -/
   adminQueues          : List QueueSlotConfig := []
   deriving DecidableEq, Repr, Inhabited
@@ -196,7 +196,7 @@ def initPciState (cfg : PciDeviceConfig) : PciState :=
 
 /-- Reset PCI state on `device_status = 0`, preserving `configSpace` bytes/generation while
     restoring status, features, all queues, MSI-X mappings, and ISR to clean defaults (§2.4, §4.1). -/
-def resetPciState (cfg : PciDeviceConfig) (cs : ConfigSpaceState) : PciState :=
+def resetPciState (cfg : PciDeviceConfig) (cs : ConfigSpaceState .pci) : PciState :=
   { (initPciState cfg) with configSpace := cs }
 
 /-! ## 4. PCI Actions, Errors & Transition Function -/
@@ -392,7 +392,7 @@ def stepPciReadCommon (cfg : PciDeviceConfig) (st : PciState) (offset width : Na
   | 0x10, 2 => .readOk st.configMsixVector st
   | 0x12, 2 => .readOk st.queues.length st
   | 0x14, 1 => .readOk st.status st
-  | 0x15, 1 => .readOk (st.configSpace.exposedGeneration .pci) st
+  | 0x15, 1 => .readOk (st.configSpace.exposedGeneration) st
   | 0x16, 2 => .readOk st.queueSelect st
   | 0x18, 2 => .readOk (match selQ? with | some q => q.size | none => 0) st
   | 0x1A, 2 => .readOk (match selQ? with | some q => q.msixVector | none => VIRTIO_MSI_NO_VECTOR) st

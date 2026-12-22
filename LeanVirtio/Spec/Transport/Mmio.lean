@@ -151,7 +151,7 @@ structure MmioState where
   driverFeatures           : Nat := 0
   featuresLocked           : Bool := false
   interruptStatus          : Nat := 0
-  configSpace              : ConfigSpaceState := {}
+  configSpace              : ConfigSpaceState .mmio := {}
   /-- Full 32-bit `QueueSel` value (never silently truncated to 16 bits). -/
   queueSelect              : Nat := 0
   queues                   : List QueueSlotConfig := []
@@ -164,7 +164,7 @@ structure MmioState where
   deferredConfigChange     : Bool := false
   /-- Staged device-side configuration-space updates deferred while suspended/suspending/resuming
       so driver-visible `configSpace` bytes and `generation` remain frozen until resume (§3.4.2). -/
-  pendingConfigSpace       : Option ConfigSpaceState := none
+  pendingConfigSpace       : Option (ConfigSpaceState .mmio) := none
   deriving DecidableEq, Repr, Inhabited
 
 /-- Initial clean post-reset MMIO transport state (§2.4, §4.2.2.1). -/
@@ -188,7 +188,7 @@ def initMmioState (cfg : MmioDeviceConfig) : MmioState :=
 
 /-- Complete MMIO device reset on `Status = 0`, preserving `configSpace` bytes/generation while
     clearing status, features, selectors, `SHMSel`, `InterruptStatus`, and all queues (§2.4, §4.2.2.1). -/
-def resetMmioState (cfg : MmioDeviceConfig) (cs : ConfigSpaceState) : MmioState :=
+def resetMmioState (cfg : MmioDeviceConfig) (cs : ConfigSpaceState .mmio) : MmioState :=
   { (initMmioState cfg) with configSpace := cs }
 
 /-! ## 4. MMIO Actions, Errors & Transition Function -/
@@ -301,7 +301,7 @@ def stepMmioRead (cfg : MmioDeviceConfig) (st : MmioState) (offset width : Nat) 
         .readOk (match selQ? with | some q => if q.resetting then 1 else 0 | none => 0) st
       else
         .rejected .ringResetNotNegotiated st
-    | 0x0FC => .readOk (st.configSpace.exposedGeneration .mmio) st
+    | 0x0FC => .readOk (st.configSpace.exposedGeneration) st
     -- Write-only registers (§4.2.2.2: driver MUST NOT read from direction W registers)
     | 0x014 | 0x020 | 0x024 | 0x030 | 0x038 | 0x050 | 0x064
     | 0x080 | 0x084 | 0x090 | 0x094 | 0x0A0 | 0x0A4 | 0x0AC =>

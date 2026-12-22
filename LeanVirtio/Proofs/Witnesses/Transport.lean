@@ -426,9 +426,9 @@ theorem pos_mmio_probe_shm_selector_and_selective_w1c :
       MMIO_INT_CONFIG_CHANGE := by
   decide
 
-@[expose] def witnessTornConfigTrace (t : StepIdx) : ConfigSpaceState :=
-  let snapOld : ConfigSpaceState := { bytes := encodeU64LE (0x11111111 + 0x22222222 * U32_MOD), generation := 0 }
-  let snapNew : ConfigSpaceState := { bytes := encodeU64LE (0x33333333 + 0x44444444 * U32_MOD), generation := 1 }
+@[expose] def witnessTornConfigTrace {kind : TransportKind} (t : StepIdx) : ConfigSpaceState kind :=
+  let snapOld : ConfigSpaceState kind := { deviceConfig := encodeU64LE (0x11111111 + 0x22222222 * U32_MOD), generation := 0 }
+  let snapNew : ConfigSpaceState kind := { deviceConfig := encodeU64LE (0x33333333 + 0x44444444 * U32_MOD), generation := 1 }
   if t ≤ 1 then snapOld else snapNew
 
 /-- Positive witness: `readConfigU64Snapshot` retries across a torn mid-read generation bump

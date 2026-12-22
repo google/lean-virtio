@@ -142,7 +142,7 @@ theorem pos_console_pci_single_port_rx_tx_and_reset :
     dsTx.devState.txBytesConsumed = 2 ∧
     dsRst.bridged.transport.status = 0 ∧
     dsRst.devState = initConsoleState conCfg := by
-  decide
+  decide +kernel
 
 set_option maxRecDepth 2000 in
 set_option maxHeartbeats 800000 in
@@ -443,7 +443,7 @@ set_option maxHeartbeats 800000 in
     2. Integrated `stepConsolePci` `.writeDeviceConfig` at offset `8` (`emerg_wr`) succeeds BOTH
        pre-init (`status = 0`) and post-`FEATURES_OK`, updating `emergLog` without mutating
        `configSpace`.
-    3. `Status = 0` reset restores initial 12-byte `configSpace.bytes` after `.deviceUpdateConfig`. -/
+    3. `Status = 0` reset restores initial 12-byte `configSpace.deviceConfig` after `.deviceUpdateConfig`. -/
 theorem pos_console_single_port_driver_fallback_and_integrated_emerg_wr :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let pciCfg := mkConsolePciConfig witnessRam 8 true 2 extra false 0 false
@@ -476,8 +476,8 @@ theorem pos_console_single_port_driver_fallback_and_integrated_emerg_wr :
     resRx = .queueStep (.servedSplit { id := 0, len := 2 } 2 true) ∧
     dsRx.mem 0x100020000 = 0x4F ∧
     dsRx.mem 0x100020001 = 0x4B ∧
-    dsUpd.bridged.transport.configSpace.bytes != initConsoleConfigBytes conCfg ∧
-    dsRst.bridged.transport.configSpace.bytes = initConsoleConfigBytes conCfg := by
+    dsUpd.bridged.transport.configSpace.deviceConfig != initConsoleConfigBytes conCfg ∧
+    dsRst.bridged.transport.configSpace.deviceConfig = initConsoleConfigBytes conCfg := by
   decide
 
 set_option maxRecDepth 2000 in

@@ -149,12 +149,12 @@ def initConsolePciState
     ConsolePciState :=
   let ds0 := initPciDeviceState (consoleProtocol conCfg) pciCfg mem
   let cs' := { ds0.bridged.transport.configSpace with
-    bytes := initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize }
+    deviceConfig := initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize }
   { ds0 with bridged := { ds0.bridged with transport := { ds0.bridged.transport with configSpace := cs' } } }
 
 /-- Step a bridged PCI Console Device by one `PciDeviceAction` (§2.4, §4.1, §5.3.2, §5.3.4, §5.3.5.1):
     - Routes `.writeDeviceConfig` through Console config-space write rules, validating width (`1/2/4`),
-      natural alignment, and `configSpace.bytes.length` bounds via `ConfigSpaceState.accessValid` first:
+      natural alignment, and `configSpace.deviceConfig.length` bounds via `ConfigSpaceState.accessValid` first:
       * Offset `8` (`emerg_wr`, width `4` or `1`) is allowed even before `FEATURES_OK`/`DRIVER_OK`
         whenever `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered (and not `SUSPEND`), logging the lower
         byte into `devState.emergLog` without mutating `configSpace` or guest `ByteMem`.
@@ -193,7 +193,7 @@ def stepConsolePci
       -- §2.4: successful reset ignores previous transport snapshot and optional kick outcome.
       | .transportStep (.ok _) _ =>
         let cs' := { ds1.bridged.transport.configSpace with
-          bytes := initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize }
+          deviceConfig := initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize }
         let t' := { ds1.bridged.transport with configSpace := cs' }
         let ds2 := { ds1 with bridged := { ds1.bridged with transport := t' } }
         (ds2, .transportStep (.ok t') none)
@@ -240,7 +240,7 @@ def initConsoleMmioState
     ConsoleMmioState :=
   let ds0 := initMmioDeviceState (consoleProtocol conCfg) mmioCfg mem
   let cs' := { ds0.bridged.transport.configSpace with
-    bytes := initConsoleConfigBytesPadded conCfg mmioCfg.configSpaceSize }
+    deviceConfig := initConsoleConfigBytesPadded conCfg mmioCfg.configSpaceSize }
   { ds0 with bridged := { ds0.bridged with transport := { ds0.bridged.transport with configSpace := cs' } } }
 
 /-- Step a bridged MMIO Console Device by one `MmioDeviceAction` (§2.4, §4.2, §5.3.2, §5.3.4, §5.3.5.1):
@@ -284,7 +284,7 @@ def stepConsoleMmio
         -- §2.4 / §5.3.4: on successful `Status = 0` reset, restore initial config space.
         | .transportStep (.ok _) _ =>
           let cs' := { ds1.bridged.transport.configSpace with
-            bytes := initConsoleConfigBytesPadded conCfg mmioCfg.configSpaceSize }
+            deviceConfig := initConsoleConfigBytesPadded conCfg mmioCfg.configSpaceSize }
           let t' := { ds1.bridged.transport with configSpace := cs' }
           let ds2 := { ds1 with bridged := { ds1.bridged with transport := t' } }
           (ds2, .transportStep (.ok t') none)
