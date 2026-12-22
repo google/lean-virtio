@@ -737,7 +737,7 @@ def evalDeviceCommandM (kind : DeviceCommandKind) (args : List String) : ParseM 
       match stp with
       | .readLE off w =>
         match cs.readLE? off w with
-        | some v => (cs, s!"R:{v}" :: acc)
+        | some v => (cs.afterRead, s!"R:{v}" :: acc)
         | none   => (cs, "E:CFG_OOB" :: acc)
       | .writeLE off w v =>
         match cs.writeLE? off w v with

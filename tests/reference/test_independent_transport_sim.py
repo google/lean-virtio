@@ -562,6 +562,7 @@ def cleanroom_eval_notify_decode(
 def cleanroom_eval_config_trace(kind: str, init_hex: str, steps: List[str]) -> str:
     cbytes = [] if init_hex in ("", "-", "NONE") else list(bytes.fromhex(init_hex))
     cgen = 0
+    dirty = False
     outs: List[str] = []
 
     def exp_gen(g: int) -> int:
@@ -577,6 +578,9 @@ def cleanroom_eval_config_trace(kind: str, init_hex: str, steps: List[str]) -> s
         tag = sp[0]
         if tag == "R":
             v = rd_le(cbytes, int(sp[1], 0), int(sp[2], 0))
+            if v is not None and dirty:
+                cgen += 1
+                dirty = False
             outs.append(f"R:{v}" if v is not None else "E:CFG_OOB")
         elif tag == "W":
             off, w, val = int(sp[1], 0), int(sp[2], 0), int(sp[3], 0)
@@ -594,7 +598,7 @@ def cleanroom_eval_config_trace(kind: str, init_hex: str, steps: List[str]) -> s
             else:
                 for i, b in enumerate(nbs):
                     cbytes[off + i] = b
-                cgen += 1
+                dirty = True
                 outs.append(f"UC:{exp_gen(cgen)}")
         elif tag == "BUMP":
             cgen += int(sp[1], 0)
@@ -611,32 +615,28 @@ def cleanroom_eval_config_trace(kind: str, init_hex: str, steps: List[str]) -> s
                     mbs = [] if hex_s in ("", "-", "NONE") else list(bytes.fromhex(hex_s))
                     muts.append((int(st_s, 0), int(moff_s, 0), mbs))
 
-            def state_at(t: int) -> Tuple[List[int], int]:
-                bs = list(cbytes)
-                g = cgen
-                for st_i, moff, mbs in muts:
-                    if st_i <= t and moff + len(mbs) <= len(bs):
-                        for i, b in enumerate(mbs):
-                            bs[moff + i] = b
-                        g += 1
-                return bs, g
-
-            t0 = 0
+            # Two data reads cannot wrap even the PCI register. A pass succeeds
+            # exactly when neither word read observes a pending device update.
+            bs = list(cbytes)
+            pending = dirty
             res = "SNAP_FAIL"
-            for _ in range(fuel):
-                _, g_before = state_at(t0)
-                bs1, _ = state_at(t0 + 1)
-                bs2, _ = state_at(t0 + 2)
-                lo = rd_le(bs1, off, 4)
-                hi = rd_le(bs2, off + 4, 4)
-                if lo is None or hi is None:
-                    break
-                t_after = t0 + 3
-                _, g_after = state_at(t_after)
-                if exp_gen(g_before) == exp_gen(g_after):
-                    res = f"SNAP_OK:{hex(lo + hi * U32_MOD)}:{t0}:{t_after}"
-                    break
-                t0 = t_after + 1
+            for t in range(4 * fuel):
+                for when, start, data in muts:
+                    if when == t and start + len(data) <= len(bs):
+                        bs[start:start + len(data)] = data
+                        pending = True
+                if t % 4 == 1:
+                    lo = rd_le(bs, off, 4)
+                    retry = pending
+                    pending = False
+                elif t % 4 == 2:
+                    hi = rd_le(bs, off + 4, 4)
+                    if lo is None or hi is None:
+                        break
+                    if not retry and not pending:
+                        res = f"SNAP_OK:{hex(lo + hi * U32_MOD)}:{t - 2}:{t + 1}"
+                        break
+                    pending = False
             outs.append(res)
         else:
             raise ValueError(f"Unsupported config trace op: {st}")

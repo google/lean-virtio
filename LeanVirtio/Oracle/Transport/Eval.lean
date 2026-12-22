@@ -535,13 +535,25 @@ def parseConfigTraceStepsM (raw : String) : ParseM (List ConfigTraceStep) := do
           .ok (.snap64 off fuel muts)
       | _ => .error .parse
 
-/-- Build a step-indexed `ConfigSpaceState` trace applying all mutations with `m.stepIdx ≤ t`. -/
+/-- Materialize the observed states of the isolated SNAP64 probe. Each attempt reads
+    generation, low word, high word, generation. Only successful data reads clear the dirty flag. -/
 private def buildConfigSnapshotTrace {kind : TransportKind}
-    (cs0 : ConfigSpaceState kind)
+    (cs0 : ConfigSpaceState kind) (offset fuel : Nat)
     (muts : List ConfigSnapMut) : StepIdx → ConfigSpaceState kind :=
-  fun t =>
-    let due := muts.filter (fun m => m.stepIdx ≤ t)
-    due.foldl (fun cur m => (cur.deviceUpdate? m.offset m.bytes).getD cur) cs0
+  let (_, observed, states) := (List.range (4 * fuel)).foldl (fun (cs, observed, states) t =>
+    let cs := muts.foldl (fun cur m =>
+      if m.stepIdx == t then (cur.stageUpdate? m.offset m.bytes).getD cur else cur) cs
+    let readsData := match t % 4 with
+      | 1 => cs.accessValid offset 4
+      | 2 => cs.accessValid (offset + 4) 4
+      | _ => false
+    if readsData then
+      let next := cs.afterRead
+      (next, next, states.push next)
+    else
+      -- A generation read does not observe bytes changed after the last data read.
+      (cs, observed, states.push observed)) (cs0, cs0, #[])
+  fun t => states[t]?.getD observed
 
 private def fmtLifecycleOutcome : LifecycleOutcome → String
   | .ok _               => "OK"
@@ -808,34 +820,35 @@ def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : P
     let initBytes ← parseHexBytesM initHexStr
     let steps ← parseConfigTraceStepsM stepsStr
     let cs0 : ConfigSpaceState tk := { deviceConfig := initBytes }
-    let (csF, revOuts) := steps.foldl (fun (cs, acc) stp =>
+    -- Keep the unwrapped increment count for the diagnostic output only.
+    let (csF, count, revOuts) := steps.foldl (fun (cs, count, acc) stp =>
       match stp with
       | .readLE off w =>
         match cs.readLE? off w with
-        | some v => (cs, s!"R:{v}" :: acc)
-        | none   => (cs, "E:CFG_OOB" :: acc)
+        | some v => (cs.afterRead, count + cs.dirty.toNat, s!"R:{v}" :: acc)
+        | none   => (cs, count, "E:CFG_OOB" :: acc)
       | .writeLE off w val =>
         match cs.writeLE? off w val with
-        | some cs' => (cs', "OK" :: acc)
-        | none     => (cs, "E:CFG_OOB" :: acc)
+        | some cs' => (cs', count, "OK" :: acc)
+        | none     => (cs, count, "E:CFG_OOB" :: acc)
       | .deviceUpdate off bs =>
-        match cs.deviceUpdate? off bs with
-        | some cs' => (cs', s!"UC:{cs'.exposedGeneration}" :: acc)
-        | none     => (cs, "E:CFG_OOB" :: acc)
+        match cs.stageUpdate? off bs with
+        | some cs' => (cs', count, s!"UC:{cs'.exposedGeneration}" :: acc)
+        | none     => (cs, count, "E:CFG_OOB" :: acc)
       | .bumpGen cnt =>
-        let cs' := { cs with generation := cs.generation + cnt }
-        (cs', s!"GEN:{cs'.exposedGeneration}" :: acc)
+        let cs' := { cs with configGeneration := cs.configGeneration + BitVec.ofNat _ cnt }
+        (cs', count + cnt, s!"GEN:{cs'.exposedGeneration}" :: acc)
       | .readGen =>
-        (cs, s!"GEN:{cs.exposedGeneration}" :: acc)
+        (cs, count, s!"GEN:{cs.exposedGeneration}" :: acc)
       | .snap64 off fuel muts =>
-        let trace := buildConfigSnapshotTrace cs muts
+        let trace := buildConfigSnapshotTrace cs off fuel muts
         let tag :=
           match readConfigU64Snapshot tk trace off fuel 0 with
           | some (val, tStart, tEnd) => s!"SNAP_OK:{fmtHexNat val}:{tStart}:{tEnd}"
           | none                     => "SNAP_FAIL"
-        (cs, tag :: acc)) (cs0, [])
+        (cs, count, tag :: acc)) (cs0, 0, [])
     let outStr := joinOrDash revOuts.reverse
-    .ok s!"RES|{csF.generation}|{csF.exposedGeneration}|{fmtHexBytes csF.deviceConfig}|{outStr}"
+    .ok s!"RES|{count}|{csF.exposedGeneration}|{fmtHexBytes csF.deviceConfig}|{outStr}"
 
   | _, _ => .error .parse
 

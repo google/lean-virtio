@@ -213,8 +213,8 @@
     },
     {
       "id": "config_trace_pci_u8_wrap_and_torn_u64_retry",
-      "command": "TRANSPORT_CONFIG_TRACE|pci|0100000002000000|R:0:4;UC:0:03000000;BUMP:255;GEN;SNAP64:0:3:2=0@0a0000000b000000",
-      "expected": "RES|256|0|0300000002000000|R:1,UC:1,GEN:0,GEN:0,SNAP_OK:0xb0000000a:4:7",
+      "command": "TRANSPORT_CONFIG_TRACE|pci|0100000002000000|R:0:4;UC:0:03000000;R:0:4;BUMP:255;GEN;SNAP64:0:3:2=0@0a0000000b000000",
+      "expected": "RES|256|0|0300000002000000|R:1,UC:0,R:3,GEN:0,GEN:0,SNAP_OK:0xb0000000a:4:7",
       "note": "PCI config_generation wraps mod 256 while readConfigU64Snapshot detects torn pass at step 2 and recovers on retry (§2.5.1, §4.1.4.3)"
     },
     {

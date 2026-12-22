@@ -1248,7 +1248,7 @@ theorem stepConsoleMmioHost_preserves_inv
     On live (`isDeviceLive = true`, non-placeholder MMIO) Console devices with `VIRTIO_CONSOLE_F_SIZE`
     negotiated and `≥ 12` config bytes:
     1. Emitting `.resize 0 cols rows` updates BOTH `devState.{cols,rows}` and transport `configSpace`
-       (`cols`/`rows` bytes `0..3` + incremented `generation`), returning `.controlEmitted true`,
+       (`cols`/`rows` bytes `0..3` + incremented `configGeneration`), returning `.controlEmitted true`,
        and fires the transport config-change interrupt (PCI INT#x/MSI-X, MMIO `MMIO_INT_CONFIG_CHANGE`).
     2. When NOT live (e.g., pre-`DRIVER_OK` or suspended per §3.4.2), `.emitControl` and
        `.resizeSinglePort` are rejected with `.controlRejected` leaving state & `configSpace` untouched. -/
@@ -1270,14 +1270,14 @@ theorem T_console_resize_port0_syncs_config_space
     let (dsM', outM) := stepConsoleMmioHost mmioCfg dsM (.emitControl (.resize 0 cols rows))
     outP = .controlEmitted true ∧
     dsP'.devState.cols = cols ∧ dsP'.devState.rows = rows ∧
-    dsP'.bridged.transport.configSpace.generation = dsP.bridged.transport.configSpace.generation + 1 ∧
+    dsP'.bridged.transport.configSpace.configGeneration = dsP.bridged.transport.configSpace.configGeneration + 1 ∧
     dsP'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
     dsP'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat ∧
     (pciCfg.msixEnabled = false →
       (dsP'.bridged.transport.isrStatus &&& PCI_ISR_CONFIG) = PCI_ISR_CONFIG) ∧
     outM = .controlEmitted true ∧
     dsM'.devState.cols = cols ∧ dsM'.devState.rows = rows ∧
-    dsM'.bridged.transport.configSpace.generation = dsM.bridged.transport.configSpace.generation + 1 ∧
+    dsM'.bridged.transport.configSpace.configGeneration = dsM.bridged.transport.configSpace.configGeneration + 1 ∧
     dsM'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
     dsM'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat ∧
     (dsM'.bridged.transport.interruptStatus &&& MMIO_INT_CONFIG_CHANGE) = MMIO_INT_CONFIG_CHANGE := by
@@ -1305,14 +1305,14 @@ theorem T_console_resize_port0_syncs_config_space
     simp [hLiveM.1.1.2]
   have hCsUpd : ∀ {kind : TransportKind} (cs : ConfigSpaceState kind), CONSOLE_CONFIG_SPACE_SIZE ≤ cs.deviceConfig.length →
       ∃ cs', cs.deviceUpdate? CONSOLE_CFG_OFF_COLS (encodeU16LE cols ++ encodeU16LE rows) = some cs' ∧
-        cs'.generation = cs.generation + 1 ∧
+        cs'.configGeneration = cs.configGeneration + 1 ∧
         cs'.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
         cs'.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat := by
     intro kind cs hLen
     have hInB : CONSOLE_CFG_OFF_COLS + (encodeU16LE cols ++ encodeU16LE rows).length ≤ cs.deviceConfig.length := by
       unfold CONSOLE_CFG_OFF_COLS CONSOLE_CONFIG_SPACE_SIZE at *; omega
     refine ⟨{ deviceConfig := ConfigSpaceState.writeBytesAt cs.deviceConfig CONSOLE_CFG_OFF_COLS (encodeU16LE cols ++ encodeU16LE rows)
-              generation := cs.generation + 1 }, ?_, rfl, ?_, ?_⟩
+              configGeneration := cs.configGeneration + 1 }, ?_, rfl, ?_, ?_⟩
     · unfold ConfigSpaceState.deviceUpdate?
       simp only [hInB, ↓reduceIte]
     · cases hBytes : cs.deviceConfig with

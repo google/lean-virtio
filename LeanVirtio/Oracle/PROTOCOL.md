@@ -186,6 +186,18 @@ Worked request and response pairs for most families are in `tests/oracle/vectors
 is unstable. It may change or disappear in any release. Clients must not
 depend on it.
 
+### Configuration generation
+
+In `TRANSPORT_CONFIG_TRACE`, `UC` marks device-specific configuration data dirty. The next successful data
+read increments the generation once and clears the flag. Reading the generation
+register or attempting an invalid read leaves the flag unchanged. The register
+is 8 bits on PCI and 32 bits on MMIO.
+
+`TRANSPORT_CONFIG_TRACE` reports the unwrapped increment count and the register
+value separately. `BUMP:n` advances both directly. `SNAP64` runs an isolated
+probe: each attempt reads generation, low word, high word, then generation.
+Scheduled updates apply before the corresponding step, in input order for ties.
+
 ### 3.1 Example session
 
 ```text

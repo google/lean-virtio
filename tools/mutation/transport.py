@@ -460,12 +460,12 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         "conjunct_drop",
         "§2.5.1",
         "ConfigSpace",
-        "Do not increment `generation` upon `ConfigSpaceState.deviceUpdate?`",
+        "Do not mark a device update dirty",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/ConfigSpace.lean",
-                "      generation := cs.generation + 1",
-                "      generation := cs.generation",
+                "newBytes, dirty := true }",
+                "newBytes, dirty := false }",
             ),
         ),
     ),
@@ -488,12 +488,12 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         "conjunct_drop",
         "§4.1.4.3",
         "ConfigSpace",
-        "Expose 32-bit generation instead of 8-bit mod 256 for PCI in `exposedGeneration`",
+        "Expose 32-bit generation instead of 8-bit mod 256 for PCI in `TransportKind.generationWidth`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/ConfigSpace.lean",
-                "  | .pci  => cs.generation % PCI_CONFIG_GEN_MOD",
-                "  | .pci  => cs.generation % MMIO_CONFIG_GEN_MOD",
+                "  | .pci => 8",
+                "  | .pci => 32",
             ),
         ),
     ),
@@ -2078,12 +2078,12 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         "oracle_scenario",
         "§2.5.1",
         "ConfigSpace",
-        "Executable oracle relaxation: skip `config_generation` increment on device config update",
+        "Executable oracle relaxation: skip marking a device config update dirty",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/ConfigSpace.lean",
-                "      generation := cs.generation + 1",
-                "      generation := cs.generation",
+                "newBytes, dirty := true }",
+                "newBytes, dirty := false }",
             ),
         ),
         executable_oracle=True,
@@ -2114,8 +2114,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/ConfigSpace.lean",
-                "  | .pci  => cs.generation % PCI_CONFIG_GEN_MOD",
-                "  | .pci  => cs.generation % MMIO_CONFIG_GEN_MOD",
+                "  | .pci => 8",
+                "  | .pci => 32",
             ),
         ),
         executable_oracle=True,
@@ -3827,7 +3827,7 @@ def build_single_violation_transport_scenarios() -> List[Tuple[str, str]]:
         ("sv_m10_packed_notify_mask", "TRANSPORT_NOTIFY_DECODE|pci|1|0|1|2|0|4|0x80130002"),
         ("sv_m11_mmio_notif_cfg", "TRANSPORT_NOTIFY_DECODE|mmio|0|1|0|0|0|4|0"),
         # TRANSPORT_CONFIG_TRACE (M12..M14)
-        ("sv_m12_cfg_gen_bump", "TRANSPORT_CONFIG_TRACE|pci|0100000002000000|UC:0:03000000;GEN"),
+        ("sv_m12_cfg_gen_bump", "TRANSPORT_CONFIG_TRACE|pci|0100000002000000|UC:0:03000000;R:0:4;GEN"),
         (
             "sv_m13_cfg_torn_snap",
             "TRANSPORT_CONFIG_TRACE|mmio|0100000002000000|SNAP64:0:1:2=0@0a0000000b000000",

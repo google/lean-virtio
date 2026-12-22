@@ -163,7 +163,7 @@ structure MmioState where
   /-- Deferred configuration change notification accumulated while suspended (§3.4.2). -/
   deferredConfigChange     : Bool := false
   /-- Staged device-side configuration-space updates deferred while suspended/suspending/resuming
-      so driver-visible `configSpace` bytes and `generation` remain frozen until resume (§3.4.2). -/
+      so driver-visible `configSpace` bytes and `configGeneration` remain frozen until resume (§3.4.2). -/
   pendingConfigSpace       : Option (ConfigSpaceState .mmio) := none
   deriving DecidableEq, Repr, Inhabited
 

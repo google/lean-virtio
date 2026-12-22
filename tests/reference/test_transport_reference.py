@@ -2162,6 +2162,7 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                 except ValueError:
                     return "ERR|PARSE"
             cgen = 0
+            dirty = False
             steps_raw = args[2].strip()
             steps = [] if steps_raw in ("", "-", "NONE") else steps_raw.split(";")
             outs = []
@@ -2181,6 +2182,9 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                 tag = sp[0]
                 if tag == "R" and len(sp) == 3:
                     v = rd_le(cbytes, parse_int(sp[1], U64_MOD), parse_int(sp[2], U64_MOD))
+                    if v is not None and dirty:
+                        cgen += 1
+                        dirty = False
                     outs.append(f"R:{v}" if v is not None else "E:CFG_OOB")
                 elif tag == "W" and len(sp) == 4:
                     off, w, val = parse_int(sp[1], U64_MOD), parse_int(sp[2], U64_MOD), parse_int(sp[3], U64_MOD)
@@ -2199,7 +2203,7 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                     else:
                         for i, b in enumerate(nbs):
                             cbytes[off + i] = b
-                        cgen += 1
+                        dirty = True
                         outs.append(f"UC:{exp_gen(cgen)}")
                 elif tag == "BUMP" and len(sp) == 2:
                     cnt = parse_int(sp[1], 1_000_001)
@@ -2225,33 +2229,31 @@ def eval_transport_line(line: str, mutant: Optional[str] = None) -> str:
                             mbs = [] if at[1].strip() in ("", "-", "NONE") else list(bytes.fromhex(at[1].strip()))
                             muts.append((st_i, moff, mbs))
 
-                    def state_at(t: int) -> Tuple[List[int], int]:
-                        bs = list(cbytes)
-                        g = cgen
-                        for st_i, moff, mbs in muts:
-                            if st_i <= t and moff + len(mbs) <= len(bs):
-                                for i, b in enumerate(mbs):
-                                    bs[moff + i] = b
-                                g += 1
-                        return bs, g
-
-                    t0 = 0
+                    bs = list(cbytes)
+                    g, pending = cgen, dirty
                     snap_res = "SNAP_FAIL"
-                    for _ in range(fuel):
-                        _, g_before = state_at(t0)
-                        bs1, _ = state_at(t0 + 1)
-                        bs2, _ = state_at(t0 + 2)
-                        lo = rd_le(bs1, off, 4)
-                        hi = rd_le(bs2, off + 4, 4)
-                        if lo is None or hi is None:
+                    for t0 in range(0, 4 * fuel, 4):
+                        g_before = exp_gen(g)
+                        words = []
+                        for phase in range(4):
+                            for when, start, data in muts:
+                                if when == t0 + phase and start + len(data) <= len(bs):
+                                    bs[start:start + len(data)] = data
+                                    pending = True
+                            if phase in (1, 2):
+                                word = rd_le(bs, off + 4 * (phase - 1), 4)
+                                if word is None:
+                                    break
+                                words.append(word)
+                                if pending:
+                                    g += 1
+                                    pending = False
+                        if len(words) != 2:
                             break
-                        t_after = t0 + 3
-                        _, g_after = state_at(t_after)
-                        if exp_gen(g_before) == exp_gen(g_after) or mutant == "M30_CONFIG_SNAP64_ACCEPT_TORN":
-                            val64 = (lo % U32_MOD) + (hi % U32_MOD) * U32_MOD
-                            snap_res = f"SNAP_OK:{hex(val64)}:{t0}:{t_after}"
+                        if g_before == exp_gen(g) or mutant == "M30_CONFIG_SNAP64_ACCEPT_TORN":
+                            val64 = words[0] + words[1] * U32_MOD
+                            snap_res = f"SNAP_OK:{hex(val64)}:{t0}:{t0 + 3}"
                             break
-                        t0 = t_after + 1
                     outs.append(snap_res)
                 else:
                     return "ERR|PARSE"

@@ -85,6 +85,19 @@ class TestTransportOracle(unittest.TestCase):
         for v, got, exp in zip(doc["vectors"], actual, expected):
             self.assertEqual(got, exp, f"Vector {v['id']} mismatch")
 
+    def test_pci_snapshot_coalesces_256_updates(self) -> None:
+        # Each version has equal halves. Reading low=0 and high=256 must not succeed.
+        updates = ",".join("2=0@" + i.to_bytes(4, "little").hex() * 2 for i in range(1, 257))
+        cmd = "TRANSPORT_CONFIG_TRACE|pci|0000000000000000|"
+        results = run_oracle_lines([
+            cmd + f"SNAP64:0:1:{updates}",
+            cmd + f"SNAP64:0:2:{updates}",
+            # A later update cannot tear two words already read.
+            cmd + "SNAP64:0:1:3=0@0100000001000000",
+        ])
+        self.assertEqual([r.split("|")[-1] for r in results],
+                         ["SNAP_FAIL", "SNAP_OK:0x10000000100:4:7", "SNAP_OK:0x0:0:3"])
+
     def test_strict_parser_and_range_errors(self) -> None:
         bad = [
             ("TRANSPORT_LIFECYCLE|usb|0x100000000|NONE", "ERR|PARSE"),

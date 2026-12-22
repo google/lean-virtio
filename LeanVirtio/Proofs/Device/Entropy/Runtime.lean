@@ -259,7 +259,7 @@ private theorem stepPciWriteCommon_configSpace (cfg : PciDeviceConfig) (st : Pci
 /-- **§5.4.4 PCI Zero-Config-Space Total Invariance**:
     If a PCI Entropy device starts with an empty config space (`deviceConfig = []`), EVERY
     `PciDeviceAction` preserves the exact `ConfigSpaceState` (both `deviceConfig = []` and unchanged
-    `generation`). -/
+    `configGeneration`). -/
 theorem T_entropy_pci_zero_config_space_invariant
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState) (act : PciDeviceAction)
@@ -614,7 +614,7 @@ private theorem stepMmioWrite_configSpace
 /-- **§5.4.4 MMIO Zero-Config-Space Total Invariance**:
     If an MMIO Entropy device starts with an empty config space (`deviceConfig = []`), EVERY
     `MmioDeviceAction` preserves the exact `ConfigSpaceState` (both `deviceConfig = []` and unchanged
-    `generation`). -/
+    `configGeneration`). -/
 theorem T_entropy_mmio_zero_config_space_invariant
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyMmioState) (act : MmioDeviceAction)
@@ -825,7 +825,7 @@ theorem T_entropy_mmio_zero_config_space_invariant
 /-- **§5.4.4 PCI Zero-Config-Space Total Rejection**:
     On a PCI Entropy device with empty config space (`deviceConfig = []`), ALL config-space reads,
     writes (when permitted by status), and device config updates (including `0 []`) are
-    rejected with `.configOutOfBounds`, leaving state and `configSpace.generation` unchanged. -/
+    rejected with `.configOutOfBounds`, leaving state and `configSpace.configGeneration` unchanged. -/
 theorem T_entropy_pci_zero_config_space_rejected
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState)

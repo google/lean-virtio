@@ -211,7 +211,7 @@ sentence_ids = [
   "device-types/entropy/description.tex:feature-bits#56fbf0d9",
   "device-types/entropy/description.tex:device-configuration-layout#72951ba2",
 ]
-summary = "Enforces §5.4.3 zero device-specific feature bits (`definedDeviceFeatures = 0`, rejecting every bit in `0..23` and `50..127` as well as PCI-only §6 bits on MMIO) and §5.4.4 zero-byte device configuration space (`hasConfigSpace = false`, `minConfigSpaceSize = 0`, rejecting every config read, write, and `deviceUpdateConfig` while preserving `configSpace.generation` and `DEVICE_NEEDS_RESET` notifications)."
+summary = "Enforces §5.4.3 zero device-specific feature bits (`definedDeviceFeatures = 0`, rejecting every bit in `0..23` and `50..127` as well as PCI-only §6 bits on MMIO) and §5.4.4 zero-byte device configuration space (`hasConfigSpace = false`, `minConfigSpaceSize = 0`, rejecting every config read, write, and `deviceUpdateConfig` while preserving `configSpace.configGeneration` and `DEVICE_NEEDS_RESET` notifications)."
 
 [[requirements.alignments]]
 sentence_id = "device-types/entropy/description.tex:feature-bits#56fbf0d9"
