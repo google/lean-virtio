@@ -864,9 +864,7 @@ theorem T_entropy_pci_zero_config_space_rejected
   · intro offset width val hCan
     simp [stepEntropyPci, stepPciDevice, stepPciBridged, stepPci, hCan, hW offset width val]
   · intro offset newBytes
-    have h := T_pciDevice_zero_config_rejects_deviceUpdateConfig
-      (entropyProtocol entCfg) pciCfg pol ds offset newBytes (Or.inl rfl)
-    exact Prod.ext h.1 h.2
+    rfl
 
 /-- **§5.4.4 MMIO Zero-Config-Space Total Rejection**:
     On a non-placeholder MMIO Entropy device with empty config space (`bytes = []`), ALL config
@@ -912,9 +910,7 @@ theorem T_entropy_mmio_zero_config_space_rejected
     simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioWrite,
       hDevEqFalse, hOff, hCan, hNeSt, hW (offset - MMIO_REG_CONFIG_BASE) width val]
   · intro offset newBytes
-    have h := T_mmioDevice_zero_config_rejects_deviceUpdateConfig
-      (entropyProtocol entCfg) mmioCfg pol ds offset newBytes (Or.inl rfl)
-    exact Prod.ext h.1 h.2
+    rfl
 
 /-! ## 3. Single-Queue (`requestq = 0`) Enforcement (§5.4.2) -/
 

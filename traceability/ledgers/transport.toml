@@ -1067,7 +1067,7 @@ polarity = "direct"
 
 [[requirements]]
 id = "config.generation.device_bump_on_change"
-title = "Device Configuration Generation Counter Increments on Configuration Change"
+title = "Configuration Generation Must Distinguish Changes"
 actor = "device"
 modality = "must"
 disposition = "formalized"
@@ -1075,7 +1075,7 @@ sentence_ids = [
   "transport-pci.tex:dev-common-configuration-structure-layout#0d3eeb90",
   "transport-mmio.tex:dev-mmio-device-register-layout#e5966401",
 ]
-summary = "Every device-initiated configuration mutation via `ConfigSpaceState.deviceUpdate?` increments `generation` (`T_config_deviceUpdate_bumps_generation`), exposed mod 256 on PCI and mod `2^32` on MMIO (`ConfigSpaceState.exposedGeneration`), so unchanged generation guarantees unchanged bytes (`T_config_generation_unchanged_implies_no_update`)."
+summary = "PCI must present a changed `config_generation` after the driver reads a value that changed since the last configuration read. MMIO must change `ConfigGeneration` whenever the driver risks seeing inconsistent configuration data."
 positive_witnesses = ["LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery"]
 negative_witnesses = ["LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected"]
 
@@ -2512,7 +2512,6 @@ declarations = [
 theorems = [
   "LeanVirtio.Transport.configAccessValid_iff",
   "LeanVirtio.Transport.configSnapshotConsistentCheck_iff",
-  "LeanVirtio.Transport.T_config_deviceUpdate_bumps_generation",
   "LeanVirtio.Transport.T_config_generation_unchanged_implies_no_update",
   "LeanVirtio.Transport.readConfigSnapshotLoop_atomic_snapshot_sound",
   "LeanVirtio.Transport.readConfigU64Snapshot_rejects_torn_pass_and_recovers_on_retry",

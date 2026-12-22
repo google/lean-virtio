@@ -1573,21 +1573,6 @@ theorem configSnapshotConsistentCheck_iff (genBefore genAfter : Nat) :
   unfold configSnapshotConsistentCheck ConfigSnapshotConsistent
   simp [beq_iff_eq]
 
-/-- Every successful `ConfigSpaceState.deviceUpdate?` strictly increments `generation`
-    and preserves `bytes.length` (§2.5.1). -/
-theorem T_config_deviceUpdate_bumps_generation
-    {cs cs' : ConfigSpaceState} {offset : Nat} {newBytes : List UInt8}
-    (h : cs.deviceUpdate? offset newBytes = some cs') :
-    cs'.generation = cs.generation + 1 ∧ cs'.bytes.length = cs.bytes.length := by
-  unfold ConfigSpaceState.deviceUpdate? at h
-  split at h
-  · rename_i hLen
-    cases h
-    refine ⟨rfl, ?_⟩
-    simp only [ConfigSpaceState.writeBytesAt, List.length_append, List.length_take, List.length_drop]
-    omega
-  · cases h
-
 /-- If a sequence of `deviceUpdate?` transitions leaves `generation` equal before and after,
     zero device updates occurred and `bytes` are identically unchanged (§2.5.1). -/
 theorem T_config_generation_unchanged_implies_no_update
@@ -1611,7 +1596,9 @@ theorem T_config_generation_unchanged_implies_no_update
         exact ih c
       | some c' =>
         simp only [Option.getD_some]
-        have ⟨hBump, _⟩ := T_config_deviceUpdate_bumps_generation hStep
+        have hBump : c'.generation = c.generation + 1 := by
+          unfold ConfigSpaceState.deviceUpdate? at hStep
+          split at hStep <;> cases hStep <;> rfl
         have ⟨hRestLe, _⟩ := ih c'
         constructor
         · omega
@@ -1803,7 +1790,6 @@ attribute [oasis "lifecycle.reset.device_zero_and_quiesce" refinement] T_lifecyc
 attribute [oasis "config.generation.atomic_snapshot_retry" refinement] configSnapshotConsistentCheck_iff
 attribute [oasis "config.generation.atomic_snapshot_retry" refinement] readConfigSnapshotLoop_atomic_snapshot_sound
 attribute [oasis "config.generation.atomic_snapshot_retry" refinement] readConfigU64Snapshot_rejects_torn_pass_and_recovers_on_retry
-attribute [oasis "config.generation.device_bump_on_change" refinement] T_config_deviceUpdate_bumps_generation
 attribute [oasis "config.generation.device_bump_on_change" refinement] T_config_generation_unchanged_implies_no_update
 attribute [oasis "config.generation.device_bump_on_change" refinement] pci_generation_wraps_at_256_while_mmio_distinguishes
 attribute [oasis "config.access.width_alignment_and_bounds" refinement] configAccessValid_iff
