@@ -447,6 +447,228 @@ theorem pos_config_u64_snapshot_retry_recovery :
     readConfigU64Snapshot .mmio witnessTornConfigTrace 0 2 0 = some (0x33333333 + 0x44444444 * U32_MOD, 4, 7) := by
   decide
 
+/-! ## Configuration-Generation MUST/SHOULD Split & Fidelity Witnesses (§2.5.1, §4.1.4.3.1, §4.2.2.1) -/
+
+@[expose] def alwaysChangingConfigTrace {kind : TransportKind} (t : StepIdx) : ConfigSpaceState kind :=
+  { deviceConfig := encodeLE64 (BitVec.ofNat 64 t), configGeneration := BitVec.ofNat kind.generationWidth t }
+
+@[expose] def abaConfigTrace {kind : TransportKind} (t : StepIdx) : ConfigSpaceState kind :=
+  let v := if t = 0 ∨ t = 1 ∨ t = 3 then 0 else 1
+  { deviceConfig := encodeLE32 (BitVec.ofNat 32 v) ++ encodeLE32 (BitVec.ofNat 32 v)
+    configGeneration := BitVec.ofNat kind.generationWidth (if t ≤ 1 then 0 else t - 1) }
+
+/-- Unchecked reader that takes individual data reads with no generation check. -/
+@[expose] def uncheckedConfigReader : ConfigReader.Reader :=
+  fun reqs _fuel => ConfigReader.readConfigSeqProg reqs [] ConfigReader.ConfigReaderProg.done
+
+/-- Reader emitting §2.5.1 brackets but ignoring a generation mismatch. -/
+@[expose] def badBracketConfigReader : ConfigReader.Reader :=
+  fun reqs _fuel =>
+    .readGen fun _ =>
+      ConfigReader.readConfigSeqProg reqs [] fun
+        | none => .done none
+        | some vals => .readGen fun _ => .done (some vals)
+
+/-- Double-data-read reader without generation checks: accepts when two consecutive reads match. -/
+@[expose] def doubleDataConfigReader : ConfigReader.Reader :=
+  fun reqs _fuel =>
+    ConfigReader.readConfigSeqProg reqs [] fun
+      | none => .done none
+      | some vals1 =>
+        ConfigReader.readConfigSeqProg reqs [] fun
+          | none => .done none
+          | some vals2 =>
+            if vals1 == vals2 then .done (some vals1) else .done none
+
+private theorem twoStepTrace_mono {kind : TransportKind} (snapOld snapNew : ConfigSpaceState kind)
+    (hOld : snapOld.configGeneration = 0) (hNew : snapNew.configGeneration = 1) :
+    MonotonicConfigTrace (fun t : StepIdx => if t ≤ 1 then snapOld else snapNew)
+      (fun t : StepIdx => if t ≤ 1 then 0 else 1) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro t; split
+    · simpa using hOld
+    · simpa using hNew
+  · intro t1 t2 hle; dsimp only [StepIdx] at *; split <;> split <;> omega
+  · intro t1 t2 hle hne
+    dsimp only [StepIdx] at hne hle ⊢
+    by_cases h1 : t1 ≤ 1 <;> by_cases h2 : t2 ≤ 1
+    · simp [h1, h2] at hne
+    · simp [h1, h2]
+    · exact absurd (Nat.le_trans hle h2) h1
+    · simp [h1, h2] at hne
+
+/-- Positive witness: `readConfigSnapshotLoopRun` satisfies `StrictConformance` on both PCI and
+    MMIO, retries after a torn attempt to accept the clean snapshot, and stops with `none` on an
+    exhausted bounded trace instead of accepting mismatched data (§2.5.1). -/
+theorem pos_config_reader_retry_and_bounded_stop :
+    ConfigReader.StrictConformance .pci ConfigReader.readConfigSnapshotLoopRun ∧
+    ConfigReader.StrictConformance .mmio ConfigReader.readConfigSnapshotLoopRun ∧
+    (ConfigReader.runReader (@witnessTornConfigTrace .pci) 0 0
+      (ConfigReader.readConfigSnapshotLoopRun [(0, 4), (4, 4)] 2)).2 =
+        some ([0x33333333, 0x44444444], 4, 7) ∧
+    (ConfigReader.runReader (@alwaysChangingConfigTrace .pci) 0 0
+      (ConfigReader.readConfigSnapshotLoopRun [(0, 4), (4, 4)] 2)).2 = none := by
+  refine ⟨ConfigReader.readConfigSnapshotLoopRun_strict_conformance .pci,
+    ConfigReader.readConfigSnapshotLoopRun_strict_conformance .mmio, ?_, ?_⟩
+  · decide
+  · decide
+
+/-- Positive mandatory-only witness: `extraGenCheckReader` satisfies `MustConformance`
+    over all admissible histories and retries to return `some` on `witnessTornConfigTrace`. -/
+theorem pos_extra_gen_reader_mandatory (kind : TransportKind) :
+    ConfigReader.MustConformance kind extraGenCheckReader ∧
+    (ConfigReader.runReader (@witnessTornConfigTrace .pci) 0 0
+      (extraGenCheckReader [(0, 4), (4, 4)] 2)).2 =
+        some ([0x33333333, 0x44444444], 5, 9) :=
+  ⟨extraGenCheckReader_mandatory kind, by decide⟩
+
+/-- Negative recommendation witness: `extraGenCheckReader` fails `ShouldConformance` because
+    it reads generation twice before data reads instead of following the §2.5.1 bracket sequence. -/
+theorem neg_extra_gen_reader_not_recommended (kind : TransportKind) :
+    ¬ ConfigReader.ShouldConformance kind extraGenCheckReader := by
+  intro hRec
+  have hBr := hRec (@witnessTornConfigTrace kind) [(0, 4), (4, 4)] 1 0
+  have hRun : ConfigReader.runReader (@witnessTornConfigTrace kind) 0 0
+      (extraGenCheckReader [(0, 4), (4, 4)] 1) =
+      ([.readGen 0 0, .readGen 1 0, .readData 2 0 4 0x33333333,
+        .readData 3 4 4 0x44444444, .readGen 4 1],
+       none) := by
+    cases kind <;> decide
+  rw [hRun] at hBr
+  dsimp only at hBr
+  generalize hOps : ([ConfigReader.ConfigReadOp.readGen 0 0, .readGen 1 0,
+    .readData 2 0 4 0x33333333, .readData 3 4 4 0x44444444, .readGen 4 1]) = ops at hBr
+  generalize hResEq : (none : Option (List Nat × StepIdx × StepIdx)) = res at hBr
+  cases hBr with
+  | empty => cases hOps
+  | readError _ _ goodPrefix _ _ _ dataOps vals _ hData _ =>
+    cases goodPrefix with
+    | nil => cases dataOps <;> simp [ConfigReader.dataOpsMatchAt] at hData hOps
+    | cons _ _ =>
+      cases dataOps with
+      | nil => simp [ConfigReader.dataOpsMatchAt] at hData
+      | cons d _ => cases d <;> simp [ConfigReader.dataOpsMatchAt] at hData hOps
+  | accept => cases hResEq
+  | retry _ _ _ dataOps vals _ _ hData _ _ =>
+    cases dataOps with
+    | nil => simp [ConfigReader.dataOpsMatchAt] at hData
+    | cons d _ => cases d <;> simp [ConfigReader.dataOpsMatchAt] at hData hOps
+
+/-- Negative witness: an unchecked reader that takes separate reads without checking generation
+    fails both `MustConformance` and `ShouldConformance` on a torn monotonic history. -/
+theorem neg_unchecked_reader_fails_mandatory (kind : TransportKind) :
+    ¬ ConfigReader.MustConformance kind uncheckedConfigReader ∧
+    ¬ ConfigReader.ShouldConformance kind uncheckedConfigReader := by
+  let snapOld : ConfigSpaceState kind :=
+    { deviceConfig := encodeLE64 (BitVec.ofNat 64 (2 + 1 * U32_MOD)), configGeneration := 0 }
+  let snapNew : ConfigSpaceState kind :=
+    { deviceConfig := encodeLE64 (BitVec.ofNat 64 (4 + 3 * U32_MOD)), configGeneration := 1 }
+  let trace : StepIdx → ConfigSpaceState kind := fun t => if t ≤ 1 then snapOld else snapNew
+  let ticks : StepIdx → Nat := fun t => if t ≤ 1 then 0 else 1
+  have hMono : MonotonicConfigTrace trace ticks := twoStepTrace_mono snapOld snapNew rfl rfl
+  constructor
+  · intro hMand
+    have hRes := (hMand trace ticks [(0, 4), (4, 4)] 1 1 hMono [2, 3] 1 2
+      (by cases kind <;> decide)).2.2 (by cases kind <;> simp [ticks, TransportKind.generationWidth])
+    rcases hRes with ⟨tSnap, _, _, hSnap⟩
+    dsimp only [trace] at hSnap
+    split at hSnap <;> cases kind
+    all_goals
+      simp [snapOld, snapNew, readConfigSeqAt, ConfigSpaceState.readLE?,
+        ConfigSpaceState.accessValid, encodeLE64, encodeLE32, encodeLE16, decodeLE32] at hSnap
+      exact absurd hSnap (by decide)
+  · intro hRec
+    have hBr := hRec trace [(0, 4), (4, 4)] 1 1
+    have hOps : ConfigReader.runReader trace 1 1 (uncheckedConfigReader [(0, 4), (4, 4)] 1) =
+        ([.readData 1 0 4 2, .readData 2 4 4 3], some ([2, 3], 1, 2)) := by
+      cases kind <;> decide
+    rw [hOps] at hBr
+    cases hBr
+
+/-- Negative witness: a reader emitting §2.5.1 brackets that ignores a generation mismatch fails
+    both `MustConformance` and `ShouldConformance`. -/
+theorem neg_bad_bracket_reader_fails_both (kind : TransportKind) :
+    ¬ ConfigReader.MustConformance kind badBracketConfigReader ∧
+    ¬ ConfigReader.ShouldConformance kind badBracketConfigReader := by
+  let snapOld : ConfigSpaceState kind :=
+    { deviceConfig := encodeLE64 (BitVec.ofNat 64 (2 + 1 * U32_MOD)), configGeneration := 0 }
+  let snapNew : ConfigSpaceState kind :=
+    { deviceConfig := encodeLE64 (BitVec.ofNat 64 (4 + 3 * U32_MOD)), configGeneration := 1 }
+  let trace : StepIdx → ConfigSpaceState kind := fun t => if t ≤ 1 then snapOld else snapNew
+  let ticks : StepIdx → Nat := fun t => if t ≤ 1 then 0 else 1
+  have hMono : MonotonicConfigTrace trace ticks := twoStepTrace_mono snapOld snapNew rfl rfl
+  constructor
+  · intro hMand
+    have hRes := (hMand trace ticks [(0, 4), (4, 4)] 1 0 hMono [2, 3] 0 3
+      (by cases kind <;> decide)).2.2 (by cases kind <;> simp [ticks, TransportKind.generationWidth])
+    rcases hRes with ⟨tSnap, _, _, hSnap⟩
+    dsimp only [trace] at hSnap
+    split at hSnap <;> cases kind
+    all_goals
+      simp [snapOld, snapNew, readConfigSeqAt, ConfigSpaceState.readLE?,
+        ConfigSpaceState.accessValid, encodeLE64, encodeLE32, encodeLE16, decodeLE32] at hSnap
+      exact absurd hSnap (by decide)
+  · intro hRec
+    have hBr := hRec trace [(0, 4), (4, 4)] 1 0
+    have hRun : ConfigReader.runReader trace 0 0 (badBracketConfigReader [(0, 4), (4, 4)] 1) =
+        ([.readGen 0 0, .readData 1 0 4 2, .readData 2 4 4 3, .readGen 3 1],
+         some ([2, 3], 0, 3)) := by
+      cases kind <;> decide
+    rw [hRun] at hBr
+    dsimp only at hBr
+    generalize hOps : ([ConfigReader.ConfigReadOp.readGen 0 0, .readData 1 0 4 2,
+      .readData 2 4 4 3, .readGen 3 1]) = ops at hBr
+    generalize hResEq : (some ([2, 3], 0, 3) : Option (List Nat × StepIdx × StepIdx)) = res at hBr
+    cases hBr with
+    | empty => cases hOps
+    | readError => cases hResEq
+    | accept _ gB gA dataOps _ hData hMatch =>
+      have hLen : dataOps.length = 2 := by
+        have hEqLen := congrArg List.length hOps
+        simp at hEqLen
+        omega
+      rcases dataOps with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at hLen
+      simp at hOps
+      obtain ⟨rfl, _, _, rfl⟩ := hOps
+      unfold ConfigSnapshotConsistent at hMatch
+      omega
+    | retry _ _ _ dataOps vals rest _ hData _ hRest =>
+      rcases dataOps with _ | ⟨d1, _ | ⟨d2, _ | _⟩⟩
+      · simp [ConfigReader.dataOpsMatchAt] at hData
+      · cases d1 with
+        | readGen _ _ =>
+          cases vals <;> simp [ConfigReader.dataOpsMatchAt] at hData
+        | readData _ _ _ _ =>
+          rcases vals with _ | ⟨_, _ | _⟩ <;> simp [ConfigReader.dataOpsMatchAt] at hData
+      · simp at hOps
+        obtain ⟨_, _, _, _, rfl⟩ := hOps
+        cases hRest
+        cases hResEq
+      · simp at hOps
+
+/-- Negative witness: double-reading data without `config_generation` is defeated by an ABA
+    monotonic history (`ticks`: 0 → 1 → 2 → 3) and thus fails `MustConformance`. -/
+theorem neg_double_data_reader_fails_mandatory (kind : TransportKind) :
+    ¬ ConfigReader.MustConformance kind doubleDataConfigReader := by
+  let ticks : StepIdx → Nat := fun t => if t ≤ 1 then 0 else t - 1
+  have hMono : MonotonicConfigTrace (@abaConfigTrace kind) ticks := by
+    refine ⟨?_, ?_, ?_⟩
+    · intro t; rfl
+    · intro t1 t2 hle; dsimp [ticks, StepIdx] at *; split <;> split <;> omega
+    · intro t1 t2 hle hne
+      dsimp [abaConfigTrace, ticks, StepIdx] at hne hle ⊢
+      split at hne <;> split at hne <;> first | exact absurd rfl hne | (split <;> split <;> omega)
+  intro hMand
+  have hRes := (hMand (@abaConfigTrace kind) ticks [(0, 4), (4, 4)] 1 1 hMono [0, 1] 1 4
+    (by cases kind <;> decide)).2.2 (by cases kind <;> simp [ticks, TransportKind.generationWidth])
+  rcases hRes with ⟨tSnap, _, _, hSnap⟩
+  dsimp only [abaConfigTrace] at hSnap
+  split at hSnap <;> cases kind
+  all_goals
+    simp [readConfigSeqAt, ConfigSpaceState.readLE?,
+      ConfigSpaceState.accessValid, encodeLE32, encodeLE16, decodeLE32] at hSnap
+    exact absurd hSnap (by decide)
+
 /-- Negative witness 6: PCI device with `sriovCap = false` rejects `VIRTIO_F_SR_IOV`, and
     single-violation feature checks reject missing `VIRTIO_F_VERSION_1`, unoffered bits, and
     unsatisfied feature dependencies (§2.2, §6). -/
@@ -837,8 +1059,16 @@ attribute [oasis "lifecycle.features.notif_config_data_transport_scope" witness]
 attribute [oasis "lifecycle.features.vq_feature_projection" witness] pos_lifecycle_runTrace_and_all_12_features_both_polarities
 attribute [oasis "lifecycle.reset.device_zero_and_quiesce" witness] pos_lifecycle_runTrace_and_all_12_features_both_polarities
 attribute [oasis "lifecycle.reset.device_zero_and_quiesce" witness] neg_lifecycle_feature_lock_and_mmio_sriov_rejected
-attribute [oasis "config.generation.atomic_snapshot_retry" witness] pos_config_u64_snapshot_retry_recovery
-attribute [oasis "config.generation.atomic_snapshot_retry" witness] neg_mmio_selector_shm_torn_config_and_notify_rejected
+attribute [oasis "config.generation.atomic_snapshot_retry" witness] pos_config_reader_retry_and_bounded_stop
+attribute [oasis "config.generation.atomic_snapshot_retry" witness] pos_extra_gen_reader_mandatory
+attribute [oasis "config.generation.atomic_snapshot_retry" witness] neg_unchecked_reader_fails_mandatory
+attribute [oasis "config.generation.atomic_snapshot_retry" witness] neg_bad_bracket_reader_fails_both
+attribute [oasis "config.generation.atomic_snapshot_retry" witness] neg_double_data_reader_fails_mandatory
+attribute [oasis "config.generation.bracket_and_retry" witness] pos_config_u64_snapshot_retry_recovery
+attribute [oasis "config.generation.bracket_and_retry" witness] pos_config_reader_retry_and_bounded_stop
+attribute [oasis "config.generation.bracket_and_retry" witness] neg_mmio_selector_shm_torn_config_and_notify_rejected
+attribute [oasis "config.generation.bracket_and_retry" witness] neg_extra_gen_reader_not_recommended
+attribute [oasis "config.generation.bracket_and_retry" witness] neg_bad_bracket_reader_fails_both
 attribute [oasis "config.generation.device_bump_on_change" witness] pos_config_u64_snapshot_retry_recovery
 attribute [oasis "config.generation.device_bump_on_change" witness] neg_mmio_selector_shm_torn_config_and_notify_rejected
 attribute [oasis "config.access.width_alignment_and_bounds" witness] pos_config_u64_snapshot_retry_recovery
