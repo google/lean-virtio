@@ -1440,15 +1440,6 @@ theorem T_config_generation_unchanged_implies_no_update
     rw [BitVec.toNat_add] at heq
     cases kind <;> simp [TransportKind.generationWidth] at heq <;> omega
 
-/-- `ticks` counts dirty data reads, not writes. It is a proof index, not device state.
-    The trace tracks observed versions, excluding pending writes not yet read. -/
-structure MonotonicConfigTrace (trace : StepIdx → ConfigSpaceState kind)
-    (ticks : StepIdx → Nat) : Prop where
-  register : ∀ t, (trace t).configGeneration = BitVec.ofNat kind.generationWidth (ticks t)
-  gen_mono : ∀ t1 t2, t1 ≤ t2 → ticks t1 ≤ ticks t2
-  change_increments_gen : ∀ t1 t2, t1 ≤ t2 →
-    (trace t1).deviceConfig ≠ (trace t2).deviceConfig → ticks t1 < ticks t2
-
 private theorem readConfigSeqAt_const_step_irrel
     (snap : ConfigSpaceState kind) :
     ∀ (reqs : List (Nat × Nat)) (t1 t2 : StepIdx),
@@ -1573,6 +1564,472 @@ theorem pci_generation_wraps_at_256_while_mmio_distinguishes
   simp [TransportKind.generationWidth]
   omega
 
+/-! ### 3a. Config Reader Machine-Level Conformance (§2.5.1) -/
+
+namespace ConfigReader
+
+private theorem runReader_readConfigSeqProg_spec
+    (trace : StepIdx → ConfigSpaceState kind)
+    (tStart t : StepIdx) (reqs : List (Nat × Nat)) (acc : List Nat)
+    (k : Option (List Nat) → ConfigReaderProg) :
+    (∀ goodPrefix badOff badW restReqs,
+      reqs = goodPrefix ++ (badOff, badW) :: restReqs →
+      (trace (t + goodPrefix.length)).readLE? badOff badW = none →
+      (∀ i, i < goodPrefix.length →
+        ∀ p, goodPrefix[i]? = some p → ((trace (t + i)).readLE? p.1 p.2).isSome = true) →
+      ∃ dataOps vs,
+        dataOpsMatchAt t goodPrefix dataOps vs ∧
+        runReader trace tStart t (readConfigSeqProg reqs acc k) =
+          (dataOps ++ (runReader trace tStart (t + goodPrefix.length + 1) (k none)).1,
+           (runReader trace tStart (t + goodPrefix.length + 1) (k none)).2)) ∧
+    (∀ vals,
+      readConfigSeqAt trace t reqs = some vals →
+      ∃ dataOps,
+        dataOpsMatchAt t reqs dataOps vals ∧
+        runReader trace tStart t (readConfigSeqProg reqs acc k) =
+          (dataOps ++ (runReader trace tStart (t + reqs.length) (k (some (acc.reverse ++ vals)))).1,
+           (runReader trace tStart (t + reqs.length) (k (some (acc.reverse ++ vals)))).2)) := by
+  induction reqs generalizing t acc with
+  | nil =>
+    constructor
+    · intro gp bo bw rr hSplit
+      cases gp <;> simp at hSplit
+    · intro vals hSeq
+      simp [readConfigSeqAt] at hSeq
+      subst hSeq
+      refine ⟨[], trivial, ?_⟩
+      simp [readConfigSeqProg]
+  | cons rw rest ih =>
+    rcases rw with ⟨off, w⟩
+    constructor
+    · intro gp bo bw rr hSplit hNone hGood
+      cases gp with
+      | nil =>
+        simp only [List.nil_append, List.cons.injEq, Prod.mk.injEq] at hSplit
+        rcases hSplit with ⟨⟨rfl, rfl⟩, rfl⟩
+        have hN : (trace t).readLE? off w = none := by simpa using hNone
+        refine ⟨[], [], trivial, ?_⟩
+        simp [readConfigSeqProg, runReader, hN]
+      | cons hd tl =>
+        simp only [List.cons_append, List.cons.injEq] at hSplit
+        rcases hSplit with ⟨rfl, hRestEq⟩
+        have hSome := hGood 0 (by simp) (off, w) (by simp)
+        cases hv : (trace t).readLE? off w with
+        | none => simp [hv] at hSome
+        | some v =>
+          have ⟨dataOps, vs, hMatch, hRun⟩ := (ih (t + 1) (v :: acc)).1 tl bo bw rr hRestEq
+            (by
+              rw [show t + 1 + tl.length = t + ((off, w) :: tl).length by
+                simp only [List.length_cons]; dsimp only [StepIdx] at *; omega]
+              exact hNone)
+            (fun i hi p hp => by
+              rw [show t + 1 + i = t + (i + 1) by dsimp only [StepIdx] at *; omega]
+              exact hGood (i + 1) (Nat.succ_lt_succ hi) p (by simpa using hp))
+          refine ⟨.readData t off w v :: dataOps, v :: vs, ⟨rfl, rfl, rfl, rfl, hMatch⟩, ?_⟩
+          simp only [readConfigSeqProg, runReader, hv, hRun, List.cons_append, List.length_cons]
+          have hIdx : t + 1 + tl.length + 1 = t + (tl.length + 1) + 1 := by
+            dsimp only [StepIdx] at *; omega
+          rw [hIdx]
+    · intro vals hSeq
+      unfold readConfigSeqAt at hSeq
+      cases hv : (trace t).readLE? off w with
+      | none => simp [hv] at hSeq
+      | some v =>
+        simp only [hv] at hSeq
+        cases hr : readConfigSeqAt trace (t + 1) rest with
+        | none => simp [hr] at hSeq
+        | some vs =>
+          simp only [hr, Option.some.injEq] at hSeq
+          subst hSeq
+          have ⟨dataOps, hMatch, hRun⟩ := (ih (t + 1) (v :: acc)).2 vs hr
+          refine ⟨.readData t off w v :: dataOps, ⟨rfl, rfl, rfl, rfl, hMatch⟩, ?_⟩
+          simp only [readConfigSeqProg, runReader, hv, hRun, List.cons_append, List.length_cons,
+            List.reverse_cons, List.append_assoc, List.nil_append]
+          have hIdx : t + 1 + rest.length = t + (rest.length + 1) := by
+            dsimp only [StepIdx] at *; omega
+          rw [hIdx]
+
+private theorem runReader_readConfigSeqProg_none_split
+    (trace : StepIdx → ConfigSpaceState kind)
+    (tStart t : StepIdx) (reqs : List (Nat × Nat)) (acc : List Nat)
+    (k : Option (List Nat) → ConfigReaderProg)
+    (hNone : readConfigSeqAt trace t reqs = none) :
+    ∃ goodPrefix badOff badW restReqs dataOps vs,
+      reqs = goodPrefix ++ (badOff, badW) :: restReqs ∧
+      dataOpsMatchAt t goodPrefix dataOps vs ∧
+      (trace (t + goodPrefix.length)).readLE? badOff badW = none ∧
+      runReader trace tStart t (readConfigSeqProg reqs acc k) =
+        (dataOps ++ (runReader trace tStart (t + goodPrefix.length + 1) (k none)).1,
+         (runReader trace tStart (t + goodPrefix.length + 1) (k none)).2) := by
+  induction reqs generalizing t acc with
+  | nil => simp [readConfigSeqAt] at hNone
+  | cons rw rest ih =>
+    rcases rw with ⟨off, w⟩
+    unfold readConfigSeqAt at hNone
+    cases hv : (trace t).readLE? off w with
+    | none =>
+      refine ⟨[], off, w, rest, [], [], rfl, trivial, by simpa using hv, ?_⟩
+      simp [readConfigSeqProg, runReader, hv]
+    | some v =>
+      simp only [hv] at hNone
+      cases hr : readConfigSeqAt trace (t + 1) rest with
+      | some vs => simp [hr] at hNone
+      | none =>
+      have ⟨gp, bo, bw, rr, dOps, vs, hSplit, hMatch, hBad, hRun⟩ :=
+        ih (t + 1) (v :: acc) hr
+      refine ⟨(off, w) :: gp, bo, bw, rr, .readData t off w v :: dOps, v :: vs,
+        by simp [hSplit], ⟨rfl, rfl, rfl, rfl, hMatch⟩, ?_, ?_⟩
+      · rw [show t + ((off, w) :: gp).length = t + 1 + gp.length by
+          simp only [List.length_cons]; dsimp only [StepIdx] at *; omega]
+        exact hBad
+      · simp only [readConfigSeqProg, runReader, hv, hRun, List.cons_append, List.length_cons]
+        rw [show t + 1 + gp.length + 1 = t + (gp.length + 1) + 1 by
+          dsimp only [StepIdx] at *; omega]
+
+private theorem dataOpsIn_dataOpsMatchAt
+    (t : StepIdx) (reqs : List (Nat × Nat)) (dataOps : List ConfigReadOp) (vals : List Nat)
+    (lo hi : StepIdx) (hLo : lo ≤ t) (hHi : t + reqs.length ≤ hi + 1)
+    (h : dataOpsMatchAt t reqs dataOps vals) :
+    dataOpsIn dataOps lo hi = expectedDataOps reqs vals := by
+  induction reqs generalizing t dataOps vals with
+  | nil =>
+    cases dataOps <;> cases vals <;> simp [dataOpsMatchAt, dataOpsIn, expectedDataOps] at h ⊢
+  | cons rw rest ih =>
+    rcases rw with ⟨off, w⟩
+    cases dataOps with
+    | nil => cases vals <;> simp [dataOpsMatchAt] at h
+    | cons op ops =>
+      cases vals with
+      | nil => simp [dataOpsMatchAt] at h
+      | cons v vs =>
+        cases op with
+        | readGen _ _ => simp [dataOpsMatchAt] at h
+        | readData t' off' w' v' =>
+          simp only [dataOpsMatchAt] at h
+          rcases h with ⟨ht, hof, hw, hv, hrest⟩
+          subst ht hof hw hv
+          have hIn : (lo ≤ t' && t' ≤ hi) = true := by
+            simp only [Bool.and_eq_true, decide_eq_true_eq]
+            simp only [List.length_cons] at hHi
+            dsimp only [StepIdx] at *
+            exact ⟨hLo, by omega⟩
+          simp only [dataOpsIn, List.filterMap_cons, hIn, ↓reduceIte, expectedDataOps,
+            List.zip_cons_cons, List.map_cons]
+          congr 1
+          exact ih (t' + 1) ops vs (Nat.le_trans hLo (Nat.le_succ _))
+            (by simp only [List.length_cons] at hHi; dsimp only [StepIdx] at *; omega) hrest
+
+private theorem readConfigSeqAt_length {trace : StepIdx → ConfigSpaceState kind}
+    {t : StepIdx} {reqs : List (Nat × Nat)} {vals : List Nat}
+    (h : readConfigSeqAt trace t reqs = some vals) :
+    vals.length = reqs.length := by
+  induction reqs generalizing t vals with
+  | nil => simp [readConfigSeqAt] at h; simp [h]
+  | cons rw rest ih =>
+    rcases rw with ⟨off, w⟩
+    unfold readConfigSeqAt at h
+    cases hv : (trace t).readLE? off w with
+    | none => simp [hv] at h
+    | some v =>
+      simp only [hv] at h
+      cases hr : readConfigSeqAt trace (t + 1) rest with
+      | none => simp [hr] at h
+      | some vs =>
+        simp only [hr, Option.some.injEq] at h
+        subst h
+        simp [ih hr]
+
+/-- `readConfigSnapshotLoopRun` produces the exact same `result` as `readConfigSnapshotLoop`. -/
+theorem readConfigSnapshotLoopRun_result_eq
+    (kind : TransportKind)
+    (trace : StepIdx → ConfigSpaceState kind)
+    (reqs : List (Nat × Nat)) (fuel : Nat) (t0 : StepIdx) :
+    (runReader trace t0 t0 (readConfigSnapshotLoopRun reqs fuel)).2 =
+    readConfigSnapshotLoop kind trace reqs fuel t0 := by
+  induction fuel generalizing t0 with
+  | zero => rfl
+  | succ fuel' ih =>
+    unfold readConfigSnapshotLoopRun readConfigSnapshotLoop
+    simp only [runReader]
+    cases hs : readConfigSeqAt trace (t0 + 1) reqs with
+    | none =>
+      suffices hAny : ∀ k : Option (List Nat) → ConfigReaderProg,
+          k none = .done none →
+          (runReader trace t0 (t0 + 1) (readConfigSeqProg reqs [] k)).2 = none from
+        hAny _ rfl
+      intro k hk
+      obtain ⟨_, _, _, _, _, _, _, _, _, hRun⟩ :=
+        runReader_readConfigSeqProg_none_split trace t0 (t0 + 1) reqs [] k hs
+      rw [hRun, hk]
+      rfl
+    | some vals =>
+      suffices hAny : ∀ k : Option (List Nat) → ConfigReaderProg,
+          (runReader trace t0 (t0 + 1) (readConfigSeqProg reqs [] k)).2 =
+          (runReader trace t0 (t0 + 1 + reqs.length) (k (some vals))).2 by
+        rw [hAny]
+        simp only [runReader, configSnapshotConsistentCheck]
+        by_cases hEq : (trace t0).exposedGeneration = (trace (t0 + 1 + reqs.length)).exposedGeneration
+        · simp [hEq, runReader, show t0 + 1 + reqs.length + 1 > t0 by
+            dsimp only [StepIdx] at *; omega]
+        · simp [hEq, runReader]
+          exact ih (t0 + 1 + reqs.length + 1)
+      intro k
+      obtain ⟨_, _, hRun⟩ := (runReader_readConfigSeqProg_spec trace t0 (t0 + 1) reqs [] k).2 vals hs
+      simp [hRun]
+
+private theorem readConfigSnapshotLoopRun_spec
+    (kind : TransportKind)
+    (trace : StepIdx → ConfigSpaceState kind)
+    (reqs : List (Nat × Nat)) (fuel : Nat) (t0 : StepIdx) :
+    let run := runReader trace t0 t0 (readConfigSnapshotLoopRun reqs fuel)
+    BracketAttempts trace reqs t0 run.1 run.2 ∧
+    (∀ vals tStart tEnd,
+      run.2 = some (vals, tStart, tEnd) →
+      t0 ≤ tStart ∧ tStart ≤ tEnd ∧
+      vals.length = reqs.length ∧
+      List.Sublist (expectedDataOps reqs vals) (dataOpsIn run.1 tStart tEnd)) := by
+  induction fuel generalizing t0 with
+  | zero =>
+    exact ⟨BracketAttempts.empty t0, by simp [readConfigSnapshotLoopRun, runReader]⟩
+  | succ fuel' ih =>
+    unfold readConfigSnapshotLoopRun
+    simp only [runReader]
+    cases hs : readConfigSeqAt trace (t0 + 1) reqs with
+    | none =>
+      suffices hAny : ∀ k : Option (List Nat) → ConfigReaderProg,
+          k none = .done none →
+          let run := runReader trace t0 (t0 + 1) (readConfigSeqProg reqs [] k)
+          BracketAttempts trace reqs t0 (.readGen t0 (trace t0).exposedGeneration :: run.1) run.2 ∧
+          (∀ vals tStart tEnd, run.2 = some (vals, tStart, tEnd) →
+            t0 ≤ tStart ∧ tStart ≤ tEnd ∧ vals.length = reqs.length ∧
+            List.Sublist (expectedDataOps reqs vals)
+              (dataOpsIn (.readGen t0 (trace t0).exposedGeneration :: run.1) tStart tEnd)) from
+        hAny _ rfl
+      intro k hk
+      obtain ⟨gp, bo, bw, rr, dOps, vs, hSplit, hMatch, hBad, hRun⟩ :=
+        runReader_readConfigSeqProg_none_split trace t0 (t0 + 1) reqs [] k hs
+      rw [hRun, hk]
+      simp only [runReader, List.append_nil]
+      exact ⟨BracketAttempts.readError t0 _ gp bo bw rr dOps vs hSplit hMatch hBad, by simp⟩
+    | some vals =>
+      have hLen : vals.length = reqs.length := readConfigSeqAt_length hs
+      suffices hAny : ∀ k : Option (List Nat) → ConfigReaderProg,
+          (∃ dOps, dataOpsMatchAt (t0 + 1) reqs dOps vals ∧
+            runReader trace t0 (t0 + 1) (readConfigSeqProg reqs [] k) =
+              (dOps ++ (runReader trace t0 (t0 + 1 + reqs.length) (k (some vals))).1,
+               (runReader trace t0 (t0 + 1 + reqs.length) (k (some vals))).2)) by
+        obtain ⟨dOps, hMatch, hRun⟩ := hAny _
+        rw [hRun]
+        dsimp only
+        simp only [runReader]
+        cases hEqB : ((trace t0).exposedGeneration == (trace (t0 + 1 + reqs.length)).exposedGeneration) with
+        | true =>
+          simp only [↓reduceIte, runReader, show t0 + 1 + reqs.length + 1 > t0 by
+            dsimp only [StepIdx] at *; omega, Nat.add_sub_cancel]
+          refine ⟨BracketAttempts.accept t0 _ _ dOps vals hMatch (beq_iff_eq.mp hEqB), ?_⟩
+          intro v' ts te hRes
+          simp only [Option.some.injEq, Prod.mk.injEq] at hRes
+          rcases hRes with ⟨rfl, rfl, rfl⟩
+          refine ⟨Nat.le_refl _, by dsimp only [StepIdx] at *; omega, hLen, ?_⟩
+          have hDataIn := dataOpsIn_dataOpsMatchAt (t0 + 1) reqs dOps vals t0 (t0 + 1 + reqs.length)
+            (Nat.le_succ _) (Nat.le_succ _) hMatch
+          change List.Sublist (expectedDataOps reqs vals)
+            (dataOpsIn ((ConfigReadOp.readGen t0 (trace t0).exposedGeneration :: dOps) ++
+              [ConfigReadOp.readGen (t0 + 1 + reqs.length)
+                (trace (t0 + 1 + reqs.length)).exposedGeneration]) t0 (t0 + 1 + reqs.length))
+          simp only [dataOpsIn, List.filterMap_cons, List.filterMap_append, List.filterMap_nil,
+            List.append_nil]
+          change List.Sublist (expectedDataOps reqs vals) (dataOpsIn dOps t0 (t0 + 1 + reqs.length))
+          rw [hDataIn]
+          exact List.Sublist.refl _
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte, runReader]
+          have hNe : ¬ ConfigSnapshotConsistent
+              (trace t0).exposedGeneration (trace (t0 + 1 + reqs.length)).exposedGeneration :=
+            fun hc => by rw [beq_iff_eq.mpr hc] at hEqB; cases hEqB
+          obtain ⟨hRestBr, hRestBd⟩ := ih (t0 + 1 + reqs.length + 1)
+          refine ⟨by simpa [List.cons_append, List.append_assoc] using
+              BracketAttempts.retry t0 _ _ dOps vals _ _ hMatch hNe hRestBr, ?_⟩
+          intro v' ts te hRes
+          obtain ⟨hTs, hTe, hVLen, hSub⟩ := hRestBd v' ts te hRes
+          refine ⟨by dsimp only [StepIdx] at *; omega, hTe, hVLen, ?_⟩
+          have hSubApp : List.Sublist
+              (dataOpsIn (runReader trace (t0 + 1 + reqs.length + 1) (t0 + 1 + reqs.length + 1)
+                (readConfigSnapshotLoopRun reqs fuel')).1 ts te)
+              (dataOpsIn (ConfigReadOp.readGen t0 (trace t0).exposedGeneration ::
+                (dOps ++ ConfigReadOp.readGen (t0 + 1 + reqs.length)
+                  (trace (t0 + 1 + reqs.length)).exposedGeneration ::
+                  (runReader trace (t0 + 1 + reqs.length + 1) (t0 + 1 + reqs.length + 1)
+                    (readConfigSnapshotLoopRun reqs fuel')).1)) ts te) := by
+            simp only [dataOpsIn, List.filterMap_cons, List.filterMap_append]
+            exact List.sublist_append_right _ _
+          exact hSub.trans hSubApp
+      intro k
+      simpa using (runReader_readConfigSeqProg_spec trace t0 (t0 + 1) reqs [] k).2 vals hs
+
+/-- The reference §2.5.1 reader satisfies machine-level `MustConformance` over all
+    admissible monotonic histories (retaining the `< 2 ^ kind.generationWidth` wrap bound). -/
+theorem readConfigSnapshotLoopRun_must_conformance (kind : TransportKind) :
+    MustConformance kind readConfigSnapshotLoopRun := by
+  intro trace ticks reqs fuel t0 hMono
+  dsimp only
+  intro vals tStart tEnd hRes
+  obtain ⟨hTs, hTe, hVLen, hSub⟩ :=
+    (readConfigSnapshotLoopRun_spec kind trace reqs fuel t0).2 vals tStart tEnd hRes
+  refine ⟨hVLen, hSub, ?_⟩
+  intro hNoWrap
+  rw [readConfigSnapshotLoopRun_result_eq] at hRes
+  exact ⟨tStart, Nat.le_refl _, hTe,
+    (readConfigSnapshotLoop_atomic_snapshot_sound kind trace reqs hMono fuel t0 vals tStart tEnd
+      hRes hNoWrap).2.2⟩
+
+/-- The reference §2.5.1 reader satisfies machine-level `ShouldConformance` over all histories. -/
+theorem readConfigSnapshotLoopRun_should_conformance (kind : TransportKind) :
+    ShouldConformance kind readConfigSnapshotLoopRun :=
+  fun trace reqs fuel t0 => (readConfigSnapshotLoopRun_spec kind trace reqs fuel t0).1
+
+/-- The reference §2.5.1 reader satisfies `StrictConformance` (both mandatory and recommended). -/
+theorem readConfigSnapshotLoopRun_strict_conformance (kind : TransportKind) :
+    StrictConformance kind readConfigSnapshotLoopRun :=
+  ⟨readConfigSnapshotLoopRun_must_conformance kind,
+   readConfigSnapshotLoopRun_should_conformance kind⟩
+
+end ConfigReader
+
+/-- Alternative sound reader reading `config_generation` twice before the data reads and once after. -/
+@[expose] def extraGenCheckReader : ConfigReader.Reader
+  | _, 0 => .done none
+  | reqs, fuel' + 1 =>
+    .readGen fun g0 =>
+      .readGen fun g1 =>
+        ConfigReader.readConfigSeqProg reqs [] fun
+          | none => .done none
+          | some vals =>
+            .readGen fun g2 =>
+              if g0 == g2 && g1 == g2 then
+                .done (some vals)
+              else
+                .retry (extraGenCheckReader reqs fuel')
+
+private theorem extraGenCheckReader_spec {kind : TransportKind}
+    (trace : StepIdx → ConfigSpaceState kind) (reqs : List (Nat × Nat)) (fuel : Nat) (t0 : StepIdx) :
+    let run := ConfigReader.runReader trace t0 t0 (extraGenCheckReader reqs fuel)
+    ∀ vals tStart tEnd,
+      run.2 = some (vals, tStart, tEnd) →
+      tStart ≤ tEnd ∧
+      tEnd = tStart + 2 + reqs.length ∧
+      vals.length = reqs.length ∧
+      List.Sublist (ConfigReader.expectedDataOps reqs vals) (ConfigReader.dataOpsIn run.1 tStart tEnd) ∧
+      (trace tStart).exposedGeneration = (trace tEnd).exposedGeneration ∧
+      readConfigSeqAt trace (tStart + 2) reqs = some vals := by
+  induction fuel generalizing t0 with
+  | zero => simp [extraGenCheckReader, ConfigReader.runReader]
+  | succ fuel' ih =>
+    unfold extraGenCheckReader
+    simp only [ConfigReader.runReader]
+    rw [Nat.add_assoc t0 1 1]
+    cases hs : readConfigSeqAt trace (t0 + 2) reqs with
+    | none =>
+      suffices hAny : ∀ k : Option (List Nat) → ConfigReader.ConfigReaderProg,
+          k none = .done none →
+          ∀ vals tStart tEnd,
+            (ConfigReader.runReader trace t0 (t0 + 2)
+              (ConfigReader.readConfigSeqProg reqs [] k)).2 = some (vals, tStart, tEnd) →
+            tStart ≤ tEnd ∧ tEnd = tStart + 2 + reqs.length ∧ vals.length = reqs.length ∧
+              List.Sublist (ConfigReader.expectedDataOps reqs vals)
+                (ConfigReader.dataOpsIn
+                  (ConfigReader.ConfigReadOp.readGen t0 (trace t0).exposedGeneration ::
+                    ConfigReader.ConfigReadOp.readGen (t0 + 1) (trace (t0 + 1)).exposedGeneration ::
+                    (ConfigReader.runReader trace t0 (t0 + 2)
+                      (ConfigReader.readConfigSeqProg reqs [] k)).1) tStart tEnd) ∧
+              (trace tStart).exposedGeneration = (trace tEnd).exposedGeneration ∧
+              readConfigSeqAt trace (tStart + 2) reqs = some vals from
+        hAny _ rfl
+      intro k hk vals tStart tEnd hRes
+      obtain ⟨_, _, _, _, _, _, _, _, _, hRun⟩ :=
+        ConfigReader.runReader_readConfigSeqProg_none_split trace t0 (t0 + 2) reqs [] k hs
+      rw [hRun, hk] at hRes
+      cases hRes
+    | some vals =>
+      have hLen : vals.length = reqs.length := ConfigReader.readConfigSeqAt_length hs
+      suffices hAny : ∀ k : Option (List Nat) → ConfigReader.ConfigReaderProg,
+          (∃ dOps, ConfigReader.dataOpsMatchAt (t0 + 2) reqs dOps vals ∧
+            ConfigReader.runReader trace t0 (t0 + 2) (ConfigReader.readConfigSeqProg reqs [] k) =
+              (dOps ++ (ConfigReader.runReader trace t0 (t0 + 2 + reqs.length) (k (some vals))).1,
+               (ConfigReader.runReader trace t0 (t0 + 2 + reqs.length) (k (some vals))).2)) by
+        obtain ⟨dOps, hMatch, hRun⟩ := hAny _
+        rw [hRun]
+        dsimp only
+        simp only [ConfigReader.runReader]
+        cases hChk : ((trace t0).exposedGeneration == (trace (t0 + 2 + reqs.length)).exposedGeneration &&
+            (trace (t0 + 1)).exposedGeneration == (trace (t0 + 2 + reqs.length)).exposedGeneration) with
+        | true =>
+          have hEq02 : (trace t0).exposedGeneration = (trace (t0 + 2 + reqs.length)).exposedGeneration := by
+            simp only [Bool.and_eq_true, beq_iff_eq] at hChk; exact hChk.1
+          simp only [↓reduceIte, ConfigReader.runReader,
+            show t0 + 2 + reqs.length + 1 > t0 by dsimp only [StepIdx] at *; omega,
+            Nat.add_sub_cancel]
+          intro v' ts te hRes
+          simp only [Option.some.injEq, Prod.mk.injEq] at hRes
+          rcases hRes with ⟨rfl, rfl, rfl⟩
+          refine ⟨by dsimp only [StepIdx] at *; omega, rfl, hLen, ?_, hEq02, hs⟩
+          have hDataIn := ConfigReader.dataOpsIn_dataOpsMatchAt (t0 + 2) reqs dOps vals
+            t0 (t0 + 2 + reqs.length) (by dsimp only [StepIdx] at *; omega)
+            (by dsimp only [StepIdx] at *; omega) hMatch
+          simp only [ConfigReader.dataOpsIn, List.filterMap_cons, List.filterMap_append,
+            List.filterMap_nil, List.append_nil]
+          change List.Sublist (ConfigReader.expectedDataOps reqs vals)
+            (ConfigReader.dataOpsIn dOps t0 (t0 + 2 + reqs.length))
+          rw [hDataIn]
+          exact List.Sublist.refl _
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte, ConfigReader.runReader]
+          intro v' ts te hRes
+          obtain ⟨hTe, hEnd, hVLen, hSub, hGenEq, hSeq⟩ := ih (t0 + 2 + reqs.length + 1) v' ts te hRes
+          refine ⟨hTe, hEnd, hVLen, ?_, hGenEq, hSeq⟩
+          have hSubApp : List.Sublist
+              (ConfigReader.dataOpsIn (ConfigReader.runReader trace (t0 + 2 + reqs.length + 1)
+                (t0 + 2 + reqs.length + 1) (extraGenCheckReader reqs fuel')).1 ts te)
+              (ConfigReader.dataOpsIn (ConfigReader.ConfigReadOp.readGen t0 (trace t0).exposedGeneration ::
+                ConfigReader.ConfigReadOp.readGen (t0 + 1) (trace (t0 + 1)).exposedGeneration ::
+                (dOps ++ ConfigReader.ConfigReadOp.readGen (t0 + 2 + reqs.length)
+                  (trace (t0 + 2 + reqs.length)).exposedGeneration ::
+                  (ConfigReader.runReader trace (t0 + 2 + reqs.length + 1)
+                    (t0 + 2 + reqs.length + 1) (extraGenCheckReader reqs fuel')).1)) ts te) := by
+            simp only [ConfigReader.dataOpsIn, List.filterMap_cons, List.filterMap_append]
+            exact List.sublist_append_right _ _
+          exact hSub.trans hSubApp
+      intro k
+      simpa using (ConfigReader.runReader_readConfigSeqProg_spec trace t0 (t0 + 2) reqs [] k).2 vals hs
+
+/-- Soundness proof for `extraGenCheckReader` under `ConfigReader.MustConformance`. -/
+theorem extraGenCheckReader_mandatory (kind : TransportKind) :
+    ConfigReader.MustConformance kind extraGenCheckReader := by
+  intro trace ticks reqs fuel t0 hMono
+  dsimp only
+  intro vals tStart tEnd hRes
+  obtain ⟨hTe, hEnd, hVLen, hSub, hGenEq, hSeq⟩ :=
+    extraGenCheckReader_spec trace reqs fuel t0 vals tStart tEnd hRes
+  refine ⟨hVLen, hSub, ?_⟩
+  intro hNoWrap
+  unfold ConfigSpaceState.exposedGeneration at hGenEq
+  rw [hMono.register, hMono.register, BitVec.toNat_ofNat, BitVec.toNat_ofNat] at hGenEq
+  have hLe := hMono.gen_mono tStart tEnd hTe
+  have hTickEq : ticks tEnd = ticks tStart := by
+    cases kind <;> simp only [TransportKind.generationWidth] at hGenEq hNoWrap <;> omega
+  have hConst : ∀ t, tStart ≤ t ∧ t ≤ tEnd → (trace t).deviceConfig = (trace tStart).deviceConfig := by
+    intro t ⟨hlo, hhi⟩
+    exact Classical.byContradiction fun hdiff => by
+      have h1 := hMono.change_increments_gen tStart t hlo (Ne.symm hdiff)
+      have h2 := hMono.gen_mono t tEnd hhi
+      omega
+  refine ⟨tStart, Nat.le_refl _, hTe, ?_⟩
+  rw [← hSeq]
+  symm
+  exact readConfigSeqAt_eq_of_const_bytes trace (trace tStart) reqs (tStart + 2)
+    (fun i hi => hConst (tStart + 2 + i)
+      ⟨by dsimp only [StepIdx] at *; omega, by dsimp only [StepIdx] at *; omega⟩)
+
 /-! ## OASIS Traceability Bindings -/
 
 attribute [oasis "lifecycle.status.monotonic_init" refinement] validateStatusWrite_iff_rel
@@ -1609,9 +2066,11 @@ attribute [oasis "lifecycle.features.vq_feature_projection" refinement] driverAc
 attribute [oasis "lifecycle.reset.device_zero_and_quiesce" refinement] validateStatusWrite_iff_rel
 attribute [oasis "lifecycle.reset.device_zero_and_quiesce" refinement] validateStatusWrite_zero_always_resets
 attribute [oasis "lifecycle.reset.device_zero_and_quiesce" refinement] T_lifecycle_reset_complete
-attribute [oasis "config.generation.atomic_snapshot_retry" refinement] configSnapshotConsistentCheck_iff
-attribute [oasis "config.generation.atomic_snapshot_retry" refinement] readConfigSnapshotLoop_atomic_snapshot_sound
-attribute [oasis "config.generation.atomic_snapshot_retry" refinement] readConfigU64Snapshot_rejects_torn_pass_and_recovers_on_retry
+attribute [oasis "config.generation.atomic_snapshot_retry" refinement] ConfigReader.readConfigSnapshotLoopRun_must_conformance
+attribute [oasis "config.generation.bracket_and_retry" refinement] configSnapshotConsistentCheck_iff
+attribute [oasis "config.generation.bracket_and_retry" refinement] readConfigSnapshotLoop_atomic_snapshot_sound
+attribute [oasis "config.generation.bracket_and_retry" refinement] readConfigU64Snapshot_rejects_torn_pass_and_recovers_on_retry
+attribute [oasis "config.generation.bracket_and_retry" refinement] ConfigReader.readConfigSnapshotLoopRun_should_conformance
 attribute [oasis "config.generation.device_bump_on_change" refinement] T_config_generation_unchanged_implies_no_update
 attribute [oasis "config.generation.device_bump_on_change" refinement] pci_generation_wraps_at_256_while_mmio_distinguishes
 attribute [oasis "config.access.width_alignment_and_bounds" refinement] configAccessValid_iff

@@ -1244,27 +1244,54 @@ rationale = "Legacy and transitional pre-1.0 interfaces operating without `VIRTI
 
 [[requirements]]
 id = "config.generation.atomic_snapshot_retry"
-title = "Generation-Bracketed Atomic Multi-Word Configuration Space Read Protocol"
+title = "Do Not Assume Multi-Word or >32-Bit Config Reads Are Atomic"
 actor = "driver"
 modality = "must_not"
 disposition = "formalized"
 sentence_ids = [
   "content.tex:drv-device-configuration-space#23e66168",
 ]
-summary = "The reference multi-field and >32-bit configuration reader brackets reads with `config_generation` / `ConfigGeneration` checks (`ConfigSnapshotConsistent` <-> `configSnapshotConsistentCheck`) in `readConfigSnapshotLoop` / `readConfigU64Snapshot`, proved atomic over an abstract `MonotonicConfigTrace` under a `< 2^width` dirty-read bound (`readConfigSnapshotLoop_atomic_snapshot_sound`); it does not constrain arbitrary driver readers or prove `MonotonicConfigTrace` for `stepPci`/`stepMmio` traces."
-positive_witnesses = ["LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery"]
-negative_witnesses = ["LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected"]
+summary = "Drivers must not assume reads from >32-bit fields or multiple configuration fields are atomic. Machine-level `ConfigReader.MustConformance` executes sequential `ConfigReaderProg` readers via `runReader` over all admissible monotonic histories (blocking unlogged peeks, step gaps, and forged intervals, while imposing no read-count cap and claiming bounded snapshot safety only when `ticks tEnd - ticks tStart < 2^width` with no general anti-wrap guarantee), accepting `pos_extra_gen_reader_mandatory` and rejecting unchecked, bad-bracket, and ABA double-read readers."
+positive_witnesses = [
+  "LeanVirtio.Transport.pos_config_reader_retry_and_bounded_stop",
+  "LeanVirtio.Transport.pos_extra_gen_reader_mandatory",
+]
+negative_witnesses = [
+  "LeanVirtio.Transport.neg_unchecked_reader_fails_mandatory",
+  "LeanVirtio.Transport.neg_bad_bracket_reader_fails_both",
+  "LeanVirtio.Transport.neg_double_data_reader_fails_mandatory",
+]
 
 [[requirements.alignments]]
 sentence_id = "content.tex:drv-device-configuration-space#23e66168"
 oasis_span = "MUST NOT assume reads from fields greater than 32 bits wide are atomic"
-lean_target = "LeanVirtio.Transport.readConfigU64Snapshot"
+lean_target = "LeanVirtio.Transport.ConfigReader.MustConformance"
 polarity = "direct"
+
+[[requirements]]
+id = "config.generation.bracket_and_retry"
+title = "Generation-Bracketed Configuration Read and Retry Loop"
+actor = "driver"
+modality = "should"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:drv-device-configuration-space#23e66168",
+]
+summary = "Drivers SHOULD bracket configuration space reads with `config_generation` / `ConfigGeneration` reads, discarding mismatched attempts and retrying if continuing (`ConfigReader.ShouldConformance`, `ConfigReader.BracketAttempts`, `readConfigSnapshotLoopRun` -> `readConfigSnapshotLoop`, `readConfigU64Snapshot`). Strict conformance combines mandatory safety and this recommended protocol; alternative sound readers (`neg_extra_gen_reader_not_recommended`) satisfy mandatory safety without matching the loop."
+positive_witnesses = [
+  "LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery",
+  "LeanVirtio.Transport.pos_config_reader_retry_and_bounded_stop",
+]
+negative_witnesses = [
+  "LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected",
+  "LeanVirtio.Transport.neg_extra_gen_reader_not_recommended",
+  "LeanVirtio.Transport.neg_bad_bracket_reader_fails_both",
+]
 
 [[requirements.alignments]]
 sentence_id = "content.tex:drv-device-configuration-space#23e66168"
-oasis_span = "read device configuration space fields like so"
-lean_target = "LeanVirtio.Transport.readConfigSnapshotLoop"
+oasis_span = "drivers SHOULD read device configuration space fields like so"
+lean_target = "LeanVirtio.Transport.ConfigReader.ShouldConformance"
 polarity = "direct"
 
 [[requirements]]
@@ -2888,6 +2915,7 @@ theorems = [
 ]
 related_requirements = [
   "config.generation.atomic_snapshot_retry",
+  "config.generation.bracket_and_retry",
   "config.generation.device_bump_on_change",
   "config.access.width_alignment_and_bounds",
 ]
