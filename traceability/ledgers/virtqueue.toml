@@ -1484,7 +1484,7 @@ disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:next-flag-descriptor-chaining#a27435dd",
 ]
-summary = "`PackedDrvUsedNextIgnoredSpec`, `packedDrvIgnoreUsedNextFlag`, `packedDrvConsumeUsedDesc`, and `packedDrvUsedNextIgnoredCheck` (`packedDrvUsedNextIgnoredCheck_iff`, `packedDrvIgnoreUsedNextFlag_preserves_status`, `T_packed_consumer_used_len_sound`) mask out the reserved `VIRTQ_DESC_F_NEXT` bit on used descriptors without altering `AVAIL`, `USED`, or `WRITE` semantics and recover exact `(bufferId, payload.length)` across zero and non-zero Packed consumer completions."
+summary = "Interpretation of descriptive lowercase \"should\" in §2.8.6 (no uppercase RFC 2119 keyword). `PackedDrvUsedNextIgnoredSpec`, `packedDrvIgnoreUsedNextFlag`, `packedDrvConsumeUsedDesc`, and `packedDrvUsedNextIgnoredCheck` (`packedDrvUsedNextIgnoredCheck_iff`, `packedDrvIgnoreUsedNextFlag_preserves_status`, `T_packed_consumer_used_len_sound`) mask out the reserved `VIRTQ_DESC_F_NEXT` bit on used descriptors without altering `AVAIL`, `USED`, or `WRITE` semantics and recover exact `(bufferId, payload.length)` across zero and non-zero Packed consumer completions."
 positive_witnesses = ["LeanVirtio.witness_packed_used_next_flag_ignored", "LeanVirtio.pos_packed_consumer_exact_used_len_roundtrip"]
 negative_witnesses = ["LeanVirtio.neg_packed_used_next_ignored_and_not_used"]
 
@@ -1514,7 +1514,7 @@ sentence_ids = [
   "packed-ring.tex:driver-and-device-event-suppression#1b6fd3ad",
   "packed-ring.tex:sending-available-buffer-notifications#838bf697",
 ]
-summary = "`PackedEventModeValid`, `packedRingDistance`, `packedShouldSendNotify`, and `packedNotifyObligation` formalize all Packed event modes, `VIRTIO_F_EVENT_IDX` gating of `.Desc`, and `.Reserved` obligation semantics."
+summary = "Interpretation labeling descriptive lowercase \"should\" (§2.8.10) and explicit `MAY` suppression (§2.8.21.2) as `must`, distinct from the normative uppercase `MUST` driver memory barriers in `packed.ordering.memory_barriers` (§2.8.21.1.1, §2.8.21.3.1). `PackedEventModeValid`, `packedRingDistance`, `packedShouldSendNotify`, and `packedNotifyObligation` formalize all Packed event modes, `VIRTIO_F_EVENT_IDX` gating of `.Desc`, and `.Reserved` obligation semantics."
 positive_witnesses = ["LeanVirtio.pos_packed_event_suppression"]
 negative_witnesses = ["LeanVirtio.neg_packed_event_mode_reserved_and_unnegotiated_desc"]
 
