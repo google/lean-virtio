@@ -21,6 +21,9 @@ Defines `MustConformance`, `ShouldConformance`, and `StrictConformance` scoped
 strictly to Split Virtqueue notification decisions (not general queue conformance):
 1. `SplitUsedNotify`: device used-buffer notifications over `SplitDevState`,
    `SplitQueueAction`, and `SplitStepOutcome` (§2.7.7.2).
+2. `SplitAvailNotify`: driver available-buffer notifications over `SplitCoupledWorld`,
+   `SplitCoupledAction`, and `SplitCoupledOutcome` (§2.7.10.1).
+
 Obligations are derived from an observer cursor tracking actual emitted completions
 or publications and actual notification checks, never from mutable fields inside the
 candidate machine's state. When no new entries were produced since the previous check,
@@ -182,5 +185,105 @@ def StrictConformance (cfg : VqConfig) (step : Step) : Prop :=
   MustConformance cfg step ∧ ShouldConformance cfg step
 
 end SplitUsedNotify
+
+/-! ## 2. Split Driver Available-Buffer Notifications (§2.7.10.1) -/
+
+namespace SplitAvailNotify
+
+/-- Candidate Split closed-loop step function judged strictly on driver available-buffer
+    notification decisions. -/
+abbrev Step := (world : SplitCoupledWorld) → (act : SplitCoupledAction) →
+  SplitCoupledWorld × SplitCoupledOutcome
+
+/-- Independent observer state tracking emitted publications, checks, and committed device
+    notification-suppression parameters. -/
+structure Obs where
+  nextAvail            : BitVec 16 := 0
+  lastCheckedAvail     : BitVec 16 := 0
+  publishedSinceNotify : Nat := 0
+  usedFlags            : BitVec 16 := 0
+  availEvent           : BitVec 16 := 0
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Advance the observer cursor from an observed `(action, outcome)` pair. -/
+def advanceObs (obs : Obs) (act : SplitCoupledAction) (out : SplitCoupledOutcome) : Obs :=
+  match act, out with
+  | .resetAll, .resetDone => {}
+  | .drvPublishDirect _ _, .drvPublished _ =>
+    { obs with
+      nextAvail            := obs.nextAvail + 1
+      publishedSinceNotify := obs.publishedSinceNotify + 1 }
+  | .drvPublishIndirect _ _ _, .drvPublished _ =>
+    { obs with
+      nextAvail            := obs.nextAvail + 1
+      publishedSinceNotify := obs.publishedSinceNotify + 1 }
+  | .drvCheckAndKick _, .drvKickChecked _ _ =>
+    { obs with
+      lastCheckedAvail     := obs.nextAvail
+      publishedSinceNotify := 0 }
+  | .devUpdateAvailEvent newUsedFlags newAvailEvent, .devStep .eventIdxUpdated =>
+    { obs with
+      usedFlags  := newUsedFlags
+      availEvent := newAvailEvent }
+  | _, _ => obs
+
+/-- Available-buffer notification obligation derived from observed publications since the last
+    check. Returns `none` when `publishedSinceNotify == 0`, and `some .mustNotify` after a full
+    `2^16` lap under `VIRTIO_F_EVENT_IDX`. -/
+def obligation (features : VqFeatures) (obs : Obs) : Option NotifyObligation :=
+  notifyCursorObligation features obs.nextAvail obs.lastCheckedAvail obs.publishedSinceNotify
+    (splitAvailNotifyObligation features obs.usedFlags obs.availEvent)
+
+/-- Mandatory single-step check on driver available-buffer notification decisions. -/
+def stepMustOk (features : VqFeatures) (obs : Obs)
+    (act : SplitCoupledAction) (out : SplitCoupledOutcome) : Prop :=
+  match act, out with
+  | .drvCheckAndKick _, .drvKickChecked sent _ =>
+    match obligation features obs with
+    | some o => o.mustHold sent
+    | none => True
+  | .drvCheckAndKick _, _ => False
+  | _, _ => True
+
+/-- Recommended single-step check on driver available-buffer notification decisions. -/
+def stepShouldOk (features : VqFeatures) (obs : Obs)
+    (act : SplitCoupledAction) (out : SplitCoupledOutcome) : Prop :=
+  match act, out with
+  | .drvCheckAndKick _, .drvKickChecked sent _ =>
+    match obligation features obs with
+    | some o => o.shouldHold sent
+    | none => True
+  | _, _ => True
+
+/-- Check mandatory available-buffer notification obligations along a finite action list. -/
+abbrev runMust (features : VqFeatures) (step : Step)
+    (w : SplitCoupledWorld) (obs : Obs) (acts : List SplitCoupledAction) : Prop :=
+  runNotifyChecks step advanceObs (stepMustOk features) w obs acts
+
+/-- Check recommended available-buffer notification behavior along a finite action list. -/
+abbrev runShould (features : VqFeatures) (step : Step)
+    (w : SplitCoupledWorld) (obs : Obs) (acts : List SplitCoupledAction) : Prop :=
+  runNotifyChecks step advanceObs (stepShouldOk features) w obs acts
+
+/-- Scoped mandatory conformance for Split driver available-buffer notifications (§2.7.10.1),
+    started from the reset state `initSplitCoupledWorld cfg` with matching empty observer `{}`. -/
+@[oasis "split.notify.drv_avail_no_event_idx" definition,
+  oasis "split.notify.drv_avail_event_idx" definition]
+def MustConformance (cfg : VqConfig) (step : Step) : Prop :=
+  ∀ acts, runMust cfg.features step (initSplitCoupledWorld cfg) {} acts
+
+/-- Scoped recommended behavior for Split driver available-buffer notifications (§2.7.10.1),
+    started from the reset state `initSplitCoupledWorld cfg` with matching empty observer `{}`. -/
+@[oasis "split.notify.drv_avail_no_event_idx.should_not" definition,
+  oasis "split.notify.drv_avail_event_idx.should_not" definition]
+def ShouldConformance (cfg : VqConfig) (step : Step) : Prop :=
+  ∀ acts, runShould cfg.features step (initSplitCoupledWorld cfg) {} acts
+
+/-- Scoped strict conformance (mandatory ∧ recommended) for Split driver available-buffer
+    notifications (§2.7.10.1). -/
+def StrictConformance (cfg : VqConfig) (step : Step) : Prop :=
+  MustConformance cfg step ∧ ShouldConformance cfg step
+
+end SplitAvailNotify
 
 end LeanVirtio

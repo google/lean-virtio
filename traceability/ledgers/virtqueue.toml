@@ -1176,13 +1176,12 @@ disposition = "formalized"
 feature_gate = "!VIRTIO_F_EVENT_IDX"
 sentence_ids = [
   "split-ring.tex:drv-available-buffer-notification-suppression#bb74ddff",
-  "split-ring.tex:drv-available-buffer-notification-suppression#0bf6dce0",
   "split-ring.tex:drv-available-buffer-notification-suppression#a8ecbf6a",
   "virtio-queue.h:virtio-queue-h#ad072f95",
 ]
-summary = "When `features.eventIdx = false`, `splitAvailNotifyObligation` ignores `avail_event`, returning `.shouldNotNotify` if `usedFlags = 1` and `.mustNotify` if `usedFlags = 0`."
+summary = "When `features.eventIdx = false`, `splitAvailNotifyObligation` ignores `avail_event` and requires `.mustNotify` when `usedFlags = 0`; `SplitAvailNotify.MustConformance` enforces `NotifyObligation.mustHold` across runs from initialization (`splitAvailNotify_ref_mandatory`, `splitAvailNotify_coupled_mandatory`)."
 positive_witnesses = ["LeanVirtio.nonvacuity_split_avail_notify_modes"]
-negative_witnesses = ["LeanVirtio.neg_split_drv_avail_no_event_idx_suppression_forbidden"]
+negative_witnesses = ["LeanVirtio.neg_split_drv_avail_no_event_idx_suppression_forbidden", "LeanVirtio.Strong.neg_split_avail_no_event_idx_must_dropped"]
 
 [[requirements.alignments]]
 sentence_id = "split-ring.tex:drv-available-buffer-notification-suppression#a8ecbf6a"
@@ -1191,15 +1190,29 @@ lean_target = "LeanVirtio.NotifyObligation.mustNotify"
 polarity = "direct"
 
 [[requirements.alignments]]
-sentence_id = "split-ring.tex:drv-available-buffer-notification-suppression#0bf6dce0"
-oasis_span = "SHOULD NOT send a notification"
-lean_target = "LeanVirtio.NotifyObligation.shouldNotNotify"
-polarity = "direct"
-
-[[requirements.alignments]]
 sentence_id = "split-ring.tex:drv-available-buffer-notification-suppression#bb74ddff"
 oasis_span = "ignore the avail_event value"
 lean_target = "LeanVirtio.splitAvailNotifyObligation"
+polarity = "direct"
+
+[[requirements]]
+id = "split.notify.drv_avail_no_event_idx.should_not"
+title = "Split Driver Suppress Available-Buffer Notification Without `VIRTIO_F_EVENT_IDX`"
+actor = "driver"
+modality = "should_not"
+disposition = "formalized"
+feature_gate = "!VIRTIO_F_EVENT_IDX"
+sentence_ids = [
+  "split-ring.tex:drv-available-buffer-notification-suppression#0bf6dce0",
+]
+summary = "When `features.eventIdx = false` and `usedFlags = 1` after a published buffer, `SplitAvailNotify.ShouldConformance` enforces `NotifyObligation.shouldHold` (without making suppressed kicks a mandatory failure)."
+positive_witnesses = ["LeanVirtio.Strong.pos_split_avail_no_event_idx_should_not"]
+negative_witnesses = ["LeanVirtio.Strong.neg_split_avail_no_event_idx_should_not"]
+
+[[requirements.alignments]]
+sentence_id = "split-ring.tex:drv-available-buffer-notification-suppression#0bf6dce0"
+oasis_span = "SHOULD NOT send a notification"
+lean_target = "LeanVirtio.NotifyObligation.shouldHold"
 polarity = "direct"
 
 [[requirements]]
@@ -1212,11 +1225,10 @@ feature_gate = "VIRTIO_F_EVENT_IDX"
 sentence_ids = [
   "split-ring.tex:drv-available-buffer-notification-suppression#0ea0c093",
   "split-ring.tex:drv-available-buffer-notification-suppression#c2c7cb7b",
-  "split-ring.tex:drv-available-buffer-notification-suppression#29e49f9c",
 ]
-summary = "When `features.eventIdx = true`, `splitAvailNotifyObligation` ignores `usedFlags` and evaluates `virtqNeedEvent availEvent newAvail oldAvail`."
+summary = "When `features.eventIdx = true`, `splitAvailNotifyObligation` ignores `usedFlags` and requires `.mustNotify` on `virtqNeedEvent` crossings (or a full `2^16` lap in `SplitAvailNotify.obligation`); `SplitAvailNotify.MustConformance` enforces `NotifyObligation.mustHold` across runs (`splitAvailNotify_ref_mandatory`, `splitAvailNotify_coupled_mandatory`)."
 positive_witnesses = ["LeanVirtio.nonvacuity_split_avail_notify_modes"]
-negative_witnesses = ["LeanVirtio.neg_split_drv_avail_event_idx_window_bounds"]
+negative_witnesses = ["LeanVirtio.neg_split_drv_avail_event_idx_window_bounds", "LeanVirtio.Strong.neg_split_avail_event_idx_must_dropped", "LeanVirtio.Strong.witness_split_avail_full_lap_must_notify"]
 
 [[requirements.alignments]]
 sentence_id = "split-ring.tex:drv-available-buffer-notification-suppression#c2c7cb7b"
@@ -1229,15 +1241,29 @@ sentence_id = "split-ring.tex:drv-available-buffer-notification-suppression#c2c7
 lean_target = "LeanVirtio.virtqNeedEvent"
 
 [[requirements.alignments]]
-sentence_id = "split-ring.tex:drv-available-buffer-notification-suppression#29e49f9c"
-oasis_span = "SHOULD NOT send a notification"
-lean_target = "LeanVirtio.NotifyObligation.shouldNotNotify"
-polarity = "direct"
-
-[[requirements.alignments]]
 sentence_id = "split-ring.tex:drv-available-buffer-notification-suppression#0ea0c093"
 oasis_span = "ignore the lower bit of flags"
 lean_target = "LeanVirtio.splitAvailNotifyObligation"
+polarity = "direct"
+
+[[requirements]]
+id = "split.notify.drv_avail_event_idx.should_not"
+title = "Split Driver Suppress Available-Buffer Notification With `VIRTIO_F_EVENT_IDX`"
+actor = "driver"
+modality = "should_not"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_EVENT_IDX"
+sentence_ids = [
+  "split-ring.tex:drv-available-buffer-notification-suppression#29e49f9c",
+]
+summary = "When `features.eventIdx = true` and no `avail_event` crossing (nor full `2^16` lap) occurred after a published buffer, `SplitAvailNotify.ShouldConformance` enforces `NotifyObligation.shouldHold` (without making suppressed kicks a mandatory failure)."
+positive_witnesses = ["LeanVirtio.Strong.pos_split_avail_event_idx_should_not"]
+negative_witnesses = ["LeanVirtio.Strong.neg_split_avail_event_idx_should_not"]
+
+[[requirements.alignments]]
+sentence_id = "split-ring.tex:drv-available-buffer-notification-suppression#29e49f9c"
+oasis_span = "SHOULD NOT send a notification"
+lean_target = "LeanVirtio.NotifyObligation.shouldHold"
 polarity = "direct"
 
 [[requirements]]
