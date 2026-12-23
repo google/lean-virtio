@@ -469,10 +469,15 @@ def amb21_mask(transport: str) -> int:
 # ---------------------------------------------------------------------------
 
 # The oracle's `missed_must_irq` / `spurious_must_not_irq` verdicts carry the generic
-# consumer-contract clause 63 in slot 3. The normative rule they break is the ring's
-# used-buffer notification requirement, selected by ring layout and VIRTIO_F_EVENT_IDX.
+# consumer-contract clause 63 in slot 3. For `missed_must_irq`, the broken rule is the
+# ring's used-buffer notification requirement, selected by ring layout and
+# VIRTIO_F_EVENT_IDX. `spurious_must_not_irq` is only emitted when zero descriptors were
+# completed since the previous check (oracle no-progress contract, clause 63).
 # (Shared with lv_explain, which imports these names from this module.)
 NOTIFY_IRQ_REASONS = ("missed_must_irq", "spurious_must_not_irq")
+NOTIFY_MUST_IRQ_REASON = "missed_must_irq"
+NOTIFY_SPURIOUS_IRQ_REASON = "spurious_must_not_irq"
+SPURIOUS_NO_COMPLETION_RULE = "queue.contract.spurious_irq_without_completion"
 CLAUSE_CONSUMER_CONTRACT = 63           # consumer.contract.used_len_or_irq_violation
 CLAUSE_SPLIT_NOTIFY_NO_EVENT_IDX = 19   # split.notify.dev_used_no_event_idx (§2.7.7.2)
 CLAUSE_SPLIT_NOTIFY = CLAUSE_SPLIT_NOTIFY_NO_EVENT_IDX
@@ -485,6 +490,14 @@ def notify_clause(ring: str, event_idx: bool) -> int:
     if ring == "packed":
         return CLAUSE_PACKED_NOTIFY
     return CLAUSE_SPLIT_NOTIFY_EVENT_IDX if event_idx else CLAUSE_SPLIT_NOTIFY_NO_EVENT_IDX
+
+
+def notify_should_not_requirement(ring: str, event_idx: bool) -> str:
+    """Requirement id cited by `--note-should-not` for notifications under suppression."""
+    if ring == "packed":
+        return "packed.notify.event_suppression_protocol"
+    return ("split.notify.dev_used_event_idx.should_not" if event_idx
+            else "split.notify.dev_used_no_event_idx.should_not")
 
 
 # ---------------------------------------------------------------------------
@@ -601,8 +614,9 @@ QUEUE_MESSAGES = {
         "notification suppression state required one"
     ),
     "spurious_must_not_irq": (
-        "queue {q}: device sent a used-buffer notification although the notification "
-        "suppression state forbade it"
+        "queue {q}: device sent a used-buffer notification with no new descriptor "
+        "completions since the previous check (oracle no-progress contract, not "
+        "OASIS notification suppression)"
     ),
     "oob_used_id": "queue {q}: used element id={uid} is out of range for the queue",
     "unpopped_or_dup_used_id": (
@@ -2032,6 +2046,7 @@ class Auditor:
         event_idx = self.event_idx.get(q, False)
         order = [c0, c1, c2, c3]
         zero_len = v["fault"] == FAULT_POLICY_ZERO_LEN
+        spurious_no_completion = reason == NOTIFY_SPURIOUS_IRQ_REASON
         if zero_len and c0 == zero_len_standin_clause(ev.type):
             # `policyZeroLenDescriptor`: the oracle puts the ring's write-order clause
             # (writable-after-readable) in slot 0 as a stand-in. That rule is unrelated to
@@ -2041,7 +2056,7 @@ class Auditor:
             order = [c1, c2, c3]
         if reason == "dirty_outside_writable":
             order = [c1] + order
-        elif reason in NOTIFY_IRQ_REASONS:
+        elif reason == NOTIFY_MUST_IRQ_REASON:
             # Slot 3 holds the generic consumer-contract clause 63 (cited by its
             # §2.7.8.2 catalog section); the broken rule is the ring's used-buffer
             # notification requirement (§2.7.7.2 / §2.8.10).
@@ -2064,8 +2079,9 @@ class Auditor:
                 tmpl = "queue {q}: {reason}"
         message = tmpl.format(q=q, uid=v["used_id"], ulen=v["used_len"], cap=v["writable_cap"],
                               reason=reason, fault_token=fault_token or reason)
-        if zero_len:
+        if zero_len or spurious_no_completion:
             primary, rule_name = None, None
+        if zero_len:
             verb = ("and the device latched DEVICE_NEEDS_RESET" if outcome in (0, 1)
                     else "and the device did not answer it with DEVICE_NEEDS_RESET")
             message = (f"queue {q}: driver made a zero-length descriptor available, which the "
@@ -2079,6 +2095,7 @@ class Auditor:
             "clauses": clauses,
             "clause_names": [self.catalog.get(c, str(c)) for c in clauses],
             "rule_id": (POLICY_ZERO_LEN_RULE if zero_len else
+                        SPURIOUS_NO_COMPLETION_RULE if spurious_no_completion else
                         rule_name or (f"clause.{primary}" if primary is not None else "queue")),
             "primary_clause": primary,
             "section": self.oracle.clause_section(primary) if primary is not None else None,
@@ -2099,20 +2116,18 @@ class Auditor:
         if severity is None:
             self.ex_clauses.update(c for c in clauses if not (
                 confinement_unobserved and c in self.confinement_clauses))
-        elif reason in NOTIFY_IRQ_REASONS:
-            rec["sentence_focus"] = (
-                ["must send a notification", "consult the relevant structure"]
-                if reason == "missed_must_irq" else
-                ["should not send a notification", "will only trigger",
-                 "consult the relevant structure"])
+        elif reason == NOTIFY_MUST_IRQ_REASON:
+            rec["sentence_focus"] = ["must send a notification", "consult the relevant structure"]
         return rec
 
     def _should_not_note(self, ev: Event, q: int, v: dict) -> Optional[dict]:
         """`--note-should-not`: a notification sent while the driver suppressed it.
 
-        The oracle obligation is then `may` (OASIS: the device SHOULD NOT notify; the
-        driver MUST tolerate spurious notifications), so the step is conformant. The note
-        only makes such notifications visible; it never changes the verdict.
+        The oracle obligation is then `may` (Split: OASIS `SHOULD NOT` notify;
+        Packed: §2.8.10 describes suppression without an explicit `SHOULD NOT`;
+        driver tolerance of spurious notifications is mandatory), so the step is
+        conformant. The note only makes such notifications visible; it never
+        changes the verdict.
         """
         d = ev.data
         if not (d["irq"] and v["obligation"] == 0 and v["outcome"] == 0
@@ -2135,18 +2150,26 @@ class Auditor:
         else:
             return None
         clause = notify_clause(ev.type, event_idx)
-        rid = self.catalog.get(clause)
+        rid = notify_should_not_requirement(ev.type, event_idx)
+        if ev.type == "packed":
+            focus = ["consult the relevant structure"]
+            message = (f"queue {q}: device sent a used-buffer notification although {state}; "
+                       "the oracle obligation is `may`, so the step conforms; OASIS §2.8.10 "
+                       "describes suppression without an explicit SHOULD NOT (--note-should-not)")
+        else:
+            focus = ["should not send a notification", "should not"]
+            message = (f"queue {q}: device sent a used-buffer notification although {state}; "
+                       "the oracle obligation is `may`, so the step conforms, but OASIS says "
+                       "the device SHOULD NOT notify here (--note-should-not)")
         return {
             "line": ev.line, "layer": "queue", "ring": ev.type, "queue": q,
             "severity": "note", "actor": "device", "outcome": None,
             "reason": "notification_under_suppression", "clauses": [],
-            "rule_id": rid or f"clause.{clause}", "primary_clause": clause,
+            "rule_id": rid, "primary_clause": clause,
             "section": self.oracle.clause_section(clause), "requirement": rid,
             "obligation": "may", "event_idx": event_idx, "suppression": state,
-            "sentence_focus": ["should not send a notification", "should not"],
-            "message": (f"queue {q}: device sent a used-buffer notification although {state}; "
-                        "the oracle obligation is `may`, so the step conforms, but OASIS says "
-                        "the device SHOULD NOT notify here (--note-should-not)"),
+            "sentence_focus": focus,
+            "message": message,
         }
 
     def _add(self, rec: dict) -> None:
@@ -2620,6 +2643,8 @@ def _sarif_short_description(rid: str, layer: str) -> str:
         return "Trace recorder evidence gap (insufficient evidence, not an OASIS rule)"
     if rid.startswith("queue.policy."):
         return f"Trace audit policy {rid} (not an OASIS VIRTIO 1.4 rule)"
+    if rid.startswith("queue.contract."):
+        return f"Oracle queue contract {rid} (not an OASIS VIRTIO 1.4 rule)"
     if ".read_value." in rid:
         return f"Transport model register readback check {rid} (no standalone OASIS requirement)"
     return f"OASIS VIRTIO 1.4 {layer} rule {rid}"
@@ -2817,7 +2842,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     pa.add_argument("--note-should-not", action="store_true",
                     help="report a `note` (never an error; exit code unchanged) for every "
                          "used-buffer notification sent while the driver suppressed "
-                         "notifications (oracle obligation `may`, OASIS SHOULD NOT)")
+                         "notifications (oracle obligation `may`; Split OASIS SHOULD NOT; "
+                         "Packed §2.8.10 has no explicit SHOULD NOT)")
     pa.add_argument("--viewer-base", default=None, metavar="URL",
                     help="base URL of the Spec-Book Viewer (default: $LV_VIEWER_BASE); prints "
                          "full `<URL>#req-...` links and sets SARIF rule `helpUri`")
