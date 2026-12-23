@@ -879,6 +879,8 @@ structure DriverWorld where
   inFlight     : List ActiveChain
   completed    : List ActiveChain
   devNextAvail : BitVec 16
+  /-- Decision at the most recent available-buffer check, or `none` before the first check. -/
+  lastAvailKick : Option Bool := none
 
 /-- All currently active chains in `w`. -/
 def DriverWorld.allActive (w : DriverWorld) : List ActiveChain :=
@@ -973,7 +975,7 @@ inductive DriverStep (ram : RamLayout) :
                 (w.drv.availIdxShadow.toNat % w.drv.cfg.size) headIdx } }
   /-- Expose a fresh, slot-disjoint, OASIS-valid descriptor chain by advancing `avail.idx` by `1`
       mod `2^16` within queue capacity (§2.7.6.1 monotonic progress; never un-exposes), updating
-      `w.ring.availIdx`, `w.drv.availIdxShadow`, `w.drv.activeReqs`, and `w.drv.freeSlots`. -/
+      the ring, counting the publication for the next kick check, and reserving its slots. -/
   | publishAvail {w : DriverWorld} (ac : ActiveChain) :
       w.allActive.length < w.drv.cfg.size →
       ac.headIdx ∉ w.allActive.map (·.headIdx) →
@@ -992,6 +994,7 @@ inductive DriverStep (ram : RamLayout) :
           ring := { w.ring with availIdx := w.drv.availIdxShadow + 1 }
           drv := { w.drv with
             availIdxShadow := w.drv.availIdxShadow + 1
+            publishedSinceNotify := w.drv.publishedSinceNotify + 1
             freeSlots := w.drv.freeSlots.filter (fun s => !(ac.trace.map Prod.fst).contains s)
             activeReqs := w.drv.activeReqs ++ [ac.toDrvActiveReq] }
           unpopped := w.unpopped ++ [ac] }
@@ -1018,12 +1021,10 @@ inductive DriverStep (ram : RamLayout) :
             (writeSpan w.mem (availFlagsAddr w.drv.cfg) (encodeLE16 flags))
             (usedEventAddr w.drv.cfg) (encodeLE16 usedEvent)
           ring := ring' }
-  /-- Pure driver available-buffer notification check (§2.7.10.1) via
-      `splitDrvCheckAvailNotify`, recording `lastNotifiedAvail` in `w.drv`
-      without mutating guest memory or shared rings. -/
+  /-- Record the kick decision and advance the check boundary without writing the ring (§2.7.10.1). -/
   | checkAvailNotify {w : DriverWorld} :
-      DriverStep ram w
-        { w with drv := (splitDrvCheckAvailNotify w.ring w.drv).1 }
+      DriverStep ram w (let result := splitDrvCheckAvailNotify w.ring w.drv;
+        { w with drv := result.1, lastAvailKick := some result.2 })
   /-- Stage payload bytes in guest memory at `addr` outside `splitDescArea`, `splitAvailArea`,
       and `splitUsedArea`. -/
   | stageBuffer {w : DriverWorld} (addr : Nat) (bytes : List UInt8) :

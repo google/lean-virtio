@@ -26,6 +26,8 @@ module
 
 public import LeanVirtio.Spec.Virtqueue.StateMachine.Queue
 import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
+import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
+meta import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
 public import LeanVirtio.Proofs.Witnesses.Virtqueue
 import all LeanVirtio.Proofs.Witnesses.Virtqueue
 public meta import LeanVirtio.Trace.Attr
@@ -615,5 +617,66 @@ theorem witness_indirect_table_aliasing_rejected :
       (.popAvail 1 0 [(0, ptrAt50000)] indOverlapsTable)).2 =
       .faultTriggered .bufferSelfAliasing := by
   decide
+
+/-! ## Split available-buffer notification checks (§2.7.10.1) -/
+
+-- Infer the post-state from the constructor instead of reconstructing its updates.
+private def afterStep {w w' : DriverWorld} (_ : DriverStep sampleGuestRam256MiB w w') :
+    DriverWorld := w'
+
+private def kickWorld (eventIdx : Bool) : DriverWorld :=
+  DriverWorld.init (fun _ => 0) ⟨4, 0x1000, 0x2000, 0x3000, { eventIdx }⟩
+
+private def publishOne (eventIdx : Bool) : DriverWorld :=
+  let w := kickWorld eventIdx
+  let d : SplitDesc := ⟨0x4000, 1, 0, 0⟩
+  let staged := afterStep (DriverStep.stageDesc (w := w) 0 d (Nat.zero_lt_succ _)
+    (by intro _ h; cases h))
+  let ready := afterStep (DriverStep.stageAvailSlot (w := staged) 0 (Nat.zero_lt_succ _))
+  afterStep (DriverStep.publishAvail (w := ready) ⟨0, [(0, d)]⟩ (Nat.zero_lt_succ _)
+    (by intro h; cases h) (by intro _ h; cases h)
+    (by
+      dsimp only [ready, staged, afterStep, w, kickWorld, DriverWorld.init, initSplitDriverState,
+        availSlotAddr, VqConfig.availRingAddr, VqConfig.descTableAddr]
+      decide +kernel)
+    { head_eq := rfl
+      inBounds := by change ∀ p ∈ [(0, d)], p.1 < 4; simp
+      fetched := by
+        intro k h
+        cases k with
+        | zero =>
+          dsimp only [ready, staged, afterStep, w, kickWorld, DriverWorld.init, initSplitDriverState,
+            availSlotAddr, VqConfig.availRingAddr, VqConfig.descTableAddr, List.getElem_cons_zero]
+          decide +kernel
+        | succ k => simp at h
+      linked := by simp
+      last := by decide +kernel
+      length_le := by change 1 ≤ 4; decide }
+    { local_ok := by
+        simp only [List.map_cons, List.map_nil, List.mem_singleton, forall_eq]
+        exact ⟨by decide +kernel, fun _ => RamLayout.validRange_sound (by decide +kernel)⟩
+      order := by simp
+      total := by change 1 ≤ U32_MOD; decide })
+
+private def withSuppression (w : DriverWorld) (usedFlags availEvent : BitVec 16) : DriverWorld :=
+  let mem := writeSpan w.mem w.drv.cfg.usedRingAddr (encodeLE16 usedFlags)
+  { w with
+    mem := writeSpan mem (availEventAddr w.drv.cfg) (encodeLE16 availEvent)
+    ring := { w.ring with usedFlags, availEvent } }
+
+private def checkKick (w : DriverWorld) : DriverWorld :=
+  afterStep (DriverStep.checkAvailNotify (w := w))
+
+#guard (kickWorld false).lastAvailKick == none
+#guard (checkKick (kickWorld false)).lastAvailKick == some false
+#guard (checkKick (publishOne false)).lastAvailKick == some true
+#guard (checkKick (publishOne true)).lastAvailKick == some true
+#guard (checkKick (withSuppression (publishOne false) 1 0)).lastAvailKick == some false
+#guard (checkKick (withSuppression (publishOne true) 0 1)).lastAvailKick == some false
+
+private theorem firstPublicationKicksOnce (eventIdx : Bool) :
+    let checked := checkKick (publishOne eventIdx)
+    checked.lastAvailKick = some true ∧ (checkKick checked).lastAvailKick = some false := by
+  cases eventIdx <;> decide +kernel
 
 end LeanVirtio
