@@ -342,28 +342,6 @@ theorem T_console_queue_indices_in_bounds (maxNrPorts p : Nat)
 
 /-! ## 3. §5.3.4 Config Space & §5.3.6.2 Control Message Roundtrip Theorems -/
 
-private theorem encodeLE16_decodeLE16 (b0 b1 : UInt8) :
-    encodeLE16 (decodeLE16 b0 b1) = [b0, b1] := by
-  simp only [encodeLE16, decodeLE16]
-  have h0 : (⟨(b1.toBitVec ++ b0.toBitVec).extractLsb' 0 8⟩ : UInt8) = b0 :=
-    UInt8.eq_of_toBitVec_eq (by bv_normalize)
-  have h1 : (⟨(b1.toBitVec ++ b0.toBitVec).extractLsb' 8 8⟩ : UInt8) = b1 :=
-    UInt8.eq_of_toBitVec_eq (by bv_normalize)
-  rw [h0, h1]
-
-private theorem encodeLE32_decodeLE32 (b0 b1 b2 b3 : UInt8) :
-    encodeLE32 (decodeLE32 b0 b1 b2 b3) = [b0, b1, b2, b3] := by
-  simp only [encodeLE32, decodeLE32, encodeLE16, decodeLE16, List.cons_append, List.nil_append]
-  have h0 : (⟨((b3.toBitVec ++ b2.toBitVec ++ (b1.toBitVec ++ b0.toBitVec)).extractLsb' 0 16).extractLsb' 0 8⟩ : UInt8) = b0 :=
-    UInt8.eq_of_toBitVec_eq (by bv_normalize)
-  have h1 : (⟨((b3.toBitVec ++ b2.toBitVec ++ (b1.toBitVec ++ b0.toBitVec)).extractLsb' 0 16).extractLsb' 8 8⟩ : UInt8) = b1 :=
-    UInt8.eq_of_toBitVec_eq (by bv_normalize)
-  have h2 : (⟨((b3.toBitVec ++ b2.toBitVec ++ (b1.toBitVec ++ b0.toBitVec)).extractLsb' 16 16).extractLsb' 0 8⟩ : UInt8) = b2 :=
-    UInt8.eq_of_toBitVec_eq (by bv_normalize)
-  have h3 : (⟨((b3.toBitVec ++ b2.toBitVec ++ (b1.toBitVec ++ b0.toBitVec)).extractLsb' 16 16).extractLsb' 8 8⟩ : UInt8) = b3 :=
-    UInt8.eq_of_toBitVec_eq (by bv_normalize)
-  rw [h0, h1, h2, h3]
-
 /-- §5.3.4: Every encoded `ConsoleConfigSpace` has exact length `12`. -/
 theorem T_console_config_encode_length (c : ConsoleConfigSpace) :
     (encodeConsoleConfig c).length = CONSOLE_CONFIG_SPACE_SIZE := by
@@ -391,8 +369,8 @@ theorem T_console_config_decode_encode (bs : List UInt8) (c : ConsoleConfigSpace
     unfold decodeConsoleConfig? at h
     cases h
     unfold encodeConsoleConfig
-    rw [encodeLE16_decodeLE16, encodeLE16_decodeLE16,
-        encodeLE32_decodeLE32, encodeLE32_decodeLE32]
+    rw [Strong.encodeLE16_decodeLE16, Strong.encodeLE16_decodeLE16,
+        Strong.encodeLE32_decodeLE32, Strong.encodeLE32_decodeLE32]
     rfl
   | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _] | [_, _, _, _, _]
   | [_, _, _, _, _, _] | [_, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _]

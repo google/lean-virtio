@@ -2623,6 +2623,10 @@ theorem bridged_pci_notify_and_irq_helpers_spec :
       { queues := [q0, q1], adminQueues := [qAdm], featuresLocked := true,
         driverFeatures := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_NOTIF_CONFIG_DATA ||| featureBit VIRTIO_F_ADMIN_VQ,
         configMsixVector := VIRTIO_MSI_NO_VECTOR }
+    let stNotif : PciState :=
+      { queues := [q0, q1], adminQueues := [qAdm], featuresLocked := true,
+        driverFeatures := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_NOTIFICATION_DATA ||| featureBit VIRTIO_F_ADMIN_VQ,
+        configMsixVector := 0 }
     resolvePciNotifyQueueIdx cfgMsix stStd 1 = some 1 ∧
     resolvePciNotifyQueueIdx cfgMsix stStd 2 = some 2 ∧
     resolvePciNotifyQueueIdx cfgMsix stStd 3 = none ∧
@@ -2630,6 +2634,8 @@ theorem bridged_pci_notify_and_irq_helpers_spec :
     resolvePciNotifyQueueIdx cfgMsix stTok 0x42 = some 1 ∧
     resolvePciNotifyQueueIdx cfgMsix stTok 0x77 = some 2 ∧
     resolvePciNotifyQueueIdx cfgMsix stTok 0x99 = none ∧
+    resolvePciNotifyQueueIdx cfgMsix stNotif ((1 <<< 16) ||| 1) = some 1 ∧
+    resolvePciNotifyQueueIdx cfgMsix stNotif U32_MOD = none ∧
     pciQueueIrqWillDeliver cfgMsix q0 = true ∧
     pciQueueIrqWillDeliver cfgMsix q1 = false ∧
     pciQueueIrqWillDeliver cfgIntx q1 = true ∧

@@ -457,7 +457,8 @@ def parseSplitTraceActionM (s : String) : ParseM SplitQueueAction := do
     let len ← parseU32NatM lenS
     let fl ← parseU16NatM flS
     .ok (.popAvail av (BitVec.ofNat 16 hdNat)
-      [(hdNat, { addr := addr, len := len, flags := fl, next := 0 })] [])
+      [(hdNat, { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len,
+                 flags := BitVec.ofNat 16 fl, next := 0#16 })] [])
   | ["PM", avS, hdS, dirS, indS] =>
     let av ← parseU16M avS
     let hd ← parseU16M hdS
@@ -492,7 +493,8 @@ def parsePackedTraceActionM (sz : Nat) (s : String) : ParseM PackedQueueAction :
     let len ← parseU32NatM lenS
     let id ← parseU16NatM idS
     let fl ← parseU16NatM flS
-    .ok (.popAvail [(idx, { addr := addr, len := len, id := id, flags := fl })] [])
+    .ok (.popAvail [(idx, { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len,
+                            id := BitVec.ofNat 16 id, flags := BitVec.ofNat 16 fl })] [])
   | ["PM", dirS, indS] =>
     let dirEntries ← parsePackedEntriesSepM "+" dirS
     let indEntries ← parsePackedEntriesSepM "+" indS

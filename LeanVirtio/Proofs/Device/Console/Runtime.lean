@@ -801,7 +801,7 @@ theorem T_console_pci_config_ro_emerg_and_reset
       let (ds', res) := stepConsolePci conCfg pciCfg pol ds
         (.transport (.writeDeviceConfig CONSOLE_CFG_OFF_EMERG_WR width val))
       res = .transportStep (.ok ds.bridged.transport) none ∧
-      ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte (BitVec.ofNat 32 (val % U32_MOD))] ∧
+      ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte (BitVec.ofNat 32 val)] ∧
       ds'.bridged.transport.configSpace = ds.bridged.transport.configSpace) ∧
     (∀ offset width val,
       offset < CONSOLE_CFG_OFF_EMERG_WR →
@@ -843,7 +843,7 @@ theorem T_console_mmio_config_ro_emerg_and_reset
       let (ds', res) := stepConsoleMmio conCfg mmioCfg pol ds
         (.transport (.writeReg (MMIO_REG_CONFIG_BASE + CONSOLE_CFG_OFF_EMERG_WR) width val))
       res = .transportStep (.ok ds.bridged.transport) none ∧
-      ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte (BitVec.ofNat 32 (val % U32_MOD))] ∧
+      ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte (BitVec.ofNat 32 val)] ∧
       ds'.bridged.transport.configSpace = ds.bridged.transport.configSpace) ∧
     (∀ cfgOff width val,
       cfgOff < CONSOLE_CFG_OFF_EMERG_WR →

@@ -255,7 +255,7 @@ inductive PackedWorkerTraceStep where
   | unpop
   | complete (bufferId : Nat) (usedLen : Nat)
   | saveLoad
-  | notifyData (raw16 : Nat)
+  | notifyData (raw16 : BitVec 16)
   deriving DecidableEq, Repr
 
 /-- Typed observable outcome of a single Packed worker trace transition (§2.8.8, §2.8.12, §2.8.16). -/
@@ -410,8 +410,8 @@ def stepPackedWorkerTrace (sz : Nat) (inOrd : Bool) (st : PackedWorkerSimState) 
   | .saveLoad =>
     (st, .migrated)
   | .notifyData raw16 =>
-    let off := raw16 &&& 0x7FFF
-    let w := ((raw16 >>> 15) &&& 1) == 1
+    let off := (raw16.extractLsb' 0 15).toNat
+    let w := raw16.getLsbD 15
     if st.broken then
       (st, .notifyBroken)
     else if off >= sz then

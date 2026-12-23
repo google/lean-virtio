@@ -258,7 +258,7 @@ def stepPackedDeviceCompleteInOrderBatch
       let usedDesc : PackedDesc := {
         addr  := 0#64
         len   := BitVec.ofNat 32 lastBytesWritten
-        id    := BitVec.ofNat 16 lastReq.bufferId
+        id    := lastReq.wireId
         flags := packedEncodeUsedFlags writeFlag usedAt.wrapCounter
       }
       let dev' : PackedDevState := {
@@ -284,7 +284,7 @@ def packedBuildMultiBufferUsedList (ringSize : Nat) :
     let usedDesc : PackedDesc := {
       addr  := 0#64
       len   := BitVec.ofNat 32 written
-      id    := BitVec.ofNat 16 req.bufferId
+      id    := req.wireId
       flags := packedEncodeUsedFlags writeFlag cur.wrapCounter
     }
     (cur.index, usedDesc) ::

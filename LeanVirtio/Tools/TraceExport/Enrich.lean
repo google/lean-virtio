@@ -722,7 +722,7 @@ def summarizePciStateFields (st : Expr) (extraFields : Array (String × String) 
       if !ns.isEmpty then
         fields := fields.push ("msixDelivered", formatNatList ns)
   if let some csE ← projStructField? st `LeanVirtio.Transport.PciState `configSpace then
-    if let some gE ← projStructField? csE `LeanVirtio.Transport.ConfigSpaceState `generation then
+    if let some gE ← projStructField? csE `LeanVirtio.Transport.ConfigSpaceState `configGeneration then
       if let some g ← reduceNat? gE then
         if g != 0 then
           fields := fields.push ("configGen", toString g)
@@ -765,7 +765,7 @@ def summarizeMmioStateFields (st : Expr) (extraFields : Array (String × String)
       if n != 0 then
         fields := fields.push ("shmSel", toString n)
   if let some csE ← projStructField? st `LeanVirtio.Transport.MmioState `configSpace then
-    if let some gE ← projStructField? csE `LeanVirtio.Transport.ConfigSpaceState `generation then
+    if let some gE ← projStructField? csE `LeanVirtio.Transport.ConfigSpaceState `configGeneration then
       if let some g ← reduceNat? gE then
         if g != 0 then
           fields := fields.push ("configGen", toString g)
@@ -1300,8 +1300,17 @@ def statementInfo (type : Expr) (isThm : Bool) : MetaM StatementInfo := do
           haveBindings := hb, eqRows, traceSteps, traceRuns
         }
 
+/-- Format a closed `BitVec` expression as a decimal string if it reduces to a numeral. -/
+def formatBitVecLiteral? (e : Expr) : MetaM (Option String) := do
+  let ty ← try whnf (← Meta.inferType e) catch _ => return none
+  if !ty.isAppOfArity ``BitVec 1 then return none
+  let some n ← try reduceNat? e catch _ => pure none | return none
+  return some (toString n)
+
 /-- Literal (constructor application or literal) of a closed term, if it reduces to one. -/
 def literalOf (e : Expr) : MetaM (Option (String × Json)) := do
+  if let some s ← formatBitVecLiteral? e then
+    return some (s, Json.null)
   let v ← try whnf e catch _ => pure e
   let env ← getEnv
   match v with
@@ -1311,7 +1320,9 @@ def literalOf (e : Expr) : MetaM (Option (String × Json)) := do
     | .const c _ =>
       match env.find? c with
       | some (.ctorInfo cval) =>
-        let s ← ppShort v
+        -- Never expose internal `BitVec.ofFin` / `Fin.Internal.ofNat` structure details.
+        if cval.induct == ``BitVec then return none
+        let s ← ppShort (← reboxUIntLiterals v)
         if s.length > 4000 then return none
         let mut fields := Json.null
         if isStructure env cval.induct then
@@ -1319,7 +1330,10 @@ def literalOf (e : Expr) : MetaM (Option (String × Json)) := do
           let args := v.getAppArgs.toList.drop cval.numParams
           let mut arr : Array Json := #[]
           for (fn, a) in fnames.toList.zip args do
-            arr := arr.push (Json.mkObj [("field", Json.str fn.toString), ("value", Json.str (← ppShort a))])
+            let valStr ← match (← formatBitVecLiteral? a) with
+              | some nStr => pure nStr
+              | none => ppShort (← reboxUIntLiterals a)
+            arr := arr.push (Json.mkObj [("field", Json.str fn.toString), ("value", Json.str valStr)])
           fields := Json.arr arr
         return some (s, fields)
       | _ => return none
