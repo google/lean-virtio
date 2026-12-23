@@ -176,7 +176,7 @@ def stepConsolePci
     else if offset == CONSOLE_CFG_OFF_EMERG_WR then
       if !statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
           consoleEmergWriteAllowed pciCfg.offeredFeatures offset width then
-        let dev' := applyConsoleEmergWrite ds.devState (BitVec.ofNat 32 (val % U32_MOD))
+        let dev' := applyConsoleEmergWrite ds.devState (BitVec.ofNat 32 val)
         ({ ds with devState := dev' }, .transportStep (.ok ds.bridged.transport) none)
       else
         (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
@@ -269,7 +269,7 @@ def stepConsoleMmio
         else if cfgOff == CONSOLE_CFG_OFF_EMERG_WR then
           if !statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
               consoleEmergWriteAllowed mmioCfg.offeredFeatures cfgOff width then
-            let dev' := applyConsoleEmergWrite ds.devState (BitVec.ofNat 32 (val % U32_MOD))
+            let dev' := applyConsoleEmergWrite ds.devState (BitVec.ofNat 32 val)
             ({ ds with devState := dev' }, .transportStep (.ok ds.bridged.transport) none)
           else
             (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)

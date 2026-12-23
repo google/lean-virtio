@@ -238,7 +238,7 @@ def packedKickActionFromNotify
     driver notification write `rawVal` (§2.9, §4.1.4.3, §4.1.5.2). -/
 def resolvePciNotifyQueueIdx (cfg : PciDeviceConfig) (st : PciState) (rawVal : Nat) : Option Nat :=
   let notifData := hasFeatureBit st.driverFeatures VIRTIO_F_NOTIFICATION_DATA
-  if !notifData && rawVal ≥ U16_MOD then
+  if (!notifData && rawVal ≥ U16_MOD) || rawVal ≥ U32_MOD then
     none
   else
     let vqId := if notifData then (decodeDriverNotify32 (BitVec.ofNat 32 rawVal)).vqId.toNat else rawVal

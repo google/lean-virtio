@@ -280,7 +280,7 @@ def parsePackedWorkerStepM (sz : Nat) (rawStep : String) : ParseM PackedWorkerTr
     .ok (.complete bid uLen)
   | ["SAVE_LOAD"] => .ok .saveLoad
   | ["NOTIFY_DATA", rawStr] =>
-    let raw16 ← parseU16NatM rawStr
+    let raw16 ← parseU16M rawStr
     .ok (.notifyData raw16)
   | _ => .error .parse
 

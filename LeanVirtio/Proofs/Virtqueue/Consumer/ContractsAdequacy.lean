@@ -928,22 +928,24 @@ theorem stepPackedWorkerTrace_pop_then_unpop_inverse
 
 /-- **Packed `NOTIFY_DATA` Offset & Wrap Reachability Characterization (§2.8.16)**:
     On an unbroken `PackedWorkerSimState`, `.notifyData raw16` keeps `broken = false` if and only if
-    `(raw16 &&& 0x7FFF) < sz` AND `packedKickPayloadReachable sz st.usedCur (raw16 &&& 0x7FFF) (((raw16 >>> 15) &&& 1) == 1) = true`. -/
+    `(raw16.extractLsb' 0 15).toNat < sz` AND
+    `packedKickPayloadReachable sz st.usedCur (raw16.extractLsb' 0 15).toNat (raw16.getLsbD 15) = true`. -/
 @[oasis "packed.notify.drv_notification_payload_and_repeats" refinement]
 theorem stepPackedWorkerTrace_notifyData_ok_iff
-    (sz : Nat) (inOrd : Bool) (st : PackedWorkerSimState) (raw16 : Nat)
+    (sz : Nat) (inOrd : Bool) (st : PackedWorkerSimState) (raw16 : BitVec 16)
     (h_ok : st.broken = false) :
     (stepPackedWorkerTrace sz inOrd st (.notifyData raw16)).1.broken = false ↔
-      (raw16 &&& 0x7FFF) < sz ∧
-      packedKickPayloadReachable sz st.usedCur (raw16 &&& 0x7FFF) (((raw16 >>> 15) &&& 1) == 1) = true := by
+      (raw16.extractLsb' 0 15).toNat < sz ∧
+      packedKickPayloadReachable sz st.usedCur (raw16.extractLsb' 0 15).toNat (raw16.getLsbD 15) = true := by
   unfold stepPackedWorkerTrace
   dsimp only []
   rw [ite_eq_right_of_eq_false _ _ (eq_false (by simp [h_ok]))]
-  by_cases h_oob : (raw16 &&& 0x7FFF) ≥ sz
+  generalize (raw16.extractLsb' 0 15).toNat = off
+  by_cases h_oob : off ≥ sz
   · simp [h_oob]; omega
-  · have h_lt : (raw16 &&& 0x7FFF) < sz := by omega
+  · have h_lt : off < sz := by omega
     rw [ite_eq_right_of_eq_false _ _ (eq_false h_oob)]
-    cases h_reach : packedKickPayloadReachable sz st.usedCur (raw16 &&& 0x7FFF) (((raw16 >>> 15) &&& 1) == 1) <;>
+    cases h_reach : packedKickPayloadReachable sz st.usedCur off (raw16.getLsbD 15) <;>
       simp [h_ok, h_lt]
 
 /-- Once `broken = true` is latched on `SplitWorkerSimState` or `PackedWorkerSimState`,
@@ -1082,8 +1084,8 @@ theorem neg_split_worker_trace_violations_rejected :
 theorem neg_packed_worker_trace_violations_rejected :
     let anyAccepted : Bool :=
       let st0 := initPackedWorkerSimState 0 0 true
-      let (stOobNotify, outOobNotify) := stepPackedWorkerTrace 4 false st0 (.notifyData 4)
-      let (stBadNotify, outNotify) := stepPackedWorkerTrace 4 false st0 (.notifyData 1)
+      let (stOobNotify, outOobNotify) := stepPackedWorkerTrace 4 false st0 (.notifyData 4#16)
+      let (stBadNotify, outNotify) := stepPackedWorkerTrace 4 false st0 (.notifyData 1#16)
       let (st1, _) := stepPackedWorkerTrace 4 true st0 (.pop 10 1)
       let (stDup, outDup) := stepPackedWorkerTrace 4 true st1 (.pop 10 1)
       let (stCap, outCap) := stepPackedWorkerTrace 4 true st1 (.pop 12 4)

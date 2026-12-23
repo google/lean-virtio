@@ -751,7 +751,7 @@ theorem neg_packed_indirect_table_and_chaining_violations :
     packedChainSpecWithIndirect (.oasis true) cfgInd sampleGuestRam256MiB rdBadLen indOk ⟨0, true⟩ =
       .error (.invalidIndirectTableLen 0 0 24) ∧
     packedChainSpecWithIndirect (.oasis true) cfgInd sampleGuestRam256MiB rdPtrOk indBad ⟨0, true⟩ =
-      .error (.invalidIndirectEntryFlags 1 0 VIRTQ_DESC_F_NEXT.toNat) := by
+      .error (.invalidIndirectEntryFlags 1 0 VIRTQ_DESC_F_NEXT) := by
   dsimp only []
   exact ⟨by decide, rfl, rfl, rfl⟩
 

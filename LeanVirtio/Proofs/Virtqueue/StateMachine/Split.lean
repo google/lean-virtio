@@ -885,10 +885,9 @@ theorem splitDrvBufferPolicyOk_descBounds
     (∀ r ∈ readable, r.addr < U64_MOD ∧ r.len < U32_MOD) ∧
     (∀ w ∈ writable, w.addr < U64_MOD ∧ w.len < U32_MOD) := by
   unfold splitDrvBufferPolicyOk at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, hfit_r⟩, hfit_w⟩, _⟩, _⟩, _⟩, _⟩, _⟩
-  exact ⟨fun r hr => of_decide_eq_true (List.all_eq_true.mp hfit_r r hr),
-    fun w hw => of_decide_eq_true (List.all_eq_true.mp hfit_w w hw)⟩
+  exact ⟨hfit_r, hfit_w⟩
 
 /-! ## 3. Closed-Loop Split specification Inductive Invariant (`SplitCoupledInv`) -/
 
@@ -1142,7 +1141,15 @@ theorem splitDrvPublishDirectBuffer_complete
     rw [hseg_len, hbuf]; decide
   cases hio : w.drv.cfg.features.inOrder
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    have hnot_lt : ¬ (w.drv.freeSlots.length < segs.length) := by rw [hseg_len]; omega
+    have hnot_lt : ¬ ((decide (w.drv.freeSlots.length < segs.length) ||
+        !(w.drv.freeSlots.take segs.length).all (fun s => decide (s < w.drv.cfg.size))) = true) := by
+      simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.all_eq_false]
+      intro h
+      rcases h with hlt | ⟨s, hs, hge⟩
+      · rw [hseg_len] at hlt; omega
+      · have hs_lt : s < w.dev.cfg.size := hinv.free_bounds s (List.mem_of_mem_take hs)
+        rw [hinv.cfg_eq] at hge
+        exact hge hs_lt
     rw [ite_eq_right hnot_lt]
     cases htk : w.drv.freeSlots.take segs.length with
     | nil =>
@@ -1182,6 +1189,14 @@ theorem splitDrvPublishDirectBuffer_complete
         dsimp only
         rw [ite_eq_right hbuf_f]
         exact ⟨_, _, _, rfl, rfl, rfl⟩
+
+private theorem splitDrvPublishDirectBuffer_rejects_oob_freeSlot :
+    let cfg : VqConfig := { size := 8, descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
+    let ram : RamLayout := { ranges := [⟨0x0, 0x100000⟩] }
+    let ring := initSplitSharedRing cfg
+    let drv : SplitDriverState := { initSplitDriverState cfg with freeSlots := [U16_MOD, 1] }
+    splitDrvPublishDirectBuffer QueuePolicy.oasisStrict ram ring drv [⟨0x10000, 16⟩] [] = none := by
+  decide
 
 /-- **Split Driver 1-Level Indirect Publish Completeness (§2.7.5.3.1, §2.7.13.1)**:
     In any reachable `SplitCoupledInv` world `w` with `VIRTIO_F_INDIRECT_DESC` negotiated and at
@@ -1596,7 +1611,8 @@ private theorem splitPublishDirect_preserves_inv
           (packedChainSlots w.drv.cfg.size s0 needed).all (fun s => w.drv.freeSlots.contains s)) with
         | none => none
         | some s0 => some (packedChainSlots w.drv.cfg.size s0 needed)
-      else if w.drv.freeSlots.length < needed then
+      else if w.drv.freeSlots.length < needed ||
+          !(w.drv.freeSlots.take needed).all (fun s => decide (s < w.drv.cfg.size)) then
         none
       else
         some (w.drv.freeSlots.take needed)
@@ -1630,9 +1646,11 @@ private theorem splitPublishDirect_preserves_inv
             intro s hs
             exact ⟨hp_s0.2 s hs, hinv.free_bounds s (hp_s0.2 s hs)⟩
         · rw [ite_eq_right hio] at hopt
-          by_cases hlt_f : w.drv.freeSlots.length < needed
+          by_cases hlt_f : (decide (w.drv.freeSlots.length < needed) ||
+              !(w.drv.freeSlots.take needed).all (fun s => decide (s < w.dev.cfg.size))) = true
           · rw [ite_eq_left hlt_f] at hopt; cases hopt
           · rw [ite_eq_right hlt_f] at hopt
+            have hnot_lt : ¬ (w.drv.freeSlots.length < needed) := fun h => hlt_f (by simp [h])
             injection hopt with hs_eq
             subst hs_eq
             refine ⟨by rw [List.length_take, Nat.min_eq_left (by omega), hneed_eq],

@@ -84,8 +84,8 @@ def splitDrvBufferPolicyOk
   let writableCap := (effWrite.map GuestRange.len).sum
   effRead.all ram.validRange &&
   effWrite.all ram.validRange &&
-  readable.all (fun r => decide (r.addr < U64_MOD && r.len < U32_MOD)) &&
-  writable.all (fun w => decide (w.addr < U64_MOD && w.len < U32_MOD)) &&
+  readable.all (fun r => decide (r.addr < U64_MOD) && decide (r.len < U32_MOD)) &&
+  writable.all (fun w => decide (w.addr < U64_MOD) && decide (w.len < U32_MOD)) &&
   decide (totalBytes ≤ U32_MOD) &&
   decide (writableCap < U32_MOD) &&
   deviceChainLimitOk pol.maxChainDescriptors descCount &&
@@ -166,7 +166,8 @@ def splitDrvPublishDirectBuffer
           (packedChainSlots drv.cfg.size s0 needed).all (fun s => drv.freeSlots.contains s)) with
         | none => none
         | some s0 => some (packedChainSlots drv.cfg.size s0 needed)
-      else if drv.freeSlots.length < needed then
+      else if drv.freeSlots.length < needed ||
+          !(drv.freeSlots.take needed).all (fun s => decide (s < drv.cfg.size)) then
         none
       else
         some (drv.freeSlots.take needed)

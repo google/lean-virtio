@@ -2202,6 +2202,7 @@ theorem packedDrvConsumeUsed_desyncs_on_inOrder_batch
     rw [ite_eq_right (by simp [hbw_ok])]
     dsimp only [ring1, dev1, releasedSlots, usedDesc, writeFlag, usedAt, batchSlots, lastReq]
     rw [hinv.dev_used_eq]
+    simp [PackedInFlightReq.bufferId]
   have hget_ud : ring1.descRing[w.drv.usedCursor.index]? = some usedDesc := by
     dsimp only [ring1, usedAt]
     rw [hinv.drv_used_eq, ← hcu, packedPos_index hsz]
@@ -3102,7 +3103,8 @@ theorem stepSplitCoupled_preserves_inOrderInv
               (packedChainSlots w.drv.cfg.size s0 needed).all (fun s => w.drv.freeSlots.contains s)) with
             | none => none
             | some s0 => some (packedChainSlots w.drv.cfg.size s0 needed)
-          else if w.drv.freeSlots.length < needed then
+          else if w.drv.freeSlots.length < needed ||
+              !(w.drv.freeSlots.take needed).all (fun s => decide (s < w.drv.cfg.size)) then
             none
           else
             some (w.drv.freeSlots.take needed)
@@ -4571,6 +4573,8 @@ theorem stepPackedDeviceCompleteInOrderBatch_preserves_inv_and_alignment
     rw [ite_eq_right (by simp [hbw_ok])]
     dsimp only [ring1, dev1, nextUsed, releasedSlots, writeFlag, usedDesc]
     rw [hdu_eq]
+    simp only [PackedInFlightReq.bufferId, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    rfl
   have hhead_align : usedAt.index = firstReq.headSlot := by
     dsimp only [usedAt]
     rw [packedPos_index hsz]
@@ -5720,6 +5724,7 @@ theorem stepPackedCoupled_preserves_inOrderInv
         simp only [hinF, List.find?, beq_self_eq_true, ↓reduceIte, List.head?, Option.map_some,
           bne_self_eq_false, Bool.and_false, List.erase_cons_head, Bool.false_eq_true]
         rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+        simp [PackedInFlightReq.bufferId]
       rw [hdev_eq]
       dsimp only
       refine ⟨hinv1, ?_, ?_, ?_, ?_⟩ <;> intros <;> intro hc <;> cases hc
@@ -5769,6 +5774,7 @@ theorem stepPackedCoupled_preserves_inOrderInv
           simp only [hinF, List.find?, beq_self_eq_true, ↓reduceIte, List.head?, Option.map_some,
             bne_self_eq_false, Bool.and_false, List.erase_cons_head, Bool.false_eq_true]
           rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+          simp [PackedInFlightReq.bufferId]
         rw [hdev_eq]
         dsimp only
         refine ⟨hinv1, ?_, ?_, ?_, ?_⟩ <;> intros <;> intro hc <;> cases hc
@@ -6443,7 +6449,7 @@ theorem runPackedCompleteHeadSeq_characterization
         List.map_cons, List.sum_cons, List.drop_succ_cons]
       refine ⟨hinvF, ?_, hdrvF, ?_, by rw [hcompF]; omega, hconsF, ?_, hcurF, hnoneF⟩
       · rw [hringF]
-        rfl
+        simp [packedBuildMultiBufferUsedList, writeIndexedEntries, ud0, usedAt0, PackedInFlightReq.bufferId]
       · rw [hdevF]
         dsimp only [usedAt0, rel0]
         have hadv_eq : (w.dev.usedCursor.advance w.dev.cfg.size req0.slotCount).advance w.dev.cfg.size

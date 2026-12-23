@@ -871,7 +871,7 @@ sentence_id = "split-ring.tex:drv-the-virtqueue-available-ring#6582c7eb"
 oasis_span = "MUST NOT decrement the available idx"
 lean_target = "LeanVirtio.SplitAvailMonotonicStep"
 polarity = "direct"
-note = "Models 16-bit modular non-decrement jointly with remaining queue slot capacity `inFlightCount + mod16Sub newAvailIdx oldAvailIdx <= size`."
+note = "Models 16-bit modular non-decrement jointly with remaining queue slot capacity `inFlightCount + (newAvailIdx - oldAvailIdx).toNat <= size`."
 
 [[requirements.alignments]]
 sentence_id = "split-ring.tex:drv-the-virtqueue-available-ring#6582c7eb"
@@ -2248,7 +2248,7 @@ oasis_span = "le16 ring[ /* Queue Size */ ];"
 lean_target = "LeanVirtio.SplitSharedRing.availRing"
 perspective = "data-layout"
 status = "abstracted"
-note = "The ring is a `List UInt16` whose length is not fixed by the type; `initSplitSharedRing` creates it with `cfg.size` entries."
+note = "The ring is a `List (BitVec 16)` whose length is not fixed by the type; `initSplitSharedRing` creates it with `cfg.size` entries."
 
 [[flows.alignments]]
 sentence_id = "split-ring.tex:the-virtqueue-available-ring#6a754e4b"
@@ -2287,7 +2287,7 @@ in_decl = "LeanVirtio.splitDrvPublishDirectBuffer"
 line_text = "let nextAvailIdx := drv.availIdxShadow + 1"
 perspective = "driver-step"
 status = "abstracted"
-note = "The new value is computed from the driver's private copy `availIdxShadow`, by exactly 1 per published buffer in `UInt16` arithmetic, and then stored into the shared `availIdx`."
+note = "The new value is computed from the driver's private copy `availIdxShadow`, by exactly 1 per published buffer in `BitVec 16` arithmetic, and then stored into the shared `availIdx`."
 
 [[flows.alignments]]
 sentence_id = "split-ring.tex:the-virtqueue-used-ring#3c440e7c"
@@ -2508,7 +2508,7 @@ in_decl = "LeanVirtio.walkSplitChainWithIndirect"
 line_text = "let tableEntries := d.len.toNat / 16"
 perspective = "data-layout"
 status = "abstracted"
-note = "The model does not store the indirect table as bytes: entries are read as `SplitDesc` values through the index oracle `indRd`, and this line only derives the entry count `d.len / 16` that bounds the entry index."
+note = "The model does not store the indirect table as bytes: entries are read as `SplitDesc` values through the index oracle `indRd`, and this line only derives the entry count `d.len.toNat / 16` that bounds the entry index."
 
 [[flows.alignments]]
 sentence_id = "split-ring.tex:indirect-descriptors#41f3006b"
@@ -2676,7 +2676,7 @@ sentence_id = "split-ring.tex:placing-buffers-into-the-descriptor-table#89fa2a84
 oasis_span = "check there are enough free descriptors before beginning"
 lean_target = "LeanVirtio.SplitDriverState.freeSlots"
 in_decl = "LeanVirtio.splitDrvPublishDirectBuffer"
-line_text = "else if drv.freeSlots.length < needed then"
+line_text = "else if drv.freeSlots.length < needed ||"
 perspective = "driver-step"
 
 [[flows.alignments]]
@@ -2952,7 +2952,7 @@ oasis_span = "again after the 65536th buffer"
 lean_target = "LeanVirtio.Strong.T5_virtqNeedEvent_iff_step_crossed"
 perspective = "predicate"
 status = "abstracted"
-note = "The theorem states that `virtqNeedEvent` holds exactly when some single-entry step `i < k` of the advance starts at `eventIdx` in `UInt16` arithmetic. The recurrence every 2^16 entries follows from 16-bit wraparound of that equation and is not a separate declaration."
+note = "The theorem states that `virtqNeedEvent` holds exactly when some single-entry step `i < k` of the advance starts at `eventIdx` in `BitVec 16` arithmetic. The recurrence every 2^16 entries follows from 16-bit wraparound of that equation and is not a separate declaration."
 
 [[flows.alignments]]
 sentence_id = "split-ring.tex:virtqueue-notification-suppression#5b326294"
@@ -2990,7 +2990,7 @@ note = "Driver-private index of the next used-ring entry to consume; `splitDrvCo
 [[flows.state_map]]
 oasis_term = "used.idx"
 lean = "LeanVirtio.SplitSharedRing.usedIdx"
-note = "`splitDrvConsumeUsed` compares it with `lastSeenUsed` through `mod16Sub`."
+note = "`splitDrvConsumeUsed` compares it with `lastSeenUsed` via 16-bit wrapping subtraction `(ring.usedIdx - drv.lastSeenUsed).toNat`."
 
 [[flows.state_map]]
 oasis_term = "used->ring"
@@ -3214,7 +3214,7 @@ perspective = "predicate"
 sentence_id = "split-ring.tex:in-order-use-of-descriptors#ec1f6b8c"
 status = "subsumed"
 by = "split-ring.tex:in-order-use-of-descriptors#aa817b0a"
-note = "Skipping forward in the used ring by the batch size is the same index jump as incrementing the used idx by the batch size, stated as `newIdx := oldIdx + UInt16.ofNat batchSize` in the aligned defect theorem; `stepSplitQueue` itself only advances `nextUsed` by 1."
+note = "Skipping forward in the used ring by the batch size is the same index jump as incrementing the used idx by the batch size, stated as `newIdx := oldIdx + BitVec.ofNat 16 batchSize` in the aligned defect theorem; `stepSplitQueue` itself only advances `nextUsed` by 1."
 
 [[flows]]
 id = "packed.flow.lifecycle"
@@ -4010,7 +4010,7 @@ in_decl = "LeanVirtio.packedChainSpecWithIndirect"
 line_text = "let tableEntries := d.len.toNat / 16"
 perspective = "data-layout"
 status = "abstracted"
-note = "The table is not a Lean structure: its entry count is `d.len / 16`, with the literal 16 standing for the size of one packed descriptor, and entries are read by index through the `indRd` oracle."
+note = "The table is not a Lean structure: its entry count is `d.len.toNat / 16`, with the literal 16 standing for the size of one packed descriptor, and entries are read by index through the `indRd` oracle."
 
 [[flows.alignments]]
 sentence_id = "packed-ring.tex:indirect-flag-scatter-gather-support#f6c80c71"

@@ -141,7 +141,7 @@ theorem witness_packed_indirect_accepts_and_rejects_bad_flags :
       }) ∧
     packedChainSpecWithIndirect (ChainPolicy.oasis true) samplePackedIndirectCfg sampleGuestRam256MiB
       (oracleOfPackedList directPtr) (oracleOfPackedList indBadFlags) startIdx =
-      .error (.invalidIndirectEntryFlags 1 0 VIRTQ_DESC_F_NEXT.toNat) :=
+      .error (.invalidIndirectEntryFlags 1 0 VIRTQ_DESC_F_NEXT) :=
   ⟨rfl, rfl⟩
 
 /-! ## 3. Multi-Step Stateful Split & Packed Queue Trace Witnesses (§2.7, §2.8) -/

@@ -960,7 +960,7 @@ private def walkPackedChainRelaxRw
                   | none => .error (.oracleFault step indIdx)
                   | some idesc =>
                     if !packedIndirectEntryDeviceFlagsOk idesc then
-                      .error (.invalidIndirectEntryFlags step indIdx idesc.flags.toNat)
+                      .error (.invalidIndirectEntryFlags step indIdx idesc.flags)
                     else
                       let segOk := if idesc.len.toNat > 0 then ram.validRange idesc.toRange else true
                       if !segOk then

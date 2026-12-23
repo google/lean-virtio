@@ -454,7 +454,7 @@ inductive PackedIndirectError where
   | invalidIndirectTableLen (step : Nat) (idx : Nat) (len : Nat)
   | invalidIndirectTableRange (step : Nat) (idx : Nat) (reg : GuestRange)
   | indirectIndexOutOfBounds (step : Nat) (indIdx : Nat) (tableEntries : Nat)
-  | invalidIndirectEntryFlags (step : Nat) (indIdx : Nat) (flags : Nat)
+  | invalidIndirectEntryFlags (step : Nat) (indIdx : Nat) (flags : BitVec 16)
   | invalidBufferRange (step : Nat) (idx : Nat) (reg : GuestRange)
   | writeOrderViolation (step : Nat) (idx : Nat)
   | loopOrLimitExceeded (stepsVisited : Nat)
@@ -526,7 +526,7 @@ def walkPackedIndirectTable
       | none => .error (.oracleFault step indIdx)
       | some d =>
         if !packedIndirectEntryDeviceFlagsOk d then
-          .error (.invalidIndirectEntryFlags step indIdx d.flags.toNat)
+          .error (.invalidIndirectEntryFlags step indIdx d.flags)
         else
           let segOk := if d.len.toNat > 0 then ram.validRange d.toRange else true
           if !segOk then

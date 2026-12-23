@@ -897,9 +897,9 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
 private def b01 (b : Bool) : Nat := if b then 1 else 0
 
 private def formatQueueInfo
-    (status isr msixCnt driverFeatures : Nat)
+    (status : BitVec 8) (isr msixCnt driverFeatures : Nat)
     (q? : Option QueueSlotConfig) (aq? : Option ActiveQueueRuntime) : String :=
-  let isLive := isDeviceLive (BitVec.ofNat 8 status)
+  let isLive := isDeviceLive status
   let (en, qSize, descA, drvA, devA, msixVec) :=
     match q? with
     | some q => (q.enabled, q.size, q.descAddr.toNat, q.driverAreaAddr.toNat, q.deviceAreaAddr.toNat, q.msixVector.toNat)
@@ -919,27 +919,27 @@ private def formatQueueInfo
   s!"indirect={b01 hasInd} event_idx={b01 hasEv} in_order={b01 hasInO} notif_data={b01 hasNd} " ++
   s!"size={qSize} desc={formatNatHex descA} drv={formatNatHex drvA} dev={formatNatHex devA} " ++
   s!"next_avail={nAvail} avail_wrap={b01 aWrap} next_used={nUsed} used_wrap={b01 uWrap} " ++
-  s!"status={formatNatHex status} isr={formatNatHex isr} msix_count={msixCnt} msix_vec={msixVec}"
+  s!"status={formatNatHex status.toNat} isr={formatNatHex isr} msix_count={msixCnt} msix_vec={msixVec}"
 
 private def queryDevQueueInfo (dev : InteractiveDevSession) (q : Nat) : String :=
   match dev.inst with
   | .pciTransport cfg bs _ =>
-    formatQueueInfo bs.transport.status.toNat bs.transport.isrStatus.toNat bs.transport.msixDelivered.length
+    formatQueueInfo bs.transport.status bs.transport.isrStatus.toNat bs.transport.msixDelivered.length
       bs.transport.driverFeatures (lookupPciQueue? cfg bs.transport q) (lookupActiveQueue bs.activeQueues q)
   | .pciEntropy _ cfg ds =>
-    formatQueueInfo ds.bridged.transport.status.toNat ds.bridged.transport.isrStatus.toNat ds.bridged.transport.msixDelivered.length
+    formatQueueInfo ds.bridged.transport.status ds.bridged.transport.isrStatus.toNat ds.bridged.transport.msixDelivered.length
       ds.bridged.transport.driverFeatures (lookupPciQueue? cfg ds.bridged.transport q) (lookupActiveQueue ds.bridged.activeQueues q)
   | .pciConsole _ cfg ds =>
-    formatQueueInfo ds.bridged.transport.status.toNat ds.bridged.transport.isrStatus.toNat ds.bridged.transport.msixDelivered.length
+    formatQueueInfo ds.bridged.transport.status ds.bridged.transport.isrStatus.toNat ds.bridged.transport.msixDelivered.length
       ds.bridged.transport.driverFeatures (lookupPciQueue? cfg ds.bridged.transport q) (lookupActiveQueue ds.bridged.activeQueues q)
   | .mmioTransport _ bs _ =>
-    formatQueueInfo bs.transport.status.toNat bs.transport.interruptStatus.toNat 0
+    formatQueueInfo bs.transport.status bs.transport.interruptStatus.toNat 0
       bs.transport.driverFeatures bs.transport.queues[q]? (lookupActiveQueue bs.activeQueues q)
   | .mmioEntropy _ _ ds =>
-    formatQueueInfo ds.bridged.transport.status.toNat ds.bridged.transport.interruptStatus.toNat 0
+    formatQueueInfo ds.bridged.transport.status ds.bridged.transport.interruptStatus.toNat 0
       ds.bridged.transport.driverFeatures ds.bridged.transport.queues[q]? (lookupActiveQueue ds.bridged.activeQueues q)
   | .mmioConsole _ _ ds =>
-    formatQueueInfo ds.bridged.transport.status.toNat ds.bridged.transport.interruptStatus.toNat 0
+    formatQueueInfo ds.bridged.transport.status ds.bridged.transport.interruptStatus.toNat 0
       ds.bridged.transport.driverFeatures ds.bridged.transport.queues[q]? (lookupActiveQueue ds.bridged.activeQueues q)
 
 private def formatPopResp (idKey status : String) (headOrId : Nat)
@@ -1208,7 +1208,7 @@ private def stepDevCompleteSplit (dev : InteractiveDevSession) (q : Nat)
                formatCompleteSplit "blocked" false 0 0 0 0 0 ByteArray.empty)
 
 private def stepDevCompletePacked (dev : InteractiveDevSession) (q bid : Nat)
-    (drvEvtFlags drvEvtOffWrap : UInt16) (payloadTok : String) :
+    (drvEvtFlags drvEvtOffWrap : BitVec 16) (payloadTok : String) :
     Except String (InteractiveDevSession × String) :=
   let mode := decodeRingEventMode drvEvtFlags.toNat
   let evtOff := decodePackedEventOff drvEvtOffWrap.toNat
@@ -1616,7 +1616,7 @@ def dispatchDevSessionCommand (store : DevSessionStore) (line : String) :
           match store.find? did with
           | none => (store, "ERR unknown_device")
           | some dev =>
-            match stepDevCompletePacked dev q bid (UInt16.ofNat fl) (UInt16.ofNat ow) payloadTok with
+            match stepDevCompletePacked dev q bid (BitVec.ofNat 16 fl) (BitVec.ofNat 16 ow) payloadTok with
             | .ok (dev', resp) => (store.insert did dev', resp)
             | .error reason    => (store, s!"ERR {reason}")
         | none, _, _, _, _ => (store, "ERR invalid_device_id")
