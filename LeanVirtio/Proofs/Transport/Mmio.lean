@@ -1302,6 +1302,7 @@ attribute [oasis "lifecycle.suspend.driver_preconditions_and_handshake" refineme
 attribute [oasis "lifecycle.suspend.device_preinit_and_unnegotiated_ignore" refinement] T_stepMmio_suspend_rejected_unnegotiated_or_preinit
 attribute [oasis "lifecycle.suspend.driver_quiescence" refinement] T_mmio_suspend_blocks_config_write_and_notify
 attribute [oasis "lifecycle.suspend.device_quiescence_and_deferred_config_irq" refinement] T_mmio_suspend_blocks_config_write_and_notify
+attribute [oasis "lifecycle.suspend.device_ignore_config_writes_while_suspended" refinement] T_mmio_suspend_blocks_config_write_and_notify
 attribute [oasis "lifecycle.suspend.device_quiescence_and_deferred_config_irq" refinement] T_mmio_suspend_defers_config_irq_until_resume
 attribute [oasis "lifecycle.suspend.device_quiescence_and_deferred_config_irq" refinement] T_mmio_suspending_defers_config_irq_until_resume
 attribute [oasis "lifecycle.suspend.device_completion_or_needs_reset" refinement] T_mmio_suspend_resume_completion_or_needs_reset

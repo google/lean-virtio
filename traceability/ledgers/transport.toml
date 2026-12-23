@@ -215,6 +215,7 @@ linked_requirements = [
   "lifecycle.suspend.driver_avoid_premature_or_unnegotiated_suspend",
   "lifecycle.suspend.device_preinit_and_unnegotiated_ignore",
   "lifecycle.suspend.device_quiescence_and_deferred_config_irq",
+  "lifecycle.suspend.device_ignore_config_writes_while_suspended",
 ]
 declarations = [
   "LeanVirtio.Transport.VIRTIO_STATUS_SUSPEND",
@@ -714,7 +715,7 @@ sentence_ids = [
   "content.tex:dev-feature-bits#239fe77e",
   "content.tex:dev-feature-bits#10d252c8",
 ]
-summary = "The device must offer only transport-supported, dependency-closed modern features (`DeviceOfferedFeaturesProp` <-> `deviceOfferedFeaturesValid`) and must leave `FEATURES_OK` clear (`.featuresOkRejected`) when the driver's accepted subset is invalid (while accepting valid subsets in the modeled FSM via `StatusWriteRel.advance_features_ok`). `allowedFeaturesMask` admits all device-specific slots `0..23`/`50..127`; per-device-type filtering lives in `DeviceProfile`."
+summary = "The device must offer only transport-supported, dependency-closed modern features (`DeviceOfferedFeaturesProp` <-> `deviceOfferedFeaturesValid`) and must leave `FEATURES_OK` clear (`.featuresOkRejected`) when the driver's accepted subset is invalid. `allowedFeaturesMask` admits all device-specific slots `0..23`/`50..127`; per-device-type filtering lives in `DeviceProfile`."
 positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
 negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations", "LeanVirtio.Transport.neg_lifecycle_feature_lock_and_mmio_sriov_rejected"]
 
@@ -735,6 +736,17 @@ sentence_id = "content.tex:dev-feature-bits#10d252c8"
 oasis_span = "reserved feature bits and feature bits reserved or not supported for the specific transport"
 lean_target = "LeanVirtio.Transport.DeviceOfferedFeaturesProp.transport_allowed"
 polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.features.device_accept_valid_subset"
+title = "Device Should Accept Valid Feature Subsets (§2.2.2)"
+actor = "device"
+modality = "should"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:dev-feature-bits#239fe77e",
+]
+rationale = "The reference transition `StatusWriteRel.advance_features_ok` accepts valid subsets. The mandatory fallback check does not independently assess whether a device refuses a valid subset while leaving `FEATURES_OK` clear."
 
 [[requirements]]
 id = "lifecycle.features.device_renegotiation_after_reset"
@@ -852,7 +864,7 @@ rationale = "DeviceOfferedFeaturesProp only forbids offering VIRTIO_F_SR_IOV wit
 id = "lifecycle.features.notif_config_data_transport_scope"
 title = "VIRTIO_F_NOTIF_CONFIG_DATA Scoped to PCI and Forbidden on MMIO"
 actor = "invariant"
-modality = "should"
+modality = "descriptive"
 disposition = "interpretation"
 feature_gate = "VIRTIO_F_NOTIF_CONFIG_DATA"
 ambiguity_ids = ["AMB-16"]
@@ -1068,6 +1080,27 @@ lean_target = "LeanVirtio.Transport.T_lifecycle_suspend_ignored_before_driver_ok
 polarity = "rejection-branch"
 
 [[requirements]]
+id = "lifecycle.suspend.device_ignore_config_writes_while_suspended"
+title = "Device Should Ignore Configuration Writes While Suspended (§3.4.2)"
+actor = "device"
+modality = "should"
+disposition = "interpretation"
+feature_gate = "VIRTIO_F_SUSPEND"
+ambiguity_ids = ["AMB-22"]
+oasis_issue_slug = "26-device-suspend-config-space-and-unnegotiated-clarification"
+sentence_ids = [
+  "content.tex:dev-device-suspend#eadf52f8",
+]
+summary = "The PCI and MMIO reference transitions reject device configuration writes without changing state when `SUSPEND` is set. This models ignoring the write, independently of the requirement to freeze visible configuration."
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#eadf52f8"
+oasis_span = "SHOULD ignore any write access to its Configuration Space while suspended"
+lean_target = "LeanVirtio.Transport.canWriteConfigSpace"
+polarity = "positive-guard"
+note = "blocks driver device-config writes while SUSPEND is set while permitting status writes"
+
+[[requirements]]
 id = "lifecycle.suspend.device_quiescence_and_deferred_config_irq"
 title = "Device Quiescence While Suspended and Deferred Configuration-Change Notification Until Resume (§3.4.2)"
 actor = "device"
@@ -1077,21 +1110,13 @@ feature_gate = "VIRTIO_F_SUSPEND"
 ambiguity_ids = ["AMB-22"]
 oasis_issue_slug = "26-device-suspend-config-space-and-unnegotiated-clarification"
 sentence_ids = [
-  "content.tex:dev-device-suspend#eadf52f8",
   "content.tex:dev-device-suspend#f6e44267",
   "content.tex:dev-device-suspend#fbb356c0",
   "content.tex:dev-device-suspend#3eab83c0",
 ]
-summary = "Resolving the AMB-22 contradiction between §3.4.2's blanket config-space modification ban and its deferred-notification clause: once `SUSPEND` is set, driver config/control writes (including selectors, MSI-X vectors, and `queue_reset`, except `device status` and MMIO `InterruptACK`) are blocked (`canWriteConfigSpace`, `canResetQueueStatus`), while once `STATUS_SUSPENDED` is presented all device virtqueue access and used-buffer notifications are blocked (`isDeviceLive`, `CanStepBridgedQueue`). Any asynchronous device-side configuration-space update during `.suspending`, `STATUS_SUSPENDED`, or `.resuming` (`isDeviceConfigChangeDeferred`) latches `deferredConfigChange := true` without sending a config-change notification until resume succeeds (`T_lifecycle_suspend_defers_config_change_until_resume`, `T_lifecycle_suspending_defers_config_change_until_resume`, `T_pci_suspend_defers_config_irq_until_resume`, `T_pci_suspending_defers_config_irq_until_resume`, `T_mmio_suspend_defers_config_irq_until_resume`, `T_mmio_suspending_defers_config_irq_until_resume`)."
+summary = "Resolving the AMB-22 contradiction between §3.4.2's blanket config-space modification ban and its deferred-notification clause: once `STATUS_SUSPENDED` is presented all device virtqueue access and used-buffer notifications are blocked (`isDeviceLive`, `CanStepBridgedQueue`). Any asynchronous device-side configuration-space update during `.suspending`, `STATUS_SUSPENDED`, or `.resuming` (`isDeviceConfigChangeDeferred`) latches `deferredConfigChange := true` without sending a config-change notification until resume succeeds (`T_lifecycle_suspend_defers_config_change_until_resume`, `T_lifecycle_suspending_defers_config_change_until_resume`, `T_pci_suspend_defers_config_irq_until_resume`, `T_pci_suspending_defers_config_irq_until_resume`, `T_mmio_suspend_defers_config_irq_until_resume`, `T_mmio_suspending_defers_config_irq_until_resume`)."
 positive_witnesses = ["LeanVirtio.Transport.pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq"]
 negative_witnesses = ["LeanVirtio.Transport.neg_suspend_driver_and_device_quiescence", "LeanVirtio.Transport.neg_suspend_blocks_selectors_msix_and_queue_reset"]
-
-[[requirements.alignments]]
-sentence_id = "content.tex:dev-device-suspend#eadf52f8"
-oasis_span = "SHOULD ignore any write access to its Configuration Space while suspended"
-lean_target = "LeanVirtio.Transport.canWriteConfigSpace"
-polarity = "positive-guard"
-note = "blocks driver device-config writes while SUSPEND is set while permitting status writes"
 
 [[requirements.alignments]]
 sentence_id = "content.tex:dev-device-suspend#f6e44267"
@@ -3632,6 +3657,7 @@ related_requirements = [
   "lifecycle.suspend.driver_quiescence",
   "lifecycle.suspend.device_preinit_and_unnegotiated_ignore",
   "lifecycle.suspend.device_quiescence_and_deferred_config_irq",
+  "lifecycle.suspend.device_ignore_config_writes_while_suspended",
   "lifecycle.suspend.device_completion_or_needs_reset",
   "lifecycle.suspend.device_drain_before_suspended",
 ]

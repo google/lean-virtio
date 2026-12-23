@@ -930,6 +930,7 @@ attribute [oasis "lifecycle.suspend.driver_preconditions_and_handshake" decision
 attribute [oasis "lifecycle.suspend.driver_quiescence" decision] stepPci
 attribute [oasis "lifecycle.suspend.device_preinit_and_unnegotiated_ignore" decision] stepPci
 attribute [oasis "lifecycle.suspend.device_quiescence_and_deferred_config_irq" decision] stepPci
+attribute [oasis "lifecycle.suspend.device_ignore_config_writes_while_suspended" decision] stepPci
 attribute [oasis "lifecycle.suspend.device_completion_or_needs_reset" decision] stepPci
 
 end LeanVirtio.Transport

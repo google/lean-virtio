@@ -415,6 +415,7 @@ attribute [oasis "lifecycle.suspend.device_preinit_and_unnegotiated_ignore" deci
 attribute [oasis "lifecycle.suspend.device_quiescence_and_deferred_config_irq" interpretation] isDeviceSuspended
 attribute [oasis "lifecycle.suspend.device_quiescence_and_deferred_config_irq" interpretation] isDeviceConfigChangeDeferred
 attribute [oasis "lifecycle.suspend.device_quiescence_and_deferred_config_irq" interpretation] canWriteConfigSpace
+attribute [oasis "lifecycle.suspend.device_ignore_config_writes_while_suspended" interpretation] canWriteConfigSpace
 attribute [oasis "lifecycle.suspend.device_quiescence_and_deferred_config_irq" decision] isDeviceConfigChangeDeferred
 attribute [oasis "lifecycle.suspend.device_completion_or_needs_reset" definition] SuspendTransition
 attribute [oasis "lifecycle.suspend.device_drain_before_suspended" decision] isDeviceSuspendingDrain

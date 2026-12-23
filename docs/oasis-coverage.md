@@ -51,6 +51,29 @@ When a required sentence is shared across multiple requirements,
 `required_sentences_by_disposition` counts it once using conservative
 precedence: `gap` > `interpretation` > `implied` > `formalized` > `out-of-scope`.
 
+## Modality & Disposition Separation
+
+Requirement **modality** (`must`, `must_not`, `should`, `should_not`, `may`, `descriptive`) tracks
+OASIS normative strength independently from **disposition** (`formalized`, `implied`,
+`interpretation`, `gap`, `out-of-scope`), which tracks verification status. A row's modality never
+claims that a property is proved.
+
+- **Per-span classification**: `traceability/oasis_tex.py` classifies explicit RFC 2119 keywords
+  and list lead-in keywords inherited from the trailing sentence of `context` (excluding `Note:`
+  blocks), without changing `build/sentences.json` sentence IDs, hashes, or wording.
+- **Sibling requirements on mixed clauses**: `traceability/check_trace.py` (`R2 (Modal)`) requires
+  each in-scope `SHOULD` / `SHOULD NOT` / `RECOMMENDED` direction in a sentence (explicit or
+  inherited) to have exactly one matching `should` / `should_not` owner with the normative section's
+  actor (`driver` or `device`), while retaining a mandatory `must` / `must_not` owner on mixed
+  clauses.
+- **Exceptions and prose recommendations**: Qualifying `MAY` / `OPTIONAL` clauses inside mandatory
+  or recommended sentences (such as diagnostic reads in §2.7.5.1) are tracked separately from
+  standalone duties. Lowercase `should` statements in descriptive sections (e.g. §2.8.6, §2.8.10) are
+  reported separately from explicit uppercase RFC 2119 `SHOULD` requirements.
+- **Paired witnesses**: In-scope `must` / `must_not` requirements and `formalized` / `implied`
+  `should` / `should_not` requirements require both `positive_witnesses` and `negative_witnesses`.
+  Remaining unassessed recommendation spans use `disposition = "gap"` with an explicit `rationale`.
+
 ## Umbrella Entry Points
 
 - **`LeanVirtio.Spec`** — Imports all trusted specifications (`Spec.Virtqueue`, `Spec.Transport`, `Spec.Device`) without proofs.
