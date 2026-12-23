@@ -450,6 +450,117 @@ class TestSpecStructuralAudit(unittest.TestCase):
         self.assertEqual(meta_ok["temporal_flow_sentences_checked"], 1)
         self.assertEqual(meta_ok["temporal_flow_sentences_covered"], 1)
 
+    def test_s4e_enforces_kernel_exact_device_certified(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spec_dir = root / "LeanVirtio" / "Spec" / "Device" / "Widget"
+            proof_dir = root / "LeanVirtio" / "Proofs" / "Device" / "Widget"
+            wit_dir = root / "LeanVirtio" / "Proofs" / "Witnesses" / "Device"
+            spec_dir.mkdir(parents=True)
+            proof_dir.mkdir(parents=True)
+            wit_dir.mkdir(parents=True)
+            (root / "LeanVirtio" / "Spec" / "Device" / "Framework.lean").write_text(
+                "structure DeviceProtocol where\n"
+                "  handleChain : (hasReadableDesc hasWritableDesc : Bool) -> Unit\n",
+                encoding="utf-8",
+            )
+            (spec_dir / "Protocol.lean").write_text("module\n", encoding="utf-8")
+            (spec_dir / "Runtime.lean").write_text("module\n", encoding="utf-8")
+            (proof_dir / "Protocol.lean").write_text("module\n", encoding="utf-8")
+            (proof_dir / "Runtime.lean").write_text("module\n", encoding="utf-8")
+            (wit_dir / "Widget.lean").write_text(
+                "theorem pos_widget_ok : True := trivial\n"
+                "theorem neg_widget_bad : True := trivial\n",
+                encoding="utf-8",
+            )
+            mutants = [
+                SimpleNamespace(
+                    mutant_id=f"{fam}01_WIDGET",
+                    target_module="Widget",
+                    edits=(SimpleNamespace(rel_path="LeanVirtio/Spec/Device/Widget/Protocol.lean"),),
+                )
+                for fam in ("S", "P", "M")
+            ]
+            spec_decl = {
+                "name": "LeanVirtio.Device.widgetSpec",
+                "module": "LeanVirtio.Spec.Device.Widget.Protocol",
+                "kind": "defn",
+                "isInternal": False,
+                "returnHeadConst": "LeanVirtio.Device.DeviceSpec",
+                "returnHeadArgs": ["LeanVirtio.Device.WidgetConfig", "LeanVirtio.Device.WidgetState"],
+                "hasPropHypotheses": False,
+                "binderCount": 0,
+                "axioms": [],
+                "usesNativeDecide": False,
+            }
+            valid_cert = {
+                "name": "LeanVirtio.Device.T_widget_certified",
+                "module": "LeanVirtio.Proofs.Device.Widget.Runtime",
+                "kind": "thm",
+                "isInternal": False,
+                "lineStart": 42,
+                "returnHeadConst": "LeanVirtio.Device.DeviceCertified",
+                "returnHeadArgs": [
+                    "LeanVirtio.Device.WidgetConfig",
+                    "LeanVirtio.Device.WidgetState",
+                    "LeanVirtio.Device.widgetSpec",
+                    "LeanVirtio.Device.widgetContract",
+                ],
+                "hasPropHypotheses": False,
+                "binderCount": 0,
+                "axioms": ["propext", "Quot.sound"],
+                "usesNativeDecide": False,
+                "typeDeps": ["LeanVirtio.Device.DeviceCertified", "LeanVirtio.Device.widgetSpec"],
+                "valueDeps": [],
+            }
+
+            # 1. Valid DeviceSpec + valid closed DeviceCertified passes cleanly.
+            errs, meta = audit.check_device_symmetry(root, {"declarations": [spec_decl, valid_cert]}, mutants=mutants)
+            self.assertEqual(errs, [])
+            self.assertEqual(meta["devices"]["Widget"]["device_specs_certified"], ["LeanVirtio.Device.widgetSpec"])
+
+            # 2. Missing DeviceSpec fails closed.
+            errs_nospec, _ = audit.check_device_symmetry(root, {"declarations": [valid_cert]}, mutants=mutants)
+            self.assertTrue(any("S4e (MissingDeviceSpec)" in e for e in errs_nospec), errs_nospec)
+
+            # 3. Missing DeviceCertified fails closed.
+            errs_nocert, _ = audit.check_device_symmetry(root, {"declarations": [spec_decl]}, mutants=mutants)
+            self.assertTrue(any("S4e (MissingDeviceCertificate)" in e for e in errs_nocert), errs_nocert)
+
+            # 4. Cheat patterns MUST all be rejected:
+            #    - `False -> DeviceCertified ...` (`hasPropHypotheses = True`)
+            #    - `(e : Empty) -> DeviceCertified ...` (`binderCount = 1`)
+            #    - `DeviceCertified ... -> False` (`returnHeadConst = "False"`)
+            #    - `sorryAx` / custom axiom / `usesNativeDecide = True`
+            #    - missing `hasPropHypotheses` metadata (fail-closed)
+            cheat_variants = [
+                {**valid_cert, "hasPropHypotheses": True},
+                {**valid_cert, "binderCount": 1},
+                {**valid_cert, "returnHeadConst": "False"},
+                {**valid_cert, "axioms": ["sorryAx"]},
+                {**valid_cert, "axioms": ["LeanVirtio.FakeAxiom"]},
+                {**valid_cert, "usesNativeDecide": True},
+                {k: v for k, v in valid_cert.items() if k != "hasPropHypotheses"},
+            ]
+            for cheat in cheat_variants:
+                errs_c, _ = audit.check_device_symmetry(
+                    root, {"declarations": [spec_decl, cheat]}, mutants=mutants
+                )
+                self.assertTrue(
+                    any("S4e (MissingDeviceCertificate)" in e for e in errs_c),
+                    f"Expected S4e rejection for cheat {cheat}, got: {errs_c}",
+                )
+
+            # 5. Uncovered second DeviceSpec in the same device fails closed.
+            spec_decl2 = {**spec_decl, "name": "LeanVirtio.Device.widgetSpecAlt"}
+            errs_two, _ = audit.check_device_symmetry(
+                root, {"declarations": [spec_decl, spec_decl2, valid_cert]}, mutants=mutants
+            )
+            self.assertTrue(
+                any("S4e (MissingDeviceCertificate)" in e and "widgetSpecAlt" in e for e in errs_two),
+                errs_two,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
