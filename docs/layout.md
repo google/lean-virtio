@@ -52,7 +52,8 @@ lean-virtio/
 │   │   │   ├── QueueSlot.lean  Pci.lean  Mmio.lean  Runtime.lean
 │   │   ├── Device.lean           # Spec-only Chapter 5 Device umbrella
 │   │   └── Device/               # §5 devices, one directory per concrete device
-│   │       ├── Framework.lean    # DeviceProtocol / DeviceProfile
+│   │       ├── Framework.lean    # DeviceProfile, DeviceProtocol (with canStart & transport hooks), DeviceSpec
+│   │       ├── Contract.lean     # ChainRequest, DeviceContract, ProtocolReachable, HasWitness/HasFaultWitness
 │   │       ├── Runtime.lean      # Generic transport-bridged device runtime
 │   │       ├── Console/{Protocol,Runtime}.lean
 │   │       └── Entropy/{Protocol,Runtime}.lean
@@ -66,7 +67,7 @@ lean-virtio/
 │   │   ├── Transport.lean
 │   │   ├── Transport/{Pci,Mmio,Runtime}.lean
 │   │   ├── Device.lean
-│   │   ├── Device/{Framework,Runtime,Console/{Protocol,Runtime},Entropy/{Protocol,Runtime}}.lean
+│   │   ├── Device/{Framework,Contract,Runtime,Console/{Protocol,Runtime},Entropy/{Protocol,Runtime}}.lean
 │   │   └── Witnesses/            # Constructive positive & negative non-vacuity witnesses
 │   │       ├── Virtqueue.lean  VirtqueueStateMachine.lean  VirtqueueNegative.lean
 │   │       ├── Transport.lean
@@ -117,6 +118,7 @@ lean-virtio/
 │
 ├── docs/                         # Cross-cutting docs only
 │   ├── layout.md                 # This document
+│   ├── device-spec-guide.md      # Chapter 5 device architecture & authoring guide
 │   └── oasis-coverage.md         # OASIS section -> Lean module map
 │
 ├── build/                        # Generated (gitignored): export.json, sentences.json, trace.json
@@ -134,10 +136,10 @@ lean-virtio/
    specification definitions (plus minimal `Decidable` / termination obligations required to elaborate
    those definitions). All equivalence (`*_iff`), safety, confinement, and liveness theorems live in
    `LeanVirtio/Proofs/`, mirroring `Spec/` 1:1.
-3. **Per-Device Symmetry ([Rule S4](../tools/lint/README.md#rules-s1s5))**:
+3. **Per-Device Symmetry & Mandatory Certification ([Rule S4](../tools/lint/README.md#rules-s1s5), [Device Guide](device-spec-guide.md))**:
    Every concrete device `<Dev>` under `LeanVirtio/Spec/Device/<Dev>/` provides:
-   - `LeanVirtio/Spec/Device/<Dev>/Protocol.lean` and `Runtime.lean`
-   - `LeanVirtio/Proofs/Device/<Dev>/Protocol.lean` and `Runtime.lean`
+   - `LeanVirtio/Spec/Device/<Dev>/Protocol.lean` (including a public `DeviceSpec` + `DeviceContract`) and `Runtime.lean`
+   - `LeanVirtio/Proofs/Device/<Dev>/Protocol.lean` and `Runtime.lean` (including a closed, axiom-clean `theorem ... : DeviceCertified <dev>Spec <dev>Contract` enforced by Rule S4e)
    - `LeanVirtio/Proofs/Witnesses/Device/<Dev>.lean` (`pos_<dev>_*` and `neg_<dev>_*`)
    - `LeanVirtio/Ambiguities/<Dev>.lean`
 4. **Generated Artifacts**:
