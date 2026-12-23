@@ -615,6 +615,240 @@ theorem pos_console_host_control_rx_and_resize_config_sync :
     mRes.bridged.transport.interruptStatus = MMIO_INT_CONFIG_CHANGE := by
   decide
 
+/-! ## Scoped Machine-Level `emerg_wr` Distinguishing Machines & Witnesses (§5.3.5.1) -/
+
+/-- Accepts `emerg_wr` without logging the lower byte (satisfies MUST, fails SHOULD). -/
+@[expose] def stepConsolePciDropEmerg
+    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : ConsolePciState) (act : PciDeviceAction) :
+    ConsolePciState × PciDeviceStepResult :=
+  match pciEmergWriteVal? pciCfg ds act with
+  | some _ => (ds, .transportStep (.ok ds.bridged.transport) none)
+  | none => stepConsolePci conCfg pciCfg pol ds act
+
+/-- Rejects `emerg_wr` before `isDeviceLive` (`DRIVER_OK`) (fails MUST). -/
+@[expose] def stepConsolePciRejectPreInitEmerg
+    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : ConsolePciState) (act : PciDeviceAction) :
+    ConsolePciState × PciDeviceStepResult :=
+  match pciEmergWriteVal? pciCfg ds act with
+  | some _ =>
+    if !isDeviceLive ds.bridged.transport.status then
+      (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
+    else stepConsolePci conCfg pciCfg pol ds act
+  | none => stepConsolePci conCfg pciCfg pol ds act
+
+/-- Accepts `emerg_wr` without logging the lower byte (satisfies MUST, fails SHOULD). -/
+@[expose] def stepConsoleMmioDropEmerg
+    (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : ConsoleMmioState) (act : MmioDeviceAction) :
+    ConsoleMmioState × MmioDeviceStepResult :=
+  match mmioEmergWriteVal? mmioCfg ds act with
+  | some _ => (ds, .transportStep (.ok ds.bridged.transport) none)
+  | none => stepConsoleMmio conCfg mmioCfg pol ds act
+
+/-- Rejects `emerg_wr` before `isDeviceLive` (`DRIVER_OK`) (fails MUST). -/
+@[expose] def stepConsoleMmioRejectPreInitEmerg
+    (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : ConsoleMmioState) (act : MmioDeviceAction) :
+    ConsoleMmioState × MmioDeviceStepResult :=
+  match mmioEmergWriteVal? mmioCfg ds act with
+  | some _ =>
+    if !isDeviceLive ds.bridged.transport.status then
+      (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
+    else stepConsoleMmio conCfg mmioCfg pol ds act
+  | none => stepConsoleMmio conCfg mmioCfg pol ds act
+
+set_option maxRecDepth 2000 in
+set_option maxHeartbeats 800000 in
+/-- **Positive Scoped Conformance Witness (§5.3.5.1)**:
+    Valid PCI and MMIO configs offering `VIRTIO_CONSOLE_F_EMERG_WRITE`, `StrictConformance`,
+    and reachable 4-byte writes at `status = 0` and `DRIVER_OK`. -/
+theorem pos_console_emerg_write_strict_conformance_pci_and_mmio :
+    let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
+    let pciCfg := mkConsolePciConfig witnessRam 8 false 1 extra false 0 false
+    let mmioCfg := mkConsoleMmioConfig witnessRam 8 false 1 extra 0
+    let conCfg : ConsoleConfig := {}
+    let p0 := initConsolePciState conCfg pciCfg sentinelMem
+    let m0 := initConsoleMmioState conCfg mmioCfg sentinelMem
+    let pAct0 : PciDeviceAction := .transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x12340041)
+    let pAct1 : PciDeviceAction := .transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x5A)
+    let mAct0 : MmioDeviceAction := .transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x1234005A)
+    let mAct1 : MmioDeviceAction := .transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x41)
+    let (pLive, _) := runConsolePciTrace conCfg pciCfg witnessPol (stepConsolePci conCfg pciCfg witnessPol p0 pAct0).1 (consolePciInitActs extra 1 [0, 1])
+    let (mLive, _) := runConsoleMmioTrace conCfg mmioCfg witnessPol (stepConsoleMmio conCfg mmioCfg witnessPol m0 mAct0).1 (consoleMmioInitActs extra 1 [0, 1])
+    consolePciConfigValid conCfg pciCfg = true ∧
+    consoleMmioConfigValid conCfg mmioCfg = true ∧
+    ConsolePciEmergWrite.StrictConformance pciCfg (stepConsolePci conCfg pciCfg witnessPol) p0 ∧
+    ConsoleMmioEmergWrite.StrictConformance mmioCfg (stepConsoleMmio conCfg mmioCfg witnessPol) m0 ∧
+    p0.bridged.transport.status = 0 ∧
+    pciEmergWriteVal? pciCfg p0 pAct0 = some 0x12340041 ∧
+    ConsolePciEmergWrite.accepted (stepConsolePci conCfg pciCfg witnessPol p0 pAct0).2 = true ∧
+    (stepConsolePci conCfg pciCfg witnessPol p0 pAct0).1.devState.emergLog = [0x41] ∧
+    isDeviceLive pLive.bridged.transport.status = true ∧
+    pciEmergWriteVal? pciCfg pLive pAct1 = some 0x5A ∧
+    (stepConsolePci conCfg pciCfg witnessPol pLive pAct1).1.devState.emergLog = [0x41, 0x5A] ∧
+    m0.bridged.transport.status = 0 ∧
+    mmioEmergWriteVal? mmioCfg m0 mAct0 = some 0x1234005A ∧
+    ConsoleMmioEmergWrite.accepted (stepConsoleMmio conCfg mmioCfg witnessPol m0 mAct0).2 = true ∧
+    (stepConsoleMmio conCfg mmioCfg witnessPol m0 mAct0).1.devState.emergLog = [0x5A] ∧
+    isDeviceLive mLive.bridged.transport.status = true ∧
+    mmioEmergWriteVal? mmioCfg mLive mAct1 = some 0x41 ∧
+    (stepConsoleMmio conCfg mmioCfg witnessPol mLive mAct1).1.devState.emergLog = [0x5A, 0x41] := by
+  dsimp only
+  have hPciValid : consolePciConfigValid {} (mkConsolePciConfig witnessRam 8 false 1 (featureBit VIRTIO_CONSOLE_F_EMERG_WRITE) false 0 false) = true := by decide
+  have hMmioValid : consoleMmioConfigValid {} (mkConsoleMmioConfig witnessRam 8 false 1 (featureBit VIRTIO_CONSOLE_F_EMERG_WRITE) 0) = true := by decide
+  refine ⟨hPciValid, hMmioValid,
+    T_console_pci_emergWrite_strict_conformance _ _ _ _ hPciValid,
+    T_console_mmio_emergWrite_strict_conformance _ _ _ _ hMmioValid,
+    rfl, rfl, rfl, rfl, by decide, by decide, by decide,
+    rfl, rfl, rfl, rfl, by decide, by decide, by decide⟩
+
+/-- **Mandatory-Only Separating Witness (PCI, §5.3.5.1)**: accept without output. -/
+theorem neg_console_emerg_write_drop_output_fails_recommended_pci :
+    let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
+    let pciCfg := mkConsolePciConfig witnessRam 8 false 1 extra false 0 false
+    let conCfg : ConsoleConfig := {}
+    let p0 := initConsolePciState conCfg pciCfg sentinelMem
+    let act : PciDeviceAction := .transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x12340041)
+    ConsolePciEmergWrite.MustConformance pciCfg (stepConsolePciDropEmerg conCfg pciCfg witnessPol) p0 ∧
+    ¬ ConsolePciEmergWrite.ShouldConformance pciCfg (stepConsolePciDropEmerg conCfg pciCfg witnessPol) p0 ∧
+    ¬ ConsolePciEmergWrite.StrictConformance pciCfg (stepConsolePciDropEmerg conCfg pciCfg witnessPol) p0 ∧
+    (stepConsolePciDropEmerg conCfg pciCfg witnessPol p0 act).2 =
+      (stepConsolePci conCfg pciCfg witnessPol p0 act).2 ∧
+    (stepConsolePciDropEmerg conCfg pciCfg witnessPol p0 act).1.devState.emergLog = [] ∧
+    (stepConsolePci conCfg pciCfg witnessPol p0 act).1.devState.emergLog = [0x41] := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, rfl, rfl, rfl⟩
+  · intro acts
+    exact consoleForallSteps_of_inv _ (fun _ => True) _ (fun _ _ _ => trivial)
+      (fun ds a _ => by
+        unfold ConsolePciEmergWrite.StepMust stepConsolePciDropEmerg
+        cases h : pciEmergWriteVal? _ ds a <;> simp [ConsolePciEmergWrite.accepted]) _ acts trivial
+  · intro hRec
+    exact nomatch (show ConsoleEmergWriteShouldHold 0x12340041 [] [] from
+      (hRec [.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x12340041)]).1)
+  · intro h
+    exact nomatch (show ConsoleEmergWriteShouldHold 0x12340041 [] [] from
+      (h.2 [.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x12340041)]).1)
+
+set_option maxRecDepth 2000 in
+/-- **Mandatory-Only Separating Witness (MMIO, §5.3.5.1)**: accept without output. -/
+theorem neg_console_emerg_write_drop_output_fails_recommended_mmio :
+    let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
+    let mmioCfg := mkConsoleMmioConfig witnessRam 8 false 1 extra 0
+    let conCfg : ConsoleConfig := {}
+    let m0 := initConsoleMmioState conCfg mmioCfg sentinelMem
+    let act : MmioDeviceAction := .transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x1234005A)
+    ConsoleMmioEmergWrite.MustConformance mmioCfg (stepConsoleMmioDropEmerg conCfg mmioCfg witnessPol) m0 ∧
+    ¬ ConsoleMmioEmergWrite.ShouldConformance mmioCfg (stepConsoleMmioDropEmerg conCfg mmioCfg witnessPol) m0 ∧
+    ¬ ConsoleMmioEmergWrite.StrictConformance mmioCfg (stepConsoleMmioDropEmerg conCfg mmioCfg witnessPol) m0 ∧
+    (stepConsoleMmioDropEmerg conCfg mmioCfg witnessPol m0 act).2 =
+      (stepConsoleMmio conCfg mmioCfg witnessPol m0 act).2 ∧
+    (stepConsoleMmioDropEmerg conCfg mmioCfg witnessPol m0 act).1.devState.emergLog = [] ∧
+    (stepConsoleMmio conCfg mmioCfg witnessPol m0 act).1.devState.emergLog = [0x5A] := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, rfl, rfl, rfl⟩
+  · intro acts
+    exact consoleForallSteps_of_inv _ (fun _ => True) _ (fun _ _ _ => trivial)
+      (fun ds a _ => by
+        unfold ConsoleMmioEmergWrite.StepMust stepConsoleMmioDropEmerg
+        cases h : mmioEmergWriteVal? _ ds a <;> simp [ConsoleMmioEmergWrite.accepted]) _ acts trivial
+  · intro hRec
+    exact nomatch (show ConsoleEmergWriteShouldHold 0x1234005A [] [] from
+      (hRec [.transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x1234005A)]).1)
+  · intro h
+    exact nomatch (show ConsoleEmergWriteShouldHold 0x1234005A [] [] from
+      (h.2 [.transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x1234005A)]).1)
+
+/-- **Failing-Mandatory Separating Witness (PCI, §5.3.5.1)**: pre-init gate rejects `status = 0`. -/
+theorem neg_console_emerg_write_reject_pre_init_fails_mandatory_pci :
+    let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
+    let pciCfg := mkConsolePciConfig witnessRam 8 false 1 extra false 0 false
+    let conCfg : ConsoleConfig := {}
+    let p0 := initConsolePciState conCfg pciCfg sentinelMem
+    let act : PciDeviceAction := .transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x12340041)
+    ¬ ConsolePciEmergWrite.MustConformance pciCfg (stepConsolePciRejectPreInitEmerg conCfg pciCfg witnessPol) p0 ∧
+    ¬ ConsolePciEmergWrite.ShouldConformance pciCfg (stepConsolePciRejectPreInitEmerg conCfg pciCfg witnessPol) p0 ∧
+    ¬ ConsolePciEmergWrite.StrictConformance pciCfg (stepConsolePciRejectPreInitEmerg conCfg pciCfg witnessPol) p0 ∧
+    ConsolePciEmergWrite.accepted (stepConsolePciRejectPreInitEmerg conCfg pciCfg witnessPol p0 act).2 = false ∧
+    (stepConsolePciRejectPreInitEmerg conCfg pciCfg witnessPol p0 act).1.devState.emergLog = [] := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, rfl, rfl⟩
+  · intro hMand
+    exact Bool.noConfusion (hMand [.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x12340041)]).1
+  · intro hRec
+    exact nomatch (show ConsoleEmergWriteShouldHold 0x12340041 [] [] from
+      (hRec [.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x12340041)]).1)
+  · intro h
+    exact Bool.noConfusion (h.1 [.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x12340041)]).1
+
+set_option maxRecDepth 2000 in
+/-- **Failing-Mandatory Separating Witness (MMIO, §5.3.5.1)**: pre-init gate rejects `status = 0`. -/
+theorem neg_console_emerg_write_reject_pre_init_fails_mandatory_mmio :
+    let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
+    let mmioCfg := mkConsoleMmioConfig witnessRam 8 false 1 extra 0
+    let conCfg : ConsoleConfig := {}
+    let m0 := initConsoleMmioState conCfg mmioCfg sentinelMem
+    let act : MmioDeviceAction := .transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x1234005A)
+    ¬ ConsoleMmioEmergWrite.MustConformance mmioCfg (stepConsoleMmioRejectPreInitEmerg conCfg mmioCfg witnessPol) m0 ∧
+    ¬ ConsoleMmioEmergWrite.ShouldConformance mmioCfg (stepConsoleMmioRejectPreInitEmerg conCfg mmioCfg witnessPol) m0 ∧
+    ¬ ConsoleMmioEmergWrite.StrictConformance mmioCfg (stepConsoleMmioRejectPreInitEmerg conCfg mmioCfg witnessPol) m0 ∧
+    ConsoleMmioEmergWrite.accepted (stepConsoleMmioRejectPreInitEmerg conCfg mmioCfg witnessPol m0 act).2 = false ∧
+    (stepConsoleMmioRejectPreInitEmerg conCfg mmioCfg witnessPol m0 act).1.devState.emergLog = [] := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, rfl, rfl⟩
+  · intro hMand
+    exact Bool.noConfusion (hMand [.transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x1234005A)]).1
+  · intro hRec
+    exact nomatch (show ConsoleEmergWriteShouldHold 0x1234005A [] [] from
+      (hRec [.transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x1234005A)]).1)
+  · intro h
+    exact Bool.noConfusion (h.1 [.transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x1234005A)]).1
+
+/-- Truncates its own `deviceConfig` on `readDeviceConfig`, causing subsequent `emerg_wr` writes
+    to fail `accessValid` and be rejected (tests anti-evasion of static applicability). -/
+@[expose] def stepConsolePciTruncateCfg
+    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : ConsolePciState) (act : PciDeviceAction) :
+    ConsolePciState × PciDeviceStepResult :=
+  match act with
+  | .transport (.readDeviceConfig _ _) _ =>
+    let ds' := { ds with bridged := { ds.bridged with transport := { ds.bridged.transport with
+      configSpace := { ds.bridged.transport.configSpace with deviceConfig := [] } } } }
+    (ds', .transportStep (.readOk 0 ds'.bridged.transport) none)
+  | _ => stepConsolePci conCfg pciCfg pol ds act
+
+/-- **Non-Applicable & Anti-Evasion Witness (§5.3.5.1, §4.2.2.2)**:
+    `emergWriteVal?` returns `none` when feature is absent, offset/width is invalid, or MMIO
+    placeholder; a candidate that truncates its own `deviceConfig` cannot evade
+    `MustConformance`. -/
+theorem neg_console_emerg_write_truncate_evasion_and_guards :
+    let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
+    let pciNoEmerg := mkConsolePciConfig witnessRam 8 false 1 0 false 0 false
+    let pciEmerg := mkConsolePciConfig witnessRam 8 false 1 extra false 0 false
+    let mmioEmerg := mkConsoleMmioConfig witnessRam 8 false 1 extra 0
+    let mmioPh : MmioDeviceConfig := { mmioEmerg with deviceId := MMIO_DEVICE_ID_PLACEHOLDER }
+    let conCfg : ConsoleConfig := {}
+    let pNo := initConsolePciState conCfg pciNoEmerg sentinelMem
+    let p0 := initConsolePciState conCfg pciEmerg sentinelMem
+    let m0 := initConsoleMmioState conCfg mmioEmerg sentinelMem
+    let mPh := initConsoleMmioState conCfg mmioPh sentinelMem
+    let pAct : PciDeviceAction := .transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x41)
+    let mAct : MmioDeviceAction := .transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x42)
+    pciEmergWriteVal? pciNoEmerg pNo pAct = none ∧
+    pciEmergWriteVal? pciEmerg p0 (.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .cols (by decide)) 4 0x41)) = none ∧
+    pciEmergWriteVal? pciEmerg p0 (.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 2 0x41)) = none ∧
+    pciEmergWriteVal? pciEmerg p0 (.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 1 0x41)) = none ∧
+    mmioEmergWriteVal? mmioEmerg m0 (.transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 1 0x42)) = none ∧
+    mmioEmergWriteVal? mmioPh mPh mAct = none ∧
+    ¬ ConsolePciEmergWrite.MustConformance pciEmerg (stepConsolePciTruncateCfg conCfg pciEmerg witnessPol) p0 := by
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, ?_⟩
+  intro hMand
+  have hRun := hMand [.transport (.readDeviceConfig 0 1),
+    .transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x41)]
+  exact Bool.noConfusion hRun.2.1
+
 /-! ## OASIS §5.3 Witness Traceability Bindings -/
 
 attribute [oasis "console.ports.one_or_more_and_queues" witness] pos_console_queue_index_mapping_single_and_multiport
@@ -632,11 +866,18 @@ attribute [oasis "console.features.bits_and_config_layout" witness] neg_console_
 
 attribute [oasis "console.emerg.allow_unconfigured_write" witness] pos_console_emerg_write_pre_init_pci_and_mmio
 attribute [oasis "console.emerg.allow_unconfigured_write" witness] pos_console_single_port_driver_fallback_and_integrated_emerg_wr
+attribute [oasis "console.emerg.allow_unconfigured_write" witness] pos_console_emerg_write_strict_conformance_pci_and_mmio
 attribute [oasis "console.emerg.allow_unconfigured_write" witness] neg_console_emerg_write_without_feature_or_bad_offset_rejected
 attribute [oasis "console.emerg.allow_unconfigured_write" witness] neg_console_mmio_ro_config_and_placeholder_emerg_rejected
+attribute [oasis "console.emerg.allow_unconfigured_write" witness] neg_console_emerg_write_reject_pre_init_fails_mandatory_pci
+attribute [oasis "console.emerg.allow_unconfigured_write" witness] neg_console_emerg_write_reject_pre_init_fails_mandatory_mmio
+attribute [oasis "console.emerg.allow_unconfigured_write" witness] neg_console_emerg_write_truncate_evasion_and_guards
 
 attribute [oasis "console.emerg.transmit_lower_byte" witness] pos_console_emerg_write_pre_init_pci_and_mmio
 attribute [oasis "console.emerg.transmit_lower_byte" witness] pos_console_single_port_driver_fallback_and_integrated_emerg_wr
+attribute [oasis "console.emerg.transmit_lower_byte" witness] pos_console_emerg_write_strict_conformance_pci_and_mmio
+attribute [oasis "console.emerg.transmit_lower_byte" witness] neg_console_emerg_write_drop_output_fails_recommended_pci
+attribute [oasis "console.emerg.transmit_lower_byte" witness] neg_console_emerg_write_drop_output_fails_recommended_mmio
 
 attribute [oasis "console.data.no_readable_in_receiveq" witness] pos_console_pci_single_port_rx_tx_and_reset
 attribute [oasis "console.data.no_readable_in_receiveq" witness] neg_console_receiveq_readable_and_transmitq_writable_fault

@@ -3076,12 +3076,200 @@ theorem T_console_mmio_trace_preserves_consoleInv
       exact ih _ _ (stepConsoleMmio_preserves_consoleInv conCfg mmioCfg pol h a)
   exact hFold acts ds [] hInv
 
+/-! ## 7. Scoped Machine-Level `emerg_wr` Conformance Proofs (§5.3.5.1) -/
+
+theorem consoleForallSteps_of_inv {State Action Result : Type}
+    (step : State → Action → State × Result)
+    (Inv : State → Prop)
+    (P : State → Action → State → Result → Prop)
+    (hInvStep : ∀ s a, Inv s → Inv (step s a).1)
+    (hStep : ∀ s a, Inv s → let (s', r) := step s a; P s a s' r) :
+    ∀ s₀ acts, Inv s₀ → consoleForallSteps step P s₀ acts := by
+  intro s₀ acts hInv
+  induction acts generalizing s₀ with
+  | nil => trivial
+  | cons a rest ih => exact ⟨hStep s₀ a hInv, ih (step s₀ a).1 (hInvStep s₀ a hInv)⟩
+
+private theorem emerg_allowed_fields {offered offset width : Nat}
+    (hAllow : consoleEmergWriteAllowed offered offset width = true) :
+    hasFeatureBit offered VIRTIO_CONSOLE_F_EMERG_WRITE = true ∧
+    offset = consoleConfigLayout.offsetOf .emergWr (by decide) ∧
+    width = 4 := by
+  unfold consoleEmergWriteAllowed at hAllow
+  simp only [Bool.and_eq_true, beq_iff_eq] at hAllow
+  exact ⟨hAllow.1.1, hAllow.1.2, hAllow.2⟩
+
+private theorem consolePci_emergWrite_step
+    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : ConsolePciState) (act : PciDeviceAction)
+    (hI : ConsolePciInv conCfg pciCfg ds) :
+    let (ds', res) := stepConsolePci conCfg pciCfg pol ds act
+    ConsolePciEmergWrite.StepMust pciCfg ds act ds' res ∧
+    ConsolePciEmergWrite.StepShould pciCfg ds act ds' res := by
+  cases act with
+  | queue _ => simp [ConsolePciEmergWrite.StepMust, ConsolePciEmergWrite.StepShould, pciEmergWriteVal?]
+  | transport tAct _ =>
+    cases tAct with
+    | writeDeviceConfig offset width val =>
+      rename_i memAvailIdx
+      unfold ConsolePciEmergWrite.StepMust ConsolePciEmergWrite.StepShould pciEmergWriteVal?
+      by_cases hApp :
+          (!statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
+            decide (CONSOLE_CONFIG_SPACE_SIZE ≤ pciCfg.configSpaceSize) &&
+            consoleEmergWriteAllowed pciCfg.offeredFeatures offset width) = true
+      · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hApp
+        rcases hApp with ⟨⟨hNoSusp, hCfgLen⟩, hAllow⟩
+        obtain ⟨hFeat, hOff, hW⟩ := emerg_allowed_fields hAllow
+        subst hOff
+        have hRes := (T_console_pci_config_ro_emerg_and_reset conCfg pciCfg pol ds).1
+          width val hFeat hNoSusp hI.2.2.1 hW
+        have hIgn : stepConsolePci conCfg pciCfg pol ds
+            (.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) width val) memAvailIdx) =
+            stepConsolePci conCfg pciCfg pol ds
+            (.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) width val)) := rfl
+        rw [hIgn]
+        simp only [hNoSusp, hCfgLen, hAllow, Bool.not_false, Bool.and_self, decide_true, ↓reduceIte]
+        cases hS : stepConsolePci conCfg pciCfg pol ds
+            (.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) width val)) with
+        | mk ds' res =>
+          rw [hS] at hRes; dsimp only at hRes
+          rw [hRes.1, hRes.2.1]
+          exact ⟨rfl, rfl⟩
+      · simp [hApp]
+    | _ => simp [ConsolePciEmergWrite.StepMust, ConsolePciEmergWrite.StepShould, pciEmergWriteVal?]
+
+private theorem consoleMmio_emergWrite_step
+    (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : ConsoleMmioState) (act : MmioDeviceAction)
+    (hI : ConsoleMmioInv conCfg mmioCfg ds) :
+    let (ds', res) := stepConsoleMmio conCfg mmioCfg pol ds act
+    ConsoleMmioEmergWrite.StepMust mmioCfg ds act ds' res ∧
+    ConsoleMmioEmergWrite.StepShould mmioCfg ds act ds' res := by
+  cases act with
+  | queue _ => simp [ConsoleMmioEmergWrite.StepMust, ConsoleMmioEmergWrite.StepShould, mmioEmergWriteVal?]
+  | transport tAct _ =>
+    cases tAct with
+    | writeReg offset width val =>
+      rename_i memAvailIdx
+      unfold ConsoleMmioEmergWrite.StepMust ConsoleMmioEmergWrite.StepShould mmioEmergWriteVal?
+      by_cases hSkip : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER || offset < mmioRegisterLayout.size) = true
+      · simp [hSkip]
+      · simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_lt] at hSkip
+        rcases hSkip with ⟨hNotPh, hGe⟩
+        have hDev : mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER := fun h => hNotPh (beq_iff_eq.mpr h)
+        have hNotPhF : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false :=
+          Bool.eq_false_iff.mpr hNotPh
+        by_cases hApp :
+            (!statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
+              decide (CONSOLE_CONFIG_SPACE_SIZE ≤ mmioCfg.configSpaceSize) &&
+              consoleEmergWriteAllowed mmioCfg.offeredFeatures (offset - mmioRegisterLayout.size) width) = true
+        · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hApp
+          rcases hApp with ⟨⟨hNoSusp, hCfgLen⟩, hAllow⟩
+          obtain ⟨hFeat, hOff, hW⟩ := emerg_allowed_fields hAllow
+          have hOffEq : offset = mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide) := by omega
+          have hRes := (T_console_mmio_config_ro_emerg_and_reset conCfg mmioCfg pol ds hDev).1
+            width val hFeat hNoSusp hI.2.2.1 hW
+          have hIgn : stepConsoleMmio conCfg mmioCfg pol ds
+              (.transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) width val) memAvailIdx) =
+              stepConsoleMmio conCfg mmioCfg pol ds
+              (.transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) width val)) := rfl
+          rw [hOffEq, hIgn]
+          simp only [hNotPhF, Nat.not_lt.mpr (Nat.le_add_right _ _), Nat.add_sub_cancel_left,
+            hNoSusp, hCfgLen, hOff ▸ hAllow, Bool.not_false, Bool.false_or, Bool.and_self,
+            Bool.false_eq_true, decide_true, decide_false, ↓reduceIte]
+          cases hS : stepConsoleMmio conCfg mmioCfg pol ds
+              (.transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) width val)) with
+          | mk ds' res =>
+            rw [hS] at hRes; dsimp only at hRes
+            rw [hRes.1, hRes.2.1]
+            exact ⟨rfl, rfl⟩
+        · simp [hNotPhF, hApp]
+    | _ => simp [ConsoleMmioEmergWrite.StepMust, ConsoleMmioEmergWrite.StepShould, mmioEmergWriteVal?]
+
+private theorem pciCfgValid_of_consolePciConfigValid {conCfg : ConsoleConfig} {pciCfg : PciDeviceConfig}
+    (h : consolePciConfigValid conCfg pciCfg = true) :
+    consoleProfile.pciConfigValid pciCfg = true := by
+  unfold consolePciConfigValid at h; simp only [Bool.and_eq_true] at h; exact h.1.1.2
+
+private theorem mmioCfgValid_of_consoleMmioConfigValid {conCfg : ConsoleConfig} {mmioCfg : MmioDeviceConfig}
+    (h : consoleMmioConfigValid conCfg mmioCfg = true) :
+    consoleProfile.mmioConfigValid mmioCfg = true := by
+  unfold consoleMmioConfigValid at h; simp only [Bool.and_eq_true] at h; exact h.1.1.2
+
+/-- **§5.3.5.1 Reference PCI Console `emerg_wr` Mandatory Conformance**. -/
+theorem T_console_pci_emergWrite_must_conformance
+    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
+    (hValid : consolePciConfigValid conCfg pciCfg = true) :
+    ConsolePciEmergWrite.MustConformance pciCfg
+      (stepConsolePci conCfg pciCfg pol) (initConsolePciState conCfg pciCfg mem) := fun acts =>
+  consoleForallSteps_of_inv _ (ConsolePciInv conCfg pciCfg) _
+    (fun _ a hI => stepConsolePci_preserves_consoleInv conCfg pciCfg pol hI a)
+    (fun ds a hI => (consolePci_emergWrite_step conCfg pciCfg pol ds a hI).1)
+    _ acts (initConsolePciState_consoleInv conCfg pciCfg mem (pciCfgValid_of_consolePciConfigValid hValid))
+
+/-- **§5.3.5.1 Reference PCI Console `emerg_wr` Recommended Behavior**
+    (`emergLog` is a model output log, not proof of external delivery). -/
+theorem T_console_pci_emergWrite_should_conformance
+    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
+    (hValid : consolePciConfigValid conCfg pciCfg = true) :
+    ConsolePciEmergWrite.ShouldConformance pciCfg
+      (stepConsolePci conCfg pciCfg pol) (initConsolePciState conCfg pciCfg mem) := fun acts =>
+  consoleForallSteps_of_inv _ (ConsolePciInv conCfg pciCfg) _
+    (fun _ a hI => stepConsolePci_preserves_consoleInv conCfg pciCfg pol hI a)
+    (fun ds a hI => (consolePci_emergWrite_step conCfg pciCfg pol ds a hI).2)
+    _ acts (initConsolePciState_consoleInv conCfg pciCfg mem (pciCfgValid_of_consolePciConfigValid hValid))
+
+/-- **§5.3.5.1 Reference PCI Console `emerg_wr` Strict Conformance**. -/
+theorem T_console_pci_emergWrite_strict_conformance
+    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
+    (hValid : consolePciConfigValid conCfg pciCfg = true) :
+    ConsolePciEmergWrite.StrictConformance pciCfg
+      (stepConsolePci conCfg pciCfg pol) (initConsolePciState conCfg pciCfg mem) :=
+  ⟨T_console_pci_emergWrite_must_conformance conCfg pciCfg pol mem hValid,
+   T_console_pci_emergWrite_should_conformance conCfg pciCfg pol mem hValid⟩
+
+/-- **§5.3.5.1 Reference MMIO Console `emerg_wr` Mandatory Conformance**. -/
+theorem T_console_mmio_emergWrite_must_conformance
+    (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
+    (hValid : consoleMmioConfigValid conCfg mmioCfg = true) :
+    ConsoleMmioEmergWrite.MustConformance mmioCfg
+      (stepConsoleMmio conCfg mmioCfg pol) (initConsoleMmioState conCfg mmioCfg mem) := fun acts =>
+  consoleForallSteps_of_inv _ (ConsoleMmioInv conCfg mmioCfg) _
+    (fun _ a hI => stepConsoleMmio_preserves_consoleInv conCfg mmioCfg pol hI a)
+    (fun ds a hI => (consoleMmio_emergWrite_step conCfg mmioCfg pol ds a hI).1)
+    _ acts (initConsoleMmioState_consoleInv conCfg mmioCfg mem (mmioCfgValid_of_consoleMmioConfigValid hValid))
+
+/-- **§5.3.5.1 Reference MMIO Console `emerg_wr` Recommended Behavior**
+    (`emergLog` is a model output log, not proof of external delivery). -/
+theorem T_console_mmio_emergWrite_should_conformance
+    (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
+    (hValid : consoleMmioConfigValid conCfg mmioCfg = true) :
+    ConsoleMmioEmergWrite.ShouldConformance mmioCfg
+      (stepConsoleMmio conCfg mmioCfg pol) (initConsoleMmioState conCfg mmioCfg mem) := fun acts =>
+  consoleForallSteps_of_inv _ (ConsoleMmioInv conCfg mmioCfg) _
+    (fun _ a hI => stepConsoleMmio_preserves_consoleInv conCfg mmioCfg pol hI a)
+    (fun ds a hI => (consoleMmio_emergWrite_step conCfg mmioCfg pol ds a hI).2)
+    _ acts (initConsoleMmioState_consoleInv conCfg mmioCfg mem (mmioCfgValid_of_consoleMmioConfigValid hValid))
+
+/-- **§5.3.5.1 Reference MMIO Console `emerg_wr` Strict Conformance**. -/
+theorem T_console_mmio_emergWrite_strict_conformance
+    (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
+    (hValid : consoleMmioConfigValid conCfg mmioCfg = true) :
+    ConsoleMmioEmergWrite.StrictConformance mmioCfg
+      (stepConsoleMmio conCfg mmioCfg pol) (initConsoleMmioState conCfg mmioCfg mem) :=
+  ⟨T_console_mmio_emergWrite_must_conformance conCfg mmioCfg pol mem hValid,
+   T_console_mmio_emergWrite_should_conformance conCfg mmioCfg pol mem hValid⟩
+
 /-! ## OASIS §5.3 Bridged Proof Traceability Bindings -/
 
 attribute [oasis "console.emerg.allow_unconfigured_write" refinement] T_console_pci_emergWrite_pre_init_sound
 attribute [oasis "console.emerg.allow_unconfigured_write" refinement] T_console_mmio_emergWrite_pre_init_sound
+attribute [oasis "console.emerg.allow_unconfigured_write" refinement] T_console_pci_emergWrite_must_conformance
+attribute [oasis "console.emerg.allow_unconfigured_write" refinement] T_console_mmio_emergWrite_must_conformance
 attribute [oasis "console.emerg.transmit_lower_byte" refinement] T_console_pci_emergWrite_pre_init_sound
 attribute [oasis "console.emerg.transmit_lower_byte" refinement] T_console_mmio_emergWrite_pre_init_sound
+attribute [oasis "console.emerg.transmit_lower_byte" refinement] T_console_pci_emergWrite_should_conformance
+attribute [oasis "console.emerg.transmit_lower_byte" refinement] T_console_mmio_emergWrite_should_conformance
 attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_pci_config_valid_mk
 attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_mmio_config_valid_mk
 attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_bridged_config_valid_rejects_bad_ports

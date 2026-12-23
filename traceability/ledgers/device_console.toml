@@ -231,18 +231,22 @@ feature_gate = "VIRTIO_CONSOLE_F_EMERG_WRITE"
 ambiguity_ids = ["AMB-CON-02"]
 positive_witnesses = [
   "LeanVirtio.Device.Witnesses.pos_console_emerg_write_pre_init_pci_and_mmio",
+  "LeanVirtio.Device.Witnesses.pos_console_emerg_write_strict_conformance_pci_and_mmio",
 ]
 negative_witnesses = [
   "LeanVirtio.Device.Witnesses.neg_console_emerg_write_without_feature_or_bad_offset_rejected",
+  "LeanVirtio.Device.Witnesses.neg_console_emerg_write_reject_pre_init_fails_mandatory_pci",
+  "LeanVirtio.Device.Witnesses.neg_console_emerg_write_reject_pre_init_fails_mandatory_mmio",
+  "LeanVirtio.Device.Witnesses.neg_console_emerg_write_truncate_evasion_and_guards",
 ]
 sentence_ids = [
   "device-types/console/description.tex:dev-device-initialization#b6f36c04",
 ]
-summary = "When `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered, the device MUST permit writes to `emerg_wr` (offset `8`, width `4`) even on an unconfigured device (`status = 0`, before feature acknowledgement or virtqueue setup). The model rejects writes when the feature is not offered or the offset or width is invalid."
+summary = "When `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered (and not `VIRTIO_STATUS_SUSPEND` per §3.4.1, and not a placeholder MMIO slot per §4.2.2.2), the device MUST accept aligned in-bounds writes to `emerg_wr` (offset `8`, width `4`) even on an unconfigured device (`status = 0`, before feature acknowledgement or virtqueue setup). Scoped machine-level predicates `ConsolePciEmergWrite.MustConformance` and `ConsoleMmioEmergWrite.MustConformance` check acceptance independently of whether the lower byte is appended to `emergLog`."
 
 [[requirements.alignments]]
 sentence_id = "device-types/console/description.tex:dev-device-initialization#b6f36c04"
-oasis_span = "allow a write to emerg_wr, even on an unconfigured device"
+oasis_span = "MUST allow a write to emerg_wr, even on an unconfigured device"
 lean_target = "LeanVirtio.Device.consoleEmergWriteAllowed"
 polarity = "direct"
 
@@ -253,14 +257,22 @@ actor = "device"
 modality = "should"
 disposition = "formalized"
 feature_gate = "VIRTIO_CONSOLE_F_EMERG_WRITE"
+positive_witnesses = [
+  "LeanVirtio.Device.Witnesses.pos_console_emerg_write_pre_init_pci_and_mmio",
+  "LeanVirtio.Device.Witnesses.pos_console_emerg_write_strict_conformance_pci_and_mmio",
+]
+negative_witnesses = [
+  "LeanVirtio.Device.Witnesses.neg_console_emerg_write_drop_output_fails_recommended_pci",
+  "LeanVirtio.Device.Witnesses.neg_console_emerg_write_drop_output_fails_recommended_mmio",
+]
 sentence_ids = [
   "device-types/console/description.tex:dev-device-initialization#3f1bf7a7",
 ]
-summary = "Upon a permitted `emerg_wr` write, the device extracts the lower byte (`val.toNat % 256`) via `consoleEmergWrByte` and appends it to its model-level `emergLog` without mutating guest RAM or violating transport/port invariants (external host/hardware output delivery is not modeled)."
+summary = "Upon an applicable `emerg_wr` write, the device SHOULD append the lower byte (`val.toNat % 256`, via `consoleEmergWrByte`) to its model output log `emergLog` without mutating guest RAM or violating transport/port invariants. Scoped machine-level predicates `ConsolePciEmergWrite.ShouldConformance` and `ConsoleMmioEmergWrite.ShouldConformance` separate this from mandatory acceptance (accept-without-output satisfies `MustConformance` and refutes `ShouldConformance`). Note: `emergLog` is a model-level log, not proof of external hardware or host delivery."
 
 [[requirements.alignments]]
 sentence_id = "device-types/console/description.tex:dev-device-initialization#3f1bf7a7"
-oasis_span = "lower byte written to emerg_wr"
+oasis_span = "SHOULD transmit the lower byte written to emerg_wr"
 lean_target = "LeanVirtio.Device.consoleEmergWrByte"
 polarity = "direct"
 

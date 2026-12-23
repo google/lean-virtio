@@ -513,10 +513,153 @@ def stepConsoleMmioHost
           -- §5.3.6.2: non-resize control events do not modify `virtio_console_config` bytes.
           | _ => ({ ds with devState := dev' }, .controlEmitted false)
 
+/-! ## 5. Scoped Machine-Level `emerg_wr` Conformance (§5.3.5.1) -/
+
+/-- Lift a single-step obligation across every step of a finite run from `state`.
+    Kept local to Console `emerg_wr` conformance until shared across domains. -/
+def consoleForallSteps {State Action Result : Type}
+    (step : (state : State) → (act : Action) → State × Result)
+    (P : (pre : State) → (act : Action) → (post : State) → (res : Result) → Prop) :
+    State → List Action → Prop
+  | _, [] => True -- §5.3.5.1: empty trace satisfies every step obligation vacuously regardless of state
+  | s, a :: rest =>
+    let (s', r) := step s a
+    P s a s' r ∧ consoleForallSteps step P s' rest
+
+/-- Return the 32-bit write value when `act` is an applicable §5.3.5.1 PCI `emerg_wr` write.
+    Checks static config (`F_EMERG_WRITE` offered, `configSpaceSize ≥ 12`, aligned `offset = 8`,
+    `width = 4`) so a candidate cannot evade obligations by shrinking its own `deviceConfig`.
+    Init status is unrestricted (`status = 0` applies); `VIRTIO_STATUS_SUSPEND` is excluded (§3.4.1;
+    spurious self-suspend is constrained by transport status rules, not this scoped predicate). -/
+def pciEmergWriteVal? (pciCfg : PciDeviceConfig) (ds : ConsolePciState)
+    (act : PciDeviceAction) : Option (BitVec 32) :=
+  match act with
+  | .transport (.writeDeviceConfig offset width val) _ => -- §5.3.5.1: kick payload is unused on config writes
+    if !statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
+        decide (CONSOLE_CONFIG_SPACE_SIZE ≤ pciCfg.configSpaceSize) &&
+        consoleEmergWriteAllowed pciCfg.offeredFeatures offset width then
+      some (BitVec.ofNat 32 val)
+    else
+      none
+  | _ => none -- §5.3.5.1: non-config-write actions do not trigger emerg_wr obligations
+
+/-- Return the 32-bit write value when `act` is an applicable §5.3.5.1 MMIO `emerg_wr` write.
+    Checks static config (non-placeholder slot §4.2.2.2, `F_EMERG_WRITE` offered,
+    `configSpaceSize ≥ 12`, aligned `cfgOff = 8`, `width = 4`) so a candidate cannot evade
+    obligations by shrinking its own `deviceConfig`. Init status is unrestricted; `SUSPEND` is
+    excluded (§3.4.1). -/
+def mmioEmergWriteVal? (mmioCfg : MmioDeviceConfig) (ds : ConsoleMmioState)
+    (act : MmioDeviceAction) : Option (BitVec 32) :=
+  match act with
+  | .transport (.writeReg offset width val) _ => -- §5.3.5.1: kick payload is unused on register writes
+    if mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER || offset < mmioRegisterLayout.size then
+      none
+    else
+      let cfgOff := offset - mmioRegisterLayout.size
+      if !statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
+          decide (CONSOLE_CONFIG_SPACE_SIZE ≤ mmioCfg.configSpaceSize) &&
+          consoleEmergWriteAllowed mmioCfg.offeredFeatures cfgOff width then
+        some (BitVec.ofNat 32 val)
+      else
+        none
+  | _ => none -- §5.3.5.1: non-register-write actions do not trigger emerg_wr obligations
+
+/-- §5.3.5.1 recommended `emerg_wr` obligation: on an applicable write of `val`, append its
+    lower byte (`consoleEmergWrByte val`) to the model output log `emergLog`.
+    Note: `emergLog` is a model-level log, not proof of external delivery. -/
+def ConsoleEmergWriteShouldHold (val : BitVec 32) (beforeLog afterLog : List UInt8) : Prop :=
+  afterLog = beforeLog ++ [consoleEmergWrByte val]
+
+/-! ### Machine-level §5.3.5.1 `emerg_wr` conformance predicates (PCI)
+
+Scoped strictly to emergency writes; does NOT assert full Console or transport conformance.
+Runs quantify over all `List PciDeviceAction`. -/
+namespace ConsolePciEmergWrite
+
+/-- True iff a PCI device step accepted the transport operation (without pinning post-state). -/
+def accepted : PciDeviceStepResult → Bool
+  | .transportStep (.ok _) _ => true -- §5.3.5.1: accept any `.ok` post-state and kick outcome
+  | _ => false -- §5.3.5.1: non-ok transport or queue results do not accept emerg_wr
+
+abbrev Step := (state : ConsolePciState) → (act : PciDeviceAction) →
+  ConsolePciState × PciDeviceStepResult
+
+def StepMust (pciCfg : PciDeviceConfig)
+    (pre : ConsolePciState) (act : PciDeviceAction)
+    (_post : ConsolePciState) -- §5.3.5.1: mandatory acceptance checks step result, not post-state
+    (res : PciDeviceStepResult) : Prop :=
+  match pciEmergWriteVal? pciCfg pre act with
+  | none => True
+  | some _ => accepted res = true -- §5.3.5.1: acceptance ignores the written value
+
+def StepShould (pciCfg : PciDeviceConfig)
+    (pre : ConsolePciState) (act : PciDeviceAction)
+    (post : ConsolePciState)
+    (_res : PciDeviceStepResult) : Prop := -- §5.3.5.1: recommended logging checks emergLog, not step result
+  match pciEmergWriteVal? pciCfg pre act with
+  | none => True
+  | some val => ConsoleEmergWriteShouldHold val pre.devState.emergLog post.devState.emergLog
+
+def MustConformance (pciCfg : PciDeviceConfig) (step : Step) (s₀ : ConsolePciState) : Prop :=
+  ∀ acts : List PciDeviceAction, consoleForallSteps step (StepMust pciCfg) s₀ acts
+
+def ShouldConformance (pciCfg : PciDeviceConfig) (step : Step) (s₀ : ConsolePciState) : Prop :=
+  ∀ acts : List PciDeviceAction, consoleForallSteps step (StepShould pciCfg) s₀ acts
+
+def StrictConformance (pciCfg : PciDeviceConfig) (step : Step) (s₀ : ConsolePciState) : Prop :=
+  MustConformance pciCfg step s₀ ∧ ShouldConformance pciCfg step s₀
+
+end ConsolePciEmergWrite
+
+/-! ### Machine-level §5.3.5.1 `emerg_wr` conformance predicates (MMIO)
+
+Scoped strictly to emergency writes; does NOT assert full Console or transport conformance. -/
+namespace ConsoleMmioEmergWrite
+
+/-- True iff an MMIO device step accepted the transport operation (without pinning post-state). -/
+def accepted : MmioDeviceStepResult → Bool
+  | .transportStep (.ok _) _ => true -- §5.3.5.1: accept any `.ok` post-state and kick outcome
+  | _ => false -- §5.3.5.1: non-ok transport or queue results do not accept emerg_wr
+
+abbrev Step := (state : ConsoleMmioState) → (act : MmioDeviceAction) →
+  ConsoleMmioState × MmioDeviceStepResult
+
+def StepMust (mmioCfg : MmioDeviceConfig)
+    (pre : ConsoleMmioState) (act : MmioDeviceAction)
+    (_post : ConsoleMmioState) -- §5.3.5.1: mandatory acceptance checks step result, not post-state
+    (res : MmioDeviceStepResult) : Prop :=
+  match mmioEmergWriteVal? mmioCfg pre act with
+  | none => True
+  | some _ => accepted res = true -- §5.3.5.1: acceptance ignores the written value
+
+def StepShould (mmioCfg : MmioDeviceConfig)
+    (pre : ConsoleMmioState) (act : MmioDeviceAction)
+    (post : ConsoleMmioState)
+    (_res : MmioDeviceStepResult) : Prop := -- §5.3.5.1: recommended logging checks emergLog, not step result
+  match mmioEmergWriteVal? mmioCfg pre act with
+  | none => True
+  | some val => ConsoleEmergWriteShouldHold val pre.devState.emergLog post.devState.emergLog
+
+def MustConformance (mmioCfg : MmioDeviceConfig) (step : Step) (s₀ : ConsoleMmioState) : Prop :=
+  ∀ acts : List MmioDeviceAction, consoleForallSteps step (StepMust mmioCfg) s₀ acts
+
+def ShouldConformance (mmioCfg : MmioDeviceConfig) (step : Step) (s₀ : ConsoleMmioState) : Prop :=
+  ∀ acts : List MmioDeviceAction, consoleForallSteps step (StepShould mmioCfg) s₀ acts
+
+def StrictConformance (mmioCfg : MmioDeviceConfig) (step : Step) (s₀ : ConsoleMmioState) : Prop :=
+  MustConformance mmioCfg step s₀ ∧ ShouldConformance mmioCfg step s₀
+
+end ConsoleMmioEmergWrite
+
 /-! ## OASIS §5.3 Bridged Traceability Bindings -/
 
 attribute [oasis "console.emerg.allow_unconfigured_write" definition] stepConsolePciEmergWrite
 attribute [oasis "console.emerg.allow_unconfigured_write" definition] stepConsoleMmioEmergWrite
+attribute [oasis "console.emerg.allow_unconfigured_write" definition] ConsolePciEmergWrite.MustConformance
+attribute [oasis "console.emerg.allow_unconfigured_write" definition] ConsoleMmioEmergWrite.MustConformance
+attribute [oasis "console.emerg.transmit_lower_byte" definition] ConsoleEmergWriteShouldHold
+attribute [oasis "console.emerg.transmit_lower_byte" definition] ConsolePciEmergWrite.ShouldConformance
+attribute [oasis "console.emerg.transmit_lower_byte" definition] ConsoleMmioEmergWrite.ShouldConformance
 
 attribute [oasis "console.ports.one_or_more_and_queues" definition] mkConsolePciConfig
 attribute [oasis "console.ports.one_or_more_and_queues" definition] mkConsoleMmioConfig
