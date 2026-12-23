@@ -29,7 +29,7 @@ and witness modules in `LeanVirtio/Proofs/`, and its requirement ledger in `trac
 | §2.4, §3.1, §3.3, §3.4 | Device Init, Reset, Cleanup & Suspend/Resume (`VIRTIO_F_SUSPEND`) | `Lifecycle/Status.lean`, `Lifecycle/StateMachine.lean` | `Lifecycle.lean`, `Witnesses/Transport.lean` | `traceability/ledgers/transport.toml` |
 | §2.5 | Device Configuration Space & Generation Counter | `Lifecycle/ConfigSpace.lean` | `Lifecycle.lean`, `Witnesses/Transport.lean` | `traceability/ledgers/transport.toml` |
 | §2.6 | Virtqueue Reset (`VIRTIO_F_RING_RESET`) | `Transport/QueueSlot.lean`, `Transport/Pci.lean`, `Transport/Mmio.lean`, `Transport/Runtime.lean` | `Transport/Pci.lean`, `Transport/Mmio.lean`, `Transport/Runtime.lean`, `Witnesses/Transport.lean` | `traceability/ledgers/transport.toml` |
-| §2.7 | Split Virtqueues (layout, descriptor chains, indirect, `EVENT_IDX`) | `Virtqueue/Common.lean`, `Virtqueue/Split.lean` | `Virtqueue/Split/{Layout,Chain,Indirect,Notification}.lean`, `Witnesses/Virtqueue*.lean` | `traceability/ledgers/virtqueue.toml` |
+| §2.7 | Split Virtqueues (layout, descriptor chains, indirect, `EVENT_IDX`) | `Virtqueue/Common.lean`, `Virtqueue/Split.lean`, `Virtqueue/StateMachine/SplitNotify.lean` | `Virtqueue/Split/{Layout,Chain,Indirect,Notification,NotificationConformance}.lean`, `Witnesses/Virtqueue*.lean` | `traceability/ledgers/virtqueue.toml` |
 | §2.7.4, §2.8.4 | Device Consumer Framing & Buffer Confinement | `Virtqueue/Consumer/{ByteStream,Contracts,WorkerTrace}.lean` | `Virtqueue/Consumer/{Contracts,ContractsAdequacy}.lean`, `Witnesses/Virtqueue*.lean` | `traceability/ledgers/virtqueue.toml` |
 | §2.7.13–§2.7.14, §2.8.21–§2.8.22 | Driver/Device Virtqueue State Machines & Closed-Loop Protocols | `Virtqueue/StateMachine/{Queue,Driver,Device,ClosedLoop}.lean` | `Virtqueue/StateMachine/{Queue,DriverDevice,Split,Packed,Completeness}.lean`, `Witnesses/VirtqueueStateMachine.lean` | `traceability/ledgers/virtqueue.toml` |
 | §2.7.13, §2.8.21 | Weak-Memory Ordering Contracts over RC11 | `Virtqueue/Ordering/{Contract,Split,Packed}.lean` (+ `LeanVirtio/RC11/`) | `Virtqueue/Ordering/{Split,Packed}.lean` | `traceability/ledgers/virtqueue.toml` |
@@ -50,6 +50,28 @@ observations.
 When a required sentence is shared across multiple requirements,
 `required_sentences_by_disposition` counts it once using conservative
 precedence: `gap` > `interpretation` > `implied` > `formalized` > `out-of-scope`.
+
+## Machine conformance
+
+Each judgment covers a named part of a driver or device. `MustConformance`
+checks the applicable MUST and MUST NOT clauses in that scope. `ShouldConformance`
+checks the SHOULD and SHOULD NOT clauses independently. `StrictConformance` is
+their conjunction. None of these judgments certifies the whole device.
+
+For example, `SplitUsedNotify.StrictConformance cfg step` checks the device's
+notification decisions on every admissible finite run from reset. Completing a
+buffer with notifications suppressed and then notifying satisfies the mandatory
+send rule but misses the recommendation. Skipping a required notification fails
+the mandatory rule. An idle check is neither case.
+
+| Scope | Namespace | Limit |
+| --- | --- | --- |
+| Split notification decisions | `SplitUsedNotify`, `SplitAvailNotify` | Checks the observed decisions, not eventual progress or fault admissibility. |
+| Configuration reads | `Transport.ConfigReader` | Snapshot safety assumes `MonotonicConfigTrace` and fewer increments than the register modulus during the accepted attempt. The PCI dirty flag is implementation guidance, not a conformance requirement. |
+| Console emergency writes | `Device.ConsolePciEmergWrite`, `Device.ConsoleMmioEmergWrite` | The model observes acceptance and the output log, not physical delivery. |
+
+Use `LeanVirtio` as the namespace prefix. A single counterexample can refute a
+machine judgment. A passing recording only describes the observations it contains.
 
 ## Modality & Disposition Separation
 
