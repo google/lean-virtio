@@ -262,6 +262,35 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
             )
             self.assertTrue(any("R3 (Roles)" in e and "MAX_QUEUE_SIZE" in e for e in errs))
 
+    def test_bitvec_literals_do_not_leak_internal_tofin(self) -> None:
+        exp = json.loads(self.export_path.read_text(encoding="utf-8"))
+        by_name = {d["name"]: d for d in exp["declarations"]}
+        for d in exp["declarations"]:
+            lit = d.get("literal")
+            if isinstance(lit, str):
+                self.assertNotIn("toFin", lit, f"{d['name']} leaked toFin in literal: {lit}")
+                self.assertNotIn("Fin.Internal", lit, f"{d['name']} leaked Fin.Internal in literal: {lit}")
+            lfields = d.get("literalFields")
+            if isinstance(lfields, list):
+                for entry in lfields:
+                    field = str(entry.get("field", ""))
+                    val = str(entry.get("value", ""))
+                    self.assertNotEqual(field, "toFin", f"{d['name']} leaked toFin field: {lfields}")
+                    self.assertNotIn("Fin.Internal", val, f"{d['name']} leaked Fin.Internal in field: {entry}")
+                    self.assertNotIn("#", val, f"{d['name']} left unformatted BitVec literal in field: {entry}")
+        for name, expected in (
+            ("LeanVirtio.VIRTQ_DESC_F_NEXT", "1"),
+            ("LeanVirtio.VIRTQ_DESC_F_USED", "32768"),
+            ("LeanVirtio.Transport.MMIO_MAGIC_VALUE_CONST", "1953655158"),
+            ("LeanVirtio.Transport.MMIO_INT_KNOWN_MASK", "3"),
+        ):
+            self.assertIn(name, by_name)
+            self.assertEqual(by_name[name].get("literal"), expected, name)
+            self.assertIsNone(by_name[name].get("literalFields"), name)
+        init_lc = by_name["LeanVirtio.Transport.initLifecycleState"]
+        status_vals = [e["value"] for e in (init_lc.get("literalFields") or []) if e.get("field") == "status"]
+        self.assertEqual(status_vals, ["0"])
+
 
 class TestCheckTraceNegativeRules(unittest.TestCase):
     @classmethod
