@@ -1105,15 +1105,19 @@ disposition = "formalized"
 sentence_ids = [
   "split-ring.tex:drv-the-virtqueue-used-ring#40fb5d8c",
 ]
-summary = "`SplitDrvUsedSliceValid`, `splitDrvConsumeUsedBytes`, and `splitDrvUsedSliceCheck` (`splitDrvUsedSliceCheck_iff`, `splitDrvConsumeUsedBytes_suffix_invariant`) restrict driver post-completion consumption to `writableBytes.take elem.len.toNat`, proving complete invariance to trailing buffer contents beyond `elem.len`."
+summary = "`SplitDrvUsedSuffixIndependent` (`splitDrvConsumeUsedBytes_suffixIndependent`) captures mandatory observational suffix independence on same-capacity buffers beyond `elem.len` bytes, while `SplitDrvUsedSliceValid`, `splitDrvConsumeUsedBytes`, and `splitDrvUsedSliceCheck` (`splitDrvUsedSliceCheck_iff`, `splitDrvConsumeUsedBytes_suffix_invariant`) preserve the stronger exact-prefix slice contract."
 positive_witnesses = ["LeanVirtio.pos_split_drv_ignore_beyond_len"]
-negative_witnesses = ["LeanVirtio.neg_split_drv_reads_beyond_used_len"]
+negative_witnesses = ["LeanVirtio.neg_split_drv_reads_beyond_used_len", "LeanVirtio.Strong.neg_split_drv_assumes_trailing_byte"]
 
 [[requirements.alignments]]
 sentence_id = "split-ring.tex:drv-the-virtqueue-used-ring#40fb5d8c"
-oasis_span = "beyond the first len bytes"
-lean_target = "LeanVirtio.SplitDrvUsedSliceValid.eq_prefix_up_to_len"
+oasis_span = "MUST NOT make assumptions about data in device-writable buffers beyond the first len bytes"
+lean_target = "LeanVirtio.SplitDrvUsedSuffixIndependent"
 polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "split-ring.tex:drv-the-virtqueue-used-ring#40fb5d8c"
+lean_target = "LeanVirtio.SplitDrvUsedSliceValid.eq_prefix_up_to_len"
 
 [[requirements]]
 id = "split.used.drv_should_ignore_beyond_len"
