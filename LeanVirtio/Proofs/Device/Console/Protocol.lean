@@ -739,7 +739,8 @@ theorem T_console_receiveq_step_compliant
     rw [hHandle]
     have hNotGt : ¬ (totalRangeBytes writable < (port.rxPending.take (min (totalRangeBytes writable) (U32_MOD - 1))).length) := by omega
     have hNotGe : ¬ (U32_MOD ≤ (port.rxPending.take (min (totalRangeBytes writable) (U32_MOD - 1))).length) := by omega
-    simp only [gt_iff_lt, ge_iff_le, hNotGt, hNotGe, ↓reduceIte]
+    have hCanStart : (consoleProtocol cfg).canStart st (consoleReceiveqIdx p) = true := rfl
+    simp only [hCanStart, Bool.not_true, Bool.false_eq_true, gt_iff_lt, ge_iff_le, hNotGt, hNotGe, ↓reduceIte]
   refine ⟨hExec, ⟨hChunkLe, hChunkLt, rfl⟩, ?_⟩
   intro a ha
   exact (execDeviceProtocolChain_writes_confined (consoleProtocol cfg) st _ mem _

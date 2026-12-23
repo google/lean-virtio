@@ -182,6 +182,26 @@ private theorem initConsoleConfigBytesPadded_take (conCfg : ConsoleConfig) (sz :
   · rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
   · exact List.take_of_length_le (by omega)
 
+private theorem initPciDeviceState_configBytes_eq {σ : Type}
+    (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (mem : ByteMem) :
+    (initPciDeviceState proto cfg mem).bridged.transport.configSpace.deviceConfig =
+      proto.initConfigBytes cfg.configSpaceSize := by
+  unfold initPciDeviceState
+  dsimp only
+  split
+  · rename_i hEq; exact (eq_of_beq hEq).symm
+  · rfl
+
+private theorem initMmioDeviceState_configBytes_eq {σ : Type}
+    (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (mem : ByteMem) :
+    (initMmioDeviceState proto cfg mem).bridged.transport.configSpace.deviceConfig =
+      proto.initConfigBytes cfg.configSpaceSize := by
+  unfold initMmioDeviceState
+  dsimp only
+  split
+  · rename_i hEq; exact (eq_of_beq hEq).symm
+  · rfl
+
 /-- `initConsolePciState` populates a valid `virtio_console_config` (preserving any trailing
     `pciCfg.configSpaceSize` padding) and satisfies `PciDeviceInv` and `ConsolePortLifecycleInv`
     (§4.1, §5.3.4, §5.3.6.2.1). -/
@@ -198,13 +218,15 @@ theorem T_console_pci_init_config_space_sound
     ConsolePortLifecycleInv ds0.devState := by
   have hProp := (DeviceProfile.pciConfigValid_iff consoleProfile pciCfg).mp hCfg
   have hMin : CONSOLE_CONFIG_SPACE_SIZE ≤ pciCfg.configSpaceSize := hProp.config_min_size
+  have hBytes : (initConsolePciState conCfg pciCfg mem).bridged.transport.configSpace.deviceConfig =
+      initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize :=
+    initPciDeviceState_configBytes_eq (consoleProtocol conCfg) pciCfg mem
   have hLen : (initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize).length = pciCfg.configSpaceSize := by
     rw [initConsoleConfigBytesPadded_length]; omega
   have hTake : (initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize).take CONSOLE_CONFIG_SPACE_SIZE =
       initConsoleConfigBytes conCfg := initConsoleConfigBytesPadded_take conCfg pciCfg.configSpaceSize
-  refine ⟨hLen, by dsimp only [initConsolePciState]; rw [hLen]; exact hMin, ?_, ?_, initConsoleState_portLifecycleInv conCfg⟩
-  · dsimp only [initConsolePciState]
-    rw [hTake]
+  refine ⟨by rw [hBytes, hLen], by rw [hBytes, hLen]; exact hMin, ?_, ?_, initConsoleState_portLifecycleInv conCfg⟩
+  · rw [hBytes, hTake]
     exact T_console_config_roundtrip _
   · exact initPciDeviceState_inv (consoleProtocol conCfg) pciCfg mem hCfg
 
@@ -224,25 +246,17 @@ theorem T_console_mmio_init_config_space_sound
     ConsolePortLifecycleInv ds0.devState := by
   have hProp := (DeviceProfile.mmioConfigValid_iff consoleProfile mmioCfg).mp hCfg
   have hMin : CONSOLE_CONFIG_SPACE_SIZE ≤ mmioCfg.configSpaceSize := hProp.config_min_size
+  have hBytes : (initConsoleMmioState conCfg mmioCfg mem).bridged.transport.configSpace.deviceConfig =
+      initConsoleConfigBytesPadded conCfg mmioCfg.configSpaceSize :=
+    initMmioDeviceState_configBytes_eq (consoleProtocol conCfg) mmioCfg mem
   have hLen : (initConsoleConfigBytesPadded conCfg mmioCfg.configSpaceSize).length = mmioCfg.configSpaceSize := by
     rw [initConsoleConfigBytesPadded_length]; omega
   have hTake : (initConsoleConfigBytesPadded conCfg mmioCfg.configSpaceSize).take CONSOLE_CONFIG_SPACE_SIZE =
       initConsoleConfigBytes conCfg := initConsoleConfigBytesPadded_take conCfg mmioCfg.configSpaceSize
-  refine ⟨hLen, by dsimp only [initConsoleMmioState]; rw [hLen]; exact hMin, ?_, ?_, initConsoleState_portLifecycleInv conCfg⟩
-  · dsimp only [initConsoleMmioState]
-    rw [hTake]
+  refine ⟨by rw [hBytes, hLen], by rw [hBytes, hLen]; exact hMin, ?_, ?_, initConsoleState_portLifecycleInv conCfg⟩
+  · rw [hBytes, hTake]
     exact T_console_config_roundtrip _
   · exact initMmioDeviceState_inv (consoleProtocol conCfg) mmioCfg mem hCfg
-
-private theorem disableNonPort0Queues_length (qs : List QueueSlotConfig) :
-    (disableNonPort0Queues qs).length = qs.length := by
-  simp [disableNonPort0Queues]
-
-private theorem disableNonPort0Queues_getElem? (qs : List QueueSlotConfig) (i : Nat) :
-    (disableNonPort0Queues qs)[i]? =
-      (qs[i]?).map (fun q => if i < CONSOLE_MIN_QUEUES then q else { q with maxSize := 0, size := 0 }) := by
-  unfold disableNonPort0Queues
-  rw [List.getElem?_mapIdx]
 
 private theorem pciWriteCommon_featuresLocked_transition_is_status
     (cfg : PciDeviceConfig) (st : PciState) (offset width val : Nat)
@@ -313,281 +327,37 @@ private theorem mmioWrite_featuresLocked_transition_is_status
             | (focus (simp [MmioStepOutcome.state, hWas] at hNow; done))
             | split at hNow))
 
-private theorem pciDeviceInv_disableNonPort0Queues
-    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) {ds1 : ConsolePciState}
-    (hInv1 : PciDeviceInv (consoleProtocol conCfg) pciCfg ds1)
-    (hEmpty : ds1.bridged.activeQueues = []) :
-    PciDeviceInv (consoleProtocol conCfg) pciCfg
-      { ds1 with bridged := { ds1.bridged with
-          transport := { ds1.bridged.transport with
-            queues := disableNonPort0Queues ds1.bridged.transport.queues } } } := by
-  rcases hInv1 with ⟨hCfg, ⟨hTInv, hSound, hComp⟩, hRam, hFeat⟩
-  have hAllDisabled : ∀ (i : Nat) (q : QueueSlotConfig), ds1.bridged.transport.queues[i]? = some q → q.enabled = false := by
-    intro i q hqi
-    cases hEn : q.enabled with
-    | false => rfl
-    | true =>
-      have ⟨aq, hL, _, _⟩ := hComp i q (lookupPciQueue?_of_queues pciCfg ds1.bridged.transport hqi) hEn
-      rw [hEmpty] at hL; cases hL
-  have hLenEq : (disableNonPort0Queues ds1.bridged.transport.queues).length =
-      ds1.bridged.transport.queues.length := disableNonPort0Queues_length _
-  have hDisNew : ∀ (i : Nat) (q : QueueSlotConfig), (disableNonPort0Queues ds1.bridged.transport.queues)[i]? = some q → q.enabled = false := by
-    intro i q hqi
-    rw [disableNonPort0Queues_getElem?] at hqi
-    cases hOld : ds1.bridged.transport.queues[i]? with
-    | none => simp [hOld] at hqi
-    | some q0 =>
-      simp only [hOld, Option.map_some, Option.some.injEq] at hqi
-      subst hqi
-      split
-      · exact hAllDisabled i q0 hOld
-      · exact hAllDisabled i q0 hOld
-  have hTInv' : PciInv pciCfg { ds1.bridged.transport with
-      queues := disableNonPort0Queues ds1.bridged.transport.queues } := by
-    refine ⟨hLenEq.trans hTInv.1, hTInv.2.1, hTInv.2.2.1, ?_, hTInv.2.2.2.2.1, hTInv.2.2.2.2.2⟩
-    intro i q hqi hEn
-    exact absurd hEn (by simp [hDisNew i q hqi])
-  refine ⟨hCfg, ⟨hTInv', ?_, ?_⟩, hRam, hFeat⟩
-  · intro p hp; rw [hEmpty] at hp; cases hp
-  · intro i q hqi hEn
-    unfold lookupPciQueue? at hqi
-    cases hReg : (disableNonPort0Queues ds1.bridged.transport.queues)[i]? with
-    | some q0 =>
-      rw [hReg] at hqi; cases hqi
-      exact absurd hEn (by simp [hDisNew i q hReg])
-    | none =>
-      rw [hReg] at hqi; dsimp only at hqi
-      have hOldNone : ds1.bridged.transport.queues[i]? = none := by
-        rw [disableNonPort0Queues_getElem?] at hReg
-        cases hO : ds1.bridged.transport.queues[i]? with
-        | none => rfl
-        | some _ => simp [hO] at hReg
-      have hLkpOld : lookupPciQueue? pciCfg ds1.bridged.transport i = some q := by
-        unfold lookupPciQueue?
-        simpa [hOldNone, pciAdminVqActive, hLenEq] using hqi
-      exact hComp i q hLkpOld hEn
-
-private theorem mmioDeviceInv_disableNonPort0Queues
-    (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) {ds1 : ConsoleMmioState}
-    (hInv1 : MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds1)
-    (hEmpty : ds1.bridged.activeQueues = []) :
-    MmioDeviceInv (consoleProtocol conCfg) mmioCfg
-      { ds1 with bridged := { ds1.bridged with
-          transport := { ds1.bridged.transport with
-            queues := disableNonPort0Queues ds1.bridged.transport.queues } } } := by
-  rcases hInv1 with ⟨hCfg, ⟨hTInv, hSound, hComp⟩, hRam, hFeat⟩
-  have hAllDisabled : ∀ (i : Nat) (q : QueueSlotConfig), ds1.bridged.transport.queues[i]? = some q → q.enabled = false := by
-    intro i q hqi
-    cases hEn : q.enabled with
-    | false => rfl
-    | true =>
-      have ⟨aq, hL, _, _⟩ := hComp i q hqi hEn
-      rw [hEmpty] at hL; cases hL
-  have hLenEq : (disableNonPort0Queues ds1.bridged.transport.queues).length =
-      ds1.bridged.transport.queues.length := disableNonPort0Queues_length _
-  have hDisNew : ∀ (i : Nat) (q : QueueSlotConfig), (disableNonPort0Queues ds1.bridged.transport.queues)[i]? = some q → q.enabled = false := by
-    intro i q hqi
-    rw [disableNonPort0Queues_getElem?] at hqi
-    cases hOld : ds1.bridged.transport.queues[i]? with
-    | none => simp [hOld] at hqi
-    | some q0 =>
-      simp only [hOld, Option.map_some, Option.some.injEq] at hqi
-      subst hqi
-      split
-      · exact hAllDisabled i q0 hOld
-      · exact hAllDisabled i q0 hOld
-  have hTInv' : MmioInv mmioCfg { ds1.bridged.transport with
-      queues := disableNonPort0Queues ds1.bridged.transport.queues } := by
-    refine ⟨hLenEq.trans hTInv.1, hTInv.2.1, hTInv.2.2.1, ?_⟩
-    intro i q hqi hEn
-    exact absurd hEn (by simp [hDisNew i q hqi])
-  refine ⟨hCfg, ⟨hTInv', ?_, ?_⟩, hRam, hFeat⟩
-  · intro p hp; rw [hEmpty] at hp; cases hp
-  · intro i q hqi hEn
-    exact absurd hEn (by simp [hDisNew i q hqi])
-
 /-- **Single-Step Bridged PCI Console Invariant Preservation**. -/
 theorem stepConsolePci_preserves_inv
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     {ds : ConsolePciState} (hInv : PciDeviceInv (consoleProtocol conCfg) pciCfg ds)
     (act : PciDeviceAction) :
-    PciDeviceInv (consoleProtocol conCfg) pciCfg (stepConsolePci conCfg pciCfg pol ds act).1 := by
-  unfold stepConsolePci
-  cases act with
-  | transport tAct memAvailIdx =>
-    cases tAct with
-    | writeDeviceConfig offset width val =>
-      dsimp only
-      repeat (first | exact hInv | split)
-    | writeCommon offset width val =>
-      have hStep := stepPciDevice_preserves_inv (consoleProtocol conCfg) pciCfg pol hInv
-        (.transport (.writeCommon offset width val) memAvailIdx)
-      dsimp only
-      split
-      · cases hRes : (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
-            (.transport (.writeCommon offset width val) memAvailIdx)).2 with
-        | queueStep _ => exact hStep
-        | transportStep tOut kOut =>
-          cases tOut <;> exact hStep
-      · split
-        · split
-          · rename_i hNotRst hOuter hInner
-            simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hOuter hInner
-            have hOff : offset = PCI_COMMON_STATUS := hOuter.1.1.2
-            have hWasFalse : ds.bridged.transport.featuresLocked = false := hInner.1.2
-            have hEmpty0 : ds.bridged.activeQueues = [] := by
-              cases hAq : ds.bridged.activeQueues with
-              | nil => rfl
-              | cons p rest =>
-                have hL := (hInv.2.1.2.1 p (by simp [hAq])).1
-                simp [hWasFalse] at hL
-            have hEmpty1 : (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
-                (.transport (.writeCommon offset width val) memAvailIdx)).1.bridged.activeQueues = [] := by
-              unfold stepPciDevice
-              dsimp only
-              simp only [Bool.false_eq_true, ↓reduceIte]
-              split
-              · exact hEmpty0
-              · unfold stepPciBridged
-                cases stepPci pciCfg ds.bridged.transport (.writeCommon offset width val) with
-                | readOk _ _ | featuresRejected _ | rejected _ _ =>
-                  exact hEmpty0
-                | ok _ =>
-                  have hNotEn : (offset == PCI_COMMON_Q_ENABLE && width == 2 && val == 1) = false := by
-                    rw [hOff]; simp [PCI_COMMON_STATUS, PCI_COMMON_Q_ENABLE]
-                  simp only [hNotRst, hNotEn, Bool.false_eq_true, ↓reduceIte]
-                  exact hEmpty0
-            cases hRes : (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
-                (.transport (.writeCommon offset width val) memAvailIdx)).2 with
-            | queueStep _ => exact hStep
-            | transportStep tOut kOut =>
-              cases tOut with
-              | ok _ => exact pciDeviceInv_disableNonPort0Queues conCfg pciCfg hStep hEmpty1
-              | readOk _ _ | featuresRejected _ | rejected _ _ => exact hStep
-          · exact hStep
-        · exact hStep
-    | _ =>
-      exact stepPciDevice_preserves_inv (consoleProtocol conCfg) pciCfg pol hInv _
-  | queue qAct =>
-    exact stepPciDevice_preserves_inv (consoleProtocol conCfg) pciCfg pol hInv (.queue qAct)
+    PciDeviceInv (consoleProtocol conCfg) pciCfg (stepConsolePci conCfg pciCfg pol ds act).1 :=
+  stepPciDevice_preserves_inv (consoleProtocol conCfg) pciCfg pol hInv act
 
 /-- **Bridged PCI Console Trace Invariant & RAM Confinement Theorem**. -/
 theorem T_console_pci_trace_preserves_inv
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (acts : List PciDeviceAction)
     (hInv : PciDeviceInv (consoleProtocol conCfg) pciCfg ds) :
-    PciDeviceInv (consoleProtocol conCfg) pciCfg (runConsolePciTrace conCfg pciCfg pol ds acts).1 := by
-  have hFold : ∀ (xs : List PciDeviceAction) (cur : ConsolePciState) (acc : List PciDeviceStepResult),
-      PciDeviceInv (consoleProtocol conCfg) pciCfg cur →
-      PciDeviceInv (consoleProtocol conCfg) pciCfg
-        (xs.foldl (fun (c, a) act =>
-          let (c', r) := stepConsolePci conCfg pciCfg pol c act
-          (c', a ++ [r])) (cur, acc)).1 := by
-    intro xs
-    induction xs with
-    | nil => intro cur acc h; exact h
-    | cons a rest ih =>
-      intro cur acc h
-      exact ih _ _ (stepConsolePci_preserves_inv conCfg pciCfg pol h a)
-  exact hFold acts ds [] hInv
+    PciDeviceInv (consoleProtocol conCfg) pciCfg (runConsolePciTrace conCfg pciCfg pol ds acts).1 :=
+  T_pciDevice_trace_preserves_inv (consoleProtocol conCfg) pciCfg pol ds acts hInv
 
 /-- **Single-Step Bridged MMIO Console Invariant Preservation**. -/
 theorem stepConsoleMmio_preserves_inv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     {ds : ConsoleMmioState} (hInv : MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds)
     (act : MmioDeviceAction) :
-    MmioDeviceInv (consoleProtocol conCfg) mmioCfg (stepConsoleMmio conCfg mmioCfg pol ds act).1 := by
-  unfold stepConsoleMmio
-  cases act with
-  | transport tAct memAvailIdx =>
-    cases tAct with
-    | writeReg offset width val =>
-      dsimp only
-      split
-      · split
-        · exact hInv
-        · split
-          · exact hInv
-          · split
-            · split <;> exact hInv
-            · split <;> exact hInv
-      · have hStep := stepMmioDevice_preserves_inv (consoleProtocol conCfg) mmioCfg pol hInv
-          (.transport (.writeReg offset width val) memAvailIdx)
-        split
-        · cases hRes : (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds
-              (.transport (.writeReg offset width val) memAvailIdx)).2 with
-          | queueStep _ => exact hStep
-          | transportStep tOut kOut =>
-            cases tOut <;> exact hStep
-        · split
-          · split
-            · rename_i hNotCfg hNotRst hOuter hInner
-              simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hOuter hInner
-              have hOff : offset = MMIO_REG_STATUS := hOuter.1.1.2
-              have hWasFalse : ds.bridged.transport.featuresLocked = false := hInner.1.2
-              have hEmpty0 : ds.bridged.activeQueues = [] := by
-                cases hAq : ds.bridged.activeQueues with
-                | nil => rfl
-                | cons p rest =>
-                  have hL := (hInv.2.1.2.1 p (by simp [hAq])).1
-                  simp [hWasFalse] at hL
-              have hEmpty1 : (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds
-                  (.transport (.writeReg offset width val) memAvailIdx)).1.bridged.activeQueues = [] := by
-                unfold stepMmioDevice
-                dsimp only
-                simp only [Bool.false_eq_true, ↓reduceIte]
-                split
-                · exact hEmpty0
-                · unfold stepMmioBridged
-                  cases stepMmio mmioCfg ds.bridged.transport (.writeReg offset width val) with
-                  | readOk _ _ | featuresRejected _ | rejected _ _ =>
-                    exact hEmpty0
-                  | ok _ =>
-                    have hNotReady1 : (offset == MMIO_REG_QUEUE_READY && width == 4 && val % U32_MOD == 1) = false := by
-                      rw [hOff]; simp [MMIO_REG_STATUS, MMIO_REG_QUEUE_READY]
-                    have hNotReady0 : (offset == MMIO_REG_QUEUE_READY && width == 4 && val % U32_MOD == 0) = false := by
-                      rw [hOff]; simp [MMIO_REG_STATUS, MMIO_REG_QUEUE_READY]
-                    have hNotQCfg : (isMmioQueueConfigOffset offset && width == 4) = false := by
-                      rw [hOff]; simp [MMIO_REG_STATUS, isMmioQueueConfigOffset, MMIO_REG_QUEUE_SIZE,
-                        MMIO_REG_QUEUE_DESC_LOW, MMIO_REG_QUEUE_DESC_HIGH, MMIO_REG_QUEUE_DRIVER_LOW,
-                        MMIO_REG_QUEUE_DRIVER_HIGH, MMIO_REG_QUEUE_DEVICE_LOW, MMIO_REG_QUEUE_DEVICE_HIGH]
-                    have hNotNotif : (offset == MMIO_REG_QUEUE_NOTIFY && width == 4) = false := by
-                      rw [hOff]; simp [MMIO_REG_STATUS, MMIO_REG_QUEUE_NOTIFY]
-                    simp only [hNotRst, hNotReady1, hNotReady0, hNotQCfg, hNotNotif, Bool.false_eq_true, ↓reduceIte]
-                    exact hEmpty0
-              cases hRes : (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds
-                  (.transport (.writeReg offset width val) memAvailIdx)).2 with
-              | queueStep _ => exact hStep
-              | transportStep tOut kOut =>
-                cases tOut with
-                | ok _ => exact mmioDeviceInv_disableNonPort0Queues conCfg mmioCfg hStep hEmpty1
-                | readOk _ _ | featuresRejected _ | rejected _ _ => exact hStep
-            · exact hStep
-          · exact hStep
-    | _ =>
-      exact stepMmioDevice_preserves_inv (consoleProtocol conCfg) mmioCfg pol hInv _
-  | queue qAct =>
-    exact stepMmioDevice_preserves_inv (consoleProtocol conCfg) mmioCfg pol hInv (.queue qAct)
+    MmioDeviceInv (consoleProtocol conCfg) mmioCfg (stepConsoleMmio conCfg mmioCfg pol ds act).1 :=
+  stepMmioDevice_preserves_inv (consoleProtocol conCfg) mmioCfg pol hInv act
 
 /-- **Bridged MMIO Console Trace Invariant & RAM Confinement Theorem**. -/
 theorem T_console_mmio_trace_preserves_inv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (acts : List MmioDeviceAction)
     (hInv : MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds) :
-    MmioDeviceInv (consoleProtocol conCfg) mmioCfg (runConsoleMmioTrace conCfg mmioCfg pol ds acts).1 := by
-  have hFold : ∀ (xs : List MmioDeviceAction) (cur : ConsoleMmioState) (acc : List MmioDeviceStepResult),
-      MmioDeviceInv (consoleProtocol conCfg) mmioCfg cur →
-      MmioDeviceInv (consoleProtocol conCfg) mmioCfg
-        (xs.foldl (fun (c, a) act =>
-          let (c', r) := stepConsoleMmio conCfg mmioCfg pol c act
-          (c', a ++ [r])) (cur, acc)).1 := by
-    intro xs
-    induction xs with
-    | nil => intro cur acc h; exact h
-    | cons a rest ih =>
-      intro cur acc h
-      exact ih _ _ (stepConsoleMmio_preserves_inv conCfg mmioCfg pol h a)
-  exact hFold acts ds [] hInv
+    MmioDeviceInv (consoleProtocol conCfg) mmioCfg (runConsoleMmioTrace conCfg mmioCfg pol ds acts).1 :=
+  T_mmioDevice_trace_preserves_inv (consoleProtocol conCfg) mmioCfg pol ds acts hInv
 
 /-- Every bridged PCI Console step confines all guest memory writes strictly to configured `pciCfg.ram`. -/
 theorem T_console_pci_step_writes_confined_to_ram
@@ -595,38 +365,8 @@ theorem T_console_pci_step_writes_confined_to_ram
     (ds : ConsolePciState) (act : PciDeviceAction)
     (hInv : PciDeviceInv (consoleProtocol conCfg) pciCfg ds) :
     ∀ a, ¬ pciCfg.ram.ContainsAddr a →
-      (stepConsolePci conCfg pciCfg pol ds act).1.mem a = ds.mem a := by
-  intro a ha
-  unfold stepConsolePci
-  cases act with
-  | transport tAct memAvailIdx =>
-    cases tAct with
-    | writeDeviceConfig offset width val =>
-      dsimp only
-      repeat (first | rfl | split)
-    | writeCommon offset width val =>
-      have hConf := T_pciDevice_step_writes_confined_to_ram (consoleProtocol conCfg) pciCfg pol ds
-        (.transport (.writeCommon offset width val) memAvailIdx) hInv a ha
-      dsimp only
-      split
-      · cases hRes : (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
-            (.transport (.writeCommon offset width val) memAvailIdx)).2 with
-        | queueStep _ => exact hConf
-        | transportStep tOut kOut =>
-          cases tOut <;> exact hConf
-      · split
-        · split
-          · cases hRes : (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
-                (.transport (.writeCommon offset width val) memAvailIdx)).2 with
-            | queueStep _ => exact hConf
-            | transportStep tOut kOut =>
-              cases tOut <;> exact hConf
-          · exact hConf
-        · exact hConf
-    | _ =>
-      exact T_pciDevice_step_writes_confined_to_ram (consoleProtocol conCfg) pciCfg pol ds _ hInv a ha
-  | queue qAct =>
-    exact T_pciDevice_step_writes_confined_to_ram (consoleProtocol conCfg) pciCfg pol ds (.queue qAct) hInv a ha
+      (stepConsolePci conCfg pciCfg pol ds act).1.mem a = ds.mem a :=
+  T_pciDevice_step_writes_confined_to_ram (consoleProtocol conCfg) pciCfg pol ds act hInv
 
 /-- Every bridged MMIO Console step confines all guest memory writes strictly to configured `mmioCfg.ram`. -/
 theorem T_console_mmio_step_writes_confined_to_ram
@@ -634,43 +374,8 @@ theorem T_console_mmio_step_writes_confined_to_ram
     (ds : ConsoleMmioState) (act : MmioDeviceAction)
     (hInv : MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds) :
     ∀ a, ¬ mmioCfg.ram.ContainsAddr a →
-      (stepConsoleMmio conCfg mmioCfg pol ds act).1.mem a = ds.mem a := by
-  intro a ha
-  unfold stepConsoleMmio
-  cases act with
-  | transport tAct memAvailIdx =>
-    cases tAct with
-    | writeReg offset width val =>
-      dsimp only
-      split
-      · split
-        · rfl
-        · split
-          · rfl
-          · split
-            · split <;> rfl
-            · split <;> rfl
-      · have hConf := T_mmioDevice_step_writes_confined_to_ram (consoleProtocol conCfg) mmioCfg pol ds
-          (.transport (.writeReg offset width val) memAvailIdx) hInv a ha
-        split
-        · cases hRes : (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds
-              (.transport (.writeReg offset width val) memAvailIdx)).2 with
-          | queueStep _ => exact hConf
-          | transportStep tOut kOut =>
-            cases tOut <;> exact hConf
-        · split
-          · split
-            · cases hRes : (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds
-                  (.transport (.writeReg offset width val) memAvailIdx)).2 with
-              | queueStep _ => exact hConf
-              | transportStep tOut kOut =>
-                cases tOut <;> exact hConf
-            · exact hConf
-          · exact hConf
-    | _ =>
-      exact T_mmioDevice_step_writes_confined_to_ram (consoleProtocol conCfg) mmioCfg pol ds _ hInv a ha
-  | queue qAct =>
-    exact T_mmioDevice_step_writes_confined_to_ram (consoleProtocol conCfg) mmioCfg pol ds (.queue qAct) hInv a ha
+      (stepConsoleMmio conCfg mmioCfg pol ds act).1.mem a = ds.mem a :=
+  T_mmioDevice_step_writes_confined_to_ram (consoleProtocol conCfg) mmioCfg pol ds act hInv
 
 /-! ## 3. Pre-Init Emergency Write Soundness (`AMB-CON-02`, §5.3.4, §5.3.5.1) -/
 
@@ -779,9 +484,17 @@ theorem T_console_mmio_emergWrite_placeholder_rejected
   constructor
   · unfold stepConsoleMmioEmergWrite
     simp [hPh]
-  · unfold stepConsoleMmio
+  · unfold stepConsoleMmio stepMmioDevice consoleProtocol consoleOnConfigWrite
     have hGe : MMIO_REG_CONFIG_BASE + offset ≥ MMIO_REG_CONFIG_BASE := Nat.le_add_right _ _
-    simp [hGe, hPh]
+    simp only [hGe, ↓reduceIte, Nat.add_sub_cancel_left]
+    by_cases hE : (offset == CONSOLE_CFG_OFF_EMERG_WR) = true
+    · simp only [hE, ↓reduceIte]
+      by_cases hAllow : (!statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
+          consoleEmergWriteAllowed mmioCfg.offeredFeatures offset width) = true
+      · simp [hAllow, hPh]
+      · simp [hAllow, hPh]
+    · simp only [hE, Bool.false_eq_true, ↓reduceIte]
+      by_cases hLt : offset < CONSOLE_CFG_OFF_EMERG_WR <;> simp [hLt, hPh]
 
 /-- **§5.3.4 + §5.3.5.1 + §2.4 PCI Integrated `emerg_wr`, RO Config Protection, & Reset Restoration**:
     - Writing `emerg_wr` (`offset = 8`, `width ∈ {1, 4}`) through `stepConsolePci` succeeds
@@ -819,16 +532,20 @@ theorem T_console_pci_config_ro_emerg_and_reset
       unfold ConfigSpaceState.accessValid
       rcases hW with rfl | rfl <;>
         (unfold CONSOLE_CFG_OFF_EMERG_WR CONSOLE_CONFIG_SPACE_SIZE at *; simp; omega)
-    unfold stepConsolePci
+    unfold stepConsolePci stepPciDevice consoleProtocol consoleProfile consoleOnConfigWrite
     simp [hAcc, hNoSusp, hAllow, applyConsoleEmergWrite]
   · intro offset width val hLt hAcc
     have hNe : (offset == CONSOLE_CFG_OFF_EMERG_WR) = false := beq_false_of_ne (by omega)
-    unfold stepConsolePci
+    unfold stepConsolePci stepPciDevice consoleProtocol consoleProfile consoleOnConfigWrite
     simp [hAcc, hNe, hLt]
   · have hT := (T_pci_reset_complete pciCfg ds.bridged.transport).1
     have hNe : (0 == STATUS_INIT_FEATURES_OK.toNat) = false := by decide
-    unfold stepConsolePci stepPciDevice stepPciBridged
-    simp [hT, hNe]
+    unfold stepConsolePci stepPciDevice stepPciBridged consoleProtocol
+    simp only [hT, hNe, beq_self_eq_true, Bool.and_true, Bool.and_false, Bool.false_and,
+      Bool.false_eq_true, ↓reduceIte]
+    split
+    · rename_i hEq; exact (eq_of_beq hEq).symm
+    · rfl
 
 /-- **§5.3.4 + §5.3.5.1 + §2.4 MMIO Integrated `emerg_wr`, RO Config Protection, & Reset Restoration**. -/
 theorem T_console_mmio_config_ro_emerg_and_reset
@@ -866,20 +583,24 @@ theorem T_console_mmio_config_ro_emerg_and_reset
     have hGe : MMIO_REG_CONFIG_BASE + CONSOLE_CFG_OFF_EMERG_WR ≥ MMIO_REG_CONFIG_BASE := Nat.le_add_right _ _
     have hSub : MMIO_REG_CONFIG_BASE + CONSOLE_CFG_OFF_EMERG_WR - MMIO_REG_CONFIG_BASE = CONSOLE_CFG_OFF_EMERG_WR :=
       Nat.add_sub_cancel_left _ _
-    unfold stepConsoleMmio
+    unfold stepConsoleMmio stepMmioDevice consoleProtocol consoleProfile consoleOnConfigWrite
     simp [hGe, hNotPh, hSub, hAcc, hNoSusp, hAllow, applyConsoleEmergWrite]
   · intro cfgOff width val hLt hAcc
     have hGe : MMIO_REG_CONFIG_BASE + cfgOff ≥ MMIO_REG_CONFIG_BASE := Nat.le_add_right _ _
     have hSub : MMIO_REG_CONFIG_BASE + cfgOff - MMIO_REG_CONFIG_BASE = cfgOff := Nat.add_sub_cancel_left _ _
     have hNe : (cfgOff == CONSOLE_CFG_OFF_EMERG_WR) = false := beq_false_of_ne (by omega)
-    unfold stepConsoleMmio
+    unfold stepConsoleMmio stepMmioDevice consoleProtocol consoleProfile consoleOnConfigWrite
     simp [hGe, hNotPh, hSub, hAcc, hNe, hLt]
   · have hT := (T_mmio_reset_complete mmioCfg ds.bridged.transport hDev).1
     have hNotCfg : ¬ (MMIO_REG_STATUS ≥ MMIO_REG_CONFIG_BASE) := by decide
     have hNe : (0 == STATUS_INIT_FEATURES_OK.toNat) = false := by decide
     have hDevB : (mmioCfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER) = true := bne_iff_ne.mpr hDev
-    unfold stepConsoleMmio stepMmioDevice stepMmioBridged
-    simp [hNotCfg, hT, hNe, hDevB]
+    unfold stepConsoleMmio stepMmioDevice stepMmioBridged consoleProtocol
+    simp only [hNotCfg, hT, hNe, hDevB, Nat.zero_mod, beq_self_eq_true,
+      Bool.and_true, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    split
+    · rename_i hEq; exact (eq_of_beq hEq).symm
+    · rfl
 
 /-- **§5.3.3 + §5.3.5 Negotiated Multiport Fallback Soundness (`configureConsoleFeatures`)**:
     `configureConsoleFeatures` activates multiport iff BOTH `conCfg.multiport = true` and
@@ -1598,6 +1319,7 @@ private theorem execConsoleProtocolChain_fault_state_eq
     dev' = st := by
   unfold execDeviceProtocolChain consoleProtocol at hExec
   dsimp only at hExec
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hExec
   cases hH : handleConsoleChain conCfg st qIdx (readByteStream mem readable)
       (!readable.isEmpty) (!writable.isEmpty) (totalRangeBytes writable) with
   | complete _ _ =>
@@ -1635,8 +1357,14 @@ theorem initConsolePciState_consoleInv
     ConsolePciInv conCfg pciCfg (initConsolePciState conCfg pciCfg mem) := by
   have hInit := T_console_pci_init_config_space_sound conCfg pciCfg mem hCfg
   refine ⟨hInit.2.2.2.1, hInit.2.2.2.2, hInit.2.1, ?_, ?_⟩
-  · intro pcs h; simp [initConsolePciState, initPciDeviceState, initPciBridgedState, initPciState] at h
-  · intro hL; simp [initConsolePciState, initPciDeviceState, initPciBridgedState, initPciState] at hL
+  · intro pcs h
+    unfold initConsolePciState initPciDeviceState at h
+    dsimp only at h
+    split at h <;> simp [initPciBridgedState, initPciState] at h
+  · intro hL
+    unfold initConsolePciState initPciDeviceState at hL
+    dsimp only at hL
+    split at hL <;> simp [initPciBridgedState, initPciState] at hL
 
 theorem initConsoleMmioState_consoleInv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (mem : ByteMem)
@@ -1644,8 +1372,14 @@ theorem initConsoleMmioState_consoleInv
     ConsoleMmioInv conCfg mmioCfg (initConsoleMmioState conCfg mmioCfg mem) := by
   have hInit := T_console_mmio_init_config_space_sound conCfg mmioCfg mem hCfg
   refine ⟨hInit.2.2.2.1, hInit.2.2.2.2, hInit.2.1, ?_, ?_⟩
-  · intro pcs h; simp [initConsoleMmioState, initMmioDeviceState, initMmioBridgedState, initMmioState] at h
-  · intro hL; simp [initConsoleMmioState, initMmioDeviceState, initMmioBridgedState, initMmioState] at hL
+  · intro pcs h
+    unfold initConsoleMmioState initMmioDeviceState at h
+    dsimp only at h
+    split at h <;> simp [initMmioBridgedState, initMmioState] at h
+  · intro hL
+    unfold initConsoleMmioState initMmioDeviceState at hL
+    dsimp only at hL
+    split at hL <;> simp [initMmioBridgedState, initMmioState] at hL
 
 private theorem stepPci_preserves_console_cfgLen_and_pending
     (pciCfg : PciDeviceConfig) (st : PciState) (act : PciAction)
@@ -2267,6 +2001,7 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
                   have hF := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.split (.completeUsed hid 0))
                   split <;> exact ⟨hS.2.1, hCP.1, hCP.2, by simpa [hF.1, hF.2] using hS.2.2.2.2⟩
                 · cases hExec : execDeviceProtocolChain (consoleProtocol conCfg) s.devState s.mem qIdx req.readable req.writable with
+                  | deferred _ _ => exact hS.2
                   | faulted dev' _ _ =>
                     have hDevEq : dev' = s.devState :=
                       execConsoleProtocolChain_fault_state_eq conCfg s.devState s.mem qIdx req.readable req.writable dev' _ _ hExec
@@ -2313,6 +2048,7 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
                   have hF := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.packed (.completeUsed bid 0))
                   split <;> exact ⟨hS.2.1, hCP.1, hCP.2, by simpa [hF.1, hF.2] using hS.2.2.2.2⟩
                 · cases hExec : execDeviceProtocolChain (consoleProtocol conCfg) s.devState s.mem qIdx req.readable req.writable with
+                  | deferred _ _ => exact hS.2
                   | faulted dev' _ _ =>
                     have hDevEq : dev' = s.devState :=
                       execConsoleProtocolChain_fault_state_eq conCfg s.devState s.mem qIdx req.readable req.writable dev' _ _ hExec
@@ -2329,26 +2065,40 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
                     · exact ⟨hS.2.1, hCP.1, hCP.2, by simpa [hF.1, hF.2] using hS.2.2.2.2⟩
                     · exact ⟨hS.2.1, hCP.1, hCP.2, by simpa [hF.1, hF.2] using hS.2.2.2.2⟩
   cases qAct with
-  | popSplit qIdx aIdx aHead dD iD => exact hPopS ds qIdx aIdx aHead dD iD hInv
+  | popSplit qIdx aIdx aHead dD iD =>
+    unfold stepPciDeviceQueue; dsimp only
+    split
+    · exact hInv
+    · exact hPopS ds qIdx aIdx aHead dD iD hInv
   | completeSplit qIdx hid => exact hCompS ds qIdx hid hInv
   | checkSplitNotify qIdx aF uE => exact hChkS ds qIdx aF uE hInv
   | serveSplit qIdx aIdx aHead dD iD aF uE =>
-    have h1 := hPopS ds qIdx aIdx aHead dD iD hInv
-    exact serveSplit_step_prop (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD)
-      (fun req => stepPciDeviceCompleteSplit (consoleProtocol conCfg) pciCfg pol _ qIdx req.headIdx)
-      (fun s => stepPciDeviceCheckSplitNotify pciCfg pol s qIdx aF uE)
-      h1 (fun req _ => hCompS _ qIdx req.headIdx h1)
-      (fun req _ _ _ _ => hChkS _ qIdx aF uE (hCompS _ qIdx req.headIdx h1))
-  | popPacked qIdx dD iD => exact hPopP ds qIdx dD iD hInv
+    unfold stepPciDeviceQueue; dsimp only
+    split
+    · exact hInv
+    · have h1 := hPopS ds qIdx aIdx aHead dD iD hInv
+      exact serveSplit_step_prop (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD)
+        (fun req => stepPciDeviceCompleteSplit (consoleProtocol conCfg) pciCfg pol _ qIdx req.headIdx)
+        (fun s => stepPciDeviceCheckSplitNotify pciCfg pol s qIdx aF uE)
+        h1 (fun req _ => hCompS _ qIdx req.headIdx h1)
+        (fun req _ _ _ _ => hChkS _ qIdx aF uE (hCompS _ qIdx req.headIdx h1))
+  | popPacked qIdx dD iD =>
+    unfold stepPciDeviceQueue; dsimp only
+    split
+    · exact hInv
+    · exact hPopP ds qIdx dD iD hInv
   | completePacked qIdx bid => exact hCompP ds qIdx bid hInv
   | checkPackedNotify qIdx mode evOff => exact hChkP ds qIdx mode evOff hInv
   | servePacked qIdx dD iD mode evOff =>
-    have h1 := hPopP ds qIdx dD iD hInv
-    exact servePacked_step_prop (stepPciDevicePopPacked pciCfg pol ds qIdx dD iD)
-      (fun req => stepPciDeviceCompletePacked (consoleProtocol conCfg) pciCfg pol _ qIdx req.bufferId)
-      (fun s => stepPciDeviceCheckPackedNotify pciCfg pol s qIdx mode evOff)
-      h1 (fun req _ => hCompP _ qIdx req.bufferId h1)
-      (fun req _ _ _ _ _ => hChkP _ qIdx mode evOff (hCompP _ qIdx req.bufferId h1))
+    unfold stepPciDeviceQueue; dsimp only
+    split
+    · exact hInv
+    · have h1 := hPopP ds qIdx dD iD hInv
+      exact servePacked_step_prop (stepPciDevicePopPacked pciCfg pol ds qIdx dD iD)
+        (fun req => stepPciDeviceCompletePacked (consoleProtocol conCfg) pciCfg pol _ qIdx req.bufferId)
+        (fun s => stepPciDeviceCheckPackedNotify pciCfg pol s qIdx mode evOff)
+        h1 (fun req _ => hCompP _ qIdx req.bufferId h1)
+        (fun req _ _ _ _ _ => hChkP _ qIdx mode evOff (hCompP _ qIdx req.bufferId h1))
 
 private theorem stepMmioDeviceQueue_preserves_consoleInv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
@@ -2417,6 +2167,7 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
                   have hF := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol s.bridged qIdx (.split (.completeUsed hid 0))
                   split <;> exact ⟨hS.2.1, hCP.1, hCP.2, by simpa [hF.1, hF.2] using hS.2.2.2.2⟩
                 · cases hExec : execDeviceProtocolChain (consoleProtocol conCfg) s.devState s.mem qIdx req.readable req.writable with
+                  | deferred _ _ => exact hS.2
                   | faulted dev' _ _ =>
                     have hDevEq : dev' = s.devState :=
                       execConsoleProtocolChain_fault_state_eq conCfg s.devState s.mem qIdx req.readable req.writable dev' _ _ hExec
@@ -2463,6 +2214,7 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
                   have hF := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol s.bridged qIdx (.packed (.completeUsed bid 0))
                   split <;> exact ⟨hS.2.1, hCP.1, hCP.2, by simpa [hF.1, hF.2] using hS.2.2.2.2⟩
                 · cases hExec : execDeviceProtocolChain (consoleProtocol conCfg) s.devState s.mem qIdx req.readable req.writable with
+                  | deferred _ _ => exact hS.2
                   | faulted dev' _ _ =>
                     have hDevEq : dev' = s.devState :=
                       execConsoleProtocolChain_fault_state_eq conCfg s.devState s.mem qIdx req.readable req.writable dev' _ _ hExec
@@ -2479,26 +2231,40 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
                     · exact ⟨hS.2.1, hCP.1, hCP.2, by simpa [hF.1, hF.2] using hS.2.2.2.2⟩
                     · exact ⟨hS.2.1, hCP.1, hCP.2, by simpa [hF.1, hF.2] using hS.2.2.2.2⟩
   cases qAct with
-  | popSplit qIdx aIdx aHead dD iD => exact hPopS ds qIdx aIdx aHead dD iD hInv
+  | popSplit qIdx aIdx aHead dD iD =>
+    unfold stepMmioDeviceQueue; dsimp only
+    split
+    · exact hInv
+    · exact hPopS ds qIdx aIdx aHead dD iD hInv
   | completeSplit qIdx hid => exact hCompS ds qIdx hid hInv
   | checkSplitNotify qIdx aF uE => exact hChkS ds qIdx aF uE hInv
   | serveSplit qIdx aIdx aHead dD iD aF uE =>
-    have h1 := hPopS ds qIdx aIdx aHead dD iD hInv
-    exact serveSplit_step_prop (stepMmioDevicePopSplit mmioCfg pol ds qIdx aIdx aHead dD iD)
-      (fun req => stepMmioDeviceCompleteSplit (consoleProtocol conCfg) mmioCfg pol _ qIdx req.headIdx)
-      (fun s => stepMmioDeviceCheckSplitNotify mmioCfg pol s qIdx aF uE)
-      h1 (fun req _ => hCompS _ qIdx req.headIdx h1)
-      (fun req _ _ _ _ => hChkS _ qIdx aF uE (hCompS _ qIdx req.headIdx h1))
-  | popPacked qIdx dD iD => exact hPopP ds qIdx dD iD hInv
+    unfold stepMmioDeviceQueue; dsimp only
+    split
+    · exact hInv
+    · have h1 := hPopS ds qIdx aIdx aHead dD iD hInv
+      exact serveSplit_step_prop (stepMmioDevicePopSplit mmioCfg pol ds qIdx aIdx aHead dD iD)
+        (fun req => stepMmioDeviceCompleteSplit (consoleProtocol conCfg) mmioCfg pol _ qIdx req.headIdx)
+        (fun s => stepMmioDeviceCheckSplitNotify mmioCfg pol s qIdx aF uE)
+        h1 (fun req _ => hCompS _ qIdx req.headIdx h1)
+        (fun req _ _ _ _ => hChkS _ qIdx aF uE (hCompS _ qIdx req.headIdx h1))
+  | popPacked qIdx dD iD =>
+    unfold stepMmioDeviceQueue; dsimp only
+    split
+    · exact hInv
+    · exact hPopP ds qIdx dD iD hInv
   | completePacked qIdx bid => exact hCompP ds qIdx bid hInv
   | checkPackedNotify qIdx mode evOff => exact hChkP ds qIdx mode evOff hInv
   | servePacked qIdx dD iD mode evOff =>
-    have h1 := hPopP ds qIdx dD iD hInv
-    exact servePacked_step_prop (stepMmioDevicePopPacked mmioCfg pol ds qIdx dD iD)
-      (fun req => stepMmioDeviceCompletePacked (consoleProtocol conCfg) mmioCfg pol _ qIdx req.bufferId)
-      (fun s => stepMmioDeviceCheckPackedNotify mmioCfg pol s qIdx mode evOff)
-      h1 (fun req _ => hCompP _ qIdx req.bufferId h1)
-      (fun req _ _ _ _ _ => hChkP _ qIdx mode evOff (hCompP _ qIdx req.bufferId h1))
+    unfold stepMmioDeviceQueue; dsimp only
+    split
+    · exact hInv
+    · have h1 := hPopP ds qIdx dD iD hInv
+      exact servePacked_step_prop (stepMmioDevicePopPacked mmioCfg pol ds qIdx dD iD)
+        (fun req => stepMmioDeviceCompletePacked (consoleProtocol conCfg) mmioCfg pol _ qIdx req.bufferId)
+        (fun s => stepMmioDeviceCheckPackedNotify mmioCfg pol s qIdx mode evOff)
+        h1 (fun req _ => hCompP _ qIdx req.bufferId h1)
+        (fun req _ _ _ _ _ => hChkP _ qIdx mode evOff (hCompP _ qIdx req.bufferId h1))
 
 private theorem stepPciBridged_preserves_cfgLen_and_pending_and_feats
     (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState)
@@ -2662,19 +2428,93 @@ theorem stepConsolePci_preserves_consoleInv
     {ds : ConsolePciState} (hInv : ConsolePciInv conCfg pciCfg ds)
     (act : PciDeviceAction) :
     ConsolePciInv conCfg pciCfg (stepConsolePci conCfg pciCfg pol ds act).1 := by
-  have hDevInv := stepConsolePci_preserves_inv conCfg pciCfg pol hInv.1 act
   have hMinCfg : CONSOLE_CONFIG_SPACE_SIZE ≤ pciCfg.configSpaceSize :=
     ((DeviceProfile.pciConfigValid_iff consoleProfile pciCfg).mp hInv.1.1).config_min_size
   cases act with
   | queue qAct =>
     exact stepPciDeviceQueue_preserves_consoleInv conCfg pciCfg pol hInv qAct
   | transport tAct memAvailIdx =>
-    have hSub : ConsolePciInv conCfg pciCfg
-        (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds (.transport tAct memAvailIdx)).1 := by
-      have hD1 := stepPciDevice_preserves_inv (consoleProtocol conCfg) pciCfg pol hInv.1 (.transport tAct memAvailIdx)
+    unfold stepConsolePci
+    have hD1 := stepPciDevice_preserves_inv (consoleProtocol conCfg) pciCfg pol hInv.1 (.transport tAct memAvailIdx)
+    have hNonCfgBranch :
+        (match tAct with
+        | .writeDeviceConfig _ _ _ => False
+        | _ => True) →
+        ConsolePciInv conCfg pciCfg
+          (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds (.transport tAct memAvailIdx)).1 := by
+      intro hNotWdc
       have hB := stepPciBridged_preserves_cfgLen_and_pending_and_feats pciCfg pol ds.bridged tAct memAvailIdx
         hMinCfg hInv.2.2.1 hInv.2.2.2.1
-      unfold stepPciDevice at hD1 ⊢; dsimp only at hD1 ⊢
+      have hGoal : (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds (.transport tAct memAvailIdx)) =
+          (let blockedZeroCfg :=
+            match tAct with
+            | .deviceUpdateConfig _ _ =>
+              !(consoleProtocol conCfg).profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
+            | _ => false
+          let blockedProfileFeatures :=
+            match tAct with
+            | .writeCommon offset width val =>
+              offset == PCI_COMMON_STATUS && width == 1 &&
+              ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+              val == STATUS_INIT_FEATURES_OK.toNat &&
+              !((consoleProtocol conCfg).profile.offeredFeaturesValid .pci pciCfg.offeredFeatures pciCfg.featureDeps pciCfg.sriovCap &&
+                (consoleProtocol conCfg).profile.acceptedFeaturesValid .pci pciCfg.offeredFeatures
+                  ds.bridged.transport.driverFeatures pciCfg.featureDeps pciCfg.sriovCap)
+            | _ => false
+          if blockedZeroCfg then
+            match tAct with
+            | .deviceUpdateConfig offset newBytes =>
+              (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)
+            | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none)
+          else if blockedProfileFeatures then
+            (ds, .transportStep (.featuresRejected ds.bridged.transport) none)
+          else
+            let (b', tOut, kOut) := stepPciBridged pciCfg pol ds.bridged tAct memAvailIdx
+            let devState' :=
+              match tOut, tAct with
+              | .ok _, .writeCommon offset width val =>
+                if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
+                  (consoleProtocol conCfg).onReset ds.devState
+                else if offset == PCI_COMMON_STATUS && width == 1 &&
+                    ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                    val == STATUS_INIT_FEATURES_OK.toNat then
+                  (consoleProtocol conCfg).onFeaturesLocked b'.transport.driverFeatures ds.devState
+                else
+                  ds.devState
+              | .ok _, .completeQueueReset qIdx =>
+                (consoleProtocol conCfg).onQueueReset qIdx ds.devState
+              | _, _ =>
+                ds.devState
+            let (bFinal, tOutFinal) :=
+              match tAct, tOut with
+              | .writeCommon offset width val, .ok _ =>
+                if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
+                  let initBytes := (consoleProtocol conCfg).initConfigBytes pciCfg.configSpaceSize
+                  if initBytes == b'.transport.configSpace.deviceConfig then
+                    (b', tOut)
+                  else
+                    let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
+                    let t' := { b'.transport with configSpace := cs' }
+                    ({ b' with transport := t' }, .ok t')
+                else if offset == PCI_COMMON_STATUS && width == 1 &&
+                    ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                    !ds.bridged.transport.featuresLocked &&
+                    val == STATUS_INIT_FEATURES_OK.toNat then
+                  let qs' := applyQueueFeatureMask
+                    ((consoleProtocol conCfg).queueAllowedAfterFeatures b'.transport.driverFeatures) b'.transport.queues
+                  if qs' == b'.transport.queues then
+                    (b', tOut)
+                  else
+                    let t' := { b'.transport with queues := qs' }
+                    ({ b' with transport := t' }, .ok t')
+                else
+                  (b', tOut)
+              | _, _ => (b', tOut)
+            ({ bridged := bFinal, mem := ds.mem, devState := devState' }, .transportStep tOutFinal kOut)) := by
+        unfold stepPciDevice
+        cases tAct <;> first | rfl | exact False.elim hNotWdc
+      rw [hGoal] at hD1 ⊢
+      dsimp only at hD1 ⊢
       refine ite_bool_imp _ _ _ (fun x : ConsolePciState × PciDeviceStepResult => PciDeviceInv (consoleProtocol conCfg) pciCfg x.1)
         (fun x : ConsolePciState × PciDeviceStepResult => ConsolePciInv conCfg pciCfg x.1) hD1 ?_ ?_
       · intro _; cases tAct <;> exact hInv
@@ -2683,7 +2523,46 @@ theorem stepConsolePci_preserves_consoleInv
           (fun x : ConsolePciState × PciDeviceStepResult => ConsolePciInv conCfg pciCfg x.1) hD2 ?_ ?_
         · intro _; exact hInv
         · intro hD3
-          refine ⟨hD3, ?_, hB.1, hB.2.1, ?_⟩
+          have hBFinal :
+              let b' := (stepPciBridged pciCfg pol ds.bridged tAct memAvailIdx).1
+              let tOut := (stepPciBridged pciCfg pol ds.bridged tAct memAvailIdx).2.1
+              let bFinal :=
+                (match tAct, tOut with
+                | .writeCommon offset width val, .ok _ =>
+                  if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
+                    let initBytes := (consoleProtocol conCfg).initConfigBytes pciCfg.configSpaceSize
+                    if initBytes == b'.transport.configSpace.deviceConfig then (b', tOut)
+                    else
+                      let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
+                      let t' := { b'.transport with configSpace := cs' }
+                      ({ b' with transport := t' }, .ok t')
+                  else if offset == PCI_COMMON_STATUS && width == 1 &&
+                      ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                      !ds.bridged.transport.featuresLocked &&
+                      val == STATUS_INIT_FEATURES_OK.toNat then
+                    let qs' := applyQueueFeatureMask
+                      ((consoleProtocol conCfg).queueAllowedAfterFeatures b'.transport.driverFeatures) b'.transport.queues
+                    if qs' == b'.transport.queues then (b', tOut)
+                    else
+                      let t' := { b'.transport with queues := qs' }
+                      ({ b' with transport := t' }, .ok t')
+                  else (b', tOut)
+                | _, _ => (b', tOut)).1
+              CONSOLE_CONFIG_SPACE_SIZE ≤ bFinal.transport.configSpace.deviceConfig.length ∧
+              bFinal.transport.pendingConfigSpace = b'.transport.pendingConfigSpace ∧
+              bFinal.transport.featuresLocked = b'.transport.featuresLocked ∧
+              bFinal.transport.driverFeatures = b'.transport.driverFeatures := by
+            cases tAct <;> cases (stepPciBridged pciCfg pol ds.bridged _ memAvailIdx).2.1 <;>
+              try exact ⟨hB.1, rfl, rfl, rfl⟩
+            dsimp only
+            split
+            · split
+              · exact ⟨hB.1, rfl, rfl, rfl⟩
+              · exact ⟨by simp only [consoleProtocol, initConsoleConfigBytesPadded_length]; exact Nat.le_max_left _ _, rfl, rfl, rfl⟩
+            · split
+              · split <;> exact ⟨hB.1, rfl, rfl, rfl⟩
+              · exact ⟨hB.1, rfl, rfl, rfl⟩
+          refine ⟨hD3, ?_, hBFinal.1, ?_, ?_⟩
           · cases hOut : (stepPciBridged pciCfg pol ds.bridged tAct memAvailIdx).2.1 with
             | ok _ =>
               cases tAct with
@@ -2695,8 +2574,13 @@ theorem stepConsolePci_preserves_consoleInv
                   · exact hInv.2.1
               | _ => exact hInv.2.1
             | readOk _ _ | featuresRejected _ | rejected _ _ => exact hInv.2.1
+          · intro pcs hPcs
+            rw [hBFinal.2.1] at hPcs
+            exact hB.2.1 pcs hPcs
           · intro hLockNow
             dsimp only at hLockNow ⊢
+            rw [hBFinal.2.2.1] at hLockNow
+            rw [hBFinal.2.2.2]
             cases hWas : ds.bridged.transport.featuresLocked with
             | true =>
               have hDfEq : (stepPciBridged pciCfg pol ds.bridged tAct memAvailIdx).1.transport.driverFeatures =
@@ -2726,9 +2610,9 @@ theorem stepConsolePci_preserves_consoleInv
                 hB.2.2.1.symm.trans hLockNow
               cases tAct with
               | writeCommon offset width val =>
-                have ⟨hOff, hW, hVne⟩ := pciWriteCommon_featuresLocked_transition_is_status pciCfg
+                have ⟨hOff, hW2, hVne⟩ := pciWriteCommon_featuresLocked_transition_is_status pciCfg
                   ds.bridged.transport offset width val hWas hNowSt
-                subst hOff; subst hW
+                subst hOff; subst hW2
                 have hStFok : ds.bridged.transport.status = STATUS_INIT_DRIVER ∧ val = STATUS_INIT_FEATURES_OK.toNat ∧
                     (stepPciBridged pciCfg pol ds.bridged (.writeCommon PCI_COMMON_STATUS 1 val) memAvailIdx).2.1 =
                       .ok (stepPci pciCfg ds.bridged.transport (.writeCommon PCI_COMMON_STATUS 1 val)).state := by
@@ -2792,48 +2676,35 @@ theorem stepConsolePci_preserves_consoleInv
                 repeat (first | contradiction | (focus (simp [PciStepOutcome.state, updatePciQueue_featuresLocked, hWas] at hNowSt; done)) | split at hNowSt)
     cases tAct with
     | writeDeviceConfig offset width val =>
-      refine ⟨hDevInv, ?_⟩
-      unfold stepConsolePci; dsimp only
-      repeat (first | exact hInv.2 | split |
-        exact ⟨⟨hInv.2.1.ports_in_bounds, hInv.2.1.ports_unique⟩, hInv.2.2.1, hInv.2.2.2.1, hInv.2.2.2.2⟩)
-    | writeCommon offset width val =>
-        unfold stepConsolePci at hDevInv ⊢; dsimp only at hDevInv ⊢
-        split
-        · rename_i hRst
-          simp only [hRst, ↓reduceIte] at hDevInv
-          cases hRes : (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
-              (.transport (.writeCommon offset width val) memAvailIdx)).2 with
-          | queueStep _ => exact hSub
-          | transportStep tOut kOut =>
-            rw [hRes] at hDevInv
-            cases tOut with
-            | ok _ =>
-              refine ⟨hDevInv, hSub.2.1, ?_, hSub.2.2.2.1, hSub.2.2.2.2⟩
-              rw [initConsoleConfigBytesPadded_length]; exact Nat.le_max_left _ _
-            | readOk _ _ | featuresRejected _ | rejected _ _ => exact hSub
-        · rename_i hNR
-          simp only [hNR] at hDevInv
-          split
-          · rename_i hTr1
-            simp only [hTr1] at hDevInv
-            split
-            · rename_i hTr2
-              simp only [hTr2] at hDevInv
-              cases hRes : (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
-                  (.transport (.writeCommon offset width val) memAvailIdx)).2 with
-              | queueStep _ => exact hSub
-              | transportStep tOut kOut =>
-                rw [hRes] at hDevInv
-                cases tOut with
-                | ok _ =>
-                  exact ⟨hDevInv, hSub.2.1, hSub.2.2.1, hSub.2.2.2.1, hSub.2.2.2.2⟩
-                | readOk _ _ | featuresRejected _ | rejected _ _ => exact hSub
-            · exact hSub
-          · exact hSub
-    | readCommon _ _ | readIsr | notifyQueue _ _ | readDeviceConfig _ _ | deviceUpdateConfig _ _
+      refine ⟨hD1, ?_⟩
+      unfold stepPciDevice consoleProtocol consoleProfile consoleOnConfigWrite; dsimp only
+      by_cases hE : (offset == CONSOLE_CFG_OFF_EMERG_WR) = true
+      · simp only [hE, ↓reduceIte]
+        by_cases hAllow : (!statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
+            consoleEmergWriteAllowed pciCfg.offeredFeatures offset width) = true
+        · simp only [hAllow, ↓reduceIte]
+          cases hG : (!true || !ds.bridged.transport.configSpace.accessValid offset width)
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+            cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              exact ⟨⟨hInv.2.1.ports_in_bounds, hInv.2.1.ports_unique⟩, hInv.2.2.1, hInv.2.2.2.1, hInv.2.2.2.2⟩
+            · simp only [↓reduceIte]; exact hInv.2
+          · simp only [↓reduceIte]; exact hInv.2
+        · simp only [hAllow, Bool.false_eq_true, ↓reduceIte]
+          cases hG : (!true || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+            simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv.2
+      · simp only [hE, Bool.false_eq_true, ↓reduceIte]
+        by_cases hLt : offset < CONSOLE_CFG_OFF_EMERG_WR
+        · simp only [hLt, ↓reduceIte]
+          cases hG : (!true || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+            simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv.2
+        · simp only [hLt, ↓reduceIte]
+          cases hG : (!true || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+            simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv.2
+    | readCommon _ _ | writeCommon _ _ _ | readIsr | notifyQueue _ _ | readDeviceConfig _ _ | deviceUpdateConfig _ _
     | deviceSignalUsed _ | deviceSignalNeedsReset | completeQueueReset _
     | deviceCompleteSuspend _ | deviceCompleteResume _ =>
-      exact hSub
+      exact hNonCfgBranch trivial
 
 /-- **Full PCI Console Trace Invariant Preservation (`ConsolePciInv`)**. -/
 theorem T_console_pci_trace_preserves_consoleInv
@@ -2863,17 +2734,99 @@ theorem stepConsoleMmio_preserves_consoleInv
     {ds : ConsoleMmioState} (hInv : ConsoleMmioInv conCfg mmioCfg ds)
     (act : MmioDeviceAction) :
     ConsoleMmioInv conCfg mmioCfg (stepConsoleMmio conCfg mmioCfg pol ds act).1 := by
-  have hDevInv := stepConsoleMmio_preserves_inv conCfg mmioCfg pol hInv.1 act
   cases act with
   | queue qAct =>
     exact stepMmioDeviceQueue_preserves_consoleInv conCfg mmioCfg pol hInv qAct
   | transport tAct memAvailIdx =>
-    have hSub : ConsoleMmioInv conCfg mmioCfg
-        (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds (.transport tAct memAvailIdx)).1 := by
-      have hD1 := stepMmioDevice_preserves_inv (consoleProtocol conCfg) mmioCfg pol hInv.1 (.transport tAct memAvailIdx)
+    unfold stepConsoleMmio
+    have hD1 := stepMmioDevice_preserves_inv (consoleProtocol conCfg) mmioCfg pol hInv.1 (.transport tAct memAvailIdx)
+    have hNonCfgBranch :
+        (match tAct with
+        | .writeReg offset _ _ => ¬ (offset ≥ MMIO_REG_CONFIG_BASE)
+        | _ => True) →
+        ConsoleMmioInv conCfg mmioCfg
+          (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds (.transport tAct memAvailIdx)).1 := by
+      intro hNotCfg
       have hB := stepMmioBridged_preserves_cfgLen_and_pending_and_feats mmioCfg pol ds.bridged tAct memAvailIdx
         hInv.2.2.1 hInv.2.2.2.1
-      unfold stepMmioDevice at hD1 ⊢; dsimp only at hD1 ⊢
+      have hGoal : (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds (.transport tAct memAvailIdx)) =
+          (let blockedZeroCfg :=
+            match tAct with
+            | .deviceUpdateConfig _ _ =>
+              !(consoleProtocol conCfg).profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
+            | _ => false
+          let blockedProfileFeatures :=
+            match tAct with
+            | .writeReg offset width val =>
+              mmioCfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER &&
+              offset == MMIO_REG_STATUS && width == 4 &&
+              ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+              (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat &&
+              !((consoleProtocol conCfg).profile.offeredFeaturesValid .mmio mmioCfg.offeredFeatures mmioCfg.featureDeps false &&
+                (consoleProtocol conCfg).profile.acceptedFeaturesValid .mmio mmioCfg.offeredFeatures
+                  ds.bridged.transport.driverFeatures mmioCfg.featureDeps false)
+            | _ => false
+          if blockedZeroCfg then
+            match tAct with
+            | .deviceUpdateConfig offset newBytes =>
+              (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)
+            | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none)
+          else if blockedProfileFeatures then
+            (ds, .transportStep (.featuresRejected ds.bridged.transport) none)
+          else
+            let (b', tOut, kOut) := stepMmioBridged mmioCfg pol ds.bridged tAct memAvailIdx
+            let devState' :=
+              match tOut, tAct with
+              | .ok _, .writeReg offset width val =>
+                if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
+                  (consoleProtocol conCfg).onReset ds.devState
+                else if offset == MMIO_REG_STATUS && width == 4 &&
+                    ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                    (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
+                  (consoleProtocol conCfg).onFeaturesLocked b'.transport.driverFeatures ds.devState
+                else if isMmioQueueConfigOffset offset && width == 4 then
+                  (consoleProtocol conCfg).onQueueReset ds.bridged.transport.queueSelect.toNat ds.devState
+                else
+                  ds.devState
+              | .ok _, .completeQueueReset qIdx =>
+                (consoleProtocol conCfg).onQueueReset qIdx ds.devState
+              | _, _ =>
+                ds.devState
+            let (bFinal, tOutFinal) :=
+              match tAct, tOut with
+              | .writeReg offset width val, .ok _ =>
+                if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
+                  let initBytes := (consoleProtocol conCfg).initConfigBytes mmioCfg.configSpaceSize
+                  if initBytes == b'.transport.configSpace.deviceConfig then
+                    (b', tOut)
+                  else
+                    let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
+                    let t' := { b'.transport with configSpace := cs' }
+                    ({ b' with transport := t' }, .ok t')
+                else if offset == MMIO_REG_STATUS && width == 4 &&
+                    ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                    !ds.bridged.transport.featuresLocked &&
+                    (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
+                  let qs' := applyQueueFeatureMask
+                    ((consoleProtocol conCfg).queueAllowedAfterFeatures b'.transport.driverFeatures) b'.transport.queues
+                  if qs' == b'.transport.queues then
+                    (b', tOut)
+                  else
+                    let t' := { b'.transport with queues := qs' }
+                    ({ b' with transport := t' }, .ok t')
+                else
+                  (b', tOut)
+              | _, _ => (b', tOut)
+            ({ bridged := bFinal, mem := ds.mem, devState := devState' }, .transportStep tOutFinal kOut)) := by
+        unfold stepMmioDevice
+        cases tAct with
+        | writeReg offset width val =>
+          dsimp only at hNotCfg
+          simp only [hNotCfg, ↓reduceIte]
+          rfl
+        | _ => rfl
+      rw [hGoal] at hD1 ⊢
+      dsimp only at hD1 ⊢
       refine ite_bool_imp _ _ _ (fun x : ConsoleMmioState × MmioDeviceStepResult => MmioDeviceInv (consoleProtocol conCfg) mmioCfg x.1)
         (fun x : ConsoleMmioState × MmioDeviceStepResult => ConsoleMmioInv conCfg mmioCfg x.1) hD1 ?_ ?_
       · intro _; cases tAct <;> exact hInv
@@ -2882,7 +2835,46 @@ theorem stepConsoleMmio_preserves_consoleInv
           (fun x : ConsoleMmioState × MmioDeviceStepResult => ConsoleMmioInv conCfg mmioCfg x.1) hD2 ?_ ?_
         · intro _; exact hInv
         · intro hD3
-          refine ⟨hD3, ?_, hB.1, hB.2.1, ?_⟩
+          have hBFinal :
+              let b' := (stepMmioBridged mmioCfg pol ds.bridged tAct memAvailIdx).1
+              let tOut := (stepMmioBridged mmioCfg pol ds.bridged tAct memAvailIdx).2.1
+              let bFinal :=
+                (match tAct, tOut with
+                | .writeReg offset width val, .ok _ =>
+                  if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
+                    let initBytes := (consoleProtocol conCfg).initConfigBytes mmioCfg.configSpaceSize
+                    if initBytes == b'.transport.configSpace.deviceConfig then (b', tOut)
+                    else
+                      let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
+                      let t' := { b'.transport with configSpace := cs' }
+                      ({ b' with transport := t' }, .ok t')
+                  else if offset == MMIO_REG_STATUS && width == 4 &&
+                      ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                      !ds.bridged.transport.featuresLocked &&
+                      (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
+                    let qs' := applyQueueFeatureMask
+                      ((consoleProtocol conCfg).queueAllowedAfterFeatures b'.transport.driverFeatures) b'.transport.queues
+                    if qs' == b'.transport.queues then (b', tOut)
+                    else
+                      let t' := { b'.transport with queues := qs' }
+                      ({ b' with transport := t' }, .ok t')
+                  else (b', tOut)
+                | _, _ => (b', tOut)).1
+              CONSOLE_CONFIG_SPACE_SIZE ≤ bFinal.transport.configSpace.deviceConfig.length ∧
+              bFinal.transport.pendingConfigSpace = b'.transport.pendingConfigSpace ∧
+              bFinal.transport.featuresLocked = b'.transport.featuresLocked ∧
+              bFinal.transport.driverFeatures = b'.transport.driverFeatures := by
+            cases tAct <;> cases (stepMmioBridged mmioCfg pol ds.bridged _ memAvailIdx).2.1 <;>
+              try exact ⟨hB.1, rfl, rfl, rfl⟩
+            dsimp only
+            split
+            · split
+              · exact ⟨hB.1, rfl, rfl, rfl⟩
+              · exact ⟨by simp only [consoleProtocol, initConsoleConfigBytesPadded_length]; exact Nat.le_max_left _ _, rfl, rfl, rfl⟩
+            · split
+              · split <;> exact ⟨hB.1, rfl, rfl, rfl⟩
+              · exact ⟨hB.1, rfl, rfl, rfl⟩
+          refine ⟨hD3, ?_, hBFinal.1, ?_, ?_⟩
           · cases hOut : (stepMmioBridged mmioCfg pol ds.bridged tAct memAvailIdx).2.1 with
             | ok _ =>
               cases tAct with
@@ -2894,8 +2886,13 @@ theorem stepConsoleMmio_preserves_consoleInv
                   · split <;> exact hInv.2.1
               | _ => exact hInv.2.1
             | readOk _ _ | featuresRejected _ | rejected _ _ => exact hInv.2.1
+          · intro pcs hPcs
+            rw [hBFinal.2.1] at hPcs
+            exact hB.2.1 pcs hPcs
           · intro hLockNow
             dsimp only at hLockNow ⊢
+            rw [hBFinal.2.2.1] at hLockNow
+            rw [hBFinal.2.2.2]
             cases hWas : ds.bridged.transport.featuresLocked with
             | true =>
               have hDfEq : (stepMmioBridged mmioCfg pol ds.bridged tAct memAvailIdx).1.transport.driverFeatures =
@@ -2938,9 +2935,9 @@ theorem stepConsoleMmio_preserves_consoleInv
                 hB.2.2.1.symm.trans hLockNow
               cases tAct with
               | writeReg offset width val =>
-                have ⟨hOff, hW, hVne⟩ := mmioWrite_featuresLocked_transition_is_status mmioCfg
+                have ⟨hOff, hW2, hVne⟩ := mmioWrite_featuresLocked_transition_is_status mmioCfg
                   ds.bridged.transport offset width val hWas hNowSt
-                subst hOff; subst hW
+                subst hOff; subst hW2
                 have hDevNe : mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER := by
                   have hId := ((DeviceProfile.mmioConfigValid_iff consoleProfile mmioCfg).mp hInv.1.1).device_id_match
                   rw [show mmioCfg.deviceId = 3#32 from BitVec.eq_of_toNat_eq hId]; decide
@@ -2992,59 +2989,49 @@ theorem stepConsoleMmio_preserves_consoleInv
                 repeat (first | contradiction | (focus (simp [MmioStepOutcome.state, hWas] at hNowSt; done)) | split at hNowSt)
     cases tAct with
     | writeReg offset width val =>
-      unfold stepConsoleMmio at hDevInv ⊢; dsimp only at hDevInv ⊢
-      split
-      · rename_i hGe
-        simp only [hGe] at hDevInv
-        refine ⟨hDevInv, ?_⟩
-        split
-        · exact hInv.2
-        · split
-          · exact hInv.2
-          · split
-            · split
-              · exact ⟨⟨hInv.2.1.ports_in_bounds, hInv.2.1.ports_unique⟩, hInv.2.2.1, hInv.2.2.2.1, hInv.2.2.2.2⟩
-              · exact hInv.2
-            · split
-              · exact hInv.2
-              · exact hInv.2
-      · rename_i hNotCfg
-        simp only [hNotCfg] at hDevInv
-        split
-        · rename_i hRst
-          simp only [hRst] at hDevInv
-          cases hRes : (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds
-              (.transport (.writeReg offset width val) memAvailIdx)).2 with
-          | queueStep _ => exact hSub
-          | transportStep tOut kOut =>
-            rw [hRes] at hDevInv
-            cases tOut with
-            | ok _ =>
-              refine ⟨hDevInv, hSub.2.1, ?_, hSub.2.2.2.1, hSub.2.2.2.2⟩
-              rw [initConsoleConfigBytesPadded_length]; exact Nat.le_max_left _ _
-            | readOk _ _ | featuresRejected _ | rejected _ _ => exact hSub
-        · rename_i hNR
-          simp only [hNR] at hDevInv
-          split
-          · rename_i hTr1
-            simp only [hTr1] at hDevInv
-            split
-            · rename_i hTr2
-              simp only [hTr2] at hDevInv
-              cases hRes : (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds
-                  (.transport (.writeReg offset width val) memAvailIdx)).2 with
-              | queueStep _ => exact hSub
-              | transportStep tOut kOut =>
-                rw [hRes] at hDevInv
-                cases tOut with
-                | ok _ =>
-                  exact ⟨hDevInv, hSub.2.1, hSub.2.2.1, hSub.2.2.2.1, hSub.2.2.2.2⟩
-                | readOk _ _ | featuresRejected _ | rejected _ _ => exact hSub
-            · exact hSub
-          · exact hSub
+      by_cases hGe : offset ≥ MMIO_REG_CONFIG_BASE
+      · refine ⟨hD1, ?_⟩
+        unfold stepMmioDevice consoleProtocol consoleProfile consoleOnConfigWrite; dsimp only
+        simp only [hGe, ↓reduceIte]
+        by_cases hE : (offset - MMIO_REG_CONFIG_BASE == CONSOLE_CFG_OFF_EMERG_WR) = true
+        · simp only [hE, ↓reduceIte]
+          by_cases hAllow : (!statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
+              consoleEmergWriteAllowed mmioCfg.offeredFeatures (offset - MMIO_REG_CONFIG_BASE) width) = true
+          · simp only [hAllow, ↓reduceIte]
+            cases hPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases hG : (!true || !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width)
+              · simp only [Bool.false_eq_true, ↓reduceIte]
+                cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND
+                · simp only [Bool.false_eq_true, ↓reduceIte]
+                  exact ⟨⟨hInv.2.1.ports_in_bounds, hInv.2.1.ports_unique⟩, hInv.2.2.1, hInv.2.2.2.1, hInv.2.2.2.2⟩
+                · simp only [↓reduceIte]; exact hInv.2
+              · simp only [↓reduceIte]; exact hInv.2
+            · simp only [↓reduceIte]; exact hInv.2
+          · simp only [hAllow, Bool.false_eq_true, ↓reduceIte]
+            cases hPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases hG : (!true || !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+                simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv.2
+            · simp only [↓reduceIte]; exact hInv.2
+        · simp only [hE, Bool.false_eq_true, ↓reduceIte]
+          by_cases hLt : offset - MMIO_REG_CONFIG_BASE < CONSOLE_CFG_OFF_EMERG_WR
+          · simp only [hLt, ↓reduceIte]
+            cases hPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases hG : (!true || !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+                simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv.2
+            · simp only [↓reduceIte]; exact hInv.2
+          · simp only [hLt, ↓reduceIte]
+            cases hPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases hG : (!true || !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+                simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv.2
+            · simp only [↓reduceIte]; exact hInv.2
+      · exact hNonCfgBranch hGe
     | readReg _ _ | deviceSignalUsed _ | deviceUpdateConfig _ _ | deviceSignalNeedsReset
     | completeQueueReset _ | deviceCompleteSuspend _ | deviceCompleteResume _ =>
-      exact hSub
+      exact hNonCfgBranch trivial
 
 /-- **Full MMIO Console Trace Invariant Preservation (`ConsoleMmioInv`)**. -/
 theorem T_console_mmio_trace_preserves_consoleInv
@@ -3065,6 +3052,693 @@ theorem T_console_mmio_trace_preserves_consoleInv
       intro cur acc h
       exact ih _ _ (stepConsoleMmio_preserves_consoleInv conCfg mmioCfg pol h a)
   exact hFold acts ds [] hInv
+
+/-! ## 7. Mandatory Chapter 5 Device Certificate (`T_console_certified`) -/
+
+private theorem consoleCtlStep_iff (s : ConsoleState) (msg : ConsoleControlMsg) (s' : ConsoleState) :
+    applyConsoleDriverControl s msg = some s' ↔ ConsoleCtlStep s msg s' := by
+  cases msg with
+  | deviceReady ok =>
+    cases hm : s.multiport <;> simp [applyConsoleDriverControl, ConsoleCtlStep, hm, eq_comm]
+  | portReady pid ok =>
+    cases hm : s.multiport <;> cases hd : s.driverDeviceReady <;>
+      simp [applyConsoleDriverControl, ConsoleCtlStep, hm, hd]
+    cases h : lookupConsolePort s.ports pid.toNat <;> simp
+    exact eq_comm
+  | portOpen pid opened =>
+    cases hm : s.multiport <;> cases hd : s.driverDeviceReady <;>
+      simp [applyConsoleDriverControl, ConsoleCtlStep, hm, hd]
+    cases h : lookupConsolePort s.ports pid.toNat with
+    | none => simp
+    | some p =>
+      cases hp : p.driverReady <;> simp [hp]
+      exact eq_comm
+  | _ => simp [applyConsoleDriverControl, ConsoleCtlStep]
+
+private theorem consoleCtlCheck_iff (s : ConsoleState) (bs : List UInt8) :
+    consoleCtlCheck s bs = true ↔ ConsoleCtlValid s bs := by
+  cases h : decodeConsoleControlMsg? bs <;>
+    simp [consoleCtlCheck, ConsoleCtlValid, h, ← consoleCtlStep_iff, Option.isSome_iff_exists]
+
+private theorem consoleQueueValid_iff (multi : Bool) (ports q : Nat) :
+    consoleQueueValid multi ports q = true ↔
+      if multi = true then 0 < ports ∧ q < 2 * ports + 2 else q < CONSOLE_MIN_QUEUES := by
+  cases multi
+  · simp [consoleQueueValid]
+  · simp only [consoleQueueValid, consoleNumQueues, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq]
+    omega
+
+private theorem consoleQueueRole_eq_controlRx_iff (q : Nat) :
+    consoleQueueRole q = .controlRx ↔ q = CONSOLE_CONTROL_RXQ := by
+  constructor
+  · intro h
+    unfold consoleQueueRole at h
+    by_cases h0 : q = 0
+    · simp [h0] at h
+    · by_cases h1 : q = 1
+      · simp [h1] at h
+      · by_cases h2 : q = 2
+        · exact h2
+        · by_cases h3 : q = 3
+          · simp [h3] at h
+          · simp [h0, h1, h2, h3] at h
+            split at h <;> cases h
+  · rintro rfl; rfl
+
+theorem console_request_iff (s : ConsoleState) (r : ChainRequest) :
+    consoleCheckRequest s r = true ↔ consoleDriverValid s r := by
+  unfold consoleCheckRequest consoleDriverValid
+  cases consoleQueueRole r.qIdx <;>
+    simp only [Bool.and_eq_true, consoleQueueValid_iff, consoleReceiveqRequestCheck_iff,
+      consoleTransmitqRequestCheck_iff, consoleCtlCheck_iff]
+
+theorem console_response_iff (s : ConsoleState) (r : ChainRequest) (bs : List UInt8) (n : Nat) :
+    consoleCheckReply s r bs n = true ↔ consoleReply s r bs n := by
+  unfold consoleCheckReply consoleReply
+  cases consoleQueueRole r.qIdx <;>
+    simp only [Bool.and_eq_true, consoleReceiveqResponseCheck_iff, beq_iff_eq, List.isEmpty_iff]
+
+private theorem console_noFault (s : ConsoleState) (r : ChainRequest) (why : DeviceFaultReason)
+    (hv : consoleDriverValid s r) (hr : consoleReady s r) : ¬ consoleFault s r why := by
+  obtain ⟨hqDecl, hv⟩ := hv
+  have hq : consoleQueueValid s.multiport s.maxNrPorts r.qIdx = true :=
+    (consoleQueueValid_iff s.multiport s.maxNrPorts r.qIdx).mpr hqDecl
+  unfold consoleFault
+  rw [ite_eq_left hq]
+  cases role : consoleQueueRole r.qIdx <;> rw [role] at hv
+  case receiveq =>
+    have hd : r.readable = [] := hv.no_readable
+    have hn : r.capacity ≠ 0 := Nat.ne_of_gt hv.has_writable_cap
+    simp [hd, hn]
+  case transmitq =>
+    have hd : r.writable = [] := hv.no_writable
+    simp [hd]
+  case controlRx =>
+    have hd : r.readable = [] := hv.no_readable
+    have hn : r.capacity ≠ 0 := Nat.ne_of_gt hv.has_writable_cap
+    simp only [hd, ne_eq, not_true_eq_false, ↓reduceIte, hn]
+    rintro ⟨_, bs, rest, he, bad⟩
+    obtain ⟨hle, hlt⟩ := hr ((consoleQueueRole_eq_controlRx_iff r.qIdx).mp role) bs rest he
+    rcases bad with ⟨h, _⟩ | ⟨_, h, _⟩
+    · exact Nat.not_lt_of_ge hle h
+    · exact Nat.not_le_of_gt hlt h
+  case controlTx =>
+    have hd : r.writable = [] := hv.1.no_writable
+    obtain ⟨msg, t, he, hs⟩ := hv.2
+    simp only [hd, ne_eq, not_true_eq_false, ↓reduceIte]
+    rintro ⟨_, ⟨none, _⟩ | ⟨⟨m, hm, bad⟩, _⟩⟩
+    · rw [he] at none
+      contradiction
+    · have eq := Option.some.inj (hm.symm.trans he)
+      exact bad ⟨t, eq.symm ▸ hs⟩
+
+private theorem console_compatible (s : ConsoleState) (r : ChainRequest) (bs : List UInt8) (n : Nat)
+    (hd : (flatRanges r.writable).Nodup) (hb : consoleReply s r bs n) :
+    consoleAccepts r bs n := by
+  obtain ⟨bounds, role⟩ := hb
+  refine ⟨?_, bounds.exact_used_len, ?_⟩
+  · exact r.observe_commit bs n hd ⟨bounds.exact_used_len, bounds.within_writable, bounds.fits_u32⟩
+  · rw [bounds.exact_used_len]
+    cases h : consoleQueueRole r.qIdx <;> rw [h] at role
+    case receiveq | controlRx => exact bounds.within_writable
+    case transmitq | controlTx => simp [role]
+
+private theorem console_rx_valid (r : ChainRequest) (rd : r.readable = []) (hz : r.capacity ≠ 0) :
+    ConsoleReceiveqRequestValid .oasisStrict r.readable r.writable :=
+  ⟨rd, Nat.pos_of_ne_zero hz⟩
+
+private theorem console_tx_valid (r : ChainRequest) (wr : r.writable = []) :
+    ConsoleTransmitqRequestValid .oasisStrict r.readable r.writable := ⟨wr⟩
+
+private theorem console_empty_reply (r : ChainRequest) :
+    ConsoleReceiveqResponseValid r.writable [] 0 :=
+  ⟨Nat.zero_le _, by decide, rfl⟩
+
+private theorem console_take_length_take (bs : List UInt8) (k : Nat) :
+    bs.take (bs.take k).length = bs.take k := by
+  by_cases hk : k ≤ bs.length
+  · rw [List.length_take, Nat.min_eq_left hk]
+  · rw [List.take_of_length_le (Nat.le_of_not_ge hk), List.take_length]
+
+private theorem console_drop_length_take (bs : List UInt8) (k : Nat) :
+    bs.drop (bs.take k).length = bs.drop k := by
+  by_cases hk : k ≤ bs.length
+  · rw [List.length_take, Nat.min_eq_left hk]
+  · rw [List.take_of_length_le (Nat.le_of_not_ge hk), List.drop_length,
+        List.drop_eq_nil_of_le (Nat.le_of_not_ge hk)]
+
+private theorem console_rx_bound (r : ChainRequest) (pool : List UInt8) :
+    let bs := pool.take (min r.capacity (U32_MOD - 1))
+    ConsoleReceiveqResponseValid r.writable bs bs.length := by
+  intro bs
+  refine ⟨?_, ?_, rfl⟩
+  · change bs.length ≤ r.capacity
+    simp only [bs, List.length_take]
+    omega
+  · simp only [bs, U32_MOD, List.length_take]
+    omega
+
+private theorem console_data_rx (cfg : ConsoleConfig) (strict : cfg.policy = .oasisStrict)
+    (s : ConsoleState) (r : ChainRequest) (pid : Nat)
+    (hq : consoleQueueValid s.multiport s.maxNrPorts r.qIdx = true)
+    (role : consoleQueueRole r.qIdx = .receiveq pid) :
+    ConsoleResult s r (consoleHandle cfg s r) := by
+  by_cases rd : r.readable = []
+  · by_cases hz : r.capacity = 0
+    · simp [consoleHandle, handleConsoleChain, strict, ConsolePolicy.oasisStrict, hq, role,
+        rd, hz, ConsoleResult, consoleFault]
+    simp only [consoleHandle, handleConsoleChain, strict, ConsolePolicy.oasisStrict, hq, role,
+      rd, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, beq_eq_false_iff_ne.mpr hz,
+      Bool.false_and]
+    have hv : consoleDriverValid s r :=
+      ⟨(consoleQueueValid_iff s.multiport s.maxNrPorts r.qIdx).mp hq, by rw [role]; exact console_rx_valid r rd hz⟩
+    have ready : consoleReady s r := by
+      intro hQ
+      have hCtrl := (consoleQueueRole_eq_controlRx_iff r.qIdx).mpr hQ
+      rw [role] at hCtrl; cases hCtrl
+    cases hp : lookupConsolePort s.ports pid with
+    | none =>
+      exact ⟨hv, ready, ⟨console_empty_reply r, by simp [role]⟩, by simp [consoleNext, role, hp, consoleIdle]⟩
+    | some p =>
+      dsimp only
+      cases ho : (p.driverReady && p.hostOpen) with
+      | false =>
+        exact ⟨hv, ready, ⟨console_empty_reply r, by simp [role]⟩, by simp [consoleNext, role, hp, ho, consoleIdle]⟩
+      | true =>
+        refine ⟨hv, ready, ⟨console_rx_bound r p.rxPending, ?_⟩, ?_⟩
+        · simp only [role, consoleRxSource, hp, ho, ↓reduceIte]
+          exact (console_take_length_take _ _).symm
+        · simp only [consoleNext, role, hp, ho, ↓reduceIte, console_drop_length_take]
+  · simp [consoleHandle, handleConsoleChain, strict, ConsolePolicy.oasisStrict, hq, role,
+      rd, ConsoleResult, consoleFault]
+
+private theorem console_data_tx (cfg : ConsoleConfig) (strict : cfg.policy = .oasisStrict)
+    (s : ConsoleState) (r : ChainRequest) (pid : Nat)
+    (hq : consoleQueueValid s.multiport s.maxNrPorts r.qIdx = true)
+    (role : consoleQueueRole r.qIdx = .transmitq pid) :
+    ConsoleResult s r (consoleHandle cfg s r) := by
+  by_cases wr : r.writable = []
+  · have hv : consoleDriverValid s r :=
+      ⟨(consoleQueueValid_iff s.multiport s.maxNrPorts r.qIdx).mp hq, by rw [role]; exact console_tx_valid r wr⟩
+    have ready : consoleReady s r := by
+      intro hQ
+      have hCtrl := (consoleQueueRole_eq_controlRx_iff r.qIdx).mpr hQ
+      rw [role] at hCtrl; cases hCtrl
+    simp only [consoleHandle, handleConsoleChain, strict, ConsolePolicy.oasisStrict, hq, role,
+      wr, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    cases hp : lookupConsolePort s.ports pid with
+    | none =>
+      exact ⟨hv, ready, ⟨console_empty_reply r, by simp [role]⟩, by simp [consoleNext, role, hp, consoleIdle]⟩
+    | some p =>
+      dsimp only
+      cases ho : (p.driverReady && p.guestOpen) <;>
+        exact ⟨hv, ready, ⟨console_empty_reply r, by simp [role]⟩, by simp [consoleNext, role, hp, ho, consoleIdle]⟩
+  · simp [consoleHandle, handleConsoleChain, strict, ConsolePolicy.oasisStrict, hq, role,
+      wr, ConsoleResult, consoleFault]
+
+private theorem console_control_rx (cfg : ConsoleConfig) (strict : cfg.policy = .oasisStrict)
+    (s : ConsoleState) (r : ChainRequest)
+    (hq : consoleQueueValid s.multiport s.maxNrPorts r.qIdx = true)
+    (role : consoleQueueRole r.qIdx = .controlRx) :
+    ConsoleResult s r (consoleHandle cfg s r) := by
+  by_cases rd : r.readable = []
+  · by_cases hz : r.capacity = 0
+    · simp [consoleHandle, handleConsoleChain, strict, ConsolePolicy.oasisStrict, hq, role,
+        rd, hz, ConsoleResult, consoleFault]
+    have hv : consoleDriverValid s r :=
+      ⟨(consoleQueueValid_iff s.multiport s.maxNrPorts r.qIdx).mp hq, by rw [role]; exact console_rx_valid r rd hz⟩
+    simp only [consoleHandle, handleConsoleChain, strict, ConsolePolicy.oasisStrict, hq, role,
+      rd, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, beq_eq_false_iff_ne.mpr hz,
+      Bool.false_and]
+    cases hp : s.pendingControlRx with
+    | nil =>
+      exact ⟨hv, by simp [consoleReady, hp], ⟨console_empty_reply r, by simp [role, hp]⟩,
+        by simp [consoleNext, role, hp]⟩
+    | cons bs rest =>
+      dsimp only
+      split
+      · rename_i hgt
+        refine ⟨rfl, ?_⟩
+        simp only [consoleFault, hq, role, rd, ne_eq, not_true_eq_false, hz, ↓reduceIte]
+        exact ⟨trivial, bs, rest, hp, Or.inl ⟨hgt, trivial⟩⟩
+      · rename_i hle
+        split
+        · rename_i hover
+          refine ⟨rfl, ?_⟩
+          simp only [consoleFault, hq, role, rd, ne_eq, not_true_eq_false, hz, ↓reduceIte]
+          exact ⟨trivial, bs, rest, hp, Or.inr ⟨Nat.le_of_not_gt hle, hover, rfl⟩⟩
+        · rename_i hlen
+          have hw := Nat.le_of_not_gt hle
+          have hu := Nat.lt_of_not_ge hlen
+          refine ⟨hv, ?_, ⟨⟨hw, hu, rfl⟩, ?_⟩, ?_⟩
+          · intro _ b tail ht
+            rw [hp] at ht
+            cases ht
+            exact ⟨hw, hu⟩
+          · simp [role, hp]
+          · simp [consoleNext, role, hp]
+  · simp [consoleHandle, handleConsoleChain, strict, ConsolePolicy.oasisStrict, hq, role,
+      rd, ConsoleResult, consoleFault]
+
+private theorem console_control_tx (cfg : ConsoleConfig) (strict : cfg.policy = .oasisStrict)
+    (s : ConsoleState) (r : ChainRequest)
+    (hq : consoleQueueValid s.multiport s.maxNrPorts r.qIdx = true)
+    (role : consoleQueueRole r.qIdx = .controlTx) :
+    ConsoleResult s r (consoleHandle cfg s r) := by
+  by_cases wr : r.writable = []
+  · simp only [consoleHandle, handleConsoleChain, strict, ConsolePolicy.oasisStrict, hq, role,
+      wr, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    cases hd : decodeConsoleControlMsg? r.input with
+    | none => simp [ConsoleResult, consoleFault, hq, role, wr, hd]
+    | some msg =>
+      dsimp only
+      cases hc : applyConsoleDriverControl s msg with
+      | none =>
+        simp [ConsoleResult, consoleFault, hq, role, wr, hd, ← consoleCtlStep_iff, hc]
+      | some u =>
+        have step := (consoleCtlStep_iff s msg u).mp hc
+        refine ⟨⟨(consoleQueueValid_iff s.multiport s.maxNrPorts r.qIdx).mp hq, ?_⟩, ?_, ⟨console_empty_reply r, by simp [role]⟩, ?_⟩
+        · rw [role]
+          exact ⟨console_tx_valid r wr, msg, u, hd, step⟩
+        · intro hQ
+          have hCtrl := (consoleQueueRole_eq_controlRx_iff r.qIdx).mpr hQ
+          rw [role] at hCtrl; cases hCtrl
+        · simp only [consoleNext, role]
+          exact ⟨msg, u, hd, step, rfl⟩
+  · simp [consoleHandle, handleConsoleChain, strict, ConsolePolicy.oasisStrict, hq, role,
+      wr, ConsoleResult, consoleFault]
+
+private theorem console_handler_sound (cfg : ConsoleConfig) (strict : cfg.policy = .oasisStrict)
+    (s : ConsoleState) (r : ChainRequest) : ConsoleResult s r (consoleHandle cfg s r) := by
+  cases hq : consoleQueueValid s.multiport s.maxNrPorts r.qIdx with
+  | false => simp [consoleHandle, handleConsoleChain, ConsoleResult, consoleFault, hq]
+  | true =>
+    cases role : consoleQueueRole r.qIdx with
+    | receiveq pid => exact console_data_rx cfg strict s r pid hq role
+    | transmitq pid => exact console_data_tx cfg strict s r pid hq role
+    | controlRx => exact console_control_rx cfg strict s r hq role
+    | controlTx => exact console_control_tx cfg strict s r hq role
+
+private theorem console_refines (cfg : ConsoleConfig) (strict : cfg.policy = .oasisStrict)
+    (s : ConsoleState) (r : ChainRequest) :
+    consoleContract.Allowed cfg s r (r.run (consoleProtocol cfg) s) := by
+  have hs := console_handler_sound cfg strict s r
+  unfold ChainRequest.run execDeviceProtocolChain
+  have hCanStart : (consoleProtocol cfg).canStart s r.qIdx = true := rfl
+  simp only [hCanStart, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  cases he : consoleHandle cfg s r with
+  | fault t why =>
+    rw [he] at hs
+    change (consoleProtocol cfg).handleChain s r.qIdx (readByteStream r.mem r.readable)
+      (!r.readable.isEmpty) (!r.writable.isEmpty) (totalRangeBytes r.writable) = .fault t why at he
+    simp only [he]
+    exact ⟨trivial, hs, rfl⟩
+  | complete t bs =>
+    rw [he] at hs
+    obtain ⟨hv, hr, hb, hn⟩ := hs
+    have hw := hb.1.within_writable
+    have hu := hb.1.fits_u32
+    change (consoleProtocol cfg).handleChain s r.qIdx (readByteStream r.mem r.readable)
+      (!r.readable.isEmpty) (!r.writable.isEmpty) (totalRangeBytes r.writable) = .complete t bs at he
+    simp only [he, Nat.not_lt.mpr hw, Nat.not_le.mpr hu, ↓reduceIte]
+    exact ⟨trivial, bs, hb, ⟨hv, hr, hn⟩, ⟨rfl, hw, hu⟩, rfl⟩
+
+private theorem consoleUpdatedIds (ps : List ConsolePortState) (p : ConsolePortState) :
+    (updateConsolePort ps p).map ConsolePortState.portId = ps.map ConsolePortState.portId := by
+  unfold updateConsolePort
+  rw [List.map_map]
+  apply List.map_congr_left
+  intro cur _
+  dsimp only [Function.comp_apply]
+  split
+  · rename_i h
+    exact (eq_of_beq h).symm
+  · rfl
+
+private theorem inv_of_console_ids {s t : ConsoleState} (hi : ConsolePortLifecycleInv s)
+    (hm : t.maxNrPorts = s.maxNrPorts)
+    (hids : t.ports.map ConsolePortState.portId = s.ports.map ConsolePortState.portId) :
+    ConsolePortLifecycleInv t := by
+  constructor
+  · intro p hp
+    have hx : p.portId ∈ t.ports.map ConsolePortState.portId := List.mem_map_of_mem hp
+    rw [hids] at hx
+    obtain ⟨q, hq, heq⟩ := List.mem_map.mp hx
+    rw [hm, ← heq]
+    exact hi.ports_in_bounds q hq
+  · rw [hids]
+    exact hi.ports_unique
+
+private theorem lookupConsolePort_portId {ports : List ConsolePortState} {pid : Nat}
+    {p : ConsolePortState} (h : lookupConsolePort ports pid = some p) :
+    p.portId = pid :=
+  eq_of_beq (List.find?_some (p := fun q : ConsolePortState => q.portId == pid) h)
+
+private theorem updateConsolePort_preserves_driverReady_of_nodup (ps : List ConsolePortState)
+    (p : ConsolePortState) (hNodup : (ps.map ConsolePortState.portId).Nodup)
+    (hFind : ∃ q, lookupConsolePort ps p.portId = some q ∧ p.driverReady = q.driverReady)
+    (pid : Nat) :
+    consolePortDriverReady (updateConsolePort ps p) pid = consolePortDriverReady ps pid := by
+  have hAll : ∀ q ∈ ps, q.portId = p.portId → p.driverReady = q.driverReady := by
+    obtain ⟨q0, hq0, hDr⟩ := hFind
+    intro q hq hId
+    induction ps with
+    | nil => cases hq
+    | cons hd tl ih =>
+      simp only [List.map_cons, List.nodup_cons] at hNodup
+      rcases List.mem_cons.mp hq with rfl | hqTl
+      · simp [lookupConsolePort, hId] at hq0
+        rw [hq0]; exact hDr
+      · by_cases hHd : hd.portId = p.portId
+        · exfalso
+          exact hNodup.1 (List.mem_map.mpr ⟨q, hqTl, hId.trans hHd.symm⟩)
+        · simp [lookupConsolePort, beq_false_of_ne hHd] at hq0
+          exact ih hNodup.2 hq0 hqTl
+  clear hFind hNodup
+  induction ps with
+  | nil => rfl
+  | cons x rest ihx =>
+    unfold consolePortDriverReady lookupConsolePort updateConsolePort at ihx ⊢
+    by_cases hxp : x.portId = p.portId
+    · have hDrEq := hAll x (List.mem_cons_self ..) hxp
+      by_cases hxid : x.portId = pid
+      · have hpid : p.portId = pid := hxp.symm.trans hxid
+        simp [hxp, hpid, hDrEq]
+      · have hpid : p.portId ≠ pid := fun h => hxid (hxp.trans h)
+        simp only [List.map_cons, hxp, beq_self_eq_true, ↓reduceIte, List.find?_cons,
+          beq_false_of_ne hpid]
+        exact ihx (fun q hq => hAll q (List.mem_cons_of_mem _ hq))
+    · have hxpB : (x.portId == p.portId) = false := beq_false_of_ne hxp
+      simp only [List.map_cons, hxpB, Bool.false_eq_true, ↓reduceIte, List.find?_cons]
+      by_cases hxid : x.portId = pid
+      · simp [hxid]
+      · simp only [beq_false_of_ne hxid]
+        exact ihx (fun q hq => hAll q (List.mem_cons_of_mem _ hq))
+
+private theorem emitConsoleDeviceControl_requires_multiport
+    {s t : ConsoleState} {msg : ConsoleControlMsg}
+    (hEmit : emitConsoleDeviceControl s msg = some t) :
+    s.multiport = true := by
+  unfold emitConsoleDeviceControl at hEmit
+  cases hChk : consoleDeviceControlEmitCheck s msg with
+  | false => simp [hChk] at hEmit
+  | true =>
+    have hV := (consoleDeviceControlEmitCheck_iff s msg).mp hChk
+    cases msg with
+    | deviceAdd _ | deviceRemove _ | consolePort _ _ | resize _ _ _ | portOpen _ _ | portName _ _ =>
+      exact hV.1
+    | deviceReady _ | portReady _ _ => exact hV.elim
+
+private theorem console_aux_preserves_all (cfg : ConsoleConfig) (s t : ConsoleState)
+    (hi : ConsolePortLifecycleInv s) (h : ConsoleAux s t) :
+    ConsolePortLifecycleInv t ∧
+    (∀ df, consoleContract.FeaturesLockedInv cfg df s → consoleContract.FeaturesLockedInv cfg df t) := by
+  cases h with
+  | emit msg he =>
+    refine ⟨T_console_emit_preserves_portLifecycleInv s t msg hi he, ?_⟩
+    intro df hF
+    have hMpTrue : s.multiport = true := emitConsoleDeviceControl_requires_multiport he
+    have hMpEq : t.multiport = s.multiport := emitConsoleDeviceControl_preserves_multiport he
+    refine ⟨hMpEq.trans hF.1, fun hFalse => ?_⟩
+    have hMpFalse := (hF.2 hFalse).1
+    rw [hMpTrue] at hMpFalse; cases hMpFalse
+  | inject pid bs he =>
+    unfold enqueueConsoleRxBytes? at he
+    cases hLook : lookupConsolePort s.ports pid with
+    | none => simp [hLook] at he
+    | some p =>
+      simp only [hLook] at he
+      cases he
+      refine ⟨inv_of_console_ids hi rfl (consoleUpdatedIds _ _), ?_⟩
+      intro df hF
+      have hId : p.portId = pid := lookupConsolePort_portId hLook
+      have hDr : consolePortDriverReady (updateConsolePort s.ports { p with rxPending := p.rxPending ++ bs }) 0 =
+          consolePortDriverReady s.ports 0 :=
+        updateConsolePort_preserves_driverReady_of_nodup s.ports
+          { p with rxPending := p.rxPending ++ bs } hi.ports_unique
+          ⟨p, by rw [hId]; exact hLook, rfl⟩ 0
+      refine ⟨hF.1, fun hFalse => ?_⟩
+      rcases hF.2 hFalse with ⟨h1, h2, h3⟩
+      exact ⟨h1, by rw [hDr]; exact h2, h3⟩
+  | resize cols rows he =>
+    unfold resizeConsoleSinglePort at he
+    cases hMp : s.multiport with
+    | true => simp [hMp] at he
+    | false =>
+      simp only [hMp, Bool.false_eq_true, ↓reduceIte] at he
+      cases hLook : lookupConsolePort s.ports 0 with
+      | none => simp [hLook] at he
+      | some p =>
+        simp only [hLook] at he
+        cases he
+        refine ⟨inv_of_console_ids hi rfl (consoleUpdatedIds _ _), ?_⟩
+        intro df hF
+        have hId : p.portId = 0 := lookupConsolePort_portId hLook
+        have hDr : consolePortDriverReady (updateConsolePort s.ports { p with cols := cols, rows := rows }) 0 =
+            consolePortDriverReady s.ports 0 :=
+          updateConsolePort_preserves_driverReady_of_nodup s.ports
+            { p with cols := cols, rows := rows } hi.ports_unique
+            ⟨p, by rw [hId]; exact hLook, rfl⟩ 0
+        refine ⟨by simpa [hMp] using hF.1, fun hFalse => ?_⟩
+        rcases hF.2 hFalse with ⟨_, h2, h3⟩
+        exact ⟨rfl, by dsimp only; rw [hDr]; exact h2, by simpa [hMp] using h3⟩
+  | emergency v =>
+    exact ⟨inv_of_console_ids hi rfl rfl, fun _ hF => hF⟩
+
+private theorem console_preserves_all (cfg : ConsoleConfig) (s : ConsoleState) (r : ChainRequest)
+    (out : DeviceExecOutcome ConsoleState) (hi : ConsolePortLifecycleInv s)
+    (ha : consoleContract.Allowed cfg s r out) :
+    ConsolePortLifecycleInv (outcomeState out) ∧
+    (∀ df, consoleContract.FeaturesLockedInv cfg df s →
+      consoleContract.FeaturesLockedInv cfg df (outcomeState out)) := by
+  cases out with
+  | deferred t _ =>
+    exact (ha.1 trivial).elim
+  | faulted t _ _ =>
+    change ConsolePortLifecycleInv t ∧ _
+    rw [show t = s from ha.2.1.1]
+    exact ⟨hi, fun _ hF => hF⟩
+  | completed t _ n =>
+    obtain ⟨_, bs, _, ⟨_, _, hn⟩, _, _⟩ := ha
+    change consoleNext s r bs n t at hn
+    change ConsolePortLifecycleInv t ∧ _
+    unfold consoleNext at hn
+    cases hrole : consoleQueueRole r.qIdx with
+    | controlTx =>
+      rw [hrole] at hn
+      obtain ⟨msg, u, _, hs, rfl⟩ := hn
+      have hu := T_console_apply_driver_preserves_portLifecycleInv s u msg hi
+        ((consoleCtlStep_iff s msg u).mpr hs)
+      have hMpTrue : s.multiport = true := by
+        cases msg <;> simp only [ConsoleCtlStep] at hs
+        case deviceReady => exact hs.1
+        case portReady => exact hs.1
+        case portOpen => exact hs.1
+        all_goals contradiction
+      have hUMp : u.multiport = s.multiport := by
+        cases msg <;> simp only [ConsoleCtlStep] at hs
+        case deviceReady => rw [hs.2]
+        case portReady => obtain ⟨_, _, _, _, rfl⟩ := hs; rfl
+        case portOpen => obtain ⟨_, _, _, _, _, rfl⟩ := hs; rfl
+        all_goals contradiction
+      refine ⟨inv_of_console_ids hu rfl rfl, ?_⟩
+      intro df hF
+      refine ⟨hUMp.trans hF.1, fun hFalse => ?_⟩
+      have hMpFalse := (hF.2 hFalse).1
+      rw [hMpTrue] at hMpFalse; cases hMpFalse
+    | controlRx =>
+      simp only [hrole] at hn
+      subst t
+      exact ⟨inv_of_console_ids hi rfl rfl, fun _ hF => hF⟩
+    | receiveq pid =>
+      simp only [hrole] at hn
+      cases hLook : lookupConsolePort s.ports pid with
+      | none =>
+        simp only [hLook] at hn; subst t
+        exact ⟨inv_of_console_ids hi rfl rfl, fun _ hF => hF⟩
+      | some p =>
+        simp only [hLook] at hn
+        split at hn
+        · subst t
+          have hId : p.portId = pid := lookupConsolePort_portId hLook
+          have hDr : consolePortDriverReady (updateConsolePort s.ports { p with rxPending := p.rxPending.drop n }) 0 =
+              consolePortDriverReady s.ports 0 :=
+            updateConsolePort_preserves_driverReady_of_nodup s.ports
+              { p with rxPending := p.rxPending.drop n } hi.ports_unique
+              ⟨p, by rw [hId]; exact hLook, rfl⟩ 0
+          refine ⟨inv_of_console_ids hi rfl (consoleUpdatedIds _ _), fun df hF => ⟨hF.1, fun hFalse => ?_⟩⟩
+          rcases hF.2 hFalse with ⟨h1, h2, h3⟩
+          exact ⟨h1, by dsimp only [outcomeState]; rw [hDr]; exact h2, h3⟩
+        · subst t
+          exact ⟨inv_of_console_ids hi rfl rfl, fun _ hF => hF⟩
+    | transmitq pid =>
+      simp only [hrole] at hn
+      cases hLook : lookupConsolePort s.ports pid with
+      | none =>
+        simp only [hLook] at hn; subst t
+        exact ⟨inv_of_console_ids hi rfl rfl, fun _ hF => hF⟩
+      | some p =>
+        simp only [hLook] at hn
+        split at hn
+        · subst t
+          have hId : p.portId = pid := lookupConsolePort_portId hLook
+          have hDr : consolePortDriverReady (updateConsolePort s.ports { p with txLog := p.txLog ++ r.input }) 0 =
+              consolePortDriverReady s.ports 0 :=
+            updateConsolePort_preserves_driverReady_of_nodup s.ports
+              { p with txLog := p.txLog ++ r.input } hi.ports_unique
+              ⟨p, by rw [hId]; exact hLook, rfl⟩ 0
+          refine ⟨inv_of_console_ids hi rfl (consoleUpdatedIds _ _), fun df hF => ⟨hF.1, fun hFalse => ?_⟩⟩
+          rcases hF.2 hFalse with ⟨h1, h2, h3⟩
+          exact ⟨h1, by dsimp only [outcomeState]; rw [hDr]; exact h2, h3⟩
+        · subst t
+          exact ⟨inv_of_console_ids hi rfl rfl, fun _ hF => hF⟩
+
+private def consoleReadyRequest : ChainRequest :=
+  ⟨fun a => (encodeConsoleControlMsg (.deviceReady true)).getD a 0, 3, [⟨0, 8⟩], []⟩
+
+private theorem console_dataSuccess (cfg : ConsoleConfig) (strict : cfg.policy = .oasisStrict) :
+    consoleContract.HasWitness cfg .rx ∧ consoleContract.HasWitness cfg .tx := by
+  let features := featureBit VIRTIO_F_VERSION_1
+  let fallback := initConsoleState { cfg with multiport := false }
+  have hr : ProtocolReachable consoleSpec consoleContract cfg fallback := by
+    have lock := ProtocolReachable.lock (d := consoleSpec) (C := consoleContract) (cfg := cfg)
+      .init .pci features (by decide)
+    have hf : hasFeatureBit features VIRTIO_CONSOLE_F_MULTIPORT = false := by decide
+    simp only [consoleSpec, consoleProtocol, configureConsoleFeatures, hf, Bool.and_false] at lock
+    exact lock
+  cases cfg with
+  | mk m n c r seed pol =>
+    change pol = _ at strict
+    subst pol
+    let cfg : ConsoleConfig := ⟨m, n, c, r, seed, .oasisStrict⟩
+    constructor
+    · let rx : ChainRequest := ⟨fun _ => 0, 0, [], [⟨0, 1⟩]⟩
+      let injected := enqueueConsoleRxBytes fallback 0 [65]
+      have hi : ProtocolReachable consoleSpec consoleContract cfg injected :=
+        .host hr (ConsoleAux.inject 0 [65] rfl)
+      cases seed <;>
+        exact ⟨_, rx, _, _, 1, hi, trivial,
+          ⟨(consoleQueueValid_iff _ _ _).mp rfl, rfl, by decide⟩,
+          (by intro h; simp [rx, CONSOLE_CONTROL_RXQ] at h), by decide, rfl, by decide, rfl⟩
+    · let tx : ChainRequest := ⟨fun _ => 88, 1, [⟨0, 1⟩], []⟩
+      exact ⟨_, tx, _, _, 0, hr, trivial,
+          ⟨(consoleQueueValid_iff _ _ _).mp rfl, ⟨rfl⟩⟩,
+          (by intro h; simp [tx, CONSOLE_CONTROL_RXQ] at h), by decide, rfl, rfl, Nat.zero_lt_succ 0⟩
+
+private theorem console_controlSuccess (cfg : ConsoleConfig) (strict : cfg.policy = .oasisStrict)
+    (enabled : cfg.multiport = true) (valid : ConsoleConfigValid cfg) :
+    consoleContract.HasWitness cfg (.controlTx enabled) ∧
+    consoleContract.HasWitness cfg (.controlRx enabled) := by
+  cases cfg with
+  | mk m n c r seed pol =>
+    change pol = _ at strict
+    change m = true at enabled
+    subst pol
+    subst m
+    obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (show n ≠ 0 from Nat.ne_of_gt valid.1)
+    let cfg : ConsoleConfig := ⟨true, n + 1, c, r, seed, .oasisStrict⟩
+    let bits := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_CONSOLE_F_MULTIPORT
+    let s := initConsoleState cfg
+    have hs : ProtocolReachable consoleSpec consoleContract cfg s := by
+      have lock := ProtocolReachable.lock (d := consoleSpec) (C := consoleContract) (cfg := cfg)
+        .init .pci bits (by decide)
+      have hf : hasFeatureBit bits VIRTIO_CONSOLE_F_MULTIPORT = true := by decide
+      simp only [consoleSpec, consoleProtocol, configureConsoleFeatures, hf, Bool.and_true] at lock
+      exact lock
+    constructor
+    · exact ⟨s, consoleReadyRequest, _, _, 0, hs, trivial,
+        ⟨(consoleQueueValid_iff _ _ _).mp rfl, ⟨rfl⟩, ⟨.deviceReady true, _, rfl, rfl, rfl⟩⟩,
+        (by intro h; simp [consoleReadyRequest, CONSOLE_CONTROL_RXQ] at h), by decide, rfl, rfl, rfl, rfl⟩
+    · let ready := outcomeState (consoleReadyRequest.run (consoleSpec.protocol cfg) s)
+      let announced := (emitConsoleDeviceControl ready (.deviceAdd 0)).getD ready
+      have ha : ProtocolReachable consoleSpec consoleContract cfg announced :=
+        .host (.step hs consoleReadyRequest) (ConsoleAux.emit (.deviceAdd 0) rfl)
+      let read : ChainRequest := ⟨fun _ => 0, 2, [], [⟨0, 8⟩]⟩
+      exact ⟨announced, read, _, _, 8, ha, trivial,
+        ⟨(consoleQueueValid_iff _ _ _).mp rfl, rfl, by decide⟩,
+        (by intro _ bs rest h; cases h; exact ⟨by decide, by decide⟩),
+        by decide, rfl, by decide, rfl⟩
+
+private theorem console_faultWitness (cfg : ConsoleConfig) (hCfg : ConsoleConfigValid cfg ∧ cfg.policy = .oasisStrict) :
+    consoleContract.HasFaultWitness cfg := by
+  let s := initConsoleState cfg
+  let rBad : ChainRequest := ⟨fun _ => 0, 0, [⟨0, 1⟩], [⟨0x1000, 1⟩]⟩
+  have hQValid : consoleQueueValid s.multiport s.maxNrPorts 0 = true := by
+    unfold consoleQueueValid consoleNumQueues CONSOLE_MIN_QUEUES s initConsoleState
+    cases cfg.multiport <;> simp <;> omega
+  have hRun : rBad.run (consoleSpec.protocol cfg) s = .faulted s rBad.mem (.forbiddenReadableBuffers 1) := by
+    unfold ChainRequest.run execDeviceProtocolChain consoleSpec consoleProtocol handleConsoleChain
+    simp [rBad, hCfg.2, ConsolePolicy.oasisStrict, hQValid, consoleQueueRole,
+      readByteStream, flatRanges]
+  refine ⟨s, rBad, s, .forbiddenReadableBuffers 1, .init, hRun, rfl, ?_⟩
+  unfold consoleFault
+  simp [rBad, hQValid, consoleQueueRole, ChainRequest.input, readByteStream, flatRanges]
+
+/-- **Mandatory Chapter 5 Certificate for OASIS VIRTIO 1.4 §5.3 Console Device (`T_console_certified`)**:
+    discharges all 21 obligations of `DeviceCertified consoleSpec consoleContract` — static profile
+    hygiene, config & transport compatibility equivalences, lifecycle / config-write / host
+    invariant & `FeaturesLockedInv` preservation, protocol refinement, liveness, universal driver
+    acceptance over all allowed partial fills, and constructive dual-polarity non-vacuity. -/
+theorem T_console_certified : DeviceCertified consoleSpec consoleContract where
+  profile_wf := by decide
+  protocol_profile_eq := fun _ => rfl
+  configValid_iff := by
+    intro cfg
+    simp [consoleSpec, consoleContract, consoleConfigValid, ConsoleConfigValid,
+      Bool.and_eq_true, beq_iff_eq]
+  transportConfigCompat_iff := by
+    intro cfg off qm sz
+    simp [consoleSpec, consoleContract, Bool.and_eq_true, beq_iff_eq]
+  serviceable_valid := fun _ h => h
+  init_inv := fun cfg _ => initConsoleState_portLifecycleInv cfg
+  reset_sound := fun cfg _ _ _ => ⟨initConsoleState_portLifecycleInv cfg, rfl⟩
+  queueReset_preserves := fun _ _ _ _ hInv => ⟨hInv, fun _ hF => hF⟩
+  lock_sound := by
+    intro cfg _ df s _ _ _
+    obtain ⟨hm, _, hi, hf⟩ := T_console_configureFeatures_sound cfg df s
+    exact ⟨hi, hm, hf⟩
+  host_preserves := fun cfg s t _ hInv hAct => console_aux_preserves_all cfg s t hInv hAct
+  initConfigBytes_length := by
+    intro cfg sz _ hMin _
+    change (initConsoleConfigBytesPadded cfg sz).length = sz
+    rw [initConsoleConfigBytesPadded_length]
+    change CONSOLE_CONFIG_SPACE_SIZE ≤ sz at hMin
+    omega
+  onConfigWrite_sound := by
+    intro cfg offered df status _kind cs s cfgOff width val s' newBytes? _ hInv _ _ _ hWrite
+    unfold consoleSpec consoleProtocol consoleOnConfigWrite at hWrite
+    dsimp only at hWrite
+    by_cases hE : (cfgOff == CONSOLE_CFG_OFF_EMERG_WR) = true
+    · simp only [hE, ↓reduceIte] at hWrite
+      by_cases hAllow : (!statusHasBit status VIRTIO_STATUS_SUSPEND &&
+          consoleEmergWriteAllowed offered cfgOff width) = true
+      · simp only [hAllow, ↓reduceIte] at hWrite
+        cases hWrite
+        exact ⟨inv_of_console_ids hInv rfl rfl, fun hF => hF, fun _ h => by cases h⟩
+      · simp only [hAllow, Bool.false_eq_true, ↓reduceIte] at hWrite; cases hWrite
+    · simp only [hE, Bool.false_eq_true, ↓reduceIte] at hWrite
+      by_cases hLt : cfgOff < CONSOLE_CFG_OFF_EMERG_WR <;> simp [hLt] at hWrite
+  start_iff := fun _ _ _ _ => ⟨fun _ => trivial, fun _ => rfl⟩
+  refines := fun cfg s r hCfg _ => console_refines cfg hCfg.2 s r
+  preserves := fun cfg s r out _ hInv hAllowed => console_preserves_all cfg s r out hInv hAllowed
+  oob_queue_faults := fun _ _ _ _ _ _ hMax => by cases hMax
+  ready_start := fun _ _ _ _ _ _ _ => trivial
+  noFault := fun _ s r w _ _ _ hv hr hf => console_noFault s r w hv hr hf.2
+  compatible := fun _ s r bs n _ _ _ hd hb => console_compatible s r bs n hd hb
+  witnesses := by
+    intro cfg hServ
+    refine ⟨⟨.rx⟩, ?_, console_faultWitness cfg hServ⟩
+    intro op
+    cases op with
+    | rx => exact (console_dataSuccess cfg hServ.2).1
+    | tx => exact (console_dataSuccess cfg hServ.2).2
+    | controlTx e => exact (console_controlSuccess cfg hServ.2 e hServ.1).1
+    | controlRx e => exact (console_controlSuccess cfg hServ.2 e hServ.1).2
+  transport_inhabited := by
+    refine ⟨⟨{}, mkConsolePciConfig { ranges := [⟨0x1000, 0x1000⟩] } 16,
+             ⟨⟨by decide, by decide⟩, rfl⟩, by decide⟩,
+            ⟨{}, mkConsoleMmioConfig { ranges := [⟨0x1000, 0x1000⟩] } 16,
+             ⟨⟨by decide, by decide⟩, rfl⟩, by decide⟩⟩
 
 /-! ## OASIS §5.3 Bridged Proof Traceability Bindings -/
 
@@ -3096,5 +3770,6 @@ attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_c
 attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_mmio_trace_preserves_consoleInv
 attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_pci_step_writes_confined_to_ram
 attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_mmio_step_writes_confined_to_ram
+attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_certified
 
 end LeanVirtio.Device

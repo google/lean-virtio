@@ -346,20 +346,42 @@ theorem T_entropy_pci_zero_config_space_invariant
       simp only [Bool.false_eq_true, ↓reduceIte]
       split
       · rfl
-      · unfold stepPciBridged
-        have hEq : (stepPci pciCfg ds.bridged.transport (.writeCommon offset width val)).state.configSpace =
+      · have hEq : (stepPci pciCfg ds.bridged.transport (.writeCommon offset width val)).state.configSpace =
             ds.bridged.transport.configSpace := hStepPci (.writeCommon offset width val)
-        cases hOut : stepPci pciCfg ds.bridged.transport (.writeCommon offset width val) with
+        have hBrCs : (stepPciBridged pciCfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).1.transport.configSpace =
+            ds.bridged.transport.configSpace := by
+          unfold stepPciBridged
+          cases hOut : stepPci pciCfg ds.bridged.transport (.writeCommon offset width val) with
+          | ok t' =>
+            rw [hOut] at hEq; dsimp only [PciStepOutcome.state] at hEq
+            dsimp only
+            split
+            · exact hEq
+            · split
+              · cases lookupPciQueue? pciCfg t' ds.bridged.transport.queueSelect.toNat <;> exact hEq
+              · exact hEq
+          | readOk _ t' | featuresRejected t' | rejected _ t' =>
+            rw [hOut] at hEq; exact hEq
+        cases hOut : (stepPciBridged pciCfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).2.1 with
         | ok t' =>
-          rw [hOut] at hEq; dsimp only [PciStepOutcome.state] at hEq
           dsimp only
           split
-          · exact hEq
           · split
-            · cases lookupPciQueue? pciCfg t' ds.bridged.transport.queueSelect.toNat <;> exact hEq
-            · exact hEq
-        | readOk _ t' | featuresRejected t' | rejected _ t' =>
-          rw [hOut] at hEq; exact hEq
+            · exact hBrCs
+            · simp only [entropyProtocol]
+              cases hCs : ds.bridged.transport.configSpace with
+              | mk bs gen dirty =>
+                simp only [hCs] at hEmpty hBrCs
+                subst hEmpty
+                have hGen : (stepPciBridged pciCfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).1.transport.configSpace.configGeneration = gen := by
+                  rw [hBrCs]
+                have hDirty : (stepPciBridged pciCfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).1.transport.configSpace.dirty = dirty := by
+                  rw [hBrCs]
+                simp [hGen, hDirty]
+          · split
+            · split <;> exact hBrCs
+            · exact hBrCs
+        | readOk _ _ | featuresRejected _ | rejected _ _ => exact hBrCs
     | notifyQueue width rawVal =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepPciBridged
@@ -464,6 +486,7 @@ theorem T_entropy_pci_zero_config_space_invariant
                   dsimp only; split
                   · split <;> exact stepPciBridgedQueueOp_configSpace pciCfg pol s.bridged qIdx _
                   · cases execDeviceProtocolChain (entropyProtocol entCfg) s.devState s.mem qIdx req.readable req.writable with
+                    | deferred _ _ => rfl
                     | faulted _ _ _ => exact latchPciDeviceFault_configSpace pciCfg s.bridged qIdx
                     | completed _ _ _ =>
                       dsimp only; split <;> exact stepPciBridgedQueueOp_configSpace pciCfg pol s.bridged qIdx _
@@ -492,14 +515,18 @@ theorem T_entropy_pci_zero_config_space_invariant
                   dsimp only; split
                   · split <;> exact stepPciBridgedQueueOp_configSpace pciCfg pol s.bridged qIdx _
                   · cases execDeviceProtocolChain (entropyProtocol entCfg) s.devState s.mem qIdx req.readable req.writable with
+                    | deferred _ _ => rfl
                     | faulted _ _ _ => exact latchPciDeviceFault_configSpace pciCfg s.bridged qIdx
                     | completed _ _ _ =>
                       dsimp only; split <;> exact stepPciBridgedQueueOp_configSpace pciCfg pol s.bridged qIdx _
     cases qAct with
-    | popSplit qIdx _ _ _ _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
+    | popSplit qIdx _ _ _ _ =>
+      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | completeSplit qIdx headIdx => exact hCompSplit ds qIdx headIdx
     | checkSplitNotify qIdx _ _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | serveSplit qIdx aIdx aHead dDescs iDescs aFlags uEv =>
+      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       have h1 : (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dDescs iDescs).1.bridged.transport.configSpace =
           ds.bridged.transport.configSpace := stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
       exact serveSplit_step_prop (P := fun s => s.bridged.transport.configSpace = ds.bridged.transport.configSpace)
@@ -511,10 +538,13 @@ theorem T_entropy_pci_zero_config_space_invariant
         (fun req _ => (hCompSplit _ qIdx req.headIdx).trans h1)
         (fun req _ _ _ _ =>
           (stepPciBridgedQueueOp_configSpace pciCfg pol _ qIdx _).trans ((hCompSplit _ qIdx req.headIdx).trans h1))
-    | popPacked qIdx _ _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
+    | popPacked qIdx _ _ =>
+      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | completePacked qIdx bufId => exact hCompPacked ds qIdx bufId
     | checkPackedNotify qIdx _ _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | servePacked qIdx dDescs iDescs mode evOff =>
+      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       have h1 : (stepPciDevicePopPacked pciCfg pol ds qIdx dDescs iDescs).1.bridged.transport.configSpace =
           ds.bridged.transport.configSpace := stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
       exact servePacked_step_prop (P := fun s => s.bridged.transport.configSpace = ds.bridged.transport.configSpace)
@@ -667,12 +697,11 @@ theorem T_entropy_mmio_zero_config_space_invariant
     | deviceUpdateConfig offset newBytes =>
       simp [entropyProtocol, entropyProfile]
     | writeReg offset width val =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      split
-      · rfl
-      · unfold stepMmioBridged
+      have hBrCs : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.configSpace =
+          ds.bridged.transport.configSpace := by
         have hEq : (stepMmio mmioCfg ds.bridged.transport (.writeReg offset width val)).state.configSpace =
             ds.bridged.transport.configSpace := hStepMmio (.writeReg offset width val)
+        unfold stepMmioBridged
         cases hOut : stepMmio mmioCfg ds.bridged.transport (.writeReg offset width val) with
         | ok t' =>
           rw [hOut] at hEq; dsimp only [MmioStepOutcome.state] at hEq
@@ -695,6 +724,58 @@ theorem T_entropy_mmio_zero_config_space_invariant
                   · exact hEq
         | readOk _ t' | featuresRejected t' | rejected _ t' =>
           rw [hOut] at hEq; exact hEq
+      have hOnCW : ∀ cfgOff,
+          (entropyProtocol entCfg).onConfigWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState cfgOff width val =
+          .delegateTransport := fun _ => rfl
+      dsimp only
+      by_cases hC : MMIO_REG_CONFIG_BASE ≤ offset
+      · simp only [hC, hOnCW, Bool.false_eq_true, ↓reduceIte]
+        split
+        · rfl
+        · cases hOut : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).2.1 with
+          | ok t' =>
+            dsimp only
+            split
+            · split
+              · exact hBrCs
+              · simp only [entropyProtocol]
+                cases hCs : ds.bridged.transport.configSpace with
+                | mk bs gen dirty =>
+                  simp only [hCs] at hEmpty hBrCs
+                  subst hEmpty
+                  have hGen : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.configSpace.configGeneration = gen := by
+                    rw [hBrCs]
+                  have hDirty : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.configSpace.dirty = dirty := by
+                    rw [hBrCs]
+                  simp [hGen, hDirty]
+            · split
+              · split <;> exact hBrCs
+              · exact hBrCs
+          | readOk _ _ | featuresRejected _ | rejected _ _ => exact hBrCs
+      · simp only [hC, Bool.false_eq_true, ↓reduceIte]
+        split
+        · rfl
+        · cases hOut : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).2.1 with
+          | ok t' =>
+            dsimp only
+            split
+            · split
+              · exact hBrCs
+              · simp only [entropyProtocol]
+                cases hCs : ds.bridged.transport.configSpace with
+                | mk bs gen dirty =>
+                  simp only [hCs] at hEmpty hBrCs
+                  subst hEmpty
+                  have hGen : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.configSpace.configGeneration = gen := by
+                    rw [hBrCs]
+                  have hDirty : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.configSpace.dirty = dirty := by
+                    rw [hBrCs]
+                  simp [hGen, hDirty]
+            · split
+              · split <;> exact hBrCs
+              · exact hBrCs
+          | readOk _ _ | featuresRejected _ | rejected _ _ => exact hBrCs
     | readReg offset width =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepMmioBridged
@@ -762,6 +843,7 @@ theorem T_entropy_mmio_zero_config_space_invariant
                   dsimp only; split
                   · split <;> exact stepMmioBridgedQueueOp_configSpace mmioCfg pol s.bridged qIdx _
                   · cases execDeviceProtocolChain (entropyProtocol entCfg) s.devState s.mem qIdx req.readable req.writable with
+                    | deferred _ _ => rfl
                     | faulted _ _ _ => exact latchMmioDeviceFault_configSpace mmioCfg s.bridged qIdx
                     | completed _ _ _ =>
                       dsimp only; split <;> exact stepMmioBridgedQueueOp_configSpace mmioCfg pol s.bridged qIdx _
@@ -790,14 +872,18 @@ theorem T_entropy_mmio_zero_config_space_invariant
                   dsimp only; split
                   · split <;> exact stepMmioBridgedQueueOp_configSpace mmioCfg pol s.bridged qIdx _
                   · cases execDeviceProtocolChain (entropyProtocol entCfg) s.devState s.mem qIdx req.readable req.writable with
+                    | deferred _ _ => rfl
                     | faulted _ _ _ => exact latchMmioDeviceFault_configSpace mmioCfg s.bridged qIdx
                     | completed _ _ _ =>
                       dsimp only; split <;> exact stepMmioBridgedQueueOp_configSpace mmioCfg pol s.bridged qIdx _
     cases qAct with
-    | popSplit qIdx _ _ _ _ => exact stepMmioBridgedQueueOp_configSpace mmioCfg pol ds.bridged qIdx _
+    | popSplit qIdx _ _ _ _ =>
+      simp only [stepMmioDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      exact stepMmioBridgedQueueOp_configSpace mmioCfg pol ds.bridged qIdx _
     | completeSplit qIdx headIdx => exact hCompSplit ds qIdx headIdx
     | checkSplitNotify qIdx _ _ => exact stepMmioBridgedQueueOp_configSpace mmioCfg pol ds.bridged qIdx _
     | serveSplit qIdx aIdx aHead dDescs iDescs aFlags uEv =>
+      simp only [stepMmioDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       have h1 : (stepMmioDevicePopSplit mmioCfg pol ds qIdx aIdx aHead dDescs iDescs).1.bridged.transport.configSpace =
           ds.bridged.transport.configSpace := stepMmioBridgedQueueOp_configSpace mmioCfg pol ds.bridged qIdx _
       exact serveSplit_step_prop (P := fun s => s.bridged.transport.configSpace = ds.bridged.transport.configSpace)
@@ -809,10 +895,13 @@ theorem T_entropy_mmio_zero_config_space_invariant
         (fun req _ => (hCompSplit _ qIdx req.headIdx).trans h1)
         (fun req _ _ _ _ =>
           (stepMmioBridgedQueueOp_configSpace mmioCfg pol _ qIdx _).trans ((hCompSplit _ qIdx req.headIdx).trans h1))
-    | popPacked qIdx _ _ => exact stepMmioBridgedQueueOp_configSpace mmioCfg pol ds.bridged qIdx _
+    | popPacked qIdx _ _ =>
+      simp only [stepMmioDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      exact stepMmioBridgedQueueOp_configSpace mmioCfg pol ds.bridged qIdx _
     | completePacked qIdx bufId => exact hCompPacked ds qIdx bufId
     | checkPackedNotify qIdx _ _ => exact stepMmioBridgedQueueOp_configSpace mmioCfg pol ds.bridged qIdx _
     | servePacked qIdx dDescs iDescs mode evOff =>
+      simp only [stepMmioDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       have h1 : (stepMmioDevicePopPacked mmioCfg pol ds qIdx dDescs iDescs).1.bridged.transport.configSpace =
           ds.bridged.transport.configSpace := stepMmioBridgedQueueOp_configSpace mmioCfg pol ds.bridged qIdx _
       exact servePacked_step_prop (P := fun s => s.bridged.transport.configSpace = ds.bridged.transport.configSpace)
@@ -852,7 +941,7 @@ theorem T_entropy_pci_zero_config_space_rejected
   · intro offset width hCan
     simp [stepEntropyPci, stepPciDevice, stepPciBridged, stepPci, hCan, hR offset width]
   · intro offset width val hCan
-    simp [stepEntropyPci, stepPciDevice, stepPciBridged, stepPci, hCan, hW offset width val]
+    simp [stepEntropyPci, stepPciDevice, entropyProtocol, stepPciBridged, stepPci, hCan, hW offset width val]
   · intro offset newBytes
     rfl
 
@@ -891,7 +980,7 @@ theorem T_entropy_mmio_zero_config_space_rejected
       simp only [MMIO_REG_CONFIG_BASE, MMIO_REG_STATUS] at hOff ⊢
       have : offset ≠ 0x070 := by omega
       simp [beq_eq_false_iff_ne, this]
-    simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioWrite,
+    simp [stepEntropyMmio, stepMmioDevice, entropyProtocol, stepMmioBridged, stepMmio, stepMmioWrite,
       hDevEqFalse, hOff, hCan, hNeSt, hW (offset - MMIO_REG_CONFIG_BASE) width val]
   · intro offset newBytes
     rfl
@@ -1199,6 +1288,7 @@ theorem T_entropy_pci_complete_split_sound
               · split at hStep <;> cases hStep
               · cases hExec : execDeviceProtocolChain (entropyProtocol entCfg) ds.devState ds.mem
                     qIdx req.readable req.writable with
+                | deferred _ _ => simp only [hExec] at hStep; cases hStep
                 | faulted _ _ _ => simp only [hExec] at hStep; cases hStep
                 | completed st' mem' uLen =>
                   simp only [hExec] at hStep
@@ -1283,6 +1373,7 @@ theorem T_entropy_pci_complete_packed_sound
               · split at hStep <;> cases hStep
               · cases hExec : execDeviceProtocolChain (entropyProtocol entCfg) ds.devState ds.mem
                     qIdx req.readable req.writable with
+                | deferred _ _ => simp only [hExec] at hStep; cases hStep
                 | faulted _ _ _ => simp only [hExec] at hStep; cases hStep
                 | completed st' mem' uLen =>
                   simp only [hExec] at hStep
@@ -1370,6 +1461,7 @@ theorem T_entropy_mmio_complete_split_sound
               · split at hStep <;> cases hStep
               · cases hExec : execDeviceProtocolChain (entropyProtocol entCfg) ds.devState ds.mem
                     qIdx req.readable req.writable with
+                | deferred _ _ => simp only [hExec] at hStep; cases hStep
                 | faulted _ _ _ => simp only [hExec] at hStep; cases hStep
                 | completed st' mem' uLen =>
                   simp only [hExec] at hStep
@@ -1454,6 +1546,7 @@ theorem T_entropy_mmio_complete_packed_sound
               · split at hStep <;> cases hStep
               · cases hExec : execDeviceProtocolChain (entropyProtocol entCfg) ds.devState ds.mem
                     qIdx req.readable req.writable with
+                | deferred _ _ => simp only [hExec] at hStep; cases hStep
                 | faulted _ _ _ => simp only [hExec] at hStep; cases hStep
                 | completed st' mem' uLen =>
                   simp only [hExec] at hStep
@@ -2197,7 +2290,152 @@ theorem T_entropy_mmio_explicitFill_packed_inOrder_precedence
     hReq, hInOrd, hHead, hBne, Bool.and_self, hOpEq]
   exact ⟨trivial, trivial, cfgIrq, rfl⟩
 
+/-! ## 5. Unified Chapter 5 Device Certificate (`T_entropy_certified`) -/
+
+private theorem entropy_refines (cfg : EntropyConfig) (strict : cfg.policy = .oasisStrict)
+    (s : EntropyState) (r : ChainRequest) :
+    entropyContract.Allowed cfg s r (r.run (entropySpec.protocol cfg) s) := by
+  by_cases hq : r.qIdx = ENTROPY_REQUESTQ
+  · by_cases hd : r.readable = []
+    · by_cases hz : totalRangeBytes r.writable = 0
+      · have he : r.run (entropySpec.protocol cfg) s = .faulted s r.mem .zeroWritableCapacity := by
+          simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
+            handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd, hz]
+        rw [he]
+        exact ⟨trivial, ⟨rfl, hq, hd, hz⟩, rfl⟩
+      have pos := Nat.pos_of_ne_zero hz
+      have valid : entropyValid r := ⟨hq, hd, pos⟩
+      by_cases ready : entropyReady cfg
+      · have chunk : ∀ k, cfg.maxChunk = some k → 1 ≤ k := by
+          intro k hk
+          exact Nat.pos_of_ne_zero (fun e => ready.2 (hk.trans (congrArg some e)))
+        have req : EntropyDriverRequestValid cfg.policy r.readable r.writable := by
+          rw [strict]; exact valid.2
+        obtain ⟨hexec, hresp, _⟩ := T_entropy_step_compliant cfg s r.mem
+          r.readable r.writable req ready.1 chunk
+        unfold ChainRequest.run entropySpec
+        dsimp only
+        rw [hq, hexec]
+        exact ⟨trivial, _, hresp, ⟨valid, ready, rfl, rfl, rfl⟩,
+          (T_entropy_response_bounds_and_consumer_sound hresp).2.2.2.1, rfl⟩
+      · have broken : cfg.pool = [] ∨ cfg.maxChunk = some 0 := by
+          by_cases hp : cfg.pool = []
+          · exact Or.inl hp
+          exact Or.inr (Classical.byContradiction fun hc => ready ⟨hp, hc⟩)
+        have he : r.run (entropySpec.protocol cfg) s = .faulted s r.mem .emptyEntropySource := by
+          rcases broken with hp | hc
+          · simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
+              handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd, hz, hp]
+          · simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
+              handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd, hz, entropyTargetFillLen, hc]
+        rw [he]
+        exact ⟨trivial, ⟨rfl, valid, ready⟩, rfl⟩
+    · have he : r.run (entropySpec.protocol cfg) s =
+          .faulted s r.mem (.forbiddenReadableBuffers (readByteStream r.mem r.readable).length) := by
+        simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
+          handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd]
+      rw [he]
+      exact ⟨trivial, ⟨rfl, hq, hd, rfl⟩, rfl⟩
+  · have he : r.run (entropySpec.protocol cfg) s = .faulted s r.mem (.unexpectedQueue r.qIdx) := by
+      simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
+        handleEntropyChain, bne_iff_ne, hq]
+    rw [he]
+    exact ⟨trivial, ⟨rfl, rfl, hq⟩, rfl⟩
+
+/-- **Mandatory Chapter 5 Device Certificate for OASIS VIRTIO 1.4 §5.4 Entropy (`T_entropy_certified`)**:
+    unconditionally certifies `entropySpec` against its declarative `entropyContract`, discharging
+    all 21 static profile, config equivalence, lifecycle/hook, refinement, safety, liveness,
+    driver-compatibility, and dual-polarity constructive non-vacuity obligations. -/
+theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
+  profile_wf := by decide
+  protocol_profile_eq := fun _ => rfl
+  configValid_iff := fun cfg => by
+    simp [entropySpec, entropyContract]
+  transportConfigCompat_iff := fun _ _ _ _ => by
+    simp [entropySpec, entropyContract]
+  serviceable_valid := fun _ h => h.1
+  init_inv := fun _ _ => ⟨rfl, Nat.le_refl 0⟩
+  reset_sound := fun _ _ _ _ => ⟨⟨rfl, Nat.le_refl 0⟩, rfl⟩
+  queueReset_preserves := fun _ _ _ _ hi => ⟨hi, fun _ _ => trivial⟩
+  lock_sound := fun _ _ _ _ _ hi _ => ⟨hi, trivial⟩
+  host_preserves := fun _ _ _ _ _ h => False.elim h
+  initConfigBytes_length := fun _ sz _ _ hHasOrZero => by
+    rcases hHasOrZero with hHas | rfl
+    · cases hHas
+    · rfl
+  onConfigWrite_sound := by
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h
+    simp [entropySpec, entropyProtocol] at h
+  start_iff := fun _ _ _ _ => ⟨fun _ => trivial, fun _ => rfl⟩
+  refines := fun cfg s r hCfg _ => entropy_refines cfg hCfg s r
+  preserves := by
+    intro cfg s r out _ hi ha
+    refine ⟨?_, fun _ _ => trivial⟩
+    cases out with
+    | deferred s' _ =>
+      rcases ha with ⟨hNot, _, _⟩
+      exact False.elim (hNot trivial)
+    | faulted s' _ _ =>
+      change entropyInv s'
+      rw [show s' = s from ha.2.1.1]
+      exact hi
+    | completed s' _ n =>
+      obtain ⟨_, bs, hr, hn, _, _⟩ := ha
+      have pos := (T_entropy_response_bounds_and_consumer_sound
+        (show EntropyDeviceResponseValid r.writable bs n from hr)).1
+      obtain ⟨_, _, hcur, htotal, hcount⟩ := hn
+      obtain ⟨h1, h2⟩ := hi
+      change s'.cursor = s'.totalBytesServed ∧ s'.requestsServed ≤ s'.totalBytesServed
+      rw [hcur, htotal, hcount]
+      omega
+  oob_queue_faults := by
+    intro cfg maxQ s r _ _ hMax hGe _
+    have hMaxEq : maxQ = ENTROPY_NUM_QUEUES := Option.some.inj hMax.symm
+    have hNe : r.qIdx ≠ ENTROPY_REQUESTQ := by
+      rw [hMaxEq] at hGe; unfold ENTROPY_NUM_QUEUES ENTROPY_REQUESTQ at *; omega
+    refine ⟨s, .unexpectedQueue r.qIdx, ?_⟩
+    simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
+      handleEntropyChain, bne_iff_ne, hNe]
+  ready_start := fun _ _ _ _ _ _ _ => trivial
+  noFault := by
+    intro cfg _ r reason _ _ _ hv hr hf
+    have hd : r.readable = [] := hv.2.no_readable
+    have hz := Nat.ne_of_gt hv.2.has_writable_cap
+    cases reason <;> simp [entropyContract, entropyFault, hv.1, hd, hz] at hf
+    exact hf.2.2 hr
+  compatible := by
+    intro _ _ r bs n _ _ _ hd hb
+    obtain ⟨heq, hconsume, _⟩ :=
+      T_entropy_driver_roundtrip_under_nodup r.mem r.writable bs n hd hb
+    exact ⟨heq, hconsume⟩
+  witnesses := by
+    intro cfg ⟨strict, ready⟩
+    refine ⟨⟨EntropyOp.fill⟩, ?_, ?_⟩
+    · intro op
+      cases op
+      let r : ChainRequest := ⟨fun _ => 0, 0, [], [⟨0x2000, 1⟩]⟩
+      have ok : EntropyDriverRequestValid cfg.policy r.readable r.writable := by
+        rw [strict]; exact ⟨rfl, by decide⟩
+      have chunk : ∀ k, cfg.maxChunk = some k → 1 ≤ k :=
+        fun _ h => Nat.pos_of_ne_zero (fun e => ready.2 (h.trans (congrArg some e)))
+      obtain ⟨he, hr, _⟩ := T_entropy_step_compliant cfg initEntropyState r.mem
+        r.readable r.writable ok ready.1 chunk
+      exact ⟨_, r, _, _, _, .init, rfl, ⟨rfl, rfl, by decide⟩, ready, by decide, he,
+        (T_entropy_response_bounds_and_consumer_sound hr).1⟩
+    · let rBad : ChainRequest := ⟨fun _ => 0, 1, [], [⟨0x2000, 1⟩]⟩
+      refine ⟨initEntropyState, rBad, initEntropyState, .unexpectedQueue 1, .init, ?_, rfl, rfl, by decide⟩
+      simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
+        handleEntropyChain, rBad, ENTROPY_REQUESTQ]
+  transport_inhabited := by
+    let ram : RamLayout := { ranges := [{ addr := 0x1000, len := 0x10000 }] }
+    let cfg : EntropyConfig := {}
+    have hServ : entropyContract.Serviceable cfg := ⟨rfl, by unfold entropyReady; decide⟩
+    exact ⟨⟨cfg, mkEntropyPciConfig ram 16, hServ, by decide⟩,
+           ⟨cfg, mkEntropyMmioConfig ram 16, hServ, by decide⟩⟩
+
 /-! ## OASIS §5.4 Bridged Traceability Bindings (Refinement Theorems) -/
+
+attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_certified
 
 attribute [oasis "entropy.profile.id_and_single_requestq" refinement] T_entropy_pci_config_valid_mk
 attribute [oasis "entropy.profile.id_and_single_requestq" refinement] T_entropy_mmio_config_valid_mk

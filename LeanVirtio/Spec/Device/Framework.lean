@@ -183,6 +183,33 @@ def pciConfigValid (p : DeviceProfile) (cfg : PciDeviceConfig) : Bool :=
   pciAdminVqConfigValid (hasFeatureBit cfg.offeredFeatures VIRTIO_F_ADMIN_VQ)
     cfg.queueMaxSizes.length cfg.adminQueueIndex.toNat cfg.adminQueueNum.toNat
 
+/-- Decidable static well-formedness check for a Chapter 5 `DeviceProfile`
+    (§2.2, §2.5, §2.6, §4.1.2, §4.1.4.3.1, §5, §6):
+    1. Non-reserved Device ID (`deviceId ≠ 0`)
+    2. At least one required queue and `le16` PCI queue-count cap (`0 < minQueues < U16_MOD`,
+       and `minQueues ≤ maxQ < U16_MOD` when `maxQueues = some maxQ`)
+    3. All `definedDeviceFeatures` lie strictly within §2.2 device-specific bit slots (`0..23 ∪ 50..127`)
+    4. Every dependency `(reqBit, depBit)` in `deviceFeatureDeps` lies in `allowedFeaturesMask .pci true`
+    5. Zero-config coherence (`hasConfigSpace = false → minConfigSpaceSize = 0`). -/
+def wellFormed (p : DeviceProfile) : Bool :=
+  decide (p.deviceId ≠ VIRTIO_DEV_ID_RESERVED) &&
+  decide (0 < p.minQueues) &&
+  decide (p.minQueues < U16_MOD) &&
+  (match p.maxQueues with
+   | none => true
+   | some maxQ => decide (p.minQueues ≤ maxQ) && decide (maxQ < U16_MOD)) &&
+  ((p.definedDeviceFeatures &&& deviceSpecificFeatureSlotMask) == p.definedDeviceFeatures) &&
+  p.deviceFeatureDeps.all (fun dep =>
+    (p.allowedFeaturesMask .pci true).testBit dep.1 &&
+    (p.allowedFeaturesMask .pci true).testBit dep.2) &&
+  (p.hasConfigSpace || (p.minConfigSpaceSize == 0))
+
+/-- Executable check that a feature bitmask `bits` is a profile-valid locked feature set on
+    transport `kind` (§2.2, §3.1.1, §6). Used to constrain protocol-level feature-lock transitions
+    (`ProtocolReachable.lock`) so non-vacuity witnesses cannot smuggle illegal feature masks. -/
+def lockFeaturesValid (p : DeviceProfile) (kind : TransportKind) (bits : Nat) : Bool :=
+  p.acceptedFeaturesValid kind (p.allowedFeaturesMask kind true) bits [] true
+
 /-- Executable check that an `MmioDeviceConfig` satisfies device profile `p` (§2.2, §2.5, §4.2, §5, §6). -/
 def mmioConfigValid (p : DeviceProfile) (cfg : MmioDeviceConfig) : Bool :=
   decide (p.deviceId ≠ VIRTIO_DEV_ID_RESERVED) &&
@@ -272,33 +299,66 @@ inductive DeviceChainResult (σ : Type) where
   | fault (nextState : σ) (reason : DeviceFaultReason)
   deriving DecidableEq, Repr
 
+/-- Transport-agnostic outcome of a device-specific driver write to device configuration space
+    (§2.5, §4.1, §4.2, §5). Out-of-bounds/misaligned/zero-config and §3.4.1 `SUSPEND` rejections
+    are enforced centrally by the transport runtime before accepting `.handled`. -/
+inductive DeviceConfigWriteOutcome (σ : Type) where
+  /-- Delegate to standard Phase 2 transport write rules (`canWriteConfigSpace` + `writeLE?`). -/
+  | delegateTransport
+  /-- Device handled the write directly (e.g., §5.3.5.1 `emerg_wr` side effect or custom write),
+      updating device state to `nextState` and optionally replacing configuration-space bytes. -/
+  | handled (nextState : σ) (newConfigBytes : Option (List UInt8) := none)
+  /-- Reject as a write to a read-only device configuration field (§2.5, §5). -/
+  | rejectReadOnly
+  /-- Reject because access is not permitted in the current status or feature state (§2.5, §3.4.1, §5). -/
+  | rejectNotAllowed
+  deriving DecidableEq, Repr
+
 /-- Reusable Chapter 5 VirtIO device protocol interface parameterized by internal device state `σ`:
     - `profile`: static OASIS Chapter 5 `DeviceProfile`
     - `initState`: clean initial device state after reset
     - `onReset`: full device reset hook (`Status = 0`, §2.4)
     - `onQueueReset`: per-queue reset completion hook (`VIRTIO_F_RING_RESET`, §2.6.1)
     - `onFeaturesLocked`: feature-commit hook invoked when `FEATURES_OK` succeeds (`driverFeatures` → `σ → σ`, §3.1.1)
+    - `canStart`: queue-level scheduling gate evaluated before descriptor consumption (default `true`;
+      returning `false` defers the queue without popping descriptors or mutating state/memory)
     - `handleChain`: logical chain handler receiving ONLY
       `(st, qIdx, reqBytes, hasReadableDesc, hasWritableDesc, writableCap)`
-      — never raw descriptor addresses or scatter-gather segment boundaries (§2.7.4.1). -/
+      — never raw descriptor addresses or scatter-gather segment boundaries (§2.7.4.1)
+    - `initConfigBytes`: initial & post-reset device configuration space byte image (§2.4, §2.5)
+    - `onConfigWrite`: device-specific driver write policy for device configuration space (§2.5, §5)
+    - `queueAllowedAfterFeatures`: least-privilege post-`FEATURES_OK` queue-availability mask
+      (`false` marks slot `qIdx` unavailable with `maxSize := 0, size := 0`, §3.1.1, §5). -/
 structure DeviceProtocol (σ : Type) where
-  profile          : DeviceProfile
-  initState        : σ
-  onReset          : σ → σ
-  onQueueReset     : Nat → σ → σ
-  onFeaturesLocked : Nat → σ → σ := fun _ st => st
-  handleChain      : σ → (qIdx : Nat) → (reqBytes : List UInt8) →
-                     (hasReadableDesc : Bool) → (hasWritableDesc : Bool) →
-                     (writableCap : Nat) → DeviceChainResult σ
+  profile                   : DeviceProfile
+  initState                 : σ
+  onReset                   : σ → σ
+  onQueueReset              : Nat → σ → σ
+  onFeaturesLocked          : Nat → σ → σ := fun _ st => st
+  canStart                  : σ → Nat → Bool := fun _ _ => true
+  handleChain               : σ → (qIdx : Nat) → (reqBytes : List UInt8) →
+                              (hasReadableDesc : Bool) → (hasWritableDesc : Bool) →
+                              (writableCap : Nat) → DeviceChainResult σ
+  initConfigBytes           : (configSpaceSize : Nat) → List UInt8 :=
+                              fun sz => List.replicate sz 0
+  onConfigWrite             : (offeredFeatures : Nat) → (driverFeatures : Nat) →
+                              (status : BitVec 8) → (configBytes : List UInt8) → σ →
+                              (cfgOffset width val : Nat) → DeviceConfigWriteOutcome σ :=
+                              fun _ _ _ _ _ _ _ _ => .delegateTransport
+  queueAllowedAfterFeatures : (driverFeatures : Nat) → (qIdx : Nat) → Bool :=
+                              fun _ _ => true
 
 /-- Outcome of executing `DeviceProtocol` against guest byte memory `ByteMem` with checked
-    `used.len` bounds and spatial write confinement (§2.7.5.1, §2.7.8.2, §2.8.4). -/
+    `used.len` bounds, spatial write confinement, and pre-consumption deferral (§2.7.5.1, §2.7.8.2, §2.8.4). -/
 inductive DeviceExecOutcome (σ : Type) where
   | completed (nextState : σ) (mem' : ByteMem) (usedLen : Nat)
   | faulted (nextState : σ) (mem' : ByteMem) (reason : DeviceFaultReason)
+  | deferred (sameState : σ) (sameMem : ByteMem)
 
 /-- Execute `proto` on an accepted `(readable, writable)` chain on queue `qIdx` over guest byte
     memory `mem`, enforcing:
+    0. Queue scheduling gate `proto.canStart st qIdx` (returning `.deferred st mem` without
+       invoking `handleChain` or mutating state/memory when `false`)
     1. Readable stream extraction via `readByteStream mem readable` (§2.7.4.1)
     2. Checked response bounds (`respBytes.length ≤ totalRangeBytes writable` and `< U32_MOD`)
        prior to writing guest RAM (§2.7.8.2, §2.8.4)
@@ -310,26 +370,95 @@ def execDeviceProtocolChain {σ : Type}
     (mem : ByteMem)
     (qIdx : Nat)
     (readable writable : List GuestRange) : DeviceExecOutcome σ :=
-  let reqBytes := readByteStream mem readable
-  let hasReadableDesc := !readable.isEmpty
-  let hasWritableDesc := !writable.isEmpty
-  let writableCap := totalRangeBytes writable
-  match proto.handleChain st qIdx reqBytes hasReadableDesc hasWritableDesc writableCap with
-  | .fault st' reason =>
-    .faulted st' mem reason
-  | .complete st' respBytes =>
-    if respBytes.length > writableCap then
-      .faulted st mem (.responseExceedsWritableCapacity respBytes.length writableCap)
-    else if respBytes.length ≥ U32_MOD then
-      .faulted st mem (.responseLengthOverflow32 respBytes.length)
-    else
-      let mem' := writeConsumerStream mem writable respBytes
-      .completed st' mem' respBytes.length
+  if !proto.canStart st qIdx then
+    .deferred st mem
+  else
+    let reqBytes := readByteStream mem readable
+    let hasReadableDesc := !readable.isEmpty
+    let hasWritableDesc := !writable.isEmpty
+    let writableCap := totalRangeBytes writable
+    match proto.handleChain st qIdx reqBytes hasReadableDesc hasWritableDesc writableCap with
+    | .fault st' reason =>
+      .faulted st' mem reason
+    | .complete st' respBytes =>
+      if respBytes.length > writableCap then
+        .faulted st mem (.responseExceedsWritableCapacity respBytes.length writableCap)
+      else if respBytes.length ≥ U32_MOD then
+        .faulted st mem (.responseLengthOverflow32 respBytes.length)
+      else
+        let mem' := writeConsumerStream mem writable respBytes
+        .completed st' mem' respBytes.length
+
+/-! ## 5. Unified Chapter 5 Device Specification Bundle (`DeviceSpec`, §2.2, §2.5, §4.1, §4.2, §5) -/
+
+/-- Single execution-side specification bundle for every concrete OASIS VIRTIO 1.4 Chapter 5 device
+    parameterized by static device configuration `Cfg` and dynamic device state `St`.
+    Paired with declarative `DeviceContract d` (`Spec/Device/Contract.lean`) and mandatory
+    `DeviceCertified d C` (`Proofs/Device/Contract.lean`). -/
+structure DeviceSpec (Cfg St : Type) where
+  /-- Static OASIS Chapter 5 profile (Device ID, queue count bounds, defined features, config space). -/
+  profile               : DeviceProfile
+  /-- Executable device-specific static configuration validity check (§5). -/
+  configValid           : Cfg → Bool := fun _ => true
+  /-- Executable compatibility check coupling `Cfg` with transport `(offeredFeatures, queueMaxSizes,
+      configSpaceSize)` (§2.2, §2.5, §5). -/
+  transportConfigCompat : Cfg → (offeredFeatures : Nat) → (queueMaxSizes : List Nat) →
+                          (configSpaceSize : Nat) → Bool := fun _ _ _ _ => true
+  /-- Chapter 5 `DeviceProtocol` parameterized by `Cfg` (carrying `canStart` and transport hooks). -/
+  protocol              : Cfg → DeviceProtocol St
+
+namespace DeviceSpec
+
+/-- Executable combined device + PCI transport configuration validity check (§2.2, §2.5, §4.1, §5). -/
+def pciConfigValid {Cfg St : Type}
+    (d : DeviceSpec Cfg St) (cfg : Cfg) (pciCfg : PciDeviceConfig) : Bool :=
+  d.configValid cfg &&
+  d.profile.pciConfigValid pciCfg &&
+  d.transportConfigCompat cfg pciCfg.offeredFeatures pciCfg.queueMaxSizes pciCfg.configSpaceSize
+
+/-- Executable combined device + MMIO transport configuration validity check (§2.2, §2.5, §4.2, §5). -/
+def mmioConfigValid {Cfg St : Type}
+    (d : DeviceSpec Cfg St) (cfg : Cfg) (mmioCfg : MmioDeviceConfig) : Bool :=
+  d.configValid cfg &&
+  d.profile.mmioConfigValid mmioCfg &&
+  d.transportConfigCompat cfg mmioCfg.offeredFeatures mmioCfg.queueMaxSizes mmioCfg.configSpaceSize
+
+/-- Execute one descriptor chain directly through `d.protocol cfg` (§2.7, §2.8, §5). -/
+def execChain {Cfg St : Type}
+    (d : DeviceSpec Cfg St) (cfg : Cfg) (st : St) (mem : ByteMem) (qIdx : Nat)
+    (readable writable : List GuestRange) : DeviceExecOutcome St :=
+  execDeviceProtocolChain (d.protocol cfg) st mem qIdx readable writable
+
+end DeviceSpec
+
+/-- Independent declarative specification of a valid device + PCI transport configuration pair
+    for `d : DeviceSpec Cfg St` (§2.2, §2.5, §4.1, §5). -/
+structure DeviceSpecPciConfigProp {Cfg St : Type}
+    (d : DeviceSpec Cfg St)
+    (ConfigValid : Cfg → Prop)
+    (TransportConfigCompat : Cfg → Nat → List Nat → Nat → Prop)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) : Prop where
+  config_valid     : ConfigValid cfg
+  profile_pci_ok   : DeviceProfilePciConfigProp d.profile pciCfg
+  transport_compat : TransportConfigCompat cfg pciCfg.offeredFeatures pciCfg.queueMaxSizes pciCfg.configSpaceSize
+
+/-- Independent declarative specification of a valid device + MMIO transport configuration pair
+    for `d : DeviceSpec Cfg St` (§2.2, §2.5, §4.2, §5). -/
+structure DeviceSpecMmioConfigProp {Cfg St : Type}
+    (d : DeviceSpec Cfg St)
+    (ConfigValid : Cfg → Prop)
+    (TransportConfigCompat : Cfg → Nat → List Nat → Nat → Prop)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) : Prop where
+  config_valid     : ConfigValid cfg
+  profile_mmio_ok  : DeviceProfileMmioConfigProp d.profile mmioCfg
+  transport_compat : TransportConfigCompat cfg mmioCfg.offeredFeatures mmioCfg.queueMaxSizes mmioCfg.configSpaceSize
 
 /-! ## OASIS Chapter 5 Device Framework Traceability Bindings -/
 
 attribute [oasis "entropy.profile.id_and_single_requestq" definition] DeviceProfile
 attribute [oasis "entropy.profile.id_and_single_requestq" definition] pciModernDeviceId
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] DeviceProtocol
+attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] DeviceSpec
+attribute [oasis "console.conformance.driver_and_device_clauses" definition] DeviceSpec
 
 end LeanVirtio.Device

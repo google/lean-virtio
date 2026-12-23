@@ -49,6 +49,7 @@ Formalizes the complete transport-independent specification of the VirtIO Consol
 module
 
 public import LeanVirtio.Spec.Device.Framework
+public import LeanVirtio.Spec.Device.Contract
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 
@@ -886,14 +887,279 @@ def handleConsoleChain
                 requestsServed  := st1.requestsServed + 1 }
             .complete st' []
 
+/-- Initial 12-byte little-endian `virtio_console_config` image for `conCfg` (§5.3.4). -/
+def initConsoleConfigBytes (conCfg : ConsoleConfig) : List UInt8 :=
+  encodeConsoleConfig
+    { cols       := conCfg.initialCols
+      rows       := conCfg.initialRows
+      maxNrPorts := BitVec.ofNat 32 (max 1 conCfg.maxNrPorts)
+      emergWr    := 0 }
+
+/-- Initial `virtio_console_config` image preserving any §2.5.1 trailing config-space padding
+    when `configSpaceSize > CONSOLE_CONFIG_SPACE_SIZE`. -/
+def initConsoleConfigBytesPadded (conCfg : ConsoleConfig) (configSpaceSize : Nat) : List UInt8 :=
+  let base := initConsoleConfigBytes conCfg
+  if configSpaceSize > base.length then
+    base ++ List.replicate (configSpaceSize - base.length) 0
+  else
+    base
+
+/-- §5.3.4 / §5.3.5.1 Console config-space write hook for PCI and MMIO:
+    - Offset `8` (`emerg_wr`, width `4` or `1`) is allowed even before `FEATURES_OK`/`DRIVER_OK`
+      whenever `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered (and not `SUSPEND`), logging the lower
+      byte into `st.emergLog` without mutating `configSpace` or guest `ByteMem`.
+    - Read-only fields `cols` (`0..1`), `rows` (`2..3`), and `max_nr_ports` (`4..7`) are
+      protected against driver writes (`.rejectReadOnly`).
+    - Any trailing offsets `> emerg_wr` are rejected with `.rejectNotAllowed`. -/
+def consoleOnConfigWrite
+    (offered _driverFeatures : Nat) (status : BitVec 8) (_configBytes : List UInt8)
+    (st : ConsoleState) (cfgOff width val : Nat) : DeviceConfigWriteOutcome ConsoleState :=
+  if cfgOff == CONSOLE_CFG_OFF_EMERG_WR then
+    if !statusHasBit status VIRTIO_STATUS_SUSPEND &&
+        consoleEmergWriteAllowed offered cfgOff width then
+      .handled (applyConsoleEmergWrite st (BitVec.ofNat 32 val)) none
+    else
+      .rejectNotAllowed
+  else if cfgOff < CONSOLE_CFG_OFF_EMERG_WR then
+    .rejectReadOnly
+  else
+    .rejectNotAllowed
+
 /-- Complete §5.3 Console `DeviceProtocol` instance (§5.3). -/
 def consoleProtocol (cfg : ConsoleConfig) : DeviceProtocol ConsoleState :=
-  { profile          := consoleProfile
-    initState        := initConsoleState cfg
-    onReset          := resetConsoleState cfg
-    onQueueReset     := fun _ st => st -- §2.6.1: per-queue reset wipes queue in-flight chains; port state stays intact
-    onFeaturesLocked := configureConsoleFeatures cfg
-    handleChain      := handleConsoleChain cfg }
+  { profile                 := consoleProfile
+    initState               := initConsoleState cfg
+    onReset                 := resetConsoleState cfg
+    onQueueReset            := fun _ st => st -- §2.6.1: per-queue reset wipes queue in-flight chains; port state stays intact
+    onFeaturesLocked        := configureConsoleFeatures cfg
+    handleChain             := handleConsoleChain cfg
+    initConfigBytes         := initConsoleConfigBytesPadded cfg
+    onConfigWrite           := consoleOnConfigWrite
+    queueAllowedAfterFeatures := fun df qIdx =>
+      if cfg.multiport && !hasFeatureBit df VIRTIO_CONSOLE_F_MULTIPORT then
+        qIdx < CONSOLE_MIN_QUEUES
+      else
+        true }
+
+/-! ## 9. Chapter 5 Unified Device Specification & Declarative Contract (§5.3) -/
+
+/-- Canonical Chapter 5 `DeviceSpec` for the OASIS VIRTIO 1.4 §5.3 Console Device. -/
+def consoleSpec : DeviceSpec ConsoleConfig ConsoleState where
+  profile               := consoleProfile
+  protocol              := consoleProtocol
+  configValid           := fun cfg => consoleConfigValid cfg && (cfg.policy == .oasisStrict)
+  transportConfigCompat := fun cfg offered qMaxSizes _cfgSz =>
+    (cfg.multiport == hasFeatureBit offered VIRTIO_CONSOLE_F_MULTIPORT) &&
+    decide (qMaxSizes.length = consoleNumQueues cfg.multiport cfg.maxNrPorts)
+
+/-- Driver control transitions before accounting for transfer bytes (§5.3.6.2).
+    Device-to-driver messages have no control-TX transition. -/
+def ConsoleCtlStep (s : ConsoleState) (msg : ConsoleControlMsg) (s' : ConsoleState) : Prop :=
+  match msg with
+  | .deviceReady ok =>
+      s.multiport = true ∧
+      s' = { s with driverDeviceReady := ok }
+  | .portReady pid ok =>
+      s.multiport = true ∧ s.driverDeviceReady = true ∧
+      ∃ p, lookupConsolePort s.ports pid.toNat = some p ∧
+        s' = { s with ports := updateConsolePort s.ports { p with driverReady := ok } }
+  | .portOpen pid opened =>
+      s.multiport = true ∧ s.driverDeviceReady = true ∧
+      ∃ p, lookupConsolePort s.ports pid.toNat = some p ∧ p.driverReady = true ∧
+        s' = { s with
+          ports := updateConsolePort s.ports { p with guestOpen := opened }
+          pendingConsolePortOpen := if opened then
+            s.pendingConsolePortOpen.filter (fun id => id != pid.toNat)
+          else s.pendingConsolePortOpen }
+  | .deviceAdd _ | .deviceRemove _ | .consolePort _ _ | .resize _ _ _ | .portName _ _ => False -- §5.3.6.2: device-to-driver messages are invalid on control transmitq
+
+/-- Declarative validity of a raw driver-to-device control-TX byte payload (§5.3.6.2). -/
+def ConsoleCtlValid (s : ConsoleState) (bs : List UInt8) : Prop :=
+  ∃ msg s', decodeConsoleControlMsg? bs = some msg ∧ ConsoleCtlStep s msg s'
+
+/-- Executable decision procedure for `ConsoleCtlValid` (§5.3.6.2). -/
+def consoleCtlCheck (s : ConsoleState) (bs : List UInt8) : Bool :=
+  ((decodeConsoleControlMsg? bs).bind (applyConsoleDriverControl s)).isSome
+
+/-- Operation classes for a fixed Console configuration (`multiport = false` exposes only
+    data RX/TX; `multiport = true` additionally exposes control RX/TX, §5.3.2, §5.3.6). -/
+inductive ConsoleOp (multi : Bool) where
+  | rx
+  | tx
+  | controlRx (enabled : multi = true)
+  | controlTx (enabled : multi = true)
+
+/-- Classifies a `ChainRequest` into its `ConsoleOp` operation class (§5.3.2). -/
+def consoleIsOp {m : Bool} (op : ConsoleOp m) (r : ChainRequest) : Prop :=
+  match op, consoleQueueRole r.qIdx with
+  | .rx, .receiveq _ | .tx, .transmitq _ | .controlRx _, .controlRx
+  | .controlTx _, .controlTx => True -- §5.3.2: operation class depends only on role kind, not port ID or multiport witness
+  | _, _ => False -- §5.3.2: mismatched operation class and queue role
+
+/-- Observable post-execution progress effect required for each `ConsoleOp` witness (§5.3.6). -/
+def consoleEffect {m : Bool} (op : ConsoleOp m) (s t : ConsoleState) (n : Nat) : Prop :=
+  match op with
+  | .rx => 0 < n ∧ t.rxBytesServed = s.rxBytesServed + n
+  | .tx => n = 0 ∧ s.txBytesConsumed < t.txBytesConsumed
+  | .controlRx _ => 0 < n ∧ s.pendingControlRx.length = t.pendingControlRx.length + 1 -- §5.3.6.2: multiport witness unused in effect
+  | .controlTx _ => n = 0 ∧ s.driverDeviceReady = false ∧ t.driverDeviceReady = true -- §5.3.6.2: multiport witness unused in effect
+
+/-- Successful host/backend-initiated Console transitions (§5.3.5.1, §5.3.6.2). -/
+inductive ConsoleAux : ConsoleState → ConsoleState → Prop where
+  | emit {s t} (msg : ConsoleControlMsg) (h : emitConsoleDeviceControl s msg = some t) :
+      ConsoleAux s t
+  | inject {s t} (pid : Nat) (bs : List UInt8) (h : enqueueConsoleRxBytes? s pid bs = some t) :
+      ConsoleAux s t
+  | resize {s t} (cols rows : BitVec 16) (h : resizeConsoleSinglePort s cols rows = some t) :
+      ConsoleAux s t
+  | emergency (s : ConsoleState) (v : BitVec 32) : ConsoleAux s (applyConsoleEmergWrite s v)
+
+/-- Independent declarative driver-side request validity for strict OASIS §5.3 Console. -/
+def consoleDriverValid (s : ConsoleState) (r : ChainRequest) : Prop :=
+  (if s.multiport = true then 0 < s.maxNrPorts ∧ r.qIdx < 2 * s.maxNrPorts + 2 else r.qIdx < CONSOLE_MIN_QUEUES) ∧
+  match consoleQueueRole r.qIdx with
+  | .receiveq _ | .controlRx => ConsoleReceiveqRequestValid .oasisStrict r.readable r.writable -- §5.3.6.1: port ID does not alter RX direction rule
+  | .transmitq _ => ConsoleTransmitqRequestValid .oasisStrict r.readable r.writable -- §5.3.6.1: port ID does not alter TX direction rule
+  | .controlTx => ConsoleTransmitqRequestValid .oasisStrict r.readable r.writable ∧
+      ConsoleCtlValid s r.input
+
+/-- Executable decision procedure for `consoleDriverValid`. -/
+def consoleCheckRequest (s : ConsoleState) (r : ChainRequest) : Bool :=
+  consoleQueueValid s.multiport s.maxNrPorts r.qIdx &&
+  match consoleQueueRole r.qIdx with
+  | .receiveq _ | .controlRx => consoleReceiveqRequestCheck .oasisStrict r.readable r.writable -- §5.3.6.1: port ID does not alter RX direction check
+  | .transmitq _ => consoleTransmitqRequestCheck .oasisStrict r.readable r.writable -- §5.3.6.1: port ID does not alter TX direction check
+  | .controlTx => consoleTransmitqRequestCheck .oasisStrict r.readable r.writable &&
+      consoleCtlCheck s r.input
+
+/-- Request readiness precondition under which a valid Console request must complete cleanly:
+    empty queues and closed ports complete with zero bytes; a pending control-RX message must
+    fit in full within `r.capacity` and `< 2^32` (`AMB-CON-05`). -/
+def consoleReady (s : ConsoleState) (r : ChainRequest) : Prop :=
+  r.qIdx = CONSOLE_CONTROL_RXQ →
+    ∀ bs rest, s.pendingControlRx = bs :: rest → bs.length ≤ r.capacity ∧ bs.length < U32_MOD
+
+/-- Readable RX byte pool for `pid` when the port exists, is driver-ready, and host-open. -/
+def consoleRxSource (s : ConsoleState) (pid : Nat) : List UInt8 :=
+  match lookupConsolePort s.ports pid with
+  | none => []
+  | some p => if p.driverReady && p.hostOpen then p.rxPending else []
+
+/-- Non-deterministic declarative response relation for Console (§5.3.6):
+    ordinary RX may return any valid prefix (including partial fills); nonempty control RX
+    supplies exactly its first pending message; TX returns empty bytes. -/
+def consoleReply (s : ConsoleState) (r : ChainRequest) (bs : List UInt8) (n : Nat) : Prop :=
+  ConsoleReceiveqResponseValid r.writable bs n ∧
+  match consoleQueueRole r.qIdx with
+  | .receiveq pid => bs = (consoleRxSource s pid).take n
+  | .controlRx => bs = s.pendingControlRx.headD []
+  | .transmitq _ | .controlTx => bs = [] -- §5.3.6.1: transmit queues never return device-written bytes
+
+/-- Executable decision procedure for `consoleReply`. -/
+def consoleCheckReply (s : ConsoleState) (r : ChainRequest) (bs : List UInt8) (n : Nat) : Bool :=
+  consoleReceiveqResponseCheck r.writable bs.length n &&
+  match consoleQueueRole r.qIdx with
+  | .receiveq pid => bs == (consoleRxSource s pid).take n
+  | .controlRx => bs == s.pendingControlRx.headD []
+  | .transmitq _ | .controlTx => bs.isEmpty -- §5.3.6.1: transmit queues always return empty response bytes
+
+/-- Increment `requestsServed` without mutating port buffers (closed/missing port completion). -/
+def consoleIdle (s : ConsoleState) : ConsoleState := { s with requestsServed := s.requestsServed + 1 }
+
+/-- Declarative post-completion state relation parameterized by the actual transferred prefix `n`
+    (allowing non-deterministic partial RX fills; `_bs` is ignored per §5.3.6 since `n` alone
+    determines the dropped RX prefix and byte counter). -/
+def consoleNext (s : ConsoleState) (r : ChainRequest) (_bs : List UInt8) (n : Nat)
+    (t : ConsoleState) : Prop :=
+  match consoleQueueRole r.qIdx with
+  | .receiveq pid =>
+    match lookupConsolePort s.ports pid with
+    | none => t = consoleIdle s
+    | some p =>
+      if p.driverReady && p.hostOpen then
+        t = { s with ports := updateConsolePort s.ports { p with rxPending := p.rxPending.drop n }
+                     rxBytesServed := s.rxBytesServed + n, requestsServed := s.requestsServed + 1 }
+      else t = consoleIdle s
+  | .transmitq pid =>
+    match lookupConsolePort s.ports pid with
+    | none => t = consoleIdle s
+    | some p =>
+      if p.driverReady && p.guestOpen then
+        t = { s with ports := updateConsolePort s.ports { p with txLog := p.txLog ++ r.input }
+                     txBytesConsumed := s.txBytesConsumed + r.input.length
+                     requestsServed := s.requestsServed + 1 }
+      else t = consoleIdle s
+  | .controlRx =>
+    t = { s with pendingControlRx := s.pendingControlRx.drop 1
+                 rxBytesServed := s.rxBytesServed + n, requestsServed := s.requestsServed + 1 }
+  | .controlTx =>
+    ∃ msg u, decodeConsoleControlMsg? r.input = some msg ∧ ConsoleCtlStep s msg u ∧
+      t = { u with txBytesConsumed := u.txBytesConsumed + r.input.length
+                   requestsServed := u.requestsServed + 1 }
+
+/-- Independent declarative fault classification for strict OASIS §5.3 Console (`AMB-CON-03`–`05`). -/
+def consoleFault (s : ConsoleState) (r : ChainRequest) (why : DeviceFaultReason) : Prop :=
+  if consoleQueueValid s.multiport s.maxNrPorts r.qIdx then
+    match consoleQueueRole r.qIdx with
+    | .receiveq _ | .controlRx => -- §5.3.6.1: RX/controlRx share identical directional & capacity fault rules
+      if r.readable ≠ [] then why = .forbiddenReadableBuffers r.input.length
+      else if r.capacity = 0 then why = .zeroWritableCapacity
+      else consoleQueueRole r.qIdx = .controlRx ∧
+        ∃ bs tail, s.pendingControlRx = bs :: tail ∧
+          ((r.capacity < bs.length ∧ why = .invalidControlMessage 1) ∨
+           (bs.length ≤ r.capacity ∧ U32_MOD ≤ bs.length ∧ why = .responseLengthOverflow32 bs.length))
+    | .transmitq _ | .controlTx => -- §5.3.6.1: TX/controlTx share identical writable-buffer prohibition
+      if r.writable ≠ [] then why = .forbiddenWritableBuffers r.capacity
+      else consoleQueueRole r.qIdx = .controlTx ∧
+        ((decodeConsoleControlMsg? r.input = none ∧ why = .invalidControlMessage 2) ∨
+         ((∃ msg, decodeConsoleControlMsg? r.input = some msg ∧ ¬ ∃ t, ConsoleCtlStep s msg t) ∧
+           why = .invalidControlMessage 3))
+  else why = .unexpectedQueue r.qIdx
+
+/-- Driver-side acceptance predicate over ALL OASIS-permitted Console responses (§5.3.6). -/
+def consoleAccepts (r : ChainRequest) (bs : List UInt8) (n : Nat) : Prop :=
+  let observed := readByteStream (writeConsumerStream r.mem r.writable bs) r.writable
+  observed.take n = bs ∧ n = bs.length ∧
+    match consoleQueueRole r.qIdx with
+    | .transmitq _ | .controlTx => n = 0 -- §5.3.6.1: transmit queues always report used_len = 0
+    | .receiveq _ | .controlRx => n ≤ r.capacity -- §5.3.6.1: receive queues report used_len ≤ writable capacity
+
+/-- Declarative Chapter 5 contract for the OASIS VIRTIO 1.4 §5.3 Console Device. -/
+def consoleContract : DeviceContract consoleSpec where
+  ConfigValid           := fun cfg => ConsoleConfigValid cfg ∧ cfg.policy = .oasisStrict
+  Serviceable           := fun cfg => ConsoleConfigValid cfg ∧ cfg.policy = .oasisStrict
+  TransportConfigCompat := fun cfg offered qMaxSizes _ =>
+    cfg.multiport = hasFeatureBit offered VIRTIO_CONSOLE_F_MULTIPORT ∧
+    qMaxSizes.length = consoleNumQueues cfg.multiport cfg.maxNrPorts
+  Inv                   := fun _ s => ConsolePortLifecycleInv s
+  FeaturesLockedInv     := fun cfg df s =>
+    s.multiport = (cfg.multiport && hasFeatureBit df VIRTIO_CONSOLE_F_MULTIPORT) ∧
+    (hasFeatureBit df VIRTIO_CONSOLE_F_MULTIPORT = false →
+      s.multiport = false ∧ consolePortDriverReady s.ports 0 = true ∧
+      (∀ q ≥ 2, consoleQueueValid s.multiport s.maxNrPorts q = false))
+  HostStep              := fun _ => ConsoleAux
+  Op                    := fun cfg => ConsoleOp cfg.multiport
+  IsOp                  := fun _ => consoleIsOp
+  Effect                := fun _ op s t n _ => consoleEffect op s t n
+  DriverValid           := fun _ => consoleDriverValid
+  Ready                 := fun _ => consoleReady
+  ResponseValid         := fun _ => consoleReply
+  Next                  := fun _ s r bs n t =>
+    consoleDriverValid s r ∧ consoleReady s r ∧ consoleNext s r bs n t
+  FaultAllowed          := fun _ s r why t => t = s ∧ consoleFault s r why
+  DriverAccept          := fun _ => consoleAccepts
+
+/-- Strengthened handler-boundary specification capturing both soundness and exact converse
+    of request validity and readiness under `.oasisStrict`. -/
+def ConsoleResult (s : ConsoleState) (r : ChainRequest) : DeviceChainResult ConsoleState → Prop
+  | .complete t bs => consoleDriverValid s r ∧ consoleReady s r ∧
+      consoleReply s r bs bs.length ∧ consoleNext s r bs bs.length t
+  | .fault t why => t = s ∧ consoleFault s r why
+
+/-- Shorthand invoking `handleConsoleChain` on a `ChainRequest`. -/
+def consoleHandle (cfg : ConsoleConfig) (s : ConsoleState) (r : ChainRequest) :
+    DeviceChainResult ConsoleState :=
+  handleConsoleChain cfg s r.qIdx r.input (!r.readable.isEmpty) (!r.writable.isEmpty) r.capacity
 
 /-! ## OASIS §5.3 Traceability Bindings -/
 
@@ -973,5 +1239,8 @@ attribute [oasis "console.multiport.init_handshake_order" definition] VIRTIO_CON
 attribute [oasis "console.multiport.init_handshake_order" definition] consoleDeviceControlEmitCheck
 
 attribute [oasis "console.conformance.driver_and_device_clauses" definition] consoleProtocol
+attribute [oasis "console.conformance.driver_and_device_clauses" definition] consoleOnConfigWrite
+attribute [oasis "console.conformance.driver_and_device_clauses" definition] consoleSpec
+attribute [oasis "console.conformance.driver_and_device_clauses" definition] consoleContract
 
 end LeanVirtio.Device

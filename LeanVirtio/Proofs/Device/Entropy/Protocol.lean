@@ -453,7 +453,8 @@ theorem T_entropy_step_compliant
     rw [hHandle]
     have hNotGt : ¬ (totalRangeBytes writable < entropyTargetFillLen cfg (totalRangeBytes writable)) := by omega
     have hNotGe : ¬ (U32_MOD ≤ entropyTargetFillLen cfg (totalRangeBytes writable)) := by omega
-    simp only [hLen, gt_iff_lt, ge_iff_le, hNotGt, hNotGe, ↓reduceIte]
+    simp only [entropyProtocol, hLen, gt_iff_lt, ge_iff_le, hNotGt, hNotGe,
+      Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   refine ⟨hExec, ⟨by omega, by omega, by omega, hLen.symm⟩, ?_⟩
   intro a ha
   exact (execDeviceProtocolChain_writes_confined (entropyProtocol cfg) st _ mem _ ENTROPY_REQUESTQ
@@ -557,13 +558,15 @@ theorem T_entropy_AMB_ENT_01_readable_divergence :
       (∀ r ∈ readable, ∀ w ∈ writable, GuestRange.disjoint r w) →
       match execDeviceProtocolChain (entropyProtocol cfg) st mem qIdx readable writable with
       | .completed _ mem' _ => readByteStream mem' readable = readByteStream mem readable
-      | .faulted _ mem' _   => readByteStream mem' readable = readByteStream mem readable) := by
+      | .faulted _ mem' _   => readByteStream mem' readable = readByteStream mem readable
+      | .deferred _ mem'    => readByteStream mem' readable = readByteStream mem readable) := by
   refine ⟨by decide, by decide, by decide, by decide, by decide, ?_⟩
   intro cfg st mem qIdx readable writable hDisj
   have hP := execDeviceProtocolChain_preserves_readable (entropyProtocol cfg) st mem qIdx readable writable hDisj
   cases hOut : execDeviceProtocolChain (entropyProtocol cfg) st mem qIdx readable writable with
   | completed _ _ _ => rw [hOut] at hP; exact hP
   | faulted _ _ _   => rw [hOut] at hP; exact hP
+  | deferred _ _    => rw [hOut] at hP; exact hP
 
 /-- **`AMB-ENT-02` Formal Unsatisfiability & Policy Divergence Theorem (§5.4.6.2, §2.7.8.2)**:
     1. When `totalRangeBytes writable = 0` (e.g., `writable = []` or `[⟨addr, 0⟩]`), NO payload

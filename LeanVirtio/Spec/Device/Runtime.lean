@@ -65,6 +65,15 @@ def activeQueueInFlightCount (aqs : List (Nat × ActiveQueueRuntime)) (qIdx : Na
   | some (.packed st) => st.inFlight.length
   | none              => 0
 
+/-- Least-privilege post-`FEATURES_OK` queue-availability mask (§3.1.1, §5):
+    marks slots with `allow idx = false` unavailable (`maxSize := 0, size := 0`) while leaving
+    allowed slots completely unchanged. Preserves list length, `enabled`, and `maxSize` monotonicity
+    by construction. -/
+def applyQueueFeatureMask (allow : Nat → Bool) (qs : List QueueSlotConfig) :
+    List QueueSlotConfig :=
+  qs.mapIdx fun idx q =>
+    if allow idx then q else { q with maxSize := 0, size := 0 }
+
 /-- Look up an in-flight Split request by `headIdx` on active queue `qIdx`. -/
 def lookupSplitInFlight
     (aqs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) (headIdx : BitVec 16) :
@@ -143,6 +152,7 @@ inductive DeviceQueueOutcome where
   | blockedQueueDisabled
   | invalidQueueOrMode
   | idle
+  | deferred
   | poppedSplit (req : SplitInFlightReq)
   | poppedPacked (req : PackedInFlightReq)
   | completedSplit (elem : UsedElem) (usedLen : Nat)
@@ -199,13 +209,35 @@ structure PciDeviceState (σ : Type) where
   mem      : ByteMem
   devState : σ
 
-/-- Clean post-reset PCI device state (`activeQueues = []`, `devState = proto.initState`, §2.4, §4.1). -/
+/-- Clean post-reset PCI device state (`activeQueues = []`, `devState = proto.initState`,
+    and `configSpace.deviceConfig = proto.initConfigBytes cfg.configSpaceSize`, §2.4, §2.5, §4.1). -/
 def initPciDeviceState {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (mem : ByteMem := fun _ => 0) :
     PciDeviceState σ :=
-  { bridged  := initPciBridgedState cfg
+  let b0 := initPciBridgedState cfg
+  let initBytes := proto.initConfigBytes cfg.configSpaceSize
+  let b :=
+    if initBytes == b0.transport.configSpace.deviceConfig then b0
+    else { b0 with transport := { b0.transport with
+      configSpace := { b0.transport.configSpace with deviceConfig := initBytes } } }
+  { bridged  := b
     mem      := mem
     devState := proto.initState }
+
+/-- True iff PCI queue `qIdx` is currently operational, enabled, mode-matched, and not halted,
+    so a `pop` / `serve` action would proceed to descriptor consumption unless deferred by `canStart`. -/
+def isPciQueueReadyForPop {σ : Type}
+    (ds : PciDeviceState σ) (qIdx : Nat) (isPacked : Bool) : Bool :=
+  match ds.bridged.transport.queues[qIdx]? with
+  | none => false
+  | some q =>
+    let op := if isPacked then BridgedQueueOp.packed (.popAvail [] [])
+              else BridgedQueueOp.split (.popAvail 0 0 [] [])
+    canStepBridgedQueue ds.bridged.transport.status q op ds.bridged.transport.suspendTransition &&
+    match lookupActiveQueue ds.bridged.activeQueues qIdx with
+    | some (.split st)  => !isPacked && !st.needsReset
+    | some (.packed st) => isPacked && !st.needsReset
+    | none              => false
 
 /-- Unified action on a bridged VirtIO 1.4 PCI device. -/
 inductive PciDeviceAction where
@@ -274,6 +306,8 @@ def stepPciDeviceCompleteSplit {σ : Type}
               | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.7.9: fallback for unexpected non-fault outcome
             else
               match execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+              | .deferred _ _ =>
+                (ds, .deferred)
               | .faulted devState' mem' reason =>
                 let (b', cfgIrq) := latchPciDeviceFault cfg ds.bridged qIdx
                 ({ bridged := b', mem := mem', devState := devState' }, .deviceFaulted reason cfgIrq)
@@ -352,6 +386,8 @@ def stepPciDeviceCompletePacked {σ : Type}
               | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.8.8: fallback for unexpected non-fault outcome
             else
               match execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+              | .deferred _ _ =>
+                (ds, .deferred)
               | .faulted devState' mem' reason =>
                 let (b', cfgIrq) := latchPciDeviceFault cfg ds.bridged qIdx
                 ({ bridged := b', mem := mem', devState := devState' }, .deviceFaulted reason cfgIrq)
@@ -383,99 +419,176 @@ def stepPciDeviceQueue {σ : Type}
     (pol : QueuePolicy)
     (ds : PciDeviceState σ) : DeviceQueueAction → PciDeviceState σ × DeviceQueueOutcome
   | .popSplit qIdx availIdx availHead directDescs indDescs =>
-    stepPciDevicePopSplit cfg pol ds qIdx availIdx availHead directDescs indDescs
+    if isPciQueueReadyForPop ds qIdx false && !proto.canStart ds.devState qIdx then
+      (ds, .deferred)
+    else
+      stepPciDevicePopSplit cfg pol ds qIdx availIdx availHead directDescs indDescs
   | .completeSplit qIdx headIdx =>
     stepPciDeviceCompleteSplit proto cfg pol ds qIdx headIdx
   | .checkSplitNotify qIdx availFlags usedEvent =>
     stepPciDeviceCheckSplitNotify cfg pol ds qIdx availFlags usedEvent
   | .serveSplit qIdx availIdx availHead directDescs indDescs availFlags usedEvent =>
-    let (ds1, popOut) := stepPciDevicePopSplit cfg pol ds qIdx availIdx availHead directDescs indDescs
-    match popOut with
-    | .poppedSplit req =>
-      let (ds2, compOut) := stepPciDeviceCompleteSplit proto cfg pol ds1 qIdx req.headIdx
-      match compOut with
-      | .completedSplit elem usedLen =>
-        let (ds3, notifOut) := stepPciDeviceCheckSplitNotify cfg pol ds2 qIdx availFlags usedEvent
-        match notifOut with
-        | .notified _ irq => (ds3, .servedSplit elem usedLen irq) -- §2.7.7: report actual PCI IRQ delivery
-        | .queueFaulted reason cfgIrq => (ds3, .queueFaulted reason cfgIrq)
-        | _ => (ds3, .servedSplit elem usedLen false) -- §2.7.7: non-notifying fallback preserves completed request
-      | _ => (ds2, compOut) -- §2.1.2: propagate device or queue fault without notify
-    | _ => (ds1, popOut) -- §2.7: propagate idle, blocked, or pop fault
+    if isPciQueueReadyForPop ds qIdx false && !proto.canStart ds.devState qIdx then
+      (ds, .deferred)
+    else
+      let (ds1, popOut) := stepPciDevicePopSplit cfg pol ds qIdx availIdx availHead directDescs indDescs
+      match popOut with
+      | .poppedSplit req =>
+        let (ds2, compOut) := stepPciDeviceCompleteSplit proto cfg pol ds1 qIdx req.headIdx
+        match compOut with
+        | .completedSplit elem usedLen =>
+          let (ds3, notifOut) := stepPciDeviceCheckSplitNotify cfg pol ds2 qIdx availFlags usedEvent
+          match notifOut with
+          | .notified _ irq => (ds3, .servedSplit elem usedLen irq) -- §2.7.7: report actual PCI IRQ delivery
+          | .queueFaulted reason cfgIrq => (ds3, .queueFaulted reason cfgIrq)
+          | _ => (ds3, .servedSplit elem usedLen false) -- §2.7.7: non-notifying fallback preserves completed request
+        | _ => (ds2, compOut) -- §2.1.2: propagate device or queue fault without notify
+      | _ => (ds1, popOut) -- §2.7: propagate idle, blocked, or pop fault
   | .popPacked qIdx directDescs indDescs =>
-    stepPciDevicePopPacked cfg pol ds qIdx directDescs indDescs
+    if isPciQueueReadyForPop ds qIdx true && !proto.canStart ds.devState qIdx then
+      (ds, .deferred)
+    else
+      stepPciDevicePopPacked cfg pol ds qIdx directDescs indDescs
   | .completePacked qIdx bufferId =>
     stepPciDeviceCompletePacked proto cfg pol ds qIdx bufferId
   | .checkPackedNotify qIdx mode eventOff =>
     stepPciDeviceCheckPackedNotify cfg pol ds qIdx mode eventOff
   | .servePacked qIdx directDescs indDescs mode eventOff =>
-    let (ds1, popOut) := stepPciDevicePopPacked cfg pol ds qIdx directDescs indDescs
-    match popOut with
-    | .poppedPacked req =>
-      let (ds2, compOut) := stepPciDeviceCompletePacked proto cfg pol ds1 qIdx req.bufferId
-      match compOut with
-      | .completedPacked bid written usedIdx =>
-        let (ds3, notifOut) := stepPciDeviceCheckPackedNotify cfg pol ds2 qIdx mode eventOff
-        match notifOut with
-        | .notified _ irq => (ds3, .servedPacked bid written usedIdx irq) -- §2.8.10: report actual PCI IRQ delivery
-        | .queueFaulted reason cfgIrq => (ds3, .queueFaulted reason cfgIrq)
-        | _ => (ds3, .servedPacked bid written usedIdx false) -- §2.8.10: non-notifying fallback preserves completed request
-      | _ => (ds2, compOut) -- §2.1.2: propagate device or queue fault without notify
-    | _ => (ds1, popOut) -- §2.8: propagate idle, blocked, or pop fault
+    if isPciQueueReadyForPop ds qIdx true && !proto.canStart ds.devState qIdx then
+      (ds, .deferred)
+    else
+      let (ds1, popOut) := stepPciDevicePopPacked cfg pol ds qIdx directDescs indDescs
+      match popOut with
+      | .poppedPacked req =>
+        let (ds2, compOut) := stepPciDeviceCompletePacked proto cfg pol ds1 qIdx req.bufferId
+        match compOut with
+        | .completedPacked bid written usedIdx =>
+          let (ds3, notifOut) := stepPciDeviceCheckPackedNotify cfg pol ds2 qIdx mode eventOff
+          match notifOut with
+          | .notified _ irq => (ds3, .servedPacked bid written usedIdx irq) -- §2.8.10: report actual PCI IRQ delivery
+          | .queueFaulted reason cfgIrq => (ds3, .queueFaulted reason cfgIrq)
+          | _ => (ds3, .servedPacked bid written usedIdx false) -- §2.8.10: non-notifying fallback preserves completed request
+        | _ => (ds2, compOut) -- §2.1.2: propagate device or queue fault without notify
+      | _ => (ds1, popOut) -- §2.8: propagate idle, blocked, or pop fault
 
 /-- Execute one unified `PciDeviceAction` on `ds : PciDeviceState σ`
-    (§2.2, §2.4, §2.5, §2.6.1, §4.1, §5):
+    (§2.2, §2.4, §2.5, §2.6.1, §3.1.1, §3.4.1, §4.1, §5):
+    - Routes `.writeDeviceConfig` through `proto.onConfigWrite`, centrally enforcing
+      `hasConfigSpace`, `ConfigSpaceState.accessValid`, `!VIRTIO_STATUS_SUSPEND`, and exact
+      `configSpace.bytes.length` preservation before accepting `.handled`.
     - Rejects `.deviceUpdateConfig` on 0-byte config spaces (`!proto.profile.hasConfigSpace`
       or empty `configSpace.deviceConfig`), preventing spurious `config_generation` bumps & IRQs.
     - Enforces `proto.profile` feature rules (`definedDeviceFeatures` & `deviceFeatureDeps`)
-      at `FEATURES_OK` before delegating to Phase 2 `stepPciBridged`.
-    - Invokes `proto.onReset` on `device_status = 0` and `proto.onQueueReset` on `completeQueueReset`. -/
+      at `FEATURES_OK` before delegating to Phase 2 `stepPciBridged`, then applies
+      `proto.queueAllowedAfterFeatures` via `applyQueueFeatureMask`.
+    - Invokes `proto.onReset` and restores `proto.initConfigBytes` on `device_status = 0`, and
+      invokes `proto.onQueueReset` on `completeQueueReset`. -/
 def stepPciDevice {σ : Type}
     (proto : DeviceProtocol σ)
     (cfg : PciDeviceConfig)
     (pol : QueuePolicy)
     (ds : PciDeviceState σ) : PciDeviceAction → PciDeviceState σ × PciDeviceStepResult
   | .transport act memAvailIdx =>
-    let blockedZeroCfg :=
+    let handledCfgWrite? : Option (PciDeviceState σ × PciDeviceStepResult) :=
       match act with
-      | .deviceUpdateConfig _ _ => -- §2.5, §5.4.4: zero-size config space forbids all device config updates
-        !proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
-      | _ => false -- §4.1: non-config-update actions proceed
-    let blockedProfileFeatures :=
-      match act with
-      | .writeCommon offset width val =>
-        offset == PCI_COMMON_STATUS && width == 1 &&
-        ds.bridged.transport.status == STATUS_INIT_DRIVER &&
-        val == STATUS_INIT_FEATURES_OK.toNat &&
-        !(proto.profile.offeredFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
-          proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
-            ds.bridged.transport.driverFeatures cfg.featureDeps cfg.sriovCap)
-      | _ => false -- §2.2: non-status writes do not negotiate FEATURES_OK
-    if blockedZeroCfg then
-      match act with
-      | .deviceUpdateConfig offset newBytes =>
-        (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)
-      | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback
-    else if blockedProfileFeatures then
-      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)
-    else
-      let (b', tOut, kOut) := stepPciBridged cfg pol ds.bridged act memAvailIdx
-      let devState' :=
-        match tOut, act with
-        | .ok _, .writeCommon offset width val => -- §2.4, §3.1.1: status = 0 resets device; FEATURES_OK commits negotiated features
-          if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
-            proto.onReset ds.devState
-          else if offset == PCI_COMMON_STATUS && width == 1 &&
-              ds.bridged.transport.status == STATUS_INIT_DRIVER &&
-              val == STATUS_INIT_FEATURES_OK.toNat then
-            proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
+      | .writeDeviceConfig offset width val =>
+        match proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+        | .delegateTransport => none
+        | outcome =>
+          if !proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width then
+            some (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)
           else
+            match outcome with
+            | .handled dev' none =>
+              if statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND then
+                some (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
+              else
+                some ({ ds with devState := dev' }, .transportStep (.ok ds.bridged.transport) none)
+            | .handled dev' (some newBytes) =>
+              if statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND then
+                some (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
+              else if newBytes.length != ds.bridged.transport.configSpace.deviceConfig.length then
+                some (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)
+              else
+                let cs' := { ds.bridged.transport.configSpace with deviceConfig := newBytes }
+                let t' := { ds.bridged.transport with configSpace := cs' }
+                some ({ ds with bridged := { ds.bridged with transport := t' }, devState := dev' },
+                  .transportStep (.ok t') none)
+            | .rejectReadOnly =>
+              some (ds, .transportStep (.rejected (.readOnlyRegister offset) ds.bridged.transport) none)
+            | .rejectNotAllowed =>
+              some (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
+            | .delegateTransport => none -- §2.5: unreachable after outer match
+      | _ => none
+    match handledCfgWrite? with
+    | some res => res
+    | none =>
+      let blockedZeroCfg :=
+        match act with
+        | .deviceUpdateConfig _ _ => -- §2.5, §5.4.4: zero-size config space forbids all device config updates
+          !proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
+        | _ => false -- §4.1: non-config-update actions proceed
+      let blockedProfileFeatures :=
+        match act with
+        | .writeCommon offset width val =>
+          offset == PCI_COMMON_STATUS && width == 1 &&
+          ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+          val == STATUS_INIT_FEATURES_OK.toNat &&
+          !(proto.profile.offeredFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
+            proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
+              ds.bridged.transport.driverFeatures cfg.featureDeps cfg.sriovCap)
+        | _ => false -- §2.2: non-status writes do not negotiate FEATURES_OK
+      if blockedZeroCfg then
+        match act with
+        | .deviceUpdateConfig offset newBytes =>
+          (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)
+        | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback
+      else if blockedProfileFeatures then
+        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)
+      else
+        let (b', tOut, kOut) := stepPciBridged cfg pol ds.bridged act memAvailIdx
+        let devState' :=
+          match tOut, act with
+          | .ok _, .writeCommon offset width val => -- §2.4, §3.1.1: status = 0 resets device; FEATURES_OK commits negotiated features
+            if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
+              proto.onReset ds.devState
+            else if offset == PCI_COMMON_STATUS && width == 1 &&
+                ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                val == STATUS_INIT_FEATURES_OK.toNat then
+              proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
+            else
+              ds.devState
+          | .ok _, .completeQueueReset qIdx => -- §2.6.1: per-queue reset invokes device hook, ignoring transport snapshot
+            proto.onQueueReset qIdx ds.devState
+          | _, _ => -- §4.1: non-reset transport steps preserve device protocol state
             ds.devState
-        | .ok _, .completeQueueReset qIdx => -- §2.6.1: per-queue reset invokes device hook, ignoring transport snapshot
-          proto.onQueueReset qIdx ds.devState
-        | _, _ => -- §4.1: non-reset transport steps preserve device protocol state
-          ds.devState
-      ({ bridged := b', mem := ds.mem, devState := devState' }, .transportStep tOut kOut)
+        let (bFinal, tOutFinal) :=
+          match act, tOut with
+          | .writeCommon offset width val, .ok _ => -- §2.4, §3.1.1: ok status write ignores prior snapshot when updating config bytes or queue masks
+            if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
+              let initBytes := proto.initConfigBytes cfg.configSpaceSize
+              if initBytes == b'.transport.configSpace.deviceConfig then
+                (b', tOut)
+              else
+                let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
+                let t' := { b'.transport with configSpace := cs' }
+                ({ b' with transport := t' }, .ok t')
+            else if offset == PCI_COMMON_STATUS && width == 1 &&
+                ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                !ds.bridged.transport.featuresLocked &&
+                val == STATUS_INIT_FEATURES_OK.toNat then
+              let qs' := applyQueueFeatureMask
+                (proto.queueAllowedAfterFeatures b'.transport.driverFeatures) b'.transport.queues
+              if qs' == b'.transport.queues then
+                (b', tOut)
+              else
+                let t' := { b'.transport with queues := qs' }
+                ({ b' with transport := t' }, .ok t')
+            else
+              (b', tOut)
+          | _, _ => (b', tOut) -- §4.1: non-status or rejected transport outcomes leave bridged state untouched
+        ({ bridged := bFinal, mem := ds.mem, devState := devState' }, .transportStep tOutFinal kOut)
   | .queue qAct =>
     let (ds', qOut) := stepPciDeviceQueue proto cfg pol ds qAct
     (ds', .queueStep qOut)
@@ -500,13 +613,35 @@ structure MmioDeviceState (σ : Type) where
   mem      : ByteMem
   devState : σ
 
-/-- Clean post-reset MMIO device state (`activeQueues = []`, `devState = proto.initState`, §2.4, §4.2). -/
+/-- Clean post-reset MMIO device state (`activeQueues = []`, `devState = proto.initState`,
+    and `configSpace.deviceConfig = proto.initConfigBytes cfg.configSpaceSize`, §2.4, §2.5, §4.2). -/
 def initMmioDeviceState {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (mem : ByteMem := fun _ => 0) :
     MmioDeviceState σ :=
-  { bridged  := initMmioBridgedState cfg
+  let b0 := initMmioBridgedState cfg
+  let initBytes := proto.initConfigBytes cfg.configSpaceSize
+  let b :=
+    if initBytes == b0.transport.configSpace.deviceConfig then b0
+    else { b0 with transport := { b0.transport with
+      configSpace := { b0.transport.configSpace with deviceConfig := initBytes } } }
+  { bridged  := b
     mem      := mem
     devState := proto.initState }
+
+/-- True iff MMIO queue `qIdx` is currently operational, enabled, mode-matched, and not halted,
+    so a `pop` / `serve` action would proceed to descriptor consumption unless deferred by `canStart`. -/
+def isMmioQueueReadyForPop {σ : Type}
+    (ds : MmioDeviceState σ) (qIdx : Nat) (isPacked : Bool) : Bool :=
+  match ds.bridged.transport.queues[qIdx]? with
+  | none => false
+  | some q =>
+    let op := if isPacked then BridgedQueueOp.packed (.popAvail [] [])
+              else BridgedQueueOp.split (.popAvail 0 0 [] [])
+    canStepBridgedQueue ds.bridged.transport.status q op ds.bridged.transport.suspendTransition &&
+    match lookupActiveQueue ds.bridged.activeQueues qIdx with
+    | some (.split st)  => !isPacked && !st.needsReset
+    | some (.packed st) => isPacked && !st.needsReset
+    | none              => false
 
 /-- Unified action on a bridged VirtIO 1.4 MMIO device. -/
 inductive MmioDeviceAction where
@@ -575,6 +710,8 @@ def stepMmioDeviceCompleteSplit {σ : Type}
               | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.7.9: fallback for unexpected non-fault outcome
             else
               match execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+              | .deferred _ _ =>
+                (ds, .deferred)
               | .faulted devState' mem' reason =>
                 let (b', cfgIrq) := latchMmioDeviceFault cfg ds.bridged qIdx
                 ({ bridged := b', mem := mem', devState := devState' }, .deviceFaulted reason cfgIrq)
@@ -653,6 +790,8 @@ def stepMmioDeviceCompletePacked {σ : Type}
               | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.8.8: fallback for unexpected non-fault outcome
             else
               match execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+              | .deferred _ _ =>
+                (ds, .deferred)
               | .faulted devState' mem' reason =>
                 let (b', cfgIrq) := latchMmioDeviceFault cfg ds.bridged qIdx
                 ({ bridged := b', mem := mem', devState := devState' }, .deviceFaulted reason cfgIrq)
@@ -684,104 +823,186 @@ def stepMmioDeviceQueue {σ : Type}
     (pol : QueuePolicy)
     (ds : MmioDeviceState σ) : DeviceQueueAction → MmioDeviceState σ × DeviceQueueOutcome
   | .popSplit qIdx availIdx availHead directDescs indDescs =>
-    stepMmioDevicePopSplit cfg pol ds qIdx availIdx availHead directDescs indDescs
+    if isMmioQueueReadyForPop ds qIdx false && !proto.canStart ds.devState qIdx then
+      (ds, .deferred)
+    else
+      stepMmioDevicePopSplit cfg pol ds qIdx availIdx availHead directDescs indDescs
   | .completeSplit qIdx headIdx =>
     stepMmioDeviceCompleteSplit proto cfg pol ds qIdx headIdx
   | .checkSplitNotify qIdx availFlags usedEvent =>
     stepMmioDeviceCheckSplitNotify cfg pol ds qIdx availFlags usedEvent
   | .serveSplit qIdx availIdx availHead directDescs indDescs availFlags usedEvent =>
-    let (ds1, popOut) := stepMmioDevicePopSplit cfg pol ds qIdx availIdx availHead directDescs indDescs
-    match popOut with
-    | .poppedSplit req =>
-      let (ds2, compOut) := stepMmioDeviceCompleteSplit proto cfg pol ds1 qIdx req.headIdx
-      match compOut with
-      | .completedSplit elem usedLen =>
-        let (ds3, notifOut) := stepMmioDeviceCheckSplitNotify cfg pol ds2 qIdx availFlags usedEvent
-        match notifOut with
-        | .notified _ irq => (ds3, .servedSplit elem usedLen irq) -- §2.7.7: report MMIO IRQ delivery
-        | .queueFaulted reason cfgIrq => (ds3, .queueFaulted reason cfgIrq)
-        | _ => (ds3, .servedSplit elem usedLen false) -- §2.7.7: non-notifying fallback preserves completed request
-      | _ => (ds2, compOut) -- §2.1.2: propagate device or queue fault without notify
-    | _ => (ds1, popOut) -- §2.7: propagate idle, blocked, or pop fault
+    if isMmioQueueReadyForPop ds qIdx false && !proto.canStart ds.devState qIdx then
+      (ds, .deferred)
+    else
+      let (ds1, popOut) := stepMmioDevicePopSplit cfg pol ds qIdx availIdx availHead directDescs indDescs
+      match popOut with
+      | .poppedSplit req =>
+        let (ds2, compOut) := stepMmioDeviceCompleteSplit proto cfg pol ds1 qIdx req.headIdx
+        match compOut with
+        | .completedSplit elem usedLen =>
+          let (ds3, notifOut) := stepMmioDeviceCheckSplitNotify cfg pol ds2 qIdx availFlags usedEvent
+          match notifOut with
+          | .notified _ irq => (ds3, .servedSplit elem usedLen irq) -- §2.7.7: report MMIO IRQ delivery
+          | .queueFaulted reason cfgIrq => (ds3, .queueFaulted reason cfgIrq)
+          | _ => (ds3, .servedSplit elem usedLen false) -- §2.7.7: non-notifying fallback preserves completed request
+        | _ => (ds2, compOut) -- §2.1.2: propagate device or queue fault without notify
+      | _ => (ds1, popOut) -- §2.7: propagate idle, blocked, or pop fault
   | .popPacked qIdx directDescs indDescs =>
-    stepMmioDevicePopPacked cfg pol ds qIdx directDescs indDescs
+    if isMmioQueueReadyForPop ds qIdx true && !proto.canStart ds.devState qIdx then
+      (ds, .deferred)
+    else
+      stepMmioDevicePopPacked cfg pol ds qIdx directDescs indDescs
   | .completePacked qIdx bufferId =>
     stepMmioDeviceCompletePacked proto cfg pol ds qIdx bufferId
   | .checkPackedNotify qIdx mode eventOff =>
     stepMmioDeviceCheckPackedNotify cfg pol ds qIdx mode eventOff
   | .servePacked qIdx directDescs indDescs mode eventOff =>
-    let (ds1, popOut) := stepMmioDevicePopPacked cfg pol ds qIdx directDescs indDescs
-    match popOut with
-    | .poppedPacked req =>
-      let (ds2, compOut) := stepMmioDeviceCompletePacked proto cfg pol ds1 qIdx req.bufferId
-      match compOut with
-      | .completedPacked bid written usedIdx =>
-        let (ds3, notifOut) := stepMmioDeviceCheckPackedNotify cfg pol ds2 qIdx mode eventOff
-        match notifOut with
-        | .notified _ irq => (ds3, .servedPacked bid written usedIdx irq) -- §2.8.10: report MMIO IRQ delivery
-        | .queueFaulted reason cfgIrq => (ds3, .queueFaulted reason cfgIrq)
-        | _ => (ds3, .servedPacked bid written usedIdx false) -- §2.8.10: non-notifying fallback preserves completed request
-      | _ => (ds2, compOut) -- §2.1.2: propagate device or queue fault without notify
-    | _ => (ds1, popOut) -- §2.8: propagate idle, blocked, or pop fault
+    if isMmioQueueReadyForPop ds qIdx true && !proto.canStart ds.devState qIdx then
+      (ds, .deferred)
+    else
+      let (ds1, popOut) := stepMmioDevicePopPacked cfg pol ds qIdx directDescs indDescs
+      match popOut with
+      | .poppedPacked req =>
+        let (ds2, compOut) := stepMmioDeviceCompletePacked proto cfg pol ds1 qIdx req.bufferId
+        match compOut with
+        | .completedPacked bid written usedIdx =>
+          let (ds3, notifOut) := stepMmioDeviceCheckPackedNotify cfg pol ds2 qIdx mode eventOff
+          match notifOut with
+          | .notified _ irq => (ds3, .servedPacked bid written usedIdx irq) -- §2.8.10: report MMIO IRQ delivery
+          | .queueFaulted reason cfgIrq => (ds3, .queueFaulted reason cfgIrq)
+          | _ => (ds3, .servedPacked bid written usedIdx false) -- §2.8.10: non-notifying fallback preserves completed request
+        | _ => (ds2, compOut) -- §2.1.2: propagate device or queue fault without notify
+      | _ => (ds1, popOut) -- §2.8: propagate idle, blocked, or pop fault
 
 /-- Execute one unified `MmioDeviceAction` on `ds : MmioDeviceState σ`
-    (§2.2, §2.4, §2.5, §2.6.1, §4.2, §5):
+    (§2.2, §2.4, §2.5, §2.6.1, §3.1.1, §3.4.1, §4.2, §5):
+    - Routes `.writeReg` at `offset ≥ 0x100` through `proto.onConfigWrite`, centrally enforcing
+      placeholder rejection, `hasConfigSpace`, `ConfigSpaceState.accessValid`,
+      `!VIRTIO_STATUS_SUSPEND`, and exact `configSpace.bytes.length` preservation before `.handled`.
     - Rejects `.deviceUpdateConfig` on 0-byte config spaces (`!proto.profile.hasConfigSpace`
       or empty `configSpace.deviceConfig`), preventing spurious `ConfigGeneration` bumps & IRQs.
     - Enforces `proto.profile` feature rules (`definedDeviceFeatures` & `deviceFeatureDeps`)
       at `FEATURES_OK` (when `cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER`) before delegating
-      to Phase 2 `stepMmioBridged`.
-    - Invokes `proto.onReset` on `Status = 0` and `proto.onQueueReset` on both
-      `completeQueueReset` and stopped-queue MMIO ring/size reconfiguration (`isMmioQueueConfigOffset`). -/
+      to Phase 2 `stepMmioBridged`, then applies `proto.queueAllowedAfterFeatures` via
+      `applyQueueFeatureMask`.
+    - Invokes `proto.onReset` and restores `proto.initConfigBytes` on `Status = 0`, and invokes
+      `proto.onQueueReset` on both `completeQueueReset` and stopped-queue MMIO ring/size
+      reconfiguration (`isMmioQueueConfigOffset`). -/
 def stepMmioDevice {σ : Type}
     (proto : DeviceProtocol σ)
     (cfg : MmioDeviceConfig)
     (pol : QueuePolicy)
     (ds : MmioDeviceState σ) : MmioDeviceAction → MmioDeviceState σ × MmioDeviceStepResult
   | .transport act memAvailIdx =>
-    let blockedZeroCfg :=
-      match act with
-      | .deviceUpdateConfig _ _ => -- §2.5, §5.4.4: zero-size config space forbids all device config updates
-        !proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
-      | _ => false -- §4.2: non-config-update actions proceed
-    let blockedProfileFeatures :=
+    let handledCfgWrite? : Option (MmioDeviceState σ × MmioDeviceStepResult) :=
       match act with
       | .writeReg offset width val =>
-        cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER &&
-        offset == MMIO_REG_STATUS && width == 4 &&
-        ds.bridged.transport.status == STATUS_INIT_DRIVER &&
-        (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat &&
-        !(proto.profile.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
-          proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
-            ds.bridged.transport.driverFeatures cfg.featureDeps false)
-      | _ => false -- §2.2: non-status writes do not negotiate FEATURES_OK
-    if blockedZeroCfg then
-      match act with
-      | .deviceUpdateConfig offset newBytes =>
-        (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)
-      | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback
-    else if blockedProfileFeatures then
-      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)
-    else
-      let (b', tOut, kOut) := stepMmioBridged cfg pol ds.bridged act memAvailIdx
-      let devState' :=
-        match tOut, act with
-        | .ok _, .writeReg offset width val => -- §2.4, §3.1.1, §4.2.2.2: status = 0 resets device; FEATURES_OK commits negotiated features; paused-queue reconfig resets queue state
-          if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
-            proto.onReset ds.devState
-          else if offset == MMIO_REG_STATUS && width == 4 &&
-              ds.bridged.transport.status == STATUS_INIT_DRIVER &&
-              (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
-            proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
-          else if isMmioQueueConfigOffset offset && width == 4 then
-            proto.onQueueReset ds.bridged.transport.queueSelect.toNat ds.devState
-          else
+        if offset ≥ MMIO_REG_CONFIG_BASE then
+          let cfgOff := offset - MMIO_REG_CONFIG_BASE
+          match proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+              ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState cfgOff width val with
+          | .delegateTransport => none
+          | outcome =>
+            if cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER then
+              some (ds, .transportStep (.rejected .placeholderDevice ds.bridged.transport) none)
+            else if !proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid cfgOff width then
+              some (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)
+            else
+              match outcome with
+              | .handled dev' none =>
+                if statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND then
+                  some (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
+                else
+                  some ({ ds with devState := dev' }, .transportStep (.ok ds.bridged.transport) none)
+              | .handled dev' (some newBytes) =>
+                if statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND then
+                  some (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
+                else if newBytes.length != ds.bridged.transport.configSpace.deviceConfig.length then
+                  some (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)
+                else
+                  let cs' := { ds.bridged.transport.configSpace with deviceConfig := newBytes }
+                  let t' := { ds.bridged.transport with configSpace := cs' }
+                  some ({ ds with bridged := { ds.bridged with transport := t' }, devState := dev' },
+                    .transportStep (.ok t') none)
+              | .rejectReadOnly =>
+                some (ds, .transportStep (.rejected (.writeToReadOnlyRegister offset) ds.bridged.transport) none)
+              | .rejectNotAllowed =>
+                some (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
+              | .delegateTransport => none -- §2.5: unreachable after outer match
+        else none
+      | _ => none
+    match handledCfgWrite? with
+    | some res => res
+    | none =>
+      let blockedZeroCfg :=
+        match act with
+        | .deviceUpdateConfig _ _ => -- §2.5, §5.4.4: zero-size config space forbids all device config updates
+          !proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
+        | _ => false -- §4.2: non-config-update actions proceed
+      let blockedProfileFeatures :=
+        match act with
+        | .writeReg offset width val =>
+          cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER &&
+          offset == MMIO_REG_STATUS && width == 4 &&
+          ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+          (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat &&
+          !(proto.profile.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
+            proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
+              ds.bridged.transport.driverFeatures cfg.featureDeps false)
+        | _ => false -- §2.2: non-status writes do not negotiate FEATURES_OK
+      if blockedZeroCfg then
+        match act with
+        | .deviceUpdateConfig offset newBytes =>
+          (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)
+        | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback
+      else if blockedProfileFeatures then
+        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)
+      else
+        let (b', tOut, kOut) := stepMmioBridged cfg pol ds.bridged act memAvailIdx
+        let devState' :=
+          match tOut, act with
+          | .ok _, .writeReg offset width val => -- §2.4, §3.1.1, §4.2.2.2: status = 0 resets device; FEATURES_OK commits negotiated features; paused-queue reconfig resets queue state
+            if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
+              proto.onReset ds.devState
+            else if offset == MMIO_REG_STATUS && width == 4 &&
+                ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
+              proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
+            else if isMmioQueueConfigOffset offset && width == 4 then
+              proto.onQueueReset ds.bridged.transport.queueSelect.toNat ds.devState
+            else
+              ds.devState
+          | .ok _, .completeQueueReset qIdx => -- §2.6.1: per-queue reset invokes device hook, ignoring transport snapshot
+            proto.onQueueReset qIdx ds.devState
+          | _, _ => -- §4.2: non-reset transport steps preserve device protocol state
             ds.devState
-        | .ok _, .completeQueueReset qIdx => -- §2.6.1: per-queue reset invokes device hook, ignoring transport snapshot
-          proto.onQueueReset qIdx ds.devState
-        | _, _ => -- §4.2: non-reset transport steps preserve device protocol state
-          ds.devState
-      ({ bridged := b', mem := ds.mem, devState := devState' }, .transportStep tOut kOut)
+        let (bFinal, tOutFinal) :=
+          match act, tOut with
+          | .writeReg offset width val, .ok _ => -- §2.4, §3.1.1: ok status write ignores prior snapshot when updating config bytes or queue masks
+            if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
+              let initBytes := proto.initConfigBytes cfg.configSpaceSize
+              if initBytes == b'.transport.configSpace.deviceConfig then
+                (b', tOut)
+              else
+                let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
+                let t' := { b'.transport with configSpace := cs' }
+                ({ b' with transport := t' }, .ok t')
+            else if offset == MMIO_REG_STATUS && width == 4 &&
+                ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                !ds.bridged.transport.featuresLocked &&
+                (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
+              let qs' := applyQueueFeatureMask
+                (proto.queueAllowedAfterFeatures b'.transport.driverFeatures) b'.transport.queues
+              if qs' == b'.transport.queues then
+                (b', tOut)
+              else
+                let t' := { b'.transport with queues := qs' }
+                ({ b' with transport := t' }, .ok t')
+            else
+              (b', tOut)
+          | _, _ => (b', tOut) -- §4.2: non-status or rejected MMIO outcomes leave bridged state untouched
+        ({ bridged := bFinal, mem := ds.mem, devState := devState' }, .transportStep tOutFinal kOut)
   | .queue qAct =>
     let (ds', qOut) := stepMmioDeviceQueue proto cfg pol ds qAct
     (ds', .queueStep qOut)

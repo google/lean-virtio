@@ -43,7 +43,7 @@ Proves:
 module
 
 public import LeanVirtio.Spec.Device.Runtime
-public import LeanVirtio.Proofs.Device.Framework
+public import LeanVirtio.Proofs.Device.Contract
 public import LeanVirtio.Proofs.Transport.Runtime
 
 public section
@@ -1068,20 +1068,16 @@ private theorem writePciQueueAddrHalf_features_unchanged
       · exact ⟨updatePciQueue_featuresLocked cfg st st.queueSelect.toNat upd,
                updatePciQueue_driverFeatures cfg st st.queueSelect.toNat upd⟩
 
-private theorem stepPci_preserves_profile_features_locked {σ : Type}
-    (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (st : PciState) (act : PciAction)
+private theorem stepPci_preserves_features_locked_prop
+    (P : Nat → Prop) (cfg : PciDeviceConfig) (st : PciState) (act : PciAction)
     (hTInv : PciInv cfg st)
-    (hPrev : st.featuresLocked = true →
-      proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
-        st.driverFeatures cfg.featureDeps cfg.sriovCap = true)
+    (hPrev : st.featuresLocked = true → P st.driverFeatures)
     (hGuard : ∀ offset width val, act = .writeCommon offset width val →
       offset = PCI_COMMON_STATUS → width = 1 →
       st.status = STATUS_INIT_DRIVER → val = STATUS_INIT_FEATURES_OK.toNat →
-      proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
-        st.driverFeatures cfg.featureDeps cfg.sriovCap = true) :
+      P st.driverFeatures) :
     (stepPci cfg st act).state.featuresLocked = true →
-    proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
-      (stepPci cfg st act).state.driverFeatures cfg.featureDeps cfg.sriovCap = true := by
+    P (stepPci cfg st act).state.driverFeatures := by
   cases act with
   | readCommon offset width =>
     have hEq := stepPciReadCommon_features_unchanged cfg st offset width
@@ -1229,22 +1225,18 @@ private theorem stepPci_preserves_profile_features_locked {σ : Type}
     · repeat (first | exact hPrev | (simpa [PciStepOutcome.state, updatePciQueue_featuresLocked, updatePciQueue_driverFeatures] using hPrev) | split | (cases lookupPciQueue? cfg st st.queueSelect.toNat with | none => exact hPrev | some _ => dsimp only; repeat (first | exact hPrev | (simpa [PciStepOutcome.state, updatePciQueue_featuresLocked, updatePciQueue_driverFeatures] using hPrev) | split)))
     · exact hPrev
 
-private theorem stepPciBridged_preserves_profile_features_locked {σ : Type}
-    (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
+private theorem stepPciBridged_preserves_features_locked_prop
+    (P : Nat → Prop) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (bs : PciBridgedState) (act : PciAction) (memAvailIdx : Option (BitVec 16))
     (hTInv : PciInv cfg bs.transport)
-    (hPrev : bs.transport.featuresLocked = true →
-      proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
-        bs.transport.driverFeatures cfg.featureDeps cfg.sriovCap = true)
+    (hPrev : bs.transport.featuresLocked = true → P bs.transport.driverFeatures)
     (hGuard : ∀ offset width val, act = .writeCommon offset width val →
       offset = PCI_COMMON_STATUS → width = 1 →
       bs.transport.status = STATUS_INIT_DRIVER → val = STATUS_INIT_FEATURES_OK.toNat →
-      proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
-        bs.transport.driverFeatures cfg.featureDeps cfg.sriovCap = true) :
+      P bs.transport.driverFeatures) :
     (stepPciBridged cfg pol bs act memAvailIdx).1.transport.featuresLocked = true →
-    proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
-      (stepPciBridged cfg pol bs act memAvailIdx).1.transport.driverFeatures cfg.featureDeps cfg.sriovCap = true := by
-  have hStep := stepPci_preserves_profile_features_locked proto cfg bs.transport act hTInv hPrev hGuard
+    P (stepPciBridged cfg pol bs act memAvailIdx).1.transport.driverFeatures := by
+  have hStep := stepPci_preserves_features_locked_prop P cfg bs.transport act hTInv hPrev hGuard
   unfold stepPciBridged
   cases hOut : stepPci cfg bs.transport act with
   | readOk _ t' | featuresRejected t' | rejected _ t' =>
@@ -1288,6 +1280,25 @@ private theorem stepPciBridged_preserves_profile_features_locked {σ : Type}
       · exact hPrev
       · exact hStep
 
+private theorem stepPciBridged_preserves_profile_features_locked {σ : Type}
+    (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
+    (bs : PciBridgedState) (act : PciAction) (memAvailIdx : Option (BitVec 16))
+    (hTInv : PciInv cfg bs.transport)
+    (hPrev : bs.transport.featuresLocked = true →
+      proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
+        bs.transport.driverFeatures cfg.featureDeps cfg.sriovCap = true)
+    (hGuard : ∀ offset width val, act = .writeCommon offset width val →
+      offset = PCI_COMMON_STATUS → width = 1 →
+      bs.transport.status = STATUS_INIT_DRIVER → val = STATUS_INIT_FEATURES_OK.toNat →
+      proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
+        bs.transport.driverFeatures cfg.featureDeps cfg.sriovCap = true) :
+    (stepPciBridged cfg pol bs act memAvailIdx).1.transport.featuresLocked = true →
+    proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
+      (stepPciBridged cfg pol bs act memAvailIdx).1.transport.driverFeatures cfg.featureDeps cfg.sriovCap = true :=
+  stepPciBridged_preserves_features_locked_prop
+    (fun df => proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures df cfg.featureDeps cfg.sriovCap = true)
+    cfg pol bs act memAvailIdx hTInv hPrev hGuard
+
 private theorem stepMmioRead_features_unchanged
     (cfg : MmioDeviceConfig) (st : MmioState) (offset width : Nat) :
     (stepMmioRead cfg st offset width).state.featuresLocked = st.featuresLocked ∧
@@ -1303,21 +1314,17 @@ private theorem writeMmioQueueAddrHalf_features_unchanged
   dsimp only
   repeat (first | exact ⟨rfl, rfl⟩ | split)
 
-private theorem stepMmio_preserves_profile_features_locked {σ : Type}
-    (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (st : MmioState) (act : MmioAction)
+private theorem stepMmio_preserves_features_locked_prop
+    (P : Nat → Prop) (cfg : MmioDeviceConfig) (st : MmioState) (act : MmioAction)
     (hTInv : MmioInv cfg st)
-    (hPrev : st.featuresLocked = true →
-      proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
-        st.driverFeatures cfg.featureDeps false = true)
+    (hPrev : st.featuresLocked = true → P st.driverFeatures)
     (hGuard : ∀ offset width val, act = .writeReg offset width val →
       cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER →
       offset = MMIO_REG_STATUS → width = 4 →
       st.status = STATUS_INIT_DRIVER → val % U32_MOD = STATUS_INIT_FEATURES_OK.toNat →
-      proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
-        st.driverFeatures cfg.featureDeps false = true) :
+      P st.driverFeatures) :
     (stepMmio cfg st act).state.featuresLocked = true →
-    proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
-      (stepMmio cfg st act).state.driverFeatures cfg.featureDeps false = true := by
+    P (stepMmio cfg st act).state.driverFeatures := by
   cases act with
   | readReg offset width =>
     have hEq := stepMmioRead_features_unchanged cfg st offset width
@@ -1443,23 +1450,19 @@ private theorem stepMmio_preserves_profile_features_locked {σ : Type}
           · repeat (first | exact hPrev | split | (cases st.queues[st.queueSelect.toNat]? <;> exact hPrev))
           · exact hPrev
 
-private theorem stepMmioBridged_preserves_profile_features_locked {σ : Type}
-    (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
+private theorem stepMmioBridged_preserves_features_locked_prop
+    (P : Nat → Prop) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (bs : MmioBridgedState) (act : MmioAction) (memAvailIdx : Option (BitVec 16))
     (hTInv : MmioInv cfg bs.transport)
-    (hPrev : bs.transport.featuresLocked = true →
-      proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
-        bs.transport.driverFeatures cfg.featureDeps false = true)
+    (hPrev : bs.transport.featuresLocked = true → P bs.transport.driverFeatures)
     (hGuard : ∀ offset width val, act = .writeReg offset width val →
       cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER →
       offset = MMIO_REG_STATUS → width = 4 →
       bs.transport.status = STATUS_INIT_DRIVER → val % U32_MOD = STATUS_INIT_FEATURES_OK.toNat →
-      proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
-        bs.transport.driverFeatures cfg.featureDeps false = true) :
+      P bs.transport.driverFeatures) :
     (stepMmioBridged cfg pol bs act memAvailIdx).1.transport.featuresLocked = true →
-    proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
-      (stepMmioBridged cfg pol bs act memAvailIdx).1.transport.driverFeatures cfg.featureDeps false = true := by
-  have hStep := stepMmio_preserves_profile_features_locked proto cfg bs.transport act hTInv hPrev hGuard
+    P (stepMmioBridged cfg pol bs act memAvailIdx).1.transport.driverFeatures := by
+  have hStep := stepMmio_preserves_features_locked_prop P cfg bs.transport act hTInv hPrev hGuard
   unfold stepMmioBridged
   cases hOut : stepMmio cfg bs.transport act with
   | readOk _ t' | featuresRejected t' | rejected _ t' =>
@@ -1507,7 +1510,248 @@ private theorem stepMmioBridged_preserves_profile_features_locked {σ : Type}
       · exact hPrev
       · exact hStep
 
+private theorem stepMmioBridged_preserves_profile_features_locked {σ : Type}
+    (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (bs : MmioBridgedState) (act : MmioAction) (memAvailIdx : Option (BitVec 16))
+    (hTInv : MmioInv cfg bs.transport)
+    (hPrev : bs.transport.featuresLocked = true →
+      proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
+        bs.transport.driverFeatures cfg.featureDeps false = true)
+    (hGuard : ∀ offset width val, act = .writeReg offset width val →
+      cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER →
+      offset = MMIO_REG_STATUS → width = 4 →
+      bs.transport.status = STATUS_INIT_DRIVER → val % U32_MOD = STATUS_INIT_FEATURES_OK.toNat →
+      proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
+        bs.transport.driverFeatures cfg.featureDeps false = true) :
+    (stepMmioBridged cfg pol bs act memAvailIdx).1.transport.featuresLocked = true →
+    proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
+      (stepMmioBridged cfg pol bs act memAvailIdx).1.transport.driverFeatures cfg.featureDeps false = true :=
+  stepMmioBridged_preserves_features_locked_prop
+    (fun df => proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures df cfg.featureDeps false = true)
+    cfg pol bs act memAvailIdx hTInv hPrev hGuard
+
 /-! ## 4. Full Inductive Device Invariants (`PciDeviceInv` & `MmioDeviceInv`) -/
+
+theorem applyQueueFeatureMask_length (allow : Nat → Bool) (qs : List QueueSlotConfig) :
+    (applyQueueFeatureMask allow qs).length = qs.length := by
+  simp [applyQueueFeatureMask]
+
+theorem applyQueueFeatureMask_getElem? (allow : Nat → Bool) (qs : List QueueSlotConfig) (i : Nat) :
+    (applyQueueFeatureMask allow qs)[i]? =
+      qs[i]?.map (fun q => if allow i then q else { q with maxSize := 0, size := 0 }) := by
+  unfold applyQueueFeatureMask
+  rw [List.getElem?_mapIdx]
+
+theorem applyQueueFeatureMask_bounds (allow : Nat → Bool) (qs : List QueueSlotConfig)
+    {i : Nat} {q' : QueueSlotConfig}
+    (h : (applyQueueFeatureMask allow qs)[i]? = some q') :
+    ∃ q, qs[i]? = some q ∧
+      q'.enabled = q.enabled ∧
+      q'.maxSize ≤ q.maxSize ∧
+      (q' = q ∨ (q'.maxSize = 0 ∧ q'.size = 0)) := by
+  rw [applyQueueFeatureMask_getElem?] at h
+  cases hq : qs[i]? with
+  | none => simp [hq] at h
+  | some q =>
+    simp only [hq, Option.map_some, Option.some.injEq] at h
+    subst h
+    by_cases ha : allow i = true
+    · exact ⟨q, rfl, by simp [ha], by simp [ha], Or.inl (by simp [ha])⟩
+    · have haF : allow i = false := Bool.eq_false_iff.mpr ha
+      exact ⟨q, rfl, by simp [haF], by simp [haF], Or.inr (by simp [haF])⟩
+
+private theorem pciBridgedInv_with_configBytes
+    {cfg : PciDeviceConfig} {bs : PciBridgedState} (h : PciBridgedInv cfg bs) (newBytes : List UInt8) :
+    PciBridgedInv cfg
+      { bs with transport := { bs.transport with
+        configSpace := { bs.transport.configSpace with deviceConfig := newBytes } } } := by
+  rcases h with ⟨hT, hA, hE⟩
+  refine ⟨hT, hA, ?_⟩
+  intro i q hLkp hEn
+  exact hE i q hLkp hEn
+
+private theorem mmioBridgedInv_with_configBytes
+    {cfg : MmioDeviceConfig} {bs : MmioBridgedState} (h : MmioBridgedInv cfg bs) (newBytes : List UInt8) :
+    MmioBridgedInv cfg
+      { bs with transport := { bs.transport with
+        configSpace := { bs.transport.configSpace with deviceConfig := newBytes } } } := by
+  rcases h with ⟨hT, hA, hE⟩
+  exact ⟨hT, hA, hE⟩
+
+private theorem pciBridgedInv_applyQueueFeatureMask_of_unlocked
+    {cfg : PciDeviceConfig} {bs : PciBridgedState} (h : PciBridgedInv cfg bs)
+    (allow : Nat → Bool)
+    (hNoActive : bs.activeQueues = [])
+    (hAllDis : ∀ (i : Nat) (q : QueueSlotConfig), bs.transport.queues[i]? = some q → q.enabled = false) :
+    PciBridgedInv cfg
+      { bs with transport := { bs.transport with
+        queues := applyQueueFeatureMask allow bs.transport.queues } } := by
+  rcases h with ⟨⟨hQLen, hFok, hFeat, hQEn, hAdmLen, hAdmEn⟩, _, hE⟩
+  refine ⟨⟨?_, hFok, hFeat, ?_, hAdmLen, hAdmEn⟩, ?_, ?_⟩
+  · dsimp only; rw [applyQueueFeatureMask_length]; exact hQLen
+  · intro i q' hq' hEn
+    dsimp only at hq'
+    rcases applyQueueFeatureMask_bounds allow bs.transport.queues hq' with ⟨q, hq, hEnEq, _, _⟩
+    rw [hAllDis i q hq] at hEnEq
+    rw [hEnEq] at hEn; cases hEn
+  · intro p hp; dsimp only at hp; rw [hNoActive] at hp; cases hp
+  · intro i q' hLkp hEn
+    unfold lookupPciQueue? at hLkp
+    dsimp only at hLkp
+    rw [applyQueueFeatureMask_getElem?] at hLkp
+    cases hq : bs.transport.queues[i]? with
+    | some q =>
+      rw [hq] at hLkp
+      simp only [Option.map_some, Option.some.injEq] at hLkp
+      subst hLkp
+      have hDis := hAllDis i q hq
+      by_cases ha : allow i = true <;> simp [ha, hDis] at hEn
+    | none =>
+      rw [hq] at hLkp
+      simp only [Option.map_none] at hLkp
+      have hOld : lookupPciQueue? cfg bs.transport i = some q' := by
+        unfold lookupPciQueue?; rw [hq]; simpa [pciAdminVqActive, applyQueueFeatureMask_length] using hLkp
+      rcases hE i q' hOld hEn with ⟨aq, hAq, _⟩
+      rw [hNoActive] at hAq; simp [lookupActiveQueue] at hAq
+
+private theorem mmioBridgedInv_applyQueueFeatureMask_of_unlocked
+    {cfg : MmioDeviceConfig} {bs : MmioBridgedState} (h : MmioBridgedInv cfg bs)
+    (allow : Nat → Bool)
+    (hNoActive : bs.activeQueues = [])
+    (hAllDis : ∀ (i : Nat) (q : QueueSlotConfig), bs.transport.queues[i]? = some q → q.enabled = false) :
+    MmioBridgedInv cfg
+      { bs with transport := { bs.transport with
+        queues := applyQueueFeatureMask allow bs.transport.queues } } := by
+  rcases h with ⟨⟨hQLen, hFok, hFeat, hQEn⟩, _, _⟩
+  refine ⟨⟨?_, hFok, hFeat, ?_⟩, ?_, ?_⟩
+  · dsimp only; rw [applyQueueFeatureMask_length]; exact hQLen
+  · intro i q' hq' hEn
+    dsimp only at hq'
+    rcases applyQueueFeatureMask_bounds allow bs.transport.queues hq' with ⟨q, hq, hEnEq, _, _⟩
+    rw [hAllDis i q hq] at hEnEq
+    rw [hEnEq] at hEn; cases hEn
+  · intro p hp; dsimp only at hp; rw [hNoActive] at hp; cases hp
+  · intro i q' hq' hEn
+    dsimp only at hq'
+    rcases applyQueueFeatureMask_bounds allow bs.transport.queues hq' with ⟨q, hq, hEnEq, _, _⟩
+    rw [hAllDis i q hq] at hEnEq
+    rw [hEnEq] at hEn; cases hEn
+
+private theorem pciBridged_unlocked_queues_disabled
+    {cfg : PciDeviceConfig} {bs : PciBridgedState} (h : PciBridgedInv cfg bs)
+    (hUnl : bs.transport.featuresLocked = false) :
+    bs.activeQueues = [] ∧ (∀ (i : Nat) (q : QueueSlotConfig), bs.transport.queues[i]? = some q → q.enabled = false) := by
+  rcases h with ⟨hT, hA, _⟩
+  constructor
+  · cases hAq : bs.activeQueues with
+    | nil => rfl
+    | cons p rest =>
+      have hL := (hA p (by rw [hAq]; exact List.mem_cons_self)).1
+      rw [hUnl] at hL; cases hL
+  · intro i q hq
+    cases hEn : q.enabled with
+    | false => rfl
+    | true =>
+      have hL := (hT.2.2.2.1 i q hq hEn).1
+      rw [hUnl] at hL; cases hL
+
+private theorem mmioBridged_unlocked_queues_disabled
+    {cfg : MmioDeviceConfig} {bs : MmioBridgedState} (h : MmioBridgedInv cfg bs)
+    (hUnl : bs.transport.featuresLocked = false) :
+    bs.activeQueues = [] ∧ (∀ (i : Nat) (q : QueueSlotConfig), bs.transport.queues[i]? = some q → q.enabled = false) := by
+  rcases h with ⟨hT, hA, _⟩
+  constructor
+  · cases hAq : bs.activeQueues with
+    | nil => rfl
+    | cons p rest =>
+      have hL := (hA p (by rw [hAq]; exact List.mem_cons_self)).1
+      rw [hUnl] at hL; cases hL
+  · intro i q hq
+    cases hEn : q.enabled with
+    | false => rfl
+    | true =>
+      have hL := (hT.2.2.2 i q hq hEn).1
+      rw [hUnl] at hL; cases hL
+
+private theorem stepPciBridged_featuresOk_preserves_queues
+    (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState) (memAvailIdx : Option (BitVec 16))
+    (hSt : bs.transport.status = STATUS_INIT_DRIVER) :
+    (stepPciBridged cfg pol bs (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) memAvailIdx).1.transport.queues =
+      bs.transport.queues ∧
+    (stepPciBridged cfg pol bs (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) memAvailIdx).1.activeQueues =
+      bs.activeQueues := by
+  have hAdv : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat true b2 =
+      .advanced STATUS_INIT_FEATURES_OK := fun b2 => by cases b2 <;> decide
+  have hRej : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat false b2 =
+      .featuresOkRejected STATUS_INIT_DRIVER := fun b2 => by cases b2 <;> decide
+  have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
+  unfold stepPciBridged stepPci stepPciWriteCommon
+  simp only [PCI_COMMON_STATUS, hSt]
+  cases hB : (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
+      driverAcceptedFeaturesValid .pci cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps cfg.sriovCap)
+  · simp [hRej]
+  · simp [hAdv, hNe0]
+
+private theorem stepMmioBridged_featuresOk_preserves_queues
+    (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState) (memAvailIdx : Option (BitVec 16))
+    (hSt : bs.transport.status = STATUS_INIT_DRIVER)
+    {val : Nat} (hVal : val % U32_MOD = STATUS_INIT_FEATURES_OK.toNat) :
+    (stepMmioBridged cfg pol bs (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).1.transport.queues =
+      bs.transport.queues ∧
+    (stepMmioBridged cfg pol bs (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).1.activeQueues =
+      bs.activeQueues := by
+  have hAdv : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat true b2 =
+      .advanced STATUS_INIT_FEATURES_OK := fun b2 => by cases b2 <;> decide
+  have hRej : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat false b2 =
+      .featuresOkRejected STATUS_INIT_DRIVER := fun b2 => by cases b2 <;> decide
+  have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ 112) := by decide
+  have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
+  have hNotQ : isMmioQueueConfigOffset MMIO_REG_STATUS = false := by decide
+  have hNotReady : (MMIO_REG_STATUS == MMIO_REG_QUEUE_READY) = false := by decide
+  have hNotNotif : (MMIO_REG_STATUS == MMIO_REG_QUEUE_NOTIFY) = false := by decide
+  have hBv : (BitVec.ofNat 32 val).toNat = STATUS_INIT_FEATURES_OK.toNat := by
+    simpa [BitVec.toNat_ofNat, U32_MOD] using hVal
+  by_cases hPh : cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER
+  · unfold stepMmioBridged stepMmio stepMmioWrite
+    simp [hPh]
+  · cases hB : (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
+        driverAcceptedFeaturesValid .mmio cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps)
+    · unfold stepMmioBridged stepMmio stepMmioWrite
+      simp [hPh, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB, hRej]
+    · have hStep : stepMmio cfg bs.transport (.writeReg MMIO_REG_STATUS 4 val) =
+          .ok { bs.transport with
+            status := STATUS_INIT_FEATURES_OK
+            featuresLocked := true
+            activated := bs.transport.activated || statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_DRIVER_OK
+            suspendTransition := .none } := by
+        unfold stepMmio stepMmioWrite
+        have hFok : statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_FEATURES_OK = true := by decide
+        simp only [hPh, Bool.false_eq_true, ↓reduceIte, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB]
+        rw [hAdv]
+        simp [hFok]
+      unfold stepMmioBridged
+      rw [hStep]
+      simp [hVal, hNe0, hNotReady, hNotNotif, hNotQ]
+
+private theorem isPciQueueReadyForPop_of_not_live {σ : Type}
+    (ds : PciDeviceState σ) (qIdx : Nat) (isPacked : Bool)
+    (hNotLive : isDeviceLive ds.bridged.transport.status = false) :
+    isPciQueueReadyForPop ds qIdx isPacked = false := by
+  unfold isPciQueueReadyForPop
+  cases ds.bridged.transport.queues[qIdx]? with
+  | none => rfl
+  | some q =>
+    cases isPacked <;> simp [canStepBridgedQueue, BridgedQueueOp.isSuspendDrainOp, hNotLive]
+
+private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
+    (ds : MmioDeviceState σ) (qIdx : Nat) (isPacked : Bool)
+    (hNotLive : isDeviceLive ds.bridged.transport.status = false) :
+    isMmioQueueReadyForPop ds qIdx isPacked = false := by
+  unfold isMmioQueueReadyForPop
+  cases ds.bridged.transport.queues[qIdx]? with
+  | none => rfl
+  | some q =>
+    cases isPacked <;> simp [canStepBridgedQueue, BridgedQueueOp.isSuspendDrainOp, hNotLive]
 
 /-- Full inductive invariant for a bridged VirtIO 1.4 PCI device (§4.1, §5):
     1. Static transport configuration complies with `proto.profile` (`pciConfigValid`).
@@ -1542,16 +1786,28 @@ private theorem stepMmioBridged_preserves_profile_features_locked {σ : Type}
 theorem initPciDeviceState_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (mem : ByteMem := fun _ => 0)
     (hCfg : proto.profile.pciConfigValid cfg = true) :
-    PciDeviceInv proto cfg (initPciDeviceState proto cfg mem) :=
-  ⟨hCfg, initPciBridgedState_inv cfg, (fun _ hp => by cases hp),
-    (fun h => by simp [initPciDeviceState, initPciBridgedState, initPciState] at h)⟩
+    PciDeviceInv proto cfg (initPciDeviceState proto cfg mem) := by
+  unfold initPciDeviceState
+  dsimp only
+  split
+  · exact ⟨hCfg, initPciBridgedState_inv cfg, (fun _ hp => by cases hp),
+      (fun h => by simp [initPciBridgedState, initPciState] at h)⟩
+  · exact ⟨hCfg, pciBridgedInv_with_configBytes (initPciBridgedState_inv cfg) _,
+      (fun _ hp => by cases hp),
+      (fun h => by simp [initPciBridgedState, initPciState] at h)⟩
 
 theorem initMmioDeviceState_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (mem : ByteMem := fun _ => 0)
     (hCfg : proto.profile.mmioConfigValid cfg = true) :
-    MmioDeviceInv proto cfg (initMmioDeviceState proto cfg mem) :=
-  ⟨hCfg, initMmioBridgedState_inv cfg, (fun _ hp => by cases hp),
-    (fun h => by simp [initMmioDeviceState, initMmioBridgedState, initMmioState] at h)⟩
+    MmioDeviceInv proto cfg (initMmioDeviceState proto cfg mem) := by
+  unfold initMmioDeviceState
+  dsimp only
+  split
+  · exact ⟨hCfg, initMmioBridgedState_inv cfg, (fun _ hp => by cases hp),
+      (fun h => by simp [initMmioBridgedState, initMmioState] at h)⟩
+  · exact ⟨hCfg, mmioBridgedInv_with_configBytes (initMmioBridgedState_inv cfg) _,
+      (fun _ hp => by cases hp),
+      (fun h => by simp [initMmioBridgedState, initMmioState] at h)⟩
 
 theorem stepPciDevicePopSplit_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
@@ -1605,6 +1861,7 @@ theorem stepPciDeviceCompleteSplit_preserves_inv {σ : Type}
               split
               · split <;> exact hQInv _
               · cases execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => exact hInv
                 | faulted devState' mem' reason =>
                   dsimp only
                   have hL := latchPciDeviceFault_preserves_inv cfg qIdx hInv.2.1 hInv.2.2.1
@@ -1683,6 +1940,7 @@ theorem stepPciDeviceCompletePacked_preserves_inv {σ : Type}
               split
               · split <;> exact hQInv _
               · cases execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => exact hInv
                 | faulted devState' mem' reason =>
                   dsimp only
                   have hL := latchPciDeviceFault_preserves_inv cfg qIdx hInv.2.1 hInv.2.2.1
@@ -1772,41 +2030,53 @@ theorem stepPciDeviceQueue_preserves_inv {σ : Type}
     PciDeviceInv proto cfg (stepPciDeviceQueue proto cfg pol ds act).1 := by
   cases act with
   | popSplit qIdx aIdx aHead dDescs iDescs =>
-    exact stepPciDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
+    simp only [stepPciDeviceQueue]
+    split
+    · exact hInv
+    · exact stepPciDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
   | completeSplit qIdx headIdx =>
     exact stepPciDeviceCompleteSplit_preserves_inv proto cfg pol hInv qIdx headIdx
   | checkSplitNotify qIdx aFlags uEv =>
     exact stepPciDeviceCheckSplitNotify_preserves_inv proto cfg pol hInv qIdx aFlags uEv
   | serveSplit qIdx aIdx aHead dDescs iDescs aFlags uEv =>
-    have h1 := stepPciDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
-    exact serveSplit_step_prop
-      (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs)
-      (fun req => stepPciDeviceCompleteSplit proto cfg pol
-        (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs).1 qIdx req.headIdx)
-      (fun s => stepPciDeviceCheckSplitNotify cfg pol s qIdx aFlags uEv)
-      h1
-      (fun req _ => stepPciDeviceCompleteSplit_preserves_inv proto cfg pol h1 qIdx req.headIdx)
-      (fun req _ _ _ _ =>
-        stepPciDeviceCheckSplitNotify_preserves_inv proto cfg pol
-          (stepPciDeviceCompleteSplit_preserves_inv proto cfg pol h1 qIdx req.headIdx) qIdx aFlags uEv)
+    simp only [stepPciDeviceQueue]
+    split
+    · exact hInv
+    · have h1 := stepPciDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
+      exact serveSplit_step_prop
+        (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs)
+        (fun req => stepPciDeviceCompleteSplit proto cfg pol
+          (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs).1 qIdx req.headIdx)
+        (fun s => stepPciDeviceCheckSplitNotify cfg pol s qIdx aFlags uEv)
+        h1
+        (fun req _ => stepPciDeviceCompleteSplit_preserves_inv proto cfg pol h1 qIdx req.headIdx)
+        (fun req _ _ _ _ =>
+          stepPciDeviceCheckSplitNotify_preserves_inv proto cfg pol
+            (stepPciDeviceCompleteSplit_preserves_inv proto cfg pol h1 qIdx req.headIdx) qIdx aFlags uEv)
   | popPacked qIdx dDescs iDescs =>
-    exact stepPciDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
+    simp only [stepPciDeviceQueue]
+    split
+    · exact hInv
+    · exact stepPciDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
   | completePacked qIdx bufId =>
     exact stepPciDeviceCompletePacked_preserves_inv proto cfg pol hInv qIdx bufId
   | checkPackedNotify qIdx mode evOff =>
     exact stepPciDeviceCheckPackedNotify_preserves_inv proto cfg pol hInv qIdx mode evOff
   | servePacked qIdx dDescs iDescs mode evOff =>
-    have h1 := stepPciDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
-    exact servePacked_step_prop
-      (stepPciDevicePopPacked cfg pol ds qIdx dDescs iDescs)
-      (fun req => stepPciDeviceCompletePacked proto cfg pol
-        (stepPciDevicePopPacked cfg pol ds qIdx dDescs iDescs).1 qIdx req.bufferId)
-      (fun s => stepPciDeviceCheckPackedNotify cfg pol s qIdx mode evOff)
-      h1
-      (fun req _ => stepPciDeviceCompletePacked_preserves_inv proto cfg pol h1 qIdx req.bufferId)
-      (fun req _ _ _ _ _ =>
-        stepPciDeviceCheckPackedNotify_preserves_inv proto cfg pol
-          (stepPciDeviceCompletePacked_preserves_inv proto cfg pol h1 qIdx req.bufferId) qIdx mode evOff)
+    simp only [stepPciDeviceQueue]
+    split
+    · exact hInv
+    · have h1 := stepPciDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
+      exact servePacked_step_prop
+        (stepPciDevicePopPacked cfg pol ds qIdx dDescs iDescs)
+        (fun req => stepPciDeviceCompletePacked proto cfg pol
+          (stepPciDevicePopPacked cfg pol ds qIdx dDescs iDescs).1 qIdx req.bufferId)
+        (fun s => stepPciDeviceCheckPackedNotify cfg pol s qIdx mode evOff)
+        h1
+        (fun req _ => stepPciDeviceCompletePacked_preserves_inv proto cfg pol h1 qIdx req.bufferId)
+        (fun req _ _ _ _ _ =>
+          stepPciDeviceCheckPackedNotify_preserves_inv proto cfg pol
+            (stepPciDeviceCompletePacked_preserves_inv proto cfg pol h1 qIdx req.bufferId) qIdx mode evOff)
 
 theorem stepPciDevice_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
@@ -1817,6 +2087,42 @@ theorem stepPciDevice_preserves_inv {σ : Type}
   | transport tAct memAvailIdx =>
     unfold stepPciDevice
     cases tAct with
+    | writeDeviceConfig offset width val =>
+      dsimp only
+      cases proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+          ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+      | delegateTransport =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        exact ⟨hInv.1,
+          stepPciBridged_preserves_inv cfg pol hInv.2.1 _ memAvailIdx,
+          stepPciBridged_preserves_inFlight_ram cfg pol ds.bridged _ memAvailIdx hInv.2.2.1,
+          stepPciBridged_preserves_profile_features_locked proto cfg pol ds.bridged _ memAvailIdx
+            hInv.2.1.1 hInv.2.2.2 (fun _ _ _ h => by cases h)⟩
+      | handled dev' newBytes? =>
+        dsimp only
+        cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width)
+        · simp only [Bool.false_eq_true, ↓reduceIte]
+          cases newBytes? with
+          | none =>
+            cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND <;>
+              simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv
+          | some newBytes =>
+            cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases hL : (newBytes.length != ds.bridged.transport.configSpace.deviceConfig.length)
+              · simp only [Bool.false_eq_true, ↓reduceIte]
+                exact ⟨hInv.1, pciBridgedInv_with_configBytes hInv.2.1 newBytes, hInv.2.2.1, hInv.2.2.2⟩
+              · simp only [↓reduceIte]; exact hInv
+            · simp only [↓reduceIte]; exact hInv
+        · simp only [↓reduceIte]; exact hInv
+      | rejectReadOnly =>
+        dsimp only
+        cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+          simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv
+      | rejectNotAllowed =>
+        dsimp only
+        cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+          simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv
     | deviceUpdateConfig offset newBytes =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       split
@@ -1845,11 +2151,44 @@ theorem stepPciDevice_preserves_inv {σ : Type}
               ds.bridged.transport.driverFeatures cfg.featureDeps cfg.sriovCap) with
           | false => exact False.elim (hNotBlocked hP)
           | true => exact (Bool.and_eq_true _ _).mp hP |>.2
-        exact ⟨hInv.1,
-          stepPciBridged_preserves_inv cfg pol hInv.2.1 _ memAvailIdx,
-          stepPciBridged_preserves_inFlight_ram cfg pol ds.bridged _ memAvailIdx hInv.2.2.1,
+        have hBrInv : PciBridgedInv cfg (stepPciBridged cfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).1 :=
+          stepPciBridged_preserves_inv cfg pol hInv.2.1 _ memAvailIdx
+        have hRam : ∀ p ∈ (stepPciBridged cfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).1.activeQueues,
+            ActiveQueueInFlightRamValid cfg.ram p.2 :=
+          stepPciBridged_preserves_inFlight_ram cfg pol ds.bridged _ memAvailIdx hInv.2.2.1
+        have hFeat : (stepPciBridged cfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).1.transport.featuresLocked = true →
+            proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
+              (stepPciBridged cfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).1.transport.driverFeatures
+              cfg.featureDeps cfg.sriovCap = true :=
           stepPciBridged_preserves_profile_features_locked proto cfg pol ds.bridged _ memAvailIdx
-            hInv.2.1.1 hInv.2.2.2 hGuard⟩
+            hInv.2.1.1 hInv.2.2.2 hGuard
+        dsimp only
+        cases hTOut : (stepPciBridged cfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).2.1 with
+        | ok _ =>
+          dsimp only
+          split
+          · split
+            · exact ⟨hInv.1, hBrInv, hRam, hFeat⟩
+            · exact ⟨hInv.1, pciBridgedInv_with_configBytes hBrInv _, hRam, hFeat⟩
+          · split
+            · rename_i hCond
+              simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hCond
+              rcases hCond with ⟨⟨⟨⟨hOff, hW⟩, hSt⟩, hUnl⟩, hVal⟩
+              subst hOff hW hVal
+              split
+              · exact ⟨hInv.1, hBrInv, hRam, hFeat⟩
+              · have hDis0 := pciBridged_unlocked_queues_disabled hInv.2.1 hUnl
+                have hPres := stepPciBridged_featuresOk_preserves_queues cfg pol ds.bridged memAvailIdx hSt
+                have hNoAq : (stepPciBridged cfg pol ds.bridged (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) memAvailIdx).1.activeQueues = [] :=
+                  hPres.2.trans hDis0.1
+                have hAllDis : ∀ (i : Nat) (q : QueueSlotConfig),
+                    (stepPciBridged cfg pol ds.bridged (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) memAvailIdx).1.transport.queues[i]? = some q →
+                    q.enabled = false := by
+                  rw [hPres.1]; exact hDis0.2
+                exact ⟨hInv.1, pciBridgedInv_applyQueueFeatureMask_of_unlocked hBrInv _ hNoAq hAllDis, hRam, hFeat⟩
+            · exact ⟨hInv.1, hBrInv, hRam, hFeat⟩
+        | readOk _ _ | featuresRejected _ | rejected _ _ =>
+          exact ⟨hInv.1, hBrInv, hRam, hFeat⟩
     | _ =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       exact ⟨hInv.1,
@@ -1934,6 +2273,7 @@ theorem stepMmioDeviceCompleteSplit_preserves_inv {σ : Type}
               split
               · split <;> exact hQInv _
               · cases execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => exact hInv
                 | faulted devState' mem' reason =>
                   dsimp only
                   have hL := latchMmioDeviceFault_preserves_inv cfg qIdx hInv.2.1 hInv.2.2.1
@@ -2012,6 +2352,7 @@ theorem stepMmioDeviceCompletePacked_preserves_inv {σ : Type}
               split
               · split <;> exact hQInv _
               · cases execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => exact hInv
                 | faulted devState' mem' reason =>
                   dsimp only
                   have hL := latchMmioDeviceFault_preserves_inv cfg qIdx hInv.2.1 hInv.2.2.1
@@ -2045,41 +2386,53 @@ theorem stepMmioDeviceQueue_preserves_inv {σ : Type}
     MmioDeviceInv proto cfg (stepMmioDeviceQueue proto cfg pol ds act).1 := by
   cases act with
   | popSplit qIdx aIdx aHead dDescs iDescs =>
-    exact stepMmioDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
+    simp only [stepMmioDeviceQueue]
+    split
+    · exact hInv
+    · exact stepMmioDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
   | completeSplit qIdx headIdx =>
     exact stepMmioDeviceCompleteSplit_preserves_inv proto cfg pol hInv qIdx headIdx
   | checkSplitNotify qIdx aFlags uEv =>
     exact stepMmioDeviceCheckSplitNotify_preserves_inv proto cfg pol hInv qIdx aFlags uEv
   | serveSplit qIdx aIdx aHead dDescs iDescs aFlags uEv =>
-    have h1 := stepMmioDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
-    exact serveSplit_step_prop
-      (stepMmioDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs)
-      (fun req => stepMmioDeviceCompleteSplit proto cfg pol
-        (stepMmioDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs).1 qIdx req.headIdx)
-      (fun s => stepMmioDeviceCheckSplitNotify cfg pol s qIdx aFlags uEv)
-      h1
-      (fun req _ => stepMmioDeviceCompleteSplit_preserves_inv proto cfg pol h1 qIdx req.headIdx)
-      (fun req _ _ _ _ =>
-        stepMmioDeviceCheckSplitNotify_preserves_inv proto cfg pol
-          (stepMmioDeviceCompleteSplit_preserves_inv proto cfg pol h1 qIdx req.headIdx) qIdx aFlags uEv)
+    simp only [stepMmioDeviceQueue]
+    split
+    · exact hInv
+    · have h1 := stepMmioDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
+      exact serveSplit_step_prop
+        (stepMmioDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs)
+        (fun req => stepMmioDeviceCompleteSplit proto cfg pol
+          (stepMmioDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs).1 qIdx req.headIdx)
+        (fun s => stepMmioDeviceCheckSplitNotify cfg pol s qIdx aFlags uEv)
+        h1
+        (fun req _ => stepMmioDeviceCompleteSplit_preserves_inv proto cfg pol h1 qIdx req.headIdx)
+        (fun req _ _ _ _ =>
+          stepMmioDeviceCheckSplitNotify_preserves_inv proto cfg pol
+            (stepMmioDeviceCompleteSplit_preserves_inv proto cfg pol h1 qIdx req.headIdx) qIdx aFlags uEv)
   | popPacked qIdx dDescs iDescs =>
-    exact stepMmioDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
+    simp only [stepMmioDeviceQueue]
+    split
+    · exact hInv
+    · exact stepMmioDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
   | completePacked qIdx bufId =>
     exact stepMmioDeviceCompletePacked_preserves_inv proto cfg pol hInv qIdx bufId
   | checkPackedNotify qIdx mode evOff =>
     exact stepMmioDeviceCheckPackedNotify_preserves_inv proto cfg pol hInv qIdx mode evOff
   | servePacked qIdx dDescs iDescs mode evOff =>
-    have h1 := stepMmioDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
-    exact servePacked_step_prop
-      (stepMmioDevicePopPacked cfg pol ds qIdx dDescs iDescs)
-      (fun req => stepMmioDeviceCompletePacked proto cfg pol
-        (stepMmioDevicePopPacked cfg pol ds qIdx dDescs iDescs).1 qIdx req.bufferId)
-      (fun s => stepMmioDeviceCheckPackedNotify cfg pol s qIdx mode evOff)
-      h1
-      (fun req _ => stepMmioDeviceCompletePacked_preserves_inv proto cfg pol h1 qIdx req.bufferId)
-      (fun req _ _ _ _ _ =>
-        stepMmioDeviceCheckPackedNotify_preserves_inv proto cfg pol
-          (stepMmioDeviceCompletePacked_preserves_inv proto cfg pol h1 qIdx req.bufferId) qIdx mode evOff)
+    simp only [stepMmioDeviceQueue]
+    split
+    · exact hInv
+    · have h1 := stepMmioDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
+      exact servePacked_step_prop
+        (stepMmioDevicePopPacked cfg pol ds qIdx dDescs iDescs)
+        (fun req => stepMmioDeviceCompletePacked proto cfg pol
+          (stepMmioDevicePopPacked cfg pol ds qIdx dDescs iDescs).1 qIdx req.bufferId)
+        (fun s => stepMmioDeviceCheckPackedNotify cfg pol s qIdx mode evOff)
+        h1
+        (fun req _ => stepMmioDeviceCompletePacked_preserves_inv proto cfg pol h1 qIdx req.bufferId)
+        (fun req _ _ _ _ _ =>
+          stepMmioDeviceCheckPackedNotify_preserves_inv proto cfg pol
+            (stepMmioDeviceCompletePacked_preserves_inv proto cfg pol h1 qIdx req.bufferId) qIdx mode evOff)
 
 theorem stepMmioDevice_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
@@ -2100,31 +2453,158 @@ theorem stepMmioDevice_preserves_inv {σ : Type}
           stepMmioBridged_preserves_profile_features_locked proto cfg pol ds.bridged _ memAvailIdx
             hInv.2.1.1 hInv.2.2.2 (fun _ _ _ h => by cases h)⟩
     | writeReg offset width val =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      split
-      · exact hInv
-      · rename_i hNotBlocked
-        have hGuard : ∀ off w v, MmioAction.writeReg offset width val = .writeReg off w v →
-            cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER →
-            off = MMIO_REG_STATUS → w = 4 →
-            ds.bridged.transport.status = STATUS_INIT_DRIVER → v % U32_MOD = STATUS_INIT_FEATURES_OK.toNat →
-            proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
-              ds.bridged.transport.driverFeatures cfg.featureDeps false = true := by
-          intro off w v hEq hNotPh hOff hW hSt hVal
-          cases hEq
-          have hNeB : (cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER) = true := bne_iff_ne.mpr hNotPh
-          simp only [hNeB, hOff, hW, hSt, hVal, beq_self_eq_true, Bool.true_and,
-            Bool.not_eq_true'] at hNotBlocked
-          cases hP : (proto.profile.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
-            proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
-              ds.bridged.transport.driverFeatures cfg.featureDeps false) with
-          | false => exact False.elim (hNotBlocked hP)
-          | true => exact (Bool.and_eq_true _ _).mp hP |>.2
-        exact ⟨hInv.1,
-          stepMmioBridged_preserves_inv cfg pol hInv.2.1 _ memAvailIdx,
-          stepMmioBridged_preserves_inFlight_ram cfg pol ds.bridged _ memAvailIdx hInv.2.2.1,
-          stepMmioBridged_preserves_profile_features_locked proto cfg pol ds.bridged _ memAvailIdx
-            hInv.2.1.1 hInv.2.2.2 hGuard⟩
+      have hFallback : MmioDeviceInv proto cfg
+          (let blockedProfileFeatures :=
+            cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER &&
+            offset == MMIO_REG_STATUS && width == 4 &&
+            ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+            (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat &&
+            !(proto.profile.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
+              proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
+                ds.bridged.transport.driverFeatures cfg.featureDeps false)
+          if blockedProfileFeatures then
+            (ds, MmioDeviceStepResult.transportStep (.featuresRejected ds.bridged.transport) none)
+          else
+            let (b', tOut, kOut) := stepMmioBridged cfg pol ds.bridged (.writeReg offset width val) memAvailIdx
+            let devState' :=
+              match tOut, MmioAction.writeReg offset width val with
+              | .ok _, .writeReg offset width val =>
+                if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
+                  proto.onReset ds.devState
+                else if offset == MMIO_REG_STATUS && width == 4 &&
+                    ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                    (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
+                  proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
+                else if isMmioQueueConfigOffset offset && width == 4 then
+                  proto.onQueueReset ds.bridged.transport.queueSelect.toNat ds.devState
+                else
+                  ds.devState
+              | .ok _, .completeQueueReset qIdx => proto.onQueueReset qIdx ds.devState
+              | _, _ => ds.devState
+            let (bFinal, tOutFinal) :=
+              match MmioAction.writeReg offset width val, tOut with
+              | .writeReg offset width val, .ok _ =>
+                if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
+                  let initBytes := proto.initConfigBytes cfg.configSpaceSize
+                  if initBytes == b'.transport.configSpace.deviceConfig then (b', tOut)
+                  else
+                    let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
+                    let t' := { b'.transport with configSpace := cs' }
+                    ({ b' with transport := t' }, .ok t')
+                else if offset == MMIO_REG_STATUS && width == 4 &&
+                    ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                    !ds.bridged.transport.featuresLocked &&
+                    (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
+                  let qs' := applyQueueFeatureMask
+                    (proto.queueAllowedAfterFeatures b'.transport.driverFeatures) b'.transport.queues
+                  if qs' == b'.transport.queues then (b', tOut)
+                  else
+                    let t' := { b'.transport with queues := qs' }
+                    ({ b' with transport := t' }, .ok t')
+                else (b', tOut)
+              | _, _ => (b', tOut)
+            ({ bridged := bFinal, mem := ds.mem, devState := devState' }, MmioDeviceStepResult.transportStep tOutFinal kOut)).1 := by
+        dsimp only
+        split
+        · exact hInv
+        · rename_i hNotBlocked
+          have hGuard : ∀ off w v, MmioAction.writeReg offset width val = .writeReg off w v →
+              cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER →
+              off = MMIO_REG_STATUS → w = 4 →
+              ds.bridged.transport.status = STATUS_INIT_DRIVER → v % U32_MOD = STATUS_INIT_FEATURES_OK.toNat →
+              proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
+                ds.bridged.transport.driverFeatures cfg.featureDeps false = true := by
+            intro off w v hEq hNotPh hOff hW hSt hVal
+            cases hEq
+            have hNeB : (cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER) = true := bne_iff_ne.mpr hNotPh
+            simp only [hNeB, hOff, hW, hSt, hVal, beq_self_eq_true, Bool.true_and,
+              Bool.not_eq_true'] at hNotBlocked
+            cases hP : (proto.profile.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
+              proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
+                ds.bridged.transport.driverFeatures cfg.featureDeps false) with
+            | false => exact False.elim (hNotBlocked hP)
+            | true => exact (Bool.and_eq_true _ _).mp hP |>.2
+          have hBrInv : MmioBridgedInv cfg (stepMmioBridged cfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1 :=
+            stepMmioBridged_preserves_inv cfg pol hInv.2.1 _ memAvailIdx
+          have hRam : ∀ p ∈ (stepMmioBridged cfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.activeQueues,
+              ActiveQueueInFlightRamValid cfg.ram p.2 :=
+            stepMmioBridged_preserves_inFlight_ram cfg pol ds.bridged _ memAvailIdx hInv.2.2.1
+          have hFeat : (stepMmioBridged cfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.featuresLocked = true →
+              proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
+                (stepMmioBridged cfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.driverFeatures
+                cfg.featureDeps false = true :=
+            stepMmioBridged_preserves_profile_features_locked proto cfg pol ds.bridged _ memAvailIdx
+              hInv.2.1.1 hInv.2.2.2 hGuard
+          cases hTOut : (stepMmioBridged cfg pol ds.bridged (.writeReg offset width val) memAvailIdx).2.1 with
+          | ok _ =>
+            dsimp only
+            split
+            · split
+              · exact ⟨hInv.1, hBrInv, hRam, hFeat⟩
+              · exact ⟨hInv.1, mmioBridgedInv_with_configBytes hBrInv _, hRam, hFeat⟩
+            · split
+              · rename_i hCond
+                simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hCond
+                rcases hCond with ⟨⟨⟨⟨hOff, hW⟩, hSt⟩, hUnl⟩, hVal⟩
+                subst hOff hW
+                split
+                · exact ⟨hInv.1, hBrInv, hRam, hFeat⟩
+                · have hDis0 := mmioBridged_unlocked_queues_disabled hInv.2.1 hUnl
+                  have hPres := stepMmioBridged_featuresOk_preserves_queues cfg pol ds.bridged memAvailIdx hSt hVal
+                  have hNoAq : (stepMmioBridged cfg pol ds.bridged (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).1.activeQueues = [] :=
+                    hPres.2.trans hDis0.1
+                  have hAllDis : ∀ (i : Nat) (q : QueueSlotConfig),
+                      (stepMmioBridged cfg pol ds.bridged (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).1.transport.queues[i]? = some q →
+                      q.enabled = false := by
+                    rw [hPres.1]; exact hDis0.2
+                  exact ⟨hInv.1, mmioBridgedInv_applyQueueFeatureMask_of_unlocked hBrInv _ hNoAq hAllDis, hRam, hFeat⟩
+              · exact ⟨hInv.1, hBrInv, hRam, hFeat⟩
+          | readOk _ _ | featuresRejected _ | rejected _ _ =>
+            exact ⟨hInv.1, hBrInv, hRam, hFeat⟩
+      dsimp only
+      by_cases hOff : offset ≥ MMIO_REG_CONFIG_BASE
+      · simp only [hOff, ↓reduceIte]
+        cases proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState
+            (offset - MMIO_REG_CONFIG_BASE) width val with
+        | delegateTransport =>
+          exact hFallback
+        | handled dev' newBytes? =>
+          dsimp only
+          cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+            cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width)
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases newBytes? with
+              | none =>
+                cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND <;>
+                  simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv
+              | some newBytes =>
+                cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND
+                · simp only [Bool.false_eq_true, ↓reduceIte]
+                  cases hL : (newBytes.length != ds.bridged.transport.configSpace.deviceConfig.length)
+                  · simp only [Bool.false_eq_true, ↓reduceIte]
+                    exact ⟨hInv.1, mmioBridgedInv_with_configBytes hInv.2.1 newBytes, hInv.2.2.1, hInv.2.2.2⟩
+                  · simp only [↓reduceIte]; exact hInv
+                · simp only [↓reduceIte]; exact hInv
+            · simp only [↓reduceIte]; exact hInv
+          · simp only [↓reduceIte]; exact hInv
+        | rejectReadOnly =>
+          dsimp only
+          cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+            cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+              simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv
+          · simp only [↓reduceIte]; exact hInv
+        | rejectNotAllowed =>
+          dsimp only
+          cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+            cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+              simp only [Bool.false_eq_true, ↓reduceIte] <;> exact hInv
+          · simp only [↓reduceIte]; exact hInv
+      · simp only [hOff, ↓reduceIte]
+        exact hFallback
     | _ =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       exact ⟨hInv.1,
@@ -2177,7 +2657,7 @@ theorem T_pciDevice_reset_wipes_queues_and_resets_dev {σ : Type}
   unfold stepPciDevice stepPciBridged
   simp only [hT, hNe, beq_self_eq_true, Bool.and_self,
     Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte]
-  exact ⟨by simp [resetPciState, initPciState], trivial, rfl, trivial, trivial⟩
+  split <;> exact ⟨by simp [resetPciState, initPciState], rfl, rfl, trivial, trivial⟩
 
 /-- **MMIO Full Reset Wiping Theorem (§2.4, §4.2.2.1)**:
     On any non-placeholder MMIO device (`cfg.deviceId ≠ 0`), writing `0` to MMIO `Status` wipes
@@ -2195,10 +2675,11 @@ theorem T_mmioDevice_reset_wipes_queues_and_resets_dev {σ : Type}
     res.1.mem = ds.mem := by
   have hT := (T_mmio_reset_complete cfg ds.bridged.transport hDev).1
   have hNe : (0 == STATUS_INIT_FEATURES_OK.toNat) = false := by decide
+  have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ MMIO_REG_STATUS) := by decide
   unfold stepMmioDevice stepMmioBridged
-  simp only [hT, hNe, Nat.zero_mod, beq_self_eq_true,
+  simp only [hNotCfg, hT, hNe, Nat.zero_mod, beq_self_eq_true,
     Bool.and_self, Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte]
-  exact ⟨by simp [resetMmioState, initMmioState], trivial, rfl, trivial, trivial⟩
+  split <;> exact ⟨by simp [resetMmioState, initMmioState], rfl, rfl, trivial, trivial⟩
 
 /-- **PCI Per-Queue Reset Isolation Theorem (`VIRTIO_F_RING_RESET`, §2.6.1, §4.1.4.3.1)**:
     Completing a per-queue reset on a resetting queue `qIdx` erases `qIdx` (wiping all its
@@ -2298,6 +2779,7 @@ theorem T_pciDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
   cases qAct with
   | popSplit qIdx aIdx aHead dDescs iDescs =>
     simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
+      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive,
       stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.split (.popAvail aIdx aHead dDescs iDescs)) hNotLive hNoDrain rfl,
       classifyPopBridgeOutcome]
@@ -2313,11 +2795,13 @@ theorem T_pciDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
       classifyNotifyBridgeOutcome]
   | serveSplit qIdx aIdx aHead dDescs iDescs aFlags uEv =>
     simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
+      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive,
       stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.split (.popAvail aIdx aHead dDescs iDescs)) hNotLive hNoDrain rfl,
       classifyPopBridgeOutcome]
   | popPacked qIdx dDescs iDescs =>
     simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
+      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive,
       stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.packed (.popAvail dDescs iDescs)) hNotLive hNoDrain rfl,
       classifyPopBridgeOutcome]
@@ -2333,6 +2817,7 @@ theorem T_pciDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
       classifyNotifyBridgeOutcome]
   | servePacked qIdx dDescs iDescs mode evOff =>
     simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
+      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive,
       stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.packed (.popAvail dDescs iDescs)) hNotLive hNoDrain rfl,
       classifyPopBridgeOutcome]
@@ -2353,6 +2838,7 @@ theorem T_mmioDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
   cases qAct with
   | popSplit qIdx aIdx aHead dDescs iDescs =>
     simp [stepMmioDevice, stepMmioDeviceQueue, stepMmioDevicePopSplit,
+      isMmioQueueReadyForPop_of_not_live ds qIdx false hNotLive,
       stepMmioBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.split (.popAvail aIdx aHead dDescs iDescs)) hNotLive hNoDrain rfl,
       classifyPopBridgeOutcome]
@@ -2368,11 +2854,13 @@ theorem T_mmioDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
       classifyNotifyBridgeOutcome]
   | serveSplit qIdx aIdx aHead dDescs iDescs aFlags uEv =>
     simp [stepMmioDevice, stepMmioDeviceQueue, stepMmioDevicePopSplit,
+      isMmioQueueReadyForPop_of_not_live ds qIdx false hNotLive,
       stepMmioBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.split (.popAvail aIdx aHead dDescs iDescs)) hNotLive hNoDrain rfl,
       classifyPopBridgeOutcome]
   | popPacked qIdx dDescs iDescs =>
     simp [stepMmioDevice, stepMmioDeviceQueue, stepMmioDevicePopPacked,
+      isMmioQueueReadyForPop_of_not_live ds qIdx true hNotLive,
       stepMmioBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.packed (.popAvail dDescs iDescs)) hNotLive hNoDrain rfl,
       classifyPopBridgeOutcome]
@@ -2388,6 +2876,7 @@ theorem T_mmioDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
       classifyNotifyBridgeOutcome]
   | servePacked qIdx dDescs iDescs mode evOff =>
     simp [stepMmioDevice, stepMmioDeviceQueue, stepMmioDevicePopPacked,
+      isMmioQueueReadyForPop_of_not_live ds qIdx true hNotLive,
       stepMmioBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.packed (.popAvail dDescs iDescs)) hNotLive hNoDrain rfl,
       classifyPopBridgeOutcome]
@@ -2570,8 +3059,9 @@ theorem T_mmioDevice_features_ok_enforces_profile {σ : Type}
   have hNe : (cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER) = true := by
     simp [bne_iff_ne, hDev]
   have hMod : STATUS_INIT_FEATURES_OK.toNat % U32_MOD = STATUS_INIT_FEATURES_OK.toNat := by decide
+  have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ MMIO_REG_STATUS) := by decide
   unfold stepMmioDevice
-  simp [hNe, hSt, hMod, hAndFalse]
+  simp [hNotCfg, hNe, hSt, hMod, hAndFalse]
 
 /-- **PCI Halted-Queue Local `needsReset` Blocking Theorem (§2.1.2, §2.7, §2.8)**:
     Even if transport status is live, if the target active Split or Packed queue already has
@@ -2688,6 +3178,7 @@ private theorem stepPciDeviceCompleteSplit_writes_confined_to_ram {σ : Type}
               split
               · split <;> rfl
               · cases hExec : execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => rfl
                 | faulted devState' mem' reason =>
                   have hEq := execDeviceProtocolChain_fault_preserves_mem proto ds.devState devState'
                     ds.mem mem' qIdx req.readable req.writable reason hExec
@@ -2736,6 +3227,7 @@ private theorem stepPciDeviceCompletePacked_writes_confined_to_ram {σ : Type}
               split
               · split <;> rfl
               · cases hExec : execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => rfl
                 | faulted devState' mem' reason =>
                   have hEq := execDeviceProtocolChain_fault_preserves_mem proto ds.devState devState'
                     ds.mem mem' qIdx req.readable req.writable reason hExec
@@ -2764,39 +3256,73 @@ theorem T_pciDevice_step_writes_confined_to_ram {σ : Type}
   | transport tAct _ =>
     unfold stepPciDevice
     cases tAct with
+    | writeDeviceConfig offset width val =>
+      dsimp only
+      cases proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+          ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+      | delegateTransport => simp only [Bool.false_eq_true, ↓reduceIte]
+      | handled dev' newBytes? =>
+        dsimp only
+        cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width)
+        · simp only [Bool.false_eq_true, ↓reduceIte]
+          cases newBytes? with
+          | none =>
+            cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND <;>
+              simp only [Bool.false_eq_true, ↓reduceIte]
+          | some newBytes =>
+            cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases hL : (newBytes.length != ds.bridged.transport.configSpace.deviceConfig.length) <;>
+                simp only [Bool.false_eq_true, ↓reduceIte]
+            · simp only [↓reduceIte]
+        · simp only [↓reduceIte]
+      | rejectReadOnly =>
+        dsimp only
+        cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+      | rejectNotAllowed =>
+        dsimp only
+        cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+          simp only [Bool.false_eq_true, ↓reduceIte]
     | deviceUpdateConfig _ _ => simp only [Bool.false_eq_true, ↓reduceIte]; split <;> rfl
     | writeCommon _ _ _ => simp only [Bool.false_eq_true, ↓reduceIte]; split <;> rfl
     | _ => simp only [Bool.false_eq_true, ↓reduceIte]
   | queue qAct =>
     cases qAct with
-    | popSplit _ _ _ _ _ => rfl
+    | popSplit _ _ _ _ _ => simp only [stepPciDevice, stepPciDeviceQueue]; split <;> rfl
     | completeSplit qIdx headIdx =>
       exact stepPciDeviceCompleteSplit_writes_confined_to_ram proto cfg pol ds qIdx headIdx hInv a hOut
     | checkSplitNotify _ _ _ => rfl
     | serveSplit qIdx aIdx aHead dDescs iDescs aFlags uEv =>
-      have h1 := stepPciDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
-      exact serveSplit_step_prop (P := fun s => s.mem a = ds.mem a)
-        (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs)
-        (fun req => stepPciDeviceCompleteSplit proto cfg pol
-          (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs).1 qIdx req.headIdx)
-        (fun s => stepPciDeviceCheckSplitNotify cfg pol s qIdx aFlags uEv)
-        rfl
-        (fun req _ => stepPciDeviceCompleteSplit_writes_confined_to_ram proto cfg pol _ qIdx req.headIdx h1 a hOut)
-        (fun req _ _ _ _ => stepPciDeviceCompleteSplit_writes_confined_to_ram proto cfg pol _ qIdx req.headIdx h1 a hOut)
-    | popPacked _ _ _ => rfl
+      simp only [stepPciDevice, stepPciDeviceQueue]
+      split
+      · rfl
+      · have h1 := stepPciDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
+        exact serveSplit_step_prop (P := fun s => s.mem a = ds.mem a)
+          (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs)
+          (fun req => stepPciDeviceCompleteSplit proto cfg pol
+            (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs).1 qIdx req.headIdx)
+          (fun s => stepPciDeviceCheckSplitNotify cfg pol s qIdx aFlags uEv)
+          rfl
+          (fun req _ => stepPciDeviceCompleteSplit_writes_confined_to_ram proto cfg pol _ qIdx req.headIdx h1 a hOut)
+          (fun req _ _ _ _ => stepPciDeviceCompleteSplit_writes_confined_to_ram proto cfg pol _ qIdx req.headIdx h1 a hOut)
+    | popPacked _ _ _ => simp only [stepPciDevice, stepPciDeviceQueue]; split <;> rfl
     | completePacked qIdx bufId =>
       exact stepPciDeviceCompletePacked_writes_confined_to_ram proto cfg pol ds qIdx bufId hInv a hOut
     | checkPackedNotify _ _ _ => rfl
     | servePacked qIdx dDescs iDescs mode evOff =>
-      have h1 := stepPciDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
-      exact servePacked_step_prop (P := fun s => s.mem a = ds.mem a)
-        (stepPciDevicePopPacked cfg pol ds qIdx dDescs iDescs)
-        (fun req => stepPciDeviceCompletePacked proto cfg pol
-          (stepPciDevicePopPacked cfg pol ds qIdx dDescs iDescs).1 qIdx req.bufferId)
-        (fun s => stepPciDeviceCheckPackedNotify cfg pol s qIdx mode evOff)
-        rfl
-        (fun req _ => stepPciDeviceCompletePacked_writes_confined_to_ram proto cfg pol _ qIdx req.bufferId h1 a hOut)
-        (fun req _ _ _ _ _ => stepPciDeviceCompletePacked_writes_confined_to_ram proto cfg pol _ qIdx req.bufferId h1 a hOut)
+      simp only [stepPciDevice, stepPciDeviceQueue]
+      split
+      · rfl
+      · have h1 := stepPciDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
+        exact servePacked_step_prop (P := fun s => s.mem a = ds.mem a)
+          (stepPciDevicePopPacked cfg pol ds qIdx dDescs iDescs)
+          (fun req => stepPciDeviceCompletePacked proto cfg pol
+            (stepPciDevicePopPacked cfg pol ds qIdx dDescs iDescs).1 qIdx req.bufferId)
+          (fun s => stepPciDeviceCheckPackedNotify cfg pol s qIdx mode evOff)
+          rfl
+          (fun req _ => stepPciDeviceCompletePacked_writes_confined_to_ram proto cfg pol _ qIdx req.bufferId h1 a hOut)
+          (fun req _ _ _ _ _ => stepPciDeviceCompletePacked_writes_confined_to_ram proto cfg pol _ qIdx req.bufferId h1 a hOut)
 
 private theorem stepMmioDeviceCompleteSplit_writes_confined_to_ram {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
@@ -2832,6 +3358,7 @@ private theorem stepMmioDeviceCompleteSplit_writes_confined_to_ram {σ : Type}
               split
               · split <;> rfl
               · cases hExec : execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => rfl
                 | faulted devState' mem' reason =>
                   have hEq := execDeviceProtocolChain_fault_preserves_mem proto ds.devState devState'
                     ds.mem mem' qIdx req.readable req.writable reason hExec
@@ -2880,6 +3407,7 @@ private theorem stepMmioDeviceCompletePacked_writes_confined_to_ram {σ : Type}
               split
               · split <;> rfl
               · cases hExec : execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => rfl
                 | faulted devState' mem' reason =>
                   have hEq := execDeviceProtocolChain_fault_preserves_mem proto ds.devState devState'
                     ds.mem mem' qIdx req.readable req.writable reason hExec
@@ -2908,38 +3436,84 @@ theorem T_mmioDevice_step_writes_confined_to_ram {σ : Type}
     unfold stepMmioDevice
     cases tAct with
     | deviceUpdateConfig _ _ => simp only [Bool.false_eq_true, ↓reduceIte]; split <;> rfl
-    | writeReg _ _ _ => simp only [Bool.false_eq_true, ↓reduceIte]; split <;> rfl
+    | writeReg offset width val =>
+      dsimp only
+      by_cases hOff : offset ≥ MMIO_REG_CONFIG_BASE
+      · simp only [hOff, ↓reduceIte]
+        cases proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState
+            (offset - MMIO_REG_CONFIG_BASE) width val with
+        | delegateTransport => simp only [Bool.false_eq_true, ↓reduceIte]; split <;> rfl
+        | handled dev' newBytes? =>
+          dsimp only
+          cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+            cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width)
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases newBytes? with
+              | none =>
+                cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND <;>
+                  simp only [Bool.false_eq_true, ↓reduceIte]
+              | some newBytes =>
+                cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND
+                · simp only [Bool.false_eq_true, ↓reduceIte]
+                  cases hL : (newBytes.length != ds.bridged.transport.configSpace.deviceConfig.length) <;>
+                    simp only [Bool.false_eq_true, ↓reduceIte]
+                · simp only [↓reduceIte]
+            · simp only [↓reduceIte]
+          · simp only [↓reduceIte]
+        | rejectReadOnly =>
+          dsimp only
+          cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+            cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+              simp only [Bool.false_eq_true, ↓reduceIte]
+          · simp only [↓reduceIte]
+        | rejectNotAllowed =>
+          dsimp only
+          cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+            cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+              simp only [Bool.false_eq_true, ↓reduceIte]
+          · simp only [↓reduceIte]
+      · simp only [hOff, ↓reduceIte, Bool.false_eq_true]; split <;> rfl
     | _ => simp only [Bool.false_eq_true, ↓reduceIte]
   | queue qAct =>
     cases qAct with
-    | popSplit _ _ _ _ _ => rfl
+    | popSplit _ _ _ _ _ => simp only [stepMmioDevice, stepMmioDeviceQueue]; split <;> rfl
     | completeSplit qIdx headIdx =>
       exact stepMmioDeviceCompleteSplit_writes_confined_to_ram proto cfg pol ds qIdx headIdx hInv a hOut
     | checkSplitNotify _ _ _ => rfl
     | serveSplit qIdx aIdx aHead dDescs iDescs aFlags uEv =>
-      have h1 := stepMmioDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
-      exact serveSplit_step_prop (P := fun s => s.mem a = ds.mem a)
-        (stepMmioDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs)
-        (fun req => stepMmioDeviceCompleteSplit proto cfg pol
-          (stepMmioDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs).1 qIdx req.headIdx)
-        (fun s => stepMmioDeviceCheckSplitNotify cfg pol s qIdx aFlags uEv)
-        rfl
-        (fun req _ => stepMmioDeviceCompleteSplit_writes_confined_to_ram proto cfg pol _ qIdx req.headIdx h1 a hOut)
-        (fun req _ _ _ _ => stepMmioDeviceCompleteSplit_writes_confined_to_ram proto cfg pol _ qIdx req.headIdx h1 a hOut)
-    | popPacked _ _ _ => rfl
+      simp only [stepMmioDevice, stepMmioDeviceQueue]
+      split
+      · rfl
+      · have h1 := stepMmioDevicePopSplit_preserves_inv proto cfg pol hInv qIdx aIdx aHead dDescs iDescs
+        exact serveSplit_step_prop (P := fun s => s.mem a = ds.mem a)
+          (stepMmioDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs)
+          (fun req => stepMmioDeviceCompleteSplit proto cfg pol
+            (stepMmioDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs).1 qIdx req.headIdx)
+          (fun s => stepMmioDeviceCheckSplitNotify cfg pol s qIdx aFlags uEv)
+          rfl
+          (fun req _ => stepMmioDeviceCompleteSplit_writes_confined_to_ram proto cfg pol _ qIdx req.headIdx h1 a hOut)
+          (fun req _ _ _ _ => stepMmioDeviceCompleteSplit_writes_confined_to_ram proto cfg pol _ qIdx req.headIdx h1 a hOut)
+    | popPacked _ _ _ => simp only [stepMmioDevice, stepMmioDeviceQueue]; split <;> rfl
     | completePacked qIdx bufId =>
       exact stepMmioDeviceCompletePacked_writes_confined_to_ram proto cfg pol ds qIdx bufId hInv a hOut
     | checkPackedNotify _ _ _ => rfl
     | servePacked qIdx dDescs iDescs mode evOff =>
-      have h1 := stepMmioDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
-      exact servePacked_step_prop (P := fun s => s.mem a = ds.mem a)
-        (stepMmioDevicePopPacked cfg pol ds qIdx dDescs iDescs)
-        (fun req => stepMmioDeviceCompletePacked proto cfg pol
-          (stepMmioDevicePopPacked cfg pol ds qIdx dDescs iDescs).1 qIdx req.bufferId)
-        (fun s => stepMmioDeviceCheckPackedNotify cfg pol s qIdx mode evOff)
-        rfl
-        (fun req _ => stepMmioDeviceCompletePacked_writes_confined_to_ram proto cfg pol _ qIdx req.bufferId h1 a hOut)
-        (fun req _ _ _ _ _ => stepMmioDeviceCompletePacked_writes_confined_to_ram proto cfg pol _ qIdx req.bufferId h1 a hOut)
+      simp only [stepMmioDevice, stepMmioDeviceQueue]
+      split
+      · rfl
+      · have h1 := stepMmioDevicePopPacked_preserves_inv proto cfg pol hInv qIdx dDescs iDescs
+        exact servePacked_step_prop (P := fun s => s.mem a = ds.mem a)
+          (stepMmioDevicePopPacked cfg pol ds qIdx dDescs iDescs)
+          (fun req => stepMmioDeviceCompletePacked proto cfg pol
+            (stepMmioDevicePopPacked cfg pol ds qIdx dDescs iDescs).1 qIdx req.bufferId)
+          (fun s => stepMmioDeviceCheckPackedNotify cfg pol s qIdx mode evOff)
+          rfl
+          (fun req _ => stepMmioDeviceCompletePacked_writes_confined_to_ram proto cfg pol _ qIdx req.bufferId h1 a hOut)
+          (fun req _ _ _ _ _ => stepMmioDeviceCompletePacked_writes_confined_to_ram proto cfg pol _ qIdx req.bufferId h1 a hOut)
 
 /-- **PCI `FEATURES_OK` `onFeaturesLocked` Lifecycle Hook Soundness (§2.2, §3.1.1, §5)**:
     Writing `STATUS_INIT_FEATURES_OK` from `STATUS_INIT_DRIVER`:
@@ -2988,8 +3562,13 @@ theorem T_pciDevice_features_ok_onFeaturesLocked {σ : Type}
       rw [hVal]
       simp [hFok, hDok]
     have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
+    have hNeQ : (PCI_COMMON_STATUS == PCI_COMMON_Q_ENABLE) = false := by decide
     unfold stepPciDevice stepPciBridged
-    simp [hSt, hPO, hPA, hStep, hNe0]
+    simp only [hSt, hPO, hPA, hStep, hNe0, hNeQ, beq_self_eq_true, Bool.and_self, Bool.and_true,
+      Bool.not_true, Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte]
+    split
+    · split <;> exact ⟨rfl, rfl, trivial, trivial⟩
+    · exact ⟨rfl, rfl, trivial, trivial⟩
   · intro tOut kOut hRes hNotOk
     unfold stepPciDevice at hRes ⊢
     dsimp only at hRes ⊢
@@ -3002,10 +3581,10 @@ theorem T_pciDevice_features_ok_onFeaturesLocked {σ : Type}
       rcases hBr : stepPciBridged cfg pol ds.bridged (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) with
         ⟨bs', tOut', kOut'⟩
       dsimp only at hRes ⊢
-      injection hRes with hTOutEq _
-      subst hTOutEq
       cases tOut' with
-      | ok t' => exact False.elim (hNotOk t' (by rw [hBr]))
+      | ok t' =>
+        simp only [hBr] at hRes
+        repeat (first | (split at hRes) | (injection hRes with hEq _; exact False.elim (hNotOk _ hEq.symm)))
       | readOk _ _ | featuresRejected _ | rejected _ _ => exact ⟨rfl, trivial⟩
     · simp only [Bool.eq_false_iff.mpr hOk, Bool.not_false, ↓reduceIte]
       exact ⟨trivial, trivial⟩
@@ -3075,12 +3654,19 @@ theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
       unfold stepMmioBridged
       rw [hStep]
       simp [hNotQ, MMIO_REG_STATUS, MMIO_REG_QUEUE_READY, MMIO_REG_QUEUE_NOTIFY, hMod, hNe0]
+    have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ MMIO_REG_STATUS) := by decide
     unfold stepMmioDevice
-    simp [hPhNe, hSt, hMod, hPO, hPA, hBrEq, hNe0]
+    simp only [hNotCfg, hPhNe, hSt, hMod, hPO, hPA, hBrEq, hNe0, beq_self_eq_true,
+      Bool.and_self, Bool.and_true, Bool.not_true, Bool.false_eq_true,
+      Bool.and_false, ↓reduceIte]
+    split
+    · split <;> exact ⟨rfl, rfl, trivial, trivial⟩
+    · exact ⟨rfl, rfl, trivial, trivial⟩
   · intro tOut kOut hRes hNotOk
+    have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ MMIO_REG_STATUS) := by decide
     unfold stepMmioDevice at hRes ⊢
     dsimp only at hRes ⊢
-    simp only [hPhNe, hSt, hMod, beq_self_eq_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte] at hRes ⊢
+    simp only [hNotCfg, hPhNe, hSt, hMod, beq_self_eq_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte] at hRes ⊢
     by_cases hOk :
         (proto.profile.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
          proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
@@ -3089,10 +3675,10 @@ theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
       rcases hBr : stepMmioBridged cfg pol ds.bridged (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat) with
         ⟨bs', tOut', kOut'⟩
       dsimp only at hRes ⊢
-      injection hRes with hTOutEq _
-      subst hTOutEq
       cases tOut' with
-      | ok t' => exact False.elim (hNotOk t' (by rw [hBr]))
+      | ok t' =>
+        simp only [hBr] at hRes
+        repeat (first | (split at hRes) | (injection hRes with hEq _; exact False.elim (hNotOk _ hEq.symm)))
       | readOk _ _ | featuresRejected _ | rejected _ _ => exact ⟨rfl, trivial⟩
     · simp only [Bool.eq_false_iff.mpr hOk, Bool.not_false, ↓reduceIte]
       exact ⟨trivial, trivial⟩
@@ -3146,18 +3732,22 @@ theorem T_pciDevice_suspending_drain_sound {σ : Type}
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro qIdx aIdx aHead dDescs iDescs
     simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
+      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive,
       hBlockOp qIdx (.split (.popAvail aIdx aHead dDescs iDescs)) rfl rfl,
       classifyPopBridgeOutcome]
   · intro qIdx aIdx aHead dDescs iDescs aFlags uEv
     simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
+      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive,
       hBlockOp qIdx (.split (.popAvail aIdx aHead dDescs iDescs)) rfl rfl,
       classifyPopBridgeOutcome]
   · intro qIdx dDescs iDescs
     simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
+      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive,
       hBlockOp qIdx (.packed (.popAvail dDescs iDescs)) rfl rfl,
       classifyPopBridgeOutcome]
   · intro qIdx dDescs iDescs mode evOff
     simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
+      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive,
       hBlockOp qIdx (.packed (.popAvail dDescs iDescs)) rfl rfl,
       classifyPopBridgeOutcome]
   · intro qIdx nextAct
@@ -3232,18 +3822,22 @@ theorem T_mmioDevice_suspending_drain_sound {σ : Type}
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro qIdx aIdx aHead dDescs iDescs
     simp [stepMmioDevice, stepMmioDeviceQueue, stepMmioDevicePopSplit,
+      isMmioQueueReadyForPop_of_not_live ds qIdx false hNotLive,
       hBlockOp qIdx (.split (.popAvail aIdx aHead dDescs iDescs)) rfl rfl,
       classifyPopBridgeOutcome]
   · intro qIdx aIdx aHead dDescs iDescs aFlags uEv
     simp [stepMmioDevice, stepMmioDeviceQueue, stepMmioDevicePopSplit,
+      isMmioQueueReadyForPop_of_not_live ds qIdx false hNotLive,
       hBlockOp qIdx (.split (.popAvail aIdx aHead dDescs iDescs)) rfl rfl,
       classifyPopBridgeOutcome]
   · intro qIdx dDescs iDescs
     simp [stepMmioDevice, stepMmioDeviceQueue, stepMmioDevicePopPacked,
+      isMmioQueueReadyForPop_of_not_live ds qIdx true hNotLive,
       hBlockOp qIdx (.packed (.popAvail dDescs iDescs)) rfl rfl,
       classifyPopBridgeOutcome]
   · intro qIdx dDescs iDescs mode evOff
     simp [stepMmioDevice, stepMmioDeviceQueue, stepMmioDevicePopPacked,
+      isMmioQueueReadyForPop_of_not_live ds qIdx true hNotLive,
       hBlockOp qIdx (.packed (.popAvail dDescs iDescs)) rfl rfl,
       classifyPopBridgeOutcome]
   · intro qIdx nextAct
@@ -3263,5 +3857,2824 @@ theorem T_mmioDevice_suspending_drain_sound {σ : Type}
     have hBlk := T_mmioDevice_pre_driver_ok_blocked_and_mem_unchanged proto cfg pol
       { ds with bridged := (latchMmioDeviceFault cfg ds.bridged qIdx).1 } nextAct hNotLive' hNoDrain'
     exact ⟨hNrSet, hNoDrain', hIrq, hBlk.2.2.2⟩
+
+/-! ## 6. Universal `DeviceCertified` PCI & MMIO Theorems (§2.2, §2.4, §2.5, §3.1.1, §3.4, §4.1, §4.2, §5) -/
+
+/-- Full certified PCI runtime invariant combining static config validity, transport-bridged
+    invariant (`PciDeviceInv`), declarative device invariant (`C.Inv`), profile-constrained
+    protocol reachability (`ProtocolReachable`), and post-`FEATURES_OK` `C.FeaturesLockedInv`. -/
+@[expose] def DevicePciInv {Cfg St : Type} {d : DeviceSpec Cfg St}
+    (C : DeviceContract d) (cfg : Cfg) (pciCfg : PciDeviceConfig)
+    (ds : PciDeviceState St) : Prop :=
+  d.pciConfigValid cfg pciCfg = true ∧
+  PciDeviceInv (d.protocol cfg) pciCfg ds ∧
+  C.Inv cfg ds.devState ∧
+  ProtocolReachable d C cfg ds.devState ∧
+  (ds.bridged.transport.featuresLocked = true →
+    C.FeaturesLockedInv cfg ds.bridged.transport.driverFeatures ds.devState)
+
+/-- Full certified MMIO runtime invariant combining static config validity, transport-bridged
+    invariant (`MmioDeviceInv`), declarative device invariant (`C.Inv`), profile-constrained
+    protocol reachability (`ProtocolReachable`), and post-`FEATURES_OK` `C.FeaturesLockedInv`. -/
+@[expose] def DeviceMmioInv {Cfg St : Type} {d : DeviceSpec Cfg St}
+    (C : DeviceContract d) (cfg : Cfg) (mmioCfg : MmioDeviceConfig)
+    (ds : MmioDeviceState St) : Prop :=
+  d.mmioConfigValid cfg mmioCfg = true ∧
+  MmioDeviceInv (d.protocol cfg) mmioCfg ds ∧
+  C.Inv cfg ds.devState ∧
+  ProtocolReachable d C cfg ds.devState ∧
+  (ds.bridged.transport.featuresLocked = true →
+    C.FeaturesLockedInv cfg ds.bridged.transport.driverFeatures ds.devState)
+
+private theorem deviceSpec_pciConfigValid_parts {Cfg St : Type} {d : DeviceSpec Cfg St}
+    {C : DeviceContract d} (hCert : DeviceCertified d C)
+    {cfg : Cfg} {pciCfg : PciDeviceConfig}
+    (hValid : d.pciConfigValid cfg pciCfg = true) :
+    (d.protocol cfg).profile.pciConfigValid pciCfg = true ∧
+    C.ConfigValid cfg ∧
+    C.TransportConfigCompat cfg pciCfg.offeredFeatures pciCfg.queueMaxSizes pciCfg.configSpaceSize := by
+  unfold DeviceSpec.pciConfigValid at hValid
+  simp only [Bool.and_eq_true] at hValid
+  rw [hCert.protocol_profile_eq cfg]
+  exact ⟨hValid.1.2, (hCert.configValid_iff cfg).mp hValid.1.1,
+    (hCert.transportConfigCompat_iff cfg _ _ _).mp hValid.2⟩
+
+private theorem deviceSpec_mmioConfigValid_parts {Cfg St : Type} {d : DeviceSpec Cfg St}
+    {C : DeviceContract d} (hCert : DeviceCertified d C)
+    {cfg : Cfg} {mmioCfg : MmioDeviceConfig}
+    (hValid : d.mmioConfigValid cfg mmioCfg = true) :
+    (d.protocol cfg).profile.mmioConfigValid mmioCfg = true ∧
+    C.ConfigValid cfg ∧
+    C.TransportConfigCompat cfg mmioCfg.offeredFeatures mmioCfg.queueMaxSizes mmioCfg.configSpaceSize := by
+  unfold DeviceSpec.mmioConfigValid at hValid
+  simp only [Bool.and_eq_true] at hValid
+  rw [hCert.protocol_profile_eq cfg]
+  exact ⟨hValid.1.2, (hCert.configValid_iff cfg).mp hValid.1.1,
+    (hCert.transportConfigCompat_iff cfg _ _ _).mp hValid.2⟩
+
+theorem initPciDeviceState_certified_inv {Cfg St : Type} {d : DeviceSpec Cfg St}
+    {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) (mem : ByteMem := fun _ => 0)
+    (hValid : d.pciConfigValid cfg pciCfg = true) :
+    DevicePciInv C cfg pciCfg (initPciDeviceState (d.protocol cfg) pciCfg mem) := by
+  rcases deviceSpec_pciConfigValid_parts hCert hValid with ⟨hProf, hCfg, _⟩
+  refine ⟨hValid, initPciDeviceState_inv (d.protocol cfg) pciCfg mem hProf,
+    hCert.init_inv cfg hCfg, ProtocolReachable.init, ?_⟩
+  intro hLocked
+  unfold initPciDeviceState at hLocked
+  dsimp only at hLocked
+  split at hLocked <;> simp [initPciBridgedState, initPciState] at hLocked
+
+theorem initMmioDeviceState_certified_inv {Cfg St : Type} {d : DeviceSpec Cfg St}
+    {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (mem : ByteMem := fun _ => 0)
+    (hValid : d.mmioConfigValid cfg mmioCfg = true) :
+    DeviceMmioInv C cfg mmioCfg (initMmioDeviceState (d.protocol cfg) mmioCfg mem) := by
+  rcases deviceSpec_mmioConfigValid_parts hCert hValid with ⟨hProf, hCfg, _⟩
+  refine ⟨hValid, initMmioDeviceState_inv (d.protocol cfg) mmioCfg mem hProf,
+    hCert.init_inv cfg hCfg, ProtocolReachable.init, ?_⟩
+  intro hLocked
+  unfold initMmioDeviceState at hLocked
+  dsimp only at hLocked
+  split at hLocked <;> simp [initMmioBridgedState, initMmioState] at hLocked
+
+private theorem stepPciDeviceCompleteSplit_preserves_certified_inv {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    {cfg : Cfg} {pciCfg : PciDeviceConfig} (pol : QueuePolicy)
+    {ds : PciDeviceState St} (hInv : DevicePciInv C cfg pciCfg ds)
+    (qIdx : Nat) (headIdx : BitVec 16) :
+    DevicePciInv C cfg pciCfg (stepPciDeviceCompleteSplit (d.protocol cfg) pciCfg pol ds qIdx headIdx).1 := by
+  rcases hInv with ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩
+  have hCfg := (deviceSpec_pciConfigValid_parts hCert hValid).2.1
+  have hDevInv' := stepPciDeviceCompleteSplit_preserves_inv (d.protocol cfg) pciCfg pol hDevInv qIdx headIdx
+  have hKeep : DevicePciInv C cfg pciCfg ds := ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩
+  have hSameDev : ∀ b',
+      PciDeviceInv (d.protocol cfg) pciCfg { ds with bridged := b' } →
+      b'.transport.featuresLocked = ds.bridged.transport.featuresLocked →
+      b'.transport.driverFeatures = ds.bridged.transport.driverFeatures →
+      DevicePciInv C cfg pciCfg { ds with bridged := b' } := by
+    intro b' hDI hFL hDF
+    exact ⟨hValid, hDI, hCInv, hReach, fun hL => by rw [hDF]; exact hFLInv (by simpa [hFL] using hL)⟩
+  unfold stepPciDeviceCompleteSplit at hDevInv' ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    simp only [hQ] at hDevInv' ⊢
+    split <;> exact hKeep
+  | some q =>
+    simp only [hQ] at hDevInv' ⊢
+    split
+    · split <;> exact hKeep
+    · rename_i hCan
+      simp only [hCan] at hDevInv'
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => exact hKeep
+      | some aq =>
+        simp only [hAq] at hDevInv' ⊢
+        cases aq with
+        | packed _ => exact hKeep
+        | split st =>
+          dsimp only at hDevInv' ⊢
+          split
+          · exact hKeep
+          · rename_i hNr
+            simp only [hNr] at hDevInv'
+            cases hReq : lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with
+            | none =>
+              simp only [hReq] at hDevInv' ⊢
+              have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))
+              cases hOut : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+              | splitStep sp _ _ _ =>
+                simp only [hOut] at hDevInv' ⊢
+                cases sp <;> exact hSameDev _ hDevInv' hEq.1 hEq.2
+              | _ =>
+                simp only [hOut] at hDevInv' ⊢
+                exact hSameDev _ hDevInv' hEq.1 hEq.2
+            | some req =>
+              simp only [hReq] at hDevInv' ⊢
+              split
+              · rename_i hOrd
+                simp only [hOrd, ↓reduceIte] at hDevInv'
+                have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))
+                cases hOut : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+                | splitStep sp _ _ _ =>
+                  simp only [hOut] at hDevInv' ⊢
+                  cases sp <;> exact hSameDev _ hDevInv' hEq.1 hEq.2
+                | _ =>
+                  simp only [hOut] at hDevInv' ⊢
+                  exact hSameDev _ hDevInv' hEq.1 hEq.2
+              · rename_i hOrd
+                simp only [hOrd] at hDevInv'
+                let r : ChainRequest := ⟨ds.mem, qIdx, req.readable, req.writable⟩
+                have hAllowed := hCert.refines cfg ds.devState r hCfg hCInv
+                have hPres := hCert.preserves cfg ds.devState r _ hCfg hCInv hAllowed
+                have hReachStep := ProtocolReachable.step hReach r
+                cases hEx : execDeviceProtocolChain (d.protocol cfg) ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => exact hKeep
+                | faulted devState' mem' reason =>
+                  simp only [hEx] at hDevInv' ⊢
+                  have hEq := latchPciDeviceFault_features_unchanged pciCfg ds.bridged qIdx
+                  have hOut : r.run (d.protocol cfg) ds.devState = .faulted devState' mem' reason := hEx
+                  rw [hOut] at hPres hReachStep
+                  exact ⟨hValid, hDevInv', hPres.1, hReachStep,
+                    fun hL => by rw [hEq.2]; exact hPres.2 _ (hFLInv (by simpa [hEq.1] using hL))⟩
+                | completed devState' mem' usedLen =>
+                  simp only [hEx] at hDevInv' ⊢
+                  have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol ds.bridged qIdx (.split (.completeUsed headIdx usedLen))
+                  have hOut : r.run (d.protocol cfg) ds.devState = .completed devState' mem' usedLen := hEx
+                  rw [hOut] at hPres hReachStep
+                  cases hOp : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.split (.completeUsed headIdx usedLen))).2 with
+                  | splitStep sp _ _ _ =>
+                    simp only [hOp] at hDevInv' ⊢
+                    cases sp with
+                    | completed _ _ =>
+                      exact ⟨hValid, hDevInv', hPres.1, hReachStep,
+                        fun hL => by rw [hEq.2]; exact hPres.2 _ (hFLInv (by simpa [hEq.1] using hL))⟩
+                    | _ => exact hSameDev _ hDevInv' hEq.1 hEq.2
+                  | _ =>
+                    simp only [hOp] at hDevInv' ⊢
+                    exact hSameDev _ hDevInv' hEq.1 hEq.2
+
+private theorem stepPciDeviceCompletePacked_preserves_certified_inv {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    {cfg : Cfg} {pciCfg : PciDeviceConfig} (pol : QueuePolicy)
+    {ds : PciDeviceState St} (hInv : DevicePciInv C cfg pciCfg ds)
+    (qIdx : Nat) (bufferId : Nat) :
+    DevicePciInv C cfg pciCfg (stepPciDeviceCompletePacked (d.protocol cfg) pciCfg pol ds qIdx bufferId).1 := by
+  rcases hInv with ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩
+  have hCfg := (deviceSpec_pciConfigValid_parts hCert hValid).2.1
+  have hDevInv' := stepPciDeviceCompletePacked_preserves_inv (d.protocol cfg) pciCfg pol hDevInv qIdx bufferId
+  have hKeep : DevicePciInv C cfg pciCfg ds := ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩
+  have hSameDev : ∀ b',
+      PciDeviceInv (d.protocol cfg) pciCfg { ds with bridged := b' } →
+      b'.transport.featuresLocked = ds.bridged.transport.featuresLocked →
+      b'.transport.driverFeatures = ds.bridged.transport.driverFeatures →
+      DevicePciInv C cfg pciCfg { ds with bridged := b' } := by
+    intro b' hDI hFL hDF
+    exact ⟨hValid, hDI, hCInv, hReach, fun hL => by rw [hDF]; exact hFLInv (by simpa [hFL] using hL)⟩
+  unfold stepPciDeviceCompletePacked at hDevInv' ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    simp only [hQ] at hDevInv' ⊢
+    split <;> exact hKeep
+  | some q =>
+    simp only [hQ] at hDevInv' ⊢
+    split
+    · split <;> exact hKeep
+    · rename_i hCan
+      simp only [hCan] at hDevInv'
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => exact hKeep
+      | some aq =>
+        simp only [hAq] at hDevInv' ⊢
+        cases aq with
+        | split _ => exact hKeep
+        | packed st =>
+          dsimp only at hDevInv' ⊢
+          split
+          · exact hKeep
+          · rename_i hNr
+            simp only [hNr] at hDevInv'
+            cases hReq : lookupPackedInFlight ds.bridged.activeQueues qIdx bufferId with
+            | none =>
+              simp only [hReq] at hDevInv' ⊢
+              have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))
+              cases hOut : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+              | packedStep pk _ _ _ =>
+                simp only [hOut] at hDevInv' ⊢
+                cases pk <;> exact hSameDev _ hDevInv' hEq.1 hEq.2
+              | _ =>
+                simp only [hOut] at hDevInv' ⊢
+                exact hSameDev _ hDevInv' hEq.1 hEq.2
+            | some req =>
+              simp only [hReq] at hDevInv' ⊢
+              split
+              · rename_i hOrd
+                simp only [hOrd, ↓reduceIte] at hDevInv'
+                have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))
+                cases hOut : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+                | packedStep pk _ _ _ =>
+                  simp only [hOut] at hDevInv' ⊢
+                  cases pk <;> exact hSameDev _ hDevInv' hEq.1 hEq.2
+                | _ =>
+                  simp only [hOut] at hDevInv' ⊢
+                  exact hSameDev _ hDevInv' hEq.1 hEq.2
+              · rename_i hOrd
+                simp only [hOrd] at hDevInv'
+                let r : ChainRequest := ⟨ds.mem, qIdx, req.readable, req.writable⟩
+                have hAllowed := hCert.refines cfg ds.devState r hCfg hCInv
+                have hPres := hCert.preserves cfg ds.devState r _ hCfg hCInv hAllowed
+                have hReachStep := ProtocolReachable.step hReach r
+                cases hEx : execDeviceProtocolChain (d.protocol cfg) ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => exact hKeep
+                | faulted devState' mem' reason =>
+                  simp only [hEx] at hDevInv' ⊢
+                  have hEq := latchPciDeviceFault_features_unchanged pciCfg ds.bridged qIdx
+                  have hOut : r.run (d.protocol cfg) ds.devState = .faulted devState' mem' reason := hEx
+                  rw [hOut] at hPres hReachStep
+                  exact ⟨hValid, hDevInv', hPres.1, hReachStep,
+                    fun hL => by rw [hEq.2]; exact hPres.2 _ (hFLInv (by simpa [hEq.1] using hL))⟩
+                | completed devState' mem' usedLen =>
+                  simp only [hEx] at hDevInv' ⊢
+                  have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId usedLen))
+                  have hOut : r.run (d.protocol cfg) ds.devState = .completed devState' mem' usedLen := hEx
+                  rw [hOut] at hPres hReachStep
+                  cases hOp : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId usedLen))).2 with
+                  | packedStep pk _ _ _ =>
+                    simp only [hOp] at hDevInv' ⊢
+                    cases pk with
+                    | completed _ _ _ =>
+                      exact ⟨hValid, hDevInv', hPres.1, hReachStep,
+                        fun hL => by rw [hEq.2]; exact hPres.2 _ (hFLInv (by simpa [hEq.1] using hL))⟩
+                    | _ => exact hSameDev _ hDevInv' hEq.1 hEq.2
+                  | _ =>
+                    simp only [hOp] at hDevInv' ⊢
+                    exact hSameDev _ hDevInv' hEq.1 hEq.2
+
+private theorem stepPciDeviceQueue_preserves_certified_inv {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    {cfg : Cfg} {pciCfg : PciDeviceConfig} (pol : QueuePolicy)
+    {ds : PciDeviceState St} (hInv : DevicePciInv C cfg pciCfg ds)
+    (qAct : DeviceQueueAction) :
+    DevicePciInv C cfg pciCfg (stepPciDeviceQueue (d.protocol cfg) pciCfg pol ds qAct).1 := by
+  have hPopS : ∀ {s : PciDeviceState St}, DevicePciInv C cfg pciCfg s →
+      ∀ qIdx aIdx aHead dD iD,
+      DevicePciInv C cfg pciCfg (stepPciDevicePopSplit pciCfg pol s qIdx aIdx aHead dD iD).1 := by
+    intro s hs qIdx aIdx aHead dD iD
+    have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.split (.popAvail aIdx aHead dD iD))
+    exact ⟨hs.1, stepPciDevicePopSplit_preserves_inv (d.protocol cfg) pciCfg pol hs.2.1 qIdx aIdx aHead dD iD,
+      hs.2.2.1, hs.2.2.2.1, fun hL => by
+        simp only [stepPciDevicePopSplit] at hL ⊢
+        rw [hEq.2]; exact hs.2.2.2.2 (by simpa [hEq.1] using hL)⟩
+  have hNotS : ∀ {s : PciDeviceState St}, DevicePciInv C cfg pciCfg s →
+      ∀ qIdx aF uE,
+      DevicePciInv C cfg pciCfg (stepPciDeviceCheckSplitNotify pciCfg pol s qIdx aF uE).1 := by
+    intro s hs qIdx aF uE
+    have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.split (.checkUsedNotify aF uE))
+    exact ⟨hs.1, stepPciDeviceCheckSplitNotify_preserves_inv (d.protocol cfg) pciCfg pol hs.2.1 qIdx aF uE,
+      hs.2.2.1, hs.2.2.2.1, fun hL => by
+        simp only [stepPciDeviceCheckSplitNotify] at hL ⊢
+        rw [hEq.2]; exact hs.2.2.2.2 (by simpa [hEq.1] using hL)⟩
+  have hPopP : ∀ {s : PciDeviceState St}, DevicePciInv C cfg pciCfg s →
+      ∀ qIdx dD iD,
+      DevicePciInv C cfg pciCfg (stepPciDevicePopPacked pciCfg pol s qIdx dD iD).1 := by
+    intro s hs qIdx dD iD
+    have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.packed (.popAvail dD iD))
+    exact ⟨hs.1, stepPciDevicePopPacked_preserves_inv (d.protocol cfg) pciCfg pol hs.2.1 qIdx dD iD,
+      hs.2.2.1, hs.2.2.2.1, fun hL => by
+        simp only [stepPciDevicePopPacked] at hL ⊢
+        rw [hEq.2]; exact hs.2.2.2.2 (by simpa [hEq.1] using hL)⟩
+  have hNotP : ∀ {s : PciDeviceState St}, DevicePciInv C cfg pciCfg s →
+      ∀ qIdx m eO,
+      DevicePciInv C cfg pciCfg (stepPciDeviceCheckPackedNotify pciCfg pol s qIdx m eO).1 := by
+    intro s hs qIdx m eO
+    have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.packed (.checkUsedNotify m eO))
+    exact ⟨hs.1, stepPciDeviceCheckPackedNotify_preserves_inv (d.protocol cfg) pciCfg pol hs.2.1 qIdx m eO,
+      hs.2.2.1, hs.2.2.2.1, fun hL => by
+        simp only [stepPciDeviceCheckPackedNotify] at hL ⊢
+        rw [hEq.2]; exact hs.2.2.2.2 (by simpa [hEq.1] using hL)⟩
+  cases qAct with
+  | popSplit qIdx aIdx aHead dD iD =>
+    simp only [stepPciDeviceQueue]; split
+    · exact hInv
+    · exact hPopS hInv qIdx aIdx aHead dD iD
+  | completeSplit qIdx headIdx =>
+    exact stepPciDeviceCompleteSplit_preserves_certified_inv hCert pol hInv qIdx headIdx
+  | checkSplitNotify qIdx aF uE =>
+    exact hNotS hInv qIdx aF uE
+  | serveSplit qIdx aIdx aHead dD iD aF uE =>
+    simp only [stepPciDeviceQueue]; split
+    · exact hInv
+    · have h1 := hPopS hInv qIdx aIdx aHead dD iD
+      exact serveSplit_step_prop
+        (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD)
+        (fun req => stepPciDeviceCompleteSplit (d.protocol cfg) pciCfg pol
+          (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD).1 qIdx req.headIdx)
+        (fun s => stepPciDeviceCheckSplitNotify pciCfg pol s qIdx aF uE)
+        h1
+        (fun req _ => stepPciDeviceCompleteSplit_preserves_certified_inv hCert pol h1 qIdx req.headIdx)
+        (fun req _ _ _ _ => hNotS (stepPciDeviceCompleteSplit_preserves_certified_inv hCert pol h1 qIdx req.headIdx) qIdx aF uE)
+  | popPacked qIdx dD iD =>
+    simp only [stepPciDeviceQueue]; split
+    · exact hInv
+    · exact hPopP hInv qIdx dD iD
+  | completePacked qIdx bufferId =>
+    exact stepPciDeviceCompletePacked_preserves_certified_inv hCert pol hInv qIdx bufferId
+  | checkPackedNotify qIdx m eO =>
+    exact hNotP hInv qIdx m eO
+  | servePacked qIdx dD iD m eO =>
+    simp only [stepPciDeviceQueue]; split
+    · exact hInv
+    · have h1 := hPopP hInv qIdx dD iD
+      exact servePacked_step_prop
+        (stepPciDevicePopPacked pciCfg pol ds qIdx dD iD)
+        (fun req => stepPciDeviceCompletePacked (d.protocol cfg) pciCfg pol
+          (stepPciDevicePopPacked pciCfg pol ds qIdx dD iD).1 qIdx req.bufferId)
+        (fun s => stepPciDeviceCheckPackedNotify pciCfg pol s qIdx m eO)
+        h1
+        (fun req _ => stepPciDeviceCompletePacked_preserves_certified_inv hCert pol h1 qIdx req.bufferId)
+        (fun req _ _ _ _ _ => hNotP (stepPciDeviceCompletePacked_preserves_certified_inv hCert pol h1 qIdx req.bufferId) qIdx m eO)
+
+private theorem stepPciBridged_featuresOk_non_ok_unchanged
+    (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState) (memAvailIdx : Option (BitVec 16))
+    (hSt : bs.transport.status = STATUS_INIT_DRIVER)
+    (hNotOk : ∀ t', (stepPciBridged cfg pol bs (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) memAvailIdx).2.1 ≠ .ok t') :
+    (stepPciBridged cfg pol bs (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) memAvailIdx).1.transport.featuresLocked =
+      bs.transport.featuresLocked ∧
+    (stepPciBridged cfg pol bs (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) memAvailIdx).1.transport.driverFeatures =
+      bs.transport.driverFeatures := by
+  have hAdv : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat true b2 =
+      .advanced STATUS_INIT_FEATURES_OK := fun b2 => by cases b2 <;> decide
+  have hRej : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat false b2 =
+      .featuresOkRejected STATUS_INIT_DRIVER := fun b2 => by cases b2 <;> decide
+  have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
+  unfold stepPciBridged stepPci stepPciWriteCommon at hNotOk ⊢
+  simp only [PCI_COMMON_STATUS, hSt] at hNotOk ⊢
+  cases hB : (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
+      driverAcceptedFeaturesValid .pci cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps cfg.sriovCap) with
+  | false =>
+    simp [hRej]
+  | true =>
+    simp only [hB, hAdv, hNe0, Bool.false_eq_true, Bool.and_false, ↓reduceIte] at hNotOk
+    exact False.elim (hNotOk _ rfl)
+
+private theorem stepPciBridged_featuresOk_ok_df
+    (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState) (memAvailIdx : Option (BitVec 16))
+    (hSt : bs.transport.status = STATUS_INIT_DRIVER)
+    {t' : PciState}
+    (hOk : (stepPciBridged cfg pol bs (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) memAvailIdx).2.1 = .ok t') :
+    (stepPciBridged cfg pol bs (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) memAvailIdx).1.transport.driverFeatures =
+      bs.transport.driverFeatures := by
+  have hAdv : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat true b2 =
+      .advanced STATUS_INIT_FEATURES_OK := fun b2 => by cases b2 <;> decide
+  have hRej : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat false b2 =
+      .featuresOkRejected STATUS_INIT_DRIVER := fun b2 => by cases b2 <;> decide
+  have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
+  unfold stepPciBridged stepPci stepPciWriteCommon at hOk ⊢
+  simp only [PCI_COMMON_STATUS, hSt] at hOk ⊢
+  cases hB : (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
+      driverAcceptedFeaturesValid .pci cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps cfg.sriovCap) with
+  | false => simp [hB, hRej] at hOk
+  | true => simp [hAdv, hNe0]
+
+theorem stepPciDevice_preserves_certified_inv {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    {cfg : Cfg} {pciCfg : PciDeviceConfig} (pol : QueuePolicy)
+    {ds : PciDeviceState St} (hInv : DevicePciInv C cfg pciCfg ds)
+    (act : PciDeviceAction) :
+    DevicePciInv C cfg pciCfg (stepPciDevice (d.protocol cfg) pciCfg pol ds act).1 := by
+  have hDevInv' := stepPciDevice_preserves_inv (d.protocol cfg) pciCfg pol hInv.2.1 act
+  rcases hInv with ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩
+  have hCfg := (deviceSpec_pciConfigValid_parts hCert hValid).2.1
+  have hProfEq := hCert.protocol_profile_eq cfg
+  have hTInv := hDevInv.2.1.1
+  cases act with
+  | queue qAct =>
+    exact stepPciDeviceQueue_preserves_certified_inv hCert pol ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩ qAct
+  | transport tAct memAvailIdx =>
+    refine ⟨hValid, hDevInv', ?_, ?_, ?_⟩
+    all_goals
+      unfold stepPciDevice
+      cases tAct with
+      | writeDeviceConfig offset width val =>
+        dsimp only
+        cases hCW : (d.protocol cfg).onConfigWrite pciCfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+        | delegateTransport =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          cases (stepPciBridged pciCfg pol ds.bridged (.writeDeviceConfig offset width val) memAvailIdx).2.1 <;>
+          first
+          | exact hCInv
+          | exact hReach
+          | exact stepPciBridged_preserves_features_locked_prop
+              (fun df => C.FeaturesLockedInv cfg df ds.devState)
+              pciCfg pol ds.bridged (.writeDeviceConfig offset width val) memAvailIdx hTInv hFLInv
+              (fun _ _ _ h => by cases h)
+        | handled dev' newBytes? =>
+          dsimp only
+          cases hG : (!(d.protocol cfg).profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) with
+          | true =>
+            simp only [↓reduceIte]
+            first | exact hCInv | exact hReach | exact hFLInv
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            have hHas : d.profile.hasConfigSpace = true := by
+              rw [← hProfEq]
+              cases hH : (d.protocol cfg).profile.hasConfigSpace <;> simp [hH] at hG ⊢
+            have hAcc : ds.bridged.transport.configSpace.accessValid offset width = true := by
+              cases hA : ds.bridged.transport.configSpace.accessValid offset width <;> simp [hA] at hG ⊢
+            cases newBytes? with
+            | none =>
+              cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND with
+              | true =>
+                simp only [↓reduceIte]
+                first | exact hCInv | exact hReach | exact hFLInv
+              | false =>
+                simp only [Bool.false_eq_true, ↓reduceIte]
+                have hSound := hCert.onConfigWrite_sound cfg _ _ _ _ _ _ _ _ _ _ hCfg hCInv hHas hAcc hS hCW
+                first
+                | exact hSound.1
+                | exact ProtocolReachable.configWrite hReach hHas hAcc hS hCW
+                | (intro hL; exact hSound.2.1 (hFLInv hL))
+            | some newBytes =>
+              cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND with
+              | true =>
+                simp only [↓reduceIte]
+                first | exact hCInv | exact hReach | exact hFLInv
+              | false =>
+                simp only [Bool.false_eq_true, ↓reduceIte]
+                cases hLen : (newBytes.length != ds.bridged.transport.configSpace.deviceConfig.length) with
+                | true =>
+                  simp only [↓reduceIte]
+                  first | exact hCInv | exact hReach | exact hFLInv
+                | false =>
+                  simp only [Bool.false_eq_true, ↓reduceIte]
+                  have hSound := hCert.onConfigWrite_sound cfg _ _ _ _ _ _ _ _ _ _ hCfg hCInv hHas hAcc hS hCW
+                  first
+                  | exact hSound.1
+                  | exact ProtocolReachable.configWrite hReach hHas hAcc hS hCW
+                  | (intro hL; exact hSound.2.1 (hFLInv hL))
+        | rejectReadOnly =>
+          dsimp only
+          cases (!(d.protocol cfg).profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+            simp only [Bool.false_eq_true, ↓reduceIte] <;>
+            first | exact hCInv | exact hReach | exact hFLInv
+        | rejectNotAllowed =>
+          dsimp only
+          cases (!(d.protocol cfg).profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+            simp only [Bool.false_eq_true, ↓reduceIte] <;>
+            first | exact hCInv | exact hReach | exact hFLInv
+      | deviceUpdateConfig offset newBytes =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        split
+        · first | exact hCInv | exact hReach | exact hFLInv
+        · cases (stepPciBridged pciCfg pol ds.bridged (.deviceUpdateConfig offset newBytes) memAvailIdx).2.1 <;>
+          first
+          | exact hCInv
+          | exact hReach
+          | exact stepPciBridged_preserves_features_locked_prop
+              (fun df => C.FeaturesLockedInv cfg df ds.devState)
+              pciCfg pol ds.bridged (.deviceUpdateConfig offset newBytes) memAvailIdx hTInv hFLInv
+              (fun _ _ _ h => by cases h)
+      | completeQueueReset qIdx =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        have hQR := hCert.queueReset_preserves cfg qIdx ds.devState hCfg hCInv
+        cases hTOut : (stepPciBridged pciCfg pol ds.bridged (.completeQueueReset qIdx) memAvailIdx).2.1
+        all_goals
+          first
+          | exact hQR.1
+          | exact hCInv
+          | exact ProtocolReachable.queueReset hReach qIdx
+          | exact hReach
+          | exact stepPciBridged_preserves_features_locked_prop
+              (fun df => C.FeaturesLockedInv cfg df ((d.protocol cfg).onQueueReset qIdx ds.devState))
+              pciCfg pol ds.bridged (.completeQueueReset qIdx) memAvailIdx hTInv
+              (fun hL => hQR.2 _ (hFLInv hL)) (fun _ _ _ h => by cases h)
+          | exact stepPciBridged_preserves_features_locked_prop
+              (fun df => C.FeaturesLockedInv cfg df ds.devState)
+              pciCfg pol ds.bridged (.completeQueueReset qIdx) memAvailIdx hTInv hFLInv
+              (fun _ _ _ h => by cases h)
+      | writeCommon offset width val =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        split
+        · first | exact hCInv | exact hReach | exact hFLInv
+        · rename_i hNotBlocked
+          dsimp only
+          cases hTOut : (stepPciBridged pciCfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).2.1 with
+          | ok tOutState =>
+            dsimp only
+            by_cases hRst : (offset == PCI_COMMON_STATUS && width == 1 && val == 0) = true
+            · simp only [hRst, ↓reduceIte]
+              have hResetEq : offset = PCI_COMMON_STATUS ∧ width = 1 ∧ val = 0 := by
+                simp only [Bool.and_eq_true, beq_iff_eq] at hRst; exact ⟨hRst.1.1, hRst.1.2, hRst.2⟩
+              rcases hResetEq with ⟨rfl, rfl, rfl⟩
+              have hStepRst := (T_pci_reset_complete pciCfg ds.bridged.transport).1
+              have hBrRst : (stepPciBridged pciCfg pol ds.bridged (.writeCommon PCI_COMMON_STATUS 1 0) memAvailIdx).1.transport.featuresLocked = false := by
+                simp [stepPciBridged, hStepRst, resetPciState, initPciState]
+              first
+              | exact (hCert.reset_sound cfg ds.devState hCfg hCInv).1
+              | exact ProtocolReachable.reset hReach
+              | (intro hL; split at hL <;> simp [hBrRst] at hL)
+            · simp only [Bool.eq_false_iff.mpr hRst, Bool.false_eq_true, ↓reduceIte]
+              by_cases hFok : (offset == PCI_COMMON_STATUS && width == 1 &&
+                  ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                  val == STATUS_INIT_FEATURES_OK.toNat) = true
+              · simp only [hFok, ↓reduceIte]
+                have hFokEq : offset = PCI_COMMON_STATUS ∧ width = 1 ∧
+                    ds.bridged.transport.status = STATUS_INIT_DRIVER ∧ val = STATUS_INIT_FEATURES_OK.toNat := by
+                  simp only [Bool.and_eq_true, beq_iff_eq] at hFok
+                  exact ⟨hFok.1.1.1, hFok.1.1.2, hFok.1.2, hFok.2⟩
+                rcases hFokEq with ⟨rfl, rfl, hStDrv, rfl⟩
+                have hAccValid : d.profile.acceptedFeaturesValid .pci pciCfg.offeredFeatures
+                    ds.bridged.transport.driverFeatures pciCfg.featureDeps pciCfg.sriovCap = true := by
+                  simp only [hStDrv, beq_self_eq_true, Bool.true_and, Bool.not_eq_true'] at hNotBlocked
+                  cases hP : ((d.protocol cfg).profile.offeredFeaturesValid .pci pciCfg.offeredFeatures pciCfg.featureDeps pciCfg.sriovCap &&
+                      (d.protocol cfg).profile.acceptedFeaturesValid .pci pciCfg.offeredFeatures
+                        ds.bridged.transport.driverFeatures pciCfg.featureDeps pciCfg.sriovCap) with
+                  | false => exact False.elim (hNotBlocked hP)
+                  | true =>
+                    rw [← hProfEq]
+                    exact ((Bool.and_eq_true _ _).mp hP).2
+                have hDfEq := stepPciBridged_featuresOk_ok_df pciCfg pol ds.bridged memAvailIdx hStDrv hTOut
+                have hLockValid : d.profile.lockFeaturesValid .pci
+                    (stepPciBridged pciCfg pol ds.bridged
+                      (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) memAvailIdx).1.transport.driverFeatures = true := by
+                  rw [hDfEq]
+                  exact DeviceProfile.acceptedFeaturesValid_implies_lockFeaturesValid hAccValid
+                have hLockSound := hCert.lock_sound cfg .pci _ ds.devState hCfg hCInv hLockValid
+                first
+                | exact hLockSound.1
+                | exact ProtocolReachable.lock hReach .pci _ hLockValid
+                | (intro _
+                   split
+                   · split <;> exact hLockSound.2
+                   · exact hLockSound.2)
+              · simp only [Bool.eq_false_iff.mpr hFok, Bool.false_eq_true, ↓reduceIte]
+                have hNoMask : (offset == PCI_COMMON_STATUS && width == 1 &&
+                    ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                    !ds.bridged.transport.featuresLocked &&
+                    val == STATUS_INIT_FEATURES_OK.toNat) = false := by
+                  cases h1 : (offset == PCI_COMMON_STATUS) <;> cases h2 : (width == 1) <;>
+                    cases h3 : (ds.bridged.transport.status == STATUS_INIT_DRIVER) <;>
+                    cases h4 : (val == STATUS_INIT_FEATURES_OK.toNat) <;> simp_all
+                try simp only [hNoMask, Bool.false_eq_true, ↓reduceIte]
+                first
+                | exact hCInv
+                | exact hReach
+                | exact stepPciBridged_preserves_features_locked_prop
+                    (fun df => C.FeaturesLockedInv cfg df ds.devState)
+                    pciCfg pol ds.bridged (.writeCommon offset width val) memAvailIdx hTInv hFLInv
+                    (fun o w v hAct hO hW hS hV => by
+                      cases hAct; subst hO hW hV
+                      exact False.elim (hFok (by simp [hS])))
+          | readOk _ _ | featuresRejected _ | rejected _ _ =>
+            first
+            | exact hCInv
+            | exact hReach
+            | (by_cases hFok : offset = PCI_COMMON_STATUS ∧ width = 1 ∧
+                  ds.bridged.transport.status = STATUS_INIT_DRIVER ∧ val = STATUS_INIT_FEATURES_OK.toNat
+               · rcases hFok with ⟨rfl, rfl, hStDrv, rfl⟩
+                 have hEq := stepPciBridged_featuresOk_non_ok_unchanged pciCfg pol ds.bridged memAvailIdx hStDrv
+                   (fun t' hEq => by rw [hTOut] at hEq; cases hEq)
+                 intro hL; rw [hEq.2]; exact hFLInv (by simpa [hEq.1] using hL)
+               · exact stepPciBridged_preserves_features_locked_prop
+                   (fun df => C.FeaturesLockedInv cfg df ds.devState)
+                   pciCfg pol ds.bridged (.writeCommon offset width val) memAvailIdx hTInv hFLInv
+                   (fun o w v hAct hO hW hS hV => by
+                     cases hAct; exact False.elim (hFok ⟨hO, hW, hS, hV⟩)))
+      | readCommon _ _ | readIsr | notifyQueue _ _ | readDeviceConfig _ _
+      | deviceSignalUsed _ | deviceSignalNeedsReset | deviceCompleteSuspend _ | deviceCompleteResume _ =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        cases (stepPciBridged pciCfg pol ds.bridged _ memAvailIdx).2.1 <;>
+        first
+        | exact hCInv
+        | exact hReach
+        | (apply stepPciBridged_preserves_features_locked_prop
+            (fun df => C.FeaturesLockedInv cfg df ds.devState)
+            pciCfg pol ds.bridged _ memAvailIdx hTInv hFLInv
+           intro _ _ _ h; cases h)
+
+private theorem stepMmioDeviceCompleteSplit_preserves_certified_inv {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    {cfg : Cfg} {mmioCfg : MmioDeviceConfig} (pol : QueuePolicy)
+    {ds : MmioDeviceState St} (hInv : DeviceMmioInv C cfg mmioCfg ds)
+    (qIdx : Nat) (headIdx : BitVec 16) :
+    DeviceMmioInv C cfg mmioCfg (stepMmioDeviceCompleteSplit (d.protocol cfg) mmioCfg pol ds qIdx headIdx).1 := by
+  rcases hInv with ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩
+  have hCfg := (deviceSpec_mmioConfigValid_parts hCert hValid).2.1
+  have hDevInv' := stepMmioDeviceCompleteSplit_preserves_inv (d.protocol cfg) mmioCfg pol hDevInv qIdx headIdx
+  have hKeep : DeviceMmioInv C cfg mmioCfg ds := ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩
+  have hSameDev : ∀ b',
+      MmioDeviceInv (d.protocol cfg) mmioCfg { ds with bridged := b' } →
+      b'.transport.featuresLocked = ds.bridged.transport.featuresLocked →
+      b'.transport.driverFeatures = ds.bridged.transport.driverFeatures →
+      DeviceMmioInv C cfg mmioCfg { ds with bridged := b' } := by
+    intro b' hDI hFL hDF
+    exact ⟨hValid, hDI, hCInv, hReach, fun hL => by rw [hDF]; exact hFLInv (by simpa [hFL] using hL)⟩
+  unfold stepMmioDeviceCompleteSplit at hDevInv' ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    simp only [hQ] at hDevInv' ⊢
+    split <;> exact hKeep
+  | some q =>
+    simp only [hQ] at hDevInv' ⊢
+    split
+    · split <;> exact hKeep
+    · rename_i hCan
+      simp only [hCan] at hDevInv'
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => exact hKeep
+      | some aq =>
+        simp only [hAq] at hDevInv' ⊢
+        cases aq with
+        | packed _ => exact hKeep
+        | split st =>
+          dsimp only at hDevInv' ⊢
+          split
+          · exact hKeep
+          · rename_i hNr
+            simp only [hNr] at hDevInv'
+            cases hReq : lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with
+            | none =>
+              simp only [hReq] at hDevInv' ⊢
+              have hEq := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))
+              cases hOut : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+              | splitStep sp _ _ _ =>
+                simp only [hOut] at hDevInv' ⊢
+                cases sp <;> exact hSameDev _ hDevInv' hEq.1 hEq.2
+              | _ =>
+                simp only [hOut] at hDevInv' ⊢
+                exact hSameDev _ hDevInv' hEq.1 hEq.2
+            | some req =>
+              simp only [hReq] at hDevInv' ⊢
+              split
+              · rename_i hOrd
+                simp only [hOrd, ↓reduceIte] at hDevInv'
+                have hEq := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))
+                cases hOut : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+                | splitStep sp _ _ _ =>
+                  simp only [hOut] at hDevInv' ⊢
+                  cases sp <;> exact hSameDev _ hDevInv' hEq.1 hEq.2
+                | _ =>
+                  simp only [hOut] at hDevInv' ⊢
+                  exact hSameDev _ hDevInv' hEq.1 hEq.2
+              · rename_i hOrd
+                simp only [hOrd] at hDevInv'
+                let r : ChainRequest := ⟨ds.mem, qIdx, req.readable, req.writable⟩
+                have hAllowed := hCert.refines cfg ds.devState r hCfg hCInv
+                have hPres := hCert.preserves cfg ds.devState r _ hCfg hCInv hAllowed
+                have hReachStep := ProtocolReachable.step hReach r
+                cases hEx : execDeviceProtocolChain (d.protocol cfg) ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => exact hKeep
+                | faulted devState' mem' reason =>
+                  simp only [hEx] at hDevInv' ⊢
+                  have hEq := latchMmioDeviceFault_features_unchanged mmioCfg ds.bridged qIdx
+                  have hOut : r.run (d.protocol cfg) ds.devState = .faulted devState' mem' reason := hEx
+                  rw [hOut] at hPres hReachStep
+                  exact ⟨hValid, hDevInv', hPres.1, hReachStep,
+                    fun hL => by rw [hEq.2]; exact hPres.2 _ (hFLInv (by simpa [hEq.1] using hL))⟩
+                | completed devState' mem' usedLen =>
+                  simp only [hEx] at hDevInv' ⊢
+                  have hEq := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol ds.bridged qIdx (.split (.completeUsed headIdx usedLen))
+                  have hOut : r.run (d.protocol cfg) ds.devState = .completed devState' mem' usedLen := hEx
+                  rw [hOut] at hPres hReachStep
+                  cases hOp : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.split (.completeUsed headIdx usedLen))).2 with
+                  | splitStep sp _ _ _ =>
+                    simp only [hOp] at hDevInv' ⊢
+                    cases sp with
+                    | completed _ _ =>
+                      exact ⟨hValid, hDevInv', hPres.1, hReachStep,
+                        fun hL => by rw [hEq.2]; exact hPres.2 _ (hFLInv (by simpa [hEq.1] using hL))⟩
+                    | _ => exact hSameDev _ hDevInv' hEq.1 hEq.2
+                  | _ =>
+                    simp only [hOp] at hDevInv' ⊢
+                    exact hSameDev _ hDevInv' hEq.1 hEq.2
+
+private theorem stepMmioDeviceCompletePacked_preserves_certified_inv {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    {cfg : Cfg} {mmioCfg : MmioDeviceConfig} (pol : QueuePolicy)
+    {ds : MmioDeviceState St} (hInv : DeviceMmioInv C cfg mmioCfg ds)
+    (qIdx : Nat) (bufferId : Nat) :
+    DeviceMmioInv C cfg mmioCfg (stepMmioDeviceCompletePacked (d.protocol cfg) mmioCfg pol ds qIdx bufferId).1 := by
+  rcases hInv with ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩
+  have hCfg := (deviceSpec_mmioConfigValid_parts hCert hValid).2.1
+  have hDevInv' := stepMmioDeviceCompletePacked_preserves_inv (d.protocol cfg) mmioCfg pol hDevInv qIdx bufferId
+  have hKeep : DeviceMmioInv C cfg mmioCfg ds := ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩
+  have hSameDev : ∀ b',
+      MmioDeviceInv (d.protocol cfg) mmioCfg { ds with bridged := b' } →
+      b'.transport.featuresLocked = ds.bridged.transport.featuresLocked →
+      b'.transport.driverFeatures = ds.bridged.transport.driverFeatures →
+      DeviceMmioInv C cfg mmioCfg { ds with bridged := b' } := by
+    intro b' hDI hFL hDF
+    exact ⟨hValid, hDI, hCInv, hReach, fun hL => by rw [hDF]; exact hFLInv (by simpa [hFL] using hL)⟩
+  unfold stepMmioDeviceCompletePacked at hDevInv' ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    simp only [hQ] at hDevInv' ⊢
+    split <;> exact hKeep
+  | some q =>
+    simp only [hQ] at hDevInv' ⊢
+    split
+    · split <;> exact hKeep
+    · rename_i hCan
+      simp only [hCan] at hDevInv'
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => exact hKeep
+      | some aq =>
+        simp only [hAq] at hDevInv' ⊢
+        cases aq with
+        | split _ => exact hKeep
+        | packed st =>
+          dsimp only at hDevInv' ⊢
+          split
+          · exact hKeep
+          · rename_i hNr
+            simp only [hNr] at hDevInv'
+            cases hReq : lookupPackedInFlight ds.bridged.activeQueues qIdx bufferId with
+            | none =>
+              simp only [hReq] at hDevInv' ⊢
+              have hEq := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))
+              cases hOut : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+              | packedStep pk _ _ _ =>
+                simp only [hOut] at hDevInv' ⊢
+                cases pk <;> exact hSameDev _ hDevInv' hEq.1 hEq.2
+              | _ =>
+                simp only [hOut] at hDevInv' ⊢
+                exact hSameDev _ hDevInv' hEq.1 hEq.2
+            | some req =>
+              simp only [hReq] at hDevInv' ⊢
+              split
+              · rename_i hOrd
+                simp only [hOrd, ↓reduceIte] at hDevInv'
+                have hEq := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))
+                cases hOut : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+                | packedStep pk _ _ _ =>
+                  simp only [hOut] at hDevInv' ⊢
+                  cases pk <;> exact hSameDev _ hDevInv' hEq.1 hEq.2
+                | _ =>
+                  simp only [hOut] at hDevInv' ⊢
+                  exact hSameDev _ hDevInv' hEq.1 hEq.2
+              · rename_i hOrd
+                simp only [hOrd] at hDevInv'
+                let r : ChainRequest := ⟨ds.mem, qIdx, req.readable, req.writable⟩
+                have hAllowed := hCert.refines cfg ds.devState r hCfg hCInv
+                have hPres := hCert.preserves cfg ds.devState r _ hCfg hCInv hAllowed
+                have hReachStep := ProtocolReachable.step hReach r
+                cases hEx : execDeviceProtocolChain (d.protocol cfg) ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => exact hKeep
+                | faulted devState' mem' reason =>
+                  simp only [hEx] at hDevInv' ⊢
+                  have hEq := latchMmioDeviceFault_features_unchanged mmioCfg ds.bridged qIdx
+                  have hOut : r.run (d.protocol cfg) ds.devState = .faulted devState' mem' reason := hEx
+                  rw [hOut] at hPres hReachStep
+                  exact ⟨hValid, hDevInv', hPres.1, hReachStep,
+                    fun hL => by rw [hEq.2]; exact hPres.2 _ (hFLInv (by simpa [hEq.1] using hL))⟩
+                | completed devState' mem' usedLen =>
+                  simp only [hEx] at hDevInv' ⊢
+                  have hEq := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId usedLen))
+                  have hOut : r.run (d.protocol cfg) ds.devState = .completed devState' mem' usedLen := hEx
+                  rw [hOut] at hPres hReachStep
+                  cases hOp : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId usedLen))).2 with
+                  | packedStep pk _ _ _ =>
+                    simp only [hOp] at hDevInv' ⊢
+                    cases pk with
+                    | completed _ _ _ =>
+                      exact ⟨hValid, hDevInv', hPres.1, hReachStep,
+                        fun hL => by rw [hEq.2]; exact hPres.2 _ (hFLInv (by simpa [hEq.1] using hL))⟩
+                    | _ => exact hSameDev _ hDevInv' hEq.1 hEq.2
+                  | _ =>
+                    simp only [hOp] at hDevInv' ⊢
+                    exact hSameDev _ hDevInv' hEq.1 hEq.2
+
+private theorem stepMmioDeviceQueue_preserves_certified_inv {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    {cfg : Cfg} {mmioCfg : MmioDeviceConfig} (pol : QueuePolicy)
+    {ds : MmioDeviceState St} (hInv : DeviceMmioInv C cfg mmioCfg ds)
+    (qAct : DeviceQueueAction) :
+    DeviceMmioInv C cfg mmioCfg (stepMmioDeviceQueue (d.protocol cfg) mmioCfg pol ds qAct).1 := by
+  have hPopS : ∀ {s : MmioDeviceState St}, DeviceMmioInv C cfg mmioCfg s →
+      ∀ qIdx aIdx aHead dD iD,
+      DeviceMmioInv C cfg mmioCfg (stepMmioDevicePopSplit mmioCfg pol s qIdx aIdx aHead dD iD).1 := by
+    intro s hs qIdx aIdx aHead dD iD
+    have hEq := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol s.bridged qIdx (.split (.popAvail aIdx aHead dD iD))
+    exact ⟨hs.1, stepMmioDevicePopSplit_preserves_inv (d.protocol cfg) mmioCfg pol hs.2.1 qIdx aIdx aHead dD iD,
+      hs.2.2.1, hs.2.2.2.1, fun hL => by
+        simp only [stepMmioDevicePopSplit] at hL ⊢
+        rw [hEq.2]; exact hs.2.2.2.2 (by simpa [hEq.1] using hL)⟩
+  have hNotS : ∀ {s : MmioDeviceState St}, DeviceMmioInv C cfg mmioCfg s →
+      ∀ qIdx aF uE,
+      DeviceMmioInv C cfg mmioCfg (stepMmioDeviceCheckSplitNotify mmioCfg pol s qIdx aF uE).1 := by
+    intro s hs qIdx aF uE
+    have hEq := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol s.bridged qIdx (.split (.checkUsedNotify aF uE))
+    exact ⟨hs.1, stepMmioDeviceCheckSplitNotify_preserves_inv (d.protocol cfg) mmioCfg pol hs.2.1 qIdx aF uE,
+      hs.2.2.1, hs.2.2.2.1, fun hL => by
+        simp only [stepMmioDeviceCheckSplitNotify] at hL ⊢
+        rw [hEq.2]; exact hs.2.2.2.2 (by simpa [hEq.1] using hL)⟩
+  have hPopP : ∀ {s : MmioDeviceState St}, DeviceMmioInv C cfg mmioCfg s →
+      ∀ qIdx dD iD,
+      DeviceMmioInv C cfg mmioCfg (stepMmioDevicePopPacked mmioCfg pol s qIdx dD iD).1 := by
+    intro s hs qIdx dD iD
+    have hEq := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol s.bridged qIdx (.packed (.popAvail dD iD))
+    exact ⟨hs.1, stepMmioDevicePopPacked_preserves_inv (d.protocol cfg) mmioCfg pol hs.2.1 qIdx dD iD,
+      hs.2.2.1, hs.2.2.2.1, fun hL => by
+        simp only [stepMmioDevicePopPacked] at hL ⊢
+        rw [hEq.2]; exact hs.2.2.2.2 (by simpa [hEq.1] using hL)⟩
+  have hNotP : ∀ {s : MmioDeviceState St}, DeviceMmioInv C cfg mmioCfg s →
+      ∀ qIdx m eO,
+      DeviceMmioInv C cfg mmioCfg (stepMmioDeviceCheckPackedNotify mmioCfg pol s qIdx m eO).1 := by
+    intro s hs qIdx m eO
+    have hEq := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol s.bridged qIdx (.packed (.checkUsedNotify m eO))
+    exact ⟨hs.1, stepMmioDeviceCheckPackedNotify_preserves_inv (d.protocol cfg) mmioCfg pol hs.2.1 qIdx m eO,
+      hs.2.2.1, hs.2.2.2.1, fun hL => by
+        simp only [stepMmioDeviceCheckPackedNotify] at hL ⊢
+        rw [hEq.2]; exact hs.2.2.2.2 (by simpa [hEq.1] using hL)⟩
+  cases qAct with
+  | popSplit qIdx aIdx aHead dD iD =>
+    simp only [stepMmioDeviceQueue]; split
+    · exact hInv
+    · exact hPopS hInv qIdx aIdx aHead dD iD
+  | completeSplit qIdx headIdx =>
+    exact stepMmioDeviceCompleteSplit_preserves_certified_inv hCert pol hInv qIdx headIdx
+  | checkSplitNotify qIdx aF uE =>
+    exact hNotS hInv qIdx aF uE
+  | serveSplit qIdx aIdx aHead dD iD aF uE =>
+    simp only [stepMmioDeviceQueue]; split
+    · exact hInv
+    · have h1 := hPopS hInv qIdx aIdx aHead dD iD
+      exact serveSplit_step_prop
+        (stepMmioDevicePopSplit mmioCfg pol ds qIdx aIdx aHead dD iD)
+        (fun req => stepMmioDeviceCompleteSplit (d.protocol cfg) mmioCfg pol
+          (stepMmioDevicePopSplit mmioCfg pol ds qIdx aIdx aHead dD iD).1 qIdx req.headIdx)
+        (fun s => stepMmioDeviceCheckSplitNotify mmioCfg pol s qIdx aF uE)
+        h1
+        (fun req _ => stepMmioDeviceCompleteSplit_preserves_certified_inv hCert pol h1 qIdx req.headIdx)
+        (fun req _ _ _ _ => hNotS (stepMmioDeviceCompleteSplit_preserves_certified_inv hCert pol h1 qIdx req.headIdx) qIdx aF uE)
+  | popPacked qIdx dD iD =>
+    simp only [stepMmioDeviceQueue]; split
+    · exact hInv
+    · exact hPopP hInv qIdx dD iD
+  | completePacked qIdx bufferId =>
+    exact stepMmioDeviceCompletePacked_preserves_certified_inv hCert pol hInv qIdx bufferId
+  | checkPackedNotify qIdx m eO =>
+    exact hNotP hInv qIdx m eO
+  | servePacked qIdx dD iD m eO =>
+    simp only [stepMmioDeviceQueue]; split
+    · exact hInv
+    · have h1 := hPopP hInv qIdx dD iD
+      exact servePacked_step_prop
+        (stepMmioDevicePopPacked mmioCfg pol ds qIdx dD iD)
+        (fun req => stepMmioDeviceCompletePacked (d.protocol cfg) mmioCfg pol
+          (stepMmioDevicePopPacked mmioCfg pol ds qIdx dD iD).1 qIdx req.bufferId)
+        (fun s => stepMmioDeviceCheckPackedNotify mmioCfg pol s qIdx m eO)
+        h1
+        (fun req _ => stepMmioDeviceCompletePacked_preserves_certified_inv hCert pol h1 qIdx req.bufferId)
+        (fun req _ _ _ _ _ => hNotP (stepMmioDeviceCompletePacked_preserves_certified_inv hCert pol h1 qIdx req.bufferId) qIdx m eO)
+
+private theorem stepMmioBridged_featuresOk_non_ok_unchanged
+    (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState) (memAvailIdx : Option (BitVec 16))
+    (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
+    (hSt : bs.transport.status = STATUS_INIT_DRIVER)
+    {val : Nat} (hMod : val % U32_MOD = STATUS_INIT_FEATURES_OK.toNat)
+    (hNotOk : ∀ t', (stepMmioBridged cfg pol bs (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).2.1 ≠ .ok t') :
+    (stepMmioBridged cfg pol bs (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).1.transport.featuresLocked =
+      bs.transport.featuresLocked ∧
+    (stepMmioBridged cfg pol bs (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).1.transport.driverFeatures =
+      bs.transport.driverFeatures := by
+  have hAdv : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat true b2 =
+      .advanced STATUS_INIT_FEATURES_OK := fun b2 => by cases b2 <;> decide
+  have hRej : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat false b2 =
+      .featuresOkRejected STATUS_INIT_DRIVER := fun b2 => by cases b2 <;> decide
+  have hPhF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
+  have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ 112) := by decide
+  have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
+  have hNotQ : isMmioQueueConfigOffset MMIO_REG_STATUS = false := by decide
+  have hNotReady : (MMIO_REG_STATUS == MMIO_REG_QUEUE_READY) = false := by decide
+  have hNotNotif : (MMIO_REG_STATUS == MMIO_REG_QUEUE_NOTIFY) = false := by decide
+  have hFokBit : statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_FEATURES_OK = true := by decide
+  have hBv : (BitVec.ofNat 32 val).toNat = STATUS_INIT_FEATURES_OK.toNat := by
+    simpa [BitVec.toNat_ofNat, U32_MOD] using hMod
+  cases hB : (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
+      driverAcceptedFeaturesValid .mmio cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps) with
+  | false =>
+    unfold stepMmioBridged stepMmio stepMmioWrite
+    simp [hPhF, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB, hRej]
+  | true =>
+    have hStep : stepMmio cfg bs.transport (.writeReg MMIO_REG_STATUS 4 val) =
+        .ok { bs.transport with
+          status := STATUS_INIT_FEATURES_OK
+          featuresLocked := true
+          activated := bs.transport.activated || statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_DRIVER_OK
+          suspendTransition := .none } := by
+      unfold stepMmio stepMmioWrite
+      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB]
+      rw [hAdv]
+      simp [hFokBit]
+    unfold stepMmioBridged at hNotOk
+    rw [hStep] at hNotOk
+    simp only [hMod, hNe0, hNotReady, hNotNotif, hNotQ, Bool.false_eq_true,
+      Bool.and_false, Bool.false_and, ↓reduceIte] at hNotOk
+    exact False.elim (hNotOk _ rfl)
+
+private theorem stepMmioBridged_featuresOk_ok_df
+    (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState) (memAvailIdx : Option (BitVec 16))
+    (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
+    (hSt : bs.transport.status = STATUS_INIT_DRIVER)
+    {val : Nat} (hMod : val % U32_MOD = STATUS_INIT_FEATURES_OK.toNat)
+    {t' : MmioState}
+    (hOk : (stepMmioBridged cfg pol bs (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).2.1 = .ok t') :
+    (stepMmioBridged cfg pol bs (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).1.transport.driverFeatures =
+      bs.transport.driverFeatures := by
+  have hAdv : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat true b2 =
+      .advanced STATUS_INIT_FEATURES_OK := fun b2 => by cases b2 <;> decide
+  have hRej : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat false b2 =
+      .featuresOkRejected STATUS_INIT_DRIVER := fun b2 => by cases b2 <;> decide
+  have hPhF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
+  have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ 112) := by decide
+  have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
+  have hNotQ : isMmioQueueConfigOffset MMIO_REG_STATUS = false := by decide
+  have hNotReady : (MMIO_REG_STATUS == MMIO_REG_QUEUE_READY) = false := by decide
+  have hNotNotif : (MMIO_REG_STATUS == MMIO_REG_QUEUE_NOTIFY) = false := by decide
+  have hFokBit : statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_FEATURES_OK = true := by decide
+  have hBv : (BitVec.ofNat 32 val).toNat = STATUS_INIT_FEATURES_OK.toNat := by
+    simpa [BitVec.toNat_ofNat, U32_MOD] using hMod
+  cases hB : (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
+      driverAcceptedFeaturesValid .mmio cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps) with
+  | false =>
+    unfold stepMmioBridged stepMmio stepMmioWrite at hOk
+    simp [hPhF, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB, hRej] at hOk
+  | true =>
+    have hStep : stepMmio cfg bs.transport (.writeReg MMIO_REG_STATUS 4 val) =
+        .ok { bs.transport with
+          status := STATUS_INIT_FEATURES_OK
+          featuresLocked := true
+          activated := bs.transport.activated || statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_DRIVER_OK
+          suspendTransition := .none } := by
+      unfold stepMmio stepMmioWrite
+      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB]
+      rw [hAdv]
+      simp [hFokBit]
+    unfold stepMmioBridged
+    rw [hStep]
+    simp [hMod, hNe0, hNotReady, hNotNotif, hNotQ]
+
+theorem stepMmioDevice_preserves_certified_inv {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    {cfg : Cfg} {mmioCfg : MmioDeviceConfig} (pol : QueuePolicy)
+    {ds : MmioDeviceState St} (hInv : DeviceMmioInv C cfg mmioCfg ds)
+    (act : MmioDeviceAction) :
+    DeviceMmioInv C cfg mmioCfg (stepMmioDevice (d.protocol cfg) mmioCfg pol ds act).1 := by
+  have hDevInv' := stepMmioDevice_preserves_inv (d.protocol cfg) mmioCfg pol hInv.2.1 act
+  rcases hInv with ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩
+  have hCfg := (deviceSpec_mmioConfigValid_parts hCert hValid).2.1
+  have hProfEq := hCert.protocol_profile_eq cfg
+  have hTInv := hDevInv.2.1.1
+  cases act with
+  | queue qAct =>
+    exact stepMmioDeviceQueue_preserves_certified_inv hCert pol ⟨hValid, hDevInv, hCInv, hReach, hFLInv⟩ qAct
+  | transport tAct memAvailIdx =>
+    refine ⟨hValid, hDevInv', ?_, ?_, ?_⟩
+    all_goals
+      unfold stepMmioDevice
+      cases tAct with
+      | deviceUpdateConfig offset newBytes =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        split
+        · first | exact hCInv | exact hReach | exact hFLInv
+        · cases (stepMmioBridged mmioCfg pol ds.bridged (.deviceUpdateConfig offset newBytes) memAvailIdx).2.1 <;>
+          first
+          | exact hCInv
+          | exact hReach
+          | exact stepMmioBridged_preserves_features_locked_prop
+              (fun df => C.FeaturesLockedInv cfg df ds.devState)
+              mmioCfg pol ds.bridged (.deviceUpdateConfig offset newBytes) memAvailIdx hTInv hFLInv
+              (fun _ _ _ h => by cases h)
+      | completeQueueReset qIdx =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        have hQR := hCert.queueReset_preserves cfg qIdx ds.devState hCfg hCInv
+        cases hTOut : (stepMmioBridged mmioCfg pol ds.bridged (.completeQueueReset qIdx) memAvailIdx).2.1
+        all_goals
+          first
+          | exact hQR.1
+          | exact hCInv
+          | exact ProtocolReachable.queueReset hReach qIdx
+          | exact hReach
+          | exact stepMmioBridged_preserves_features_locked_prop
+              (fun df => C.FeaturesLockedInv cfg df ((d.protocol cfg).onQueueReset qIdx ds.devState))
+              mmioCfg pol ds.bridged (.completeQueueReset qIdx) memAvailIdx hTInv
+              (fun hL => hQR.2 _ (hFLInv hL)) (fun _ _ _ h => by cases h)
+          | exact stepMmioBridged_preserves_features_locked_prop
+              (fun df => C.FeaturesLockedInv cfg df ds.devState)
+              mmioCfg pol ds.bridged (.completeQueueReset qIdx) memAvailIdx hTInv hFLInv
+              (fun _ _ _ h => by cases h)
+      | writeReg offset width val =>
+        dsimp only
+        by_cases hCfgOff : MMIO_REG_CONFIG_BASE ≤ offset
+        · simp only [hCfgOff, ↓reduceIte]
+          cases hCW : (d.protocol cfg).onConfigWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
+              ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState
+              (offset - MMIO_REG_CONFIG_BASE) width val with
+          | delegateTransport =>
+            have hNotStatus : (offset == MMIO_REG_STATUS) = false := by
+              apply beq_false_of_ne; unfold MMIO_REG_CONFIG_BASE MMIO_REG_STATUS at *; omega
+            have hNotQ : isMmioQueueConfigOffset offset = false := by
+              unfold isMmioQueueConfigOffset MMIO_REG_CONFIG_BASE MMIO_REG_QUEUE_SIZE
+                MMIO_REG_QUEUE_DESC_LOW MMIO_REG_QUEUE_DESC_HIGH MMIO_REG_QUEUE_DRIVER_LOW
+                MMIO_REG_QUEUE_DRIVER_HIGH MMIO_REG_QUEUE_DEVICE_LOW MMIO_REG_QUEUE_DEVICE_HIGH at *
+              have hGt : offset ≥ 256 := hCfgOff
+              simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+              repeat (first | constructor | omega)
+            simp only [hNotStatus, Bool.false_and, Bool.and_false]
+            cases hTOut : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).2.1
+            all_goals
+              dsimp only
+              try simp only [hNotStatus, hNotQ, Bool.false_and]
+              try simp only [↓reduceIte]
+              first
+              | exact hCInv
+              | exact hReach
+              | exact stepMmioBridged_preserves_features_locked_prop
+                  (fun df => C.FeaturesLockedInv cfg df ds.devState)
+                  mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx hTInv hFLInv
+                  (fun o w v hAct _ hO _ _ _ => by cases hAct; rw [hO] at hNotStatus; simp at hNotStatus)
+          | handled dev' newBytes? =>
+            dsimp only
+            cases hPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) with
+            | true =>
+              simp only [↓reduceIte]
+              first | exact hCInv | exact hReach | exact hFLInv
+            | false =>
+              simp only [Bool.false_eq_true, ↓reduceIte]
+              cases hG : (!(d.protocol cfg).profile.hasConfigSpace ||
+                  !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) with
+              | true =>
+                simp only [↓reduceIte]
+                first | exact hCInv | exact hReach | exact hFLInv
+              | false =>
+                simp only [Bool.false_eq_true, ↓reduceIte]
+                have hHas : d.profile.hasConfigSpace = true := by
+                  rw [← hProfEq]
+                  cases hH : (d.protocol cfg).profile.hasConfigSpace <;> simp [hH] at hG ⊢
+                have hAcc : ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width = true := by
+                  cases hA : ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width <;> simp [hA] at hG ⊢
+                cases newBytes? with
+                | none =>
+                  cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND with
+                  | true =>
+                    simp only [↓reduceIte]
+                    first | exact hCInv | exact hReach | exact hFLInv
+                  | false =>
+                    simp only [Bool.false_eq_true, ↓reduceIte]
+                    have hSound := hCert.onConfigWrite_sound cfg _ _ _ _ _ _ _ _ _ _ hCfg hCInv hHas hAcc hS hCW
+                    first
+                    | exact hSound.1
+                    | exact ProtocolReachable.configWrite hReach hHas hAcc hS hCW
+                    | (intro hL; exact hSound.2.1 (hFLInv hL))
+                | some newBytes =>
+                  cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND with
+                  | true =>
+                    simp only [↓reduceIte]
+                    first | exact hCInv | exact hReach | exact hFLInv
+                  | false =>
+                    simp only [Bool.false_eq_true, ↓reduceIte]
+                    cases hLen : (newBytes.length != ds.bridged.transport.configSpace.deviceConfig.length) with
+                    | true =>
+                      simp only [↓reduceIte]
+                      first | exact hCInv | exact hReach | exact hFLInv
+                    | false =>
+                      simp only [Bool.false_eq_true, ↓reduceIte]
+                      have hSound := hCert.onConfigWrite_sound cfg _ _ _ _ _ _ _ _ _ _ hCfg hCInv hHas hAcc hS hCW
+                      first
+                      | exact hSound.1
+                      | exact ProtocolReachable.configWrite hReach hHas hAcc hS hCW
+                      | (intro hL; exact hSound.2.1 (hFLInv hL))
+          | rejectReadOnly =>
+            dsimp only
+            cases (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases (!(d.protocol cfg).profile.hasConfigSpace ||
+                  !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+                simp only [Bool.false_eq_true, ↓reduceIte] <;>
+                first | exact hCInv | exact hReach | exact hFLInv
+            · simp only [↓reduceIte]
+              first | exact hCInv | exact hReach | exact hFLInv
+          | rejectNotAllowed =>
+            dsimp only
+            cases (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER)
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases (!(d.protocol cfg).profile.hasConfigSpace ||
+                  !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+                simp only [Bool.false_eq_true, ↓reduceIte] <;>
+                first | exact hCInv | exact hReach | exact hFLInv
+            · simp only [↓reduceIte]
+              first | exact hCInv | exact hReach | exact hFLInv
+        · simp only [hCfgOff, Bool.false_eq_true, ↓reduceIte]
+          split
+          · first | exact hCInv | exact hReach | exact hFLInv
+          · rename_i hNotBlocked
+            dsimp only
+            cases hTOut : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).2.1 with
+            | ok tOutState =>
+              dsimp only
+              by_cases hRst : (offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0) = true
+              · simp only [hRst, ↓reduceIte]
+                have hResetEq : offset = MMIO_REG_STATUS ∧ width = 4 ∧ val % U32_MOD = 0 := by
+                  simp only [Bool.and_eq_true, beq_iff_eq] at hRst; exact ⟨hRst.1.1, hRst.1.2, hRst.2⟩
+                rcases hResetEq with ⟨rfl, rfl, hMod0⟩
+                have hBrRst : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).1.transport.featuresLocked = false := by
+                  unfold stepMmioBridged stepMmio stepMmioWrite at hTOut ⊢
+                  by_cases hPh : mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER
+                  · simp [hPh] at hTOut
+                  · have hNotC : ¬ (MMIO_REG_CONFIG_BASE ≤ 112) := by decide
+                    have hBv0 : (BitVec.ofNat 32 val).toNat = 0 := by
+                      simpa [BitVec.toNat_ofNat, U32_MOD] using hMod0
+                    have hV : ∀ b1 b2, validateStatusWrite ds.bridged.transport.status 0 b1 b2 = .reset :=
+                      fun b1 b2 => by unfold validateStatusWrite; simp
+                    simp [hPh, MMIO_REG_STATUS, hNotC, hMod0, hBv0, hV, resetMmioState, initMmioState]
+                first
+                | exact (hCert.reset_sound cfg ds.devState hCfg hCInv).1
+                | exact ProtocolReachable.reset hReach
+                | (intro hL; split at hL <;> simp [hBrRst] at hL)
+              · simp only [Bool.eq_false_iff.mpr hRst, Bool.false_eq_true, ↓reduceIte]
+                by_cases hFok : (offset == MMIO_REG_STATUS && width == 4 &&
+                    ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                    val % U32_MOD == STATUS_INIT_FEATURES_OK.toNat) = true
+                · simp only [hFok, ↓reduceIte]
+                  have hFokEq : offset = MMIO_REG_STATUS ∧ width = 4 ∧
+                      ds.bridged.transport.status = STATUS_INIT_DRIVER ∧ val % U32_MOD = STATUS_INIT_FEATURES_OK.toNat := by
+                    simp only [Bool.and_eq_true, beq_iff_eq] at hFok
+                    exact ⟨hFok.1.1.1, hFok.1.1.2, hFok.1.2, hFok.2⟩
+                  rcases hFokEq with ⟨rfl, rfl, hStDrv, hModF⟩
+                  have hDevNe : mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER := by
+                    intro hEq
+                    unfold stepMmioBridged stepMmio stepMmioWrite at hTOut
+                    simp [hEq] at hTOut
+                  have hPhNe : (mmioCfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER) = true := bne_iff_ne.mpr hDevNe
+                  have hAccValid : d.profile.acceptedFeaturesValid .mmio mmioCfg.offeredFeatures
+                      ds.bridged.transport.driverFeatures mmioCfg.featureDeps false = true := by
+                    simp only [hPhNe, hStDrv, hModF, beq_self_eq_true, Bool.true_and, Bool.not_eq_true'] at hNotBlocked
+                    cases hP : ((d.protocol cfg).profile.offeredFeaturesValid .mmio mmioCfg.offeredFeatures mmioCfg.featureDeps false &&
+                        (d.protocol cfg).profile.acceptedFeaturesValid .mmio mmioCfg.offeredFeatures
+                          ds.bridged.transport.driverFeatures mmioCfg.featureDeps false) with
+                    | false => exact False.elim (hNotBlocked hP)
+                    | true =>
+                      rw [← hProfEq]
+                      exact ((Bool.and_eq_true _ _).mp hP).2
+                  have hDfEq := stepMmioBridged_featuresOk_ok_df mmioCfg pol ds.bridged memAvailIdx hDevNe hStDrv hModF hTOut
+                  have hLockValid : d.profile.lockFeaturesValid .mmio
+                      (stepMmioBridged mmioCfg pol ds.bridged
+                        (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).1.transport.driverFeatures = true := by
+                    rw [hDfEq]
+                    exact DeviceProfile.acceptedFeaturesValid_implies_lockFeaturesValid hAccValid
+                  have hLockSound := hCert.lock_sound cfg .mmio _ ds.devState hCfg hCInv hLockValid
+                  first
+                  | exact hLockSound.1
+                  | exact ProtocolReachable.lock hReach .mmio _ hLockValid
+                  | (intro _
+                     split
+                     · split <;> exact hLockSound.2
+                     · exact hLockSound.2)
+                · simp only [Bool.eq_false_iff.mpr hFok, Bool.false_eq_true, ↓reduceIte]
+                  have hNoMask : (offset == MMIO_REG_STATUS && width == 4 &&
+                      ds.bridged.transport.status == STATUS_INIT_DRIVER &&
+                      !ds.bridged.transport.featuresLocked &&
+                      val % U32_MOD == STATUS_INIT_FEATURES_OK.toNat) = false := by
+                    cases h1 : (offset == MMIO_REG_STATUS) <;> cases h2 : (width == 4) <;>
+                      cases h3 : (ds.bridged.transport.status == STATUS_INIT_DRIVER) <;>
+                      cases h4 : (val % U32_MOD == STATUS_INIT_FEATURES_OK.toNat) <;> simp_all
+                  try simp only [hNoMask, Bool.false_eq_true, ↓reduceIte]
+                  have hQR := hCert.queueReset_preserves cfg ds.bridged.transport.queueSelect.toNat ds.devState hCfg hCInv
+                  split
+                  · first
+                    | exact hQR.1
+                    | exact ProtocolReachable.queueReset hReach ds.bridged.transport.queueSelect.toNat
+                    | exact stepMmioBridged_preserves_features_locked_prop
+                        (fun df => C.FeaturesLockedInv cfg df ((d.protocol cfg).onQueueReset ds.bridged.transport.queueSelect.toNat ds.devState))
+                        mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx hTInv
+                        (fun hL => hQR.2 _ (hFLInv hL))
+                        (fun o w v hAct _ hO hW hS hM => by
+                          cases hAct; subst hO hW
+                          exact False.elim (hFok (by simp [hS, hM])))
+                  · first
+                    | exact hCInv
+                    | exact hReach
+                    | exact stepMmioBridged_preserves_features_locked_prop
+                        (fun df => C.FeaturesLockedInv cfg df ds.devState)
+                        mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx hTInv hFLInv
+                        (fun o w v hAct _ hO hW hS hM => by
+                          cases hAct; subst hO hW
+                          exact False.elim (hFok (by simp [hS, hM])))
+            | readOk _ _ | featuresRejected _ | rejected _ _ =>
+              first
+              | exact hCInv
+              | exact hReach
+              | (by_cases hFok : mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER ∧
+                    offset = MMIO_REG_STATUS ∧ width = 4 ∧
+                    ds.bridged.transport.status = STATUS_INIT_DRIVER ∧
+                    val % U32_MOD = STATUS_INIT_FEATURES_OK.toNat
+                 · rcases hFok with ⟨hDevNe, rfl, rfl, hStDrv, hModF⟩
+                   have hEq := stepMmioBridged_featuresOk_non_ok_unchanged mmioCfg pol ds.bridged memAvailIdx
+                     hDevNe hStDrv hModF (fun t' hEq => by rw [hTOut] at hEq; cases hEq)
+                   intro hL; rw [hEq.2]; exact hFLInv (by simpa [hEq.1] using hL)
+                 · exact stepMmioBridged_preserves_features_locked_prop
+                     (fun df => C.FeaturesLockedInv cfg df ds.devState)
+                     mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx hTInv hFLInv
+                     (fun o w v hAct hDev hO hW hS hM => by
+                       cases hAct; exact False.elim (hFok ⟨hDev, hO, hW, hS, hM⟩)))
+      | readReg _ _ | deviceSignalUsed _ | deviceSignalNeedsReset
+      | deviceCompleteSuspend _ | deviceCompleteResume _ =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        cases (stepMmioBridged mmioCfg pol ds.bridged _ memAvailIdx).2.1 <;>
+        first
+        | exact hCInv
+        | exact hReach
+        | (apply stepMmioBridged_preserves_features_locked_prop
+            (fun df => C.FeaturesLockedInv cfg df ds.devState)
+            mmioCfg pol ds.bridged _ memAvailIdx hTInv hFLInv
+           intro _ _ _ h; cases h)
+
+/-- **Universal PCI Certified Trace Invariant (§4.1, §5)**:
+    any finite trace starting from a certified `DevicePciInv` state preserves `DevicePciInv`
+    (`PciDeviceInv`, `C.Inv`, `ProtocolReachable`, and post-`FEATURES_OK` `C.FeaturesLockedInv`). -/
+theorem T_device_pci_trace_preserves_inv {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState St) (acts : List PciDeviceAction)
+    (hInv : DevicePciInv C cfg pciCfg ds) :
+    DevicePciInv C cfg pciCfg (runPciDeviceTrace (d.protocol cfg) pciCfg pol ds acts).1 := by
+  unfold runPciDeviceTrace
+  suffices ∀ (acc : List PciDeviceStepResult) (cur : PciDeviceState St),
+      DevicePciInv C cfg pciCfg cur →
+      DevicePciInv C cfg pciCfg (acts.foldl (fun (cur, acc) act =>
+        let (cur', res) := stepPciDevice (d.protocol cfg) pciCfg pol cur act
+        (cur', acc ++ [res])) (cur, acc)).1 from this [] ds hInv
+  induction acts with
+  | nil => intro acc cur h; exact h
+  | cons a rest ih =>
+    intro acc cur h
+    exact ih _ _ (stepPciDevice_preserves_certified_inv hCert pol h a)
+
+/-- **Universal MMIO Certified Trace Invariant (§4.2, §5)**:
+    any finite trace starting from a certified `DeviceMmioInv` state preserves `DeviceMmioInv`
+    (`MmioDeviceInv`, `C.Inv`, `ProtocolReachable`, and post-`FEATURES_OK` `C.FeaturesLockedInv`). -/
+theorem T_device_mmio_trace_preserves_inv {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState St) (acts : List MmioDeviceAction)
+    (hInv : DeviceMmioInv C cfg mmioCfg ds) :
+    DeviceMmioInv C cfg mmioCfg (runMmioDeviceTrace (d.protocol cfg) mmioCfg pol ds acts).1 := by
+  unfold runMmioDeviceTrace
+  suffices ∀ (acc : List MmioDeviceStepResult) (cur : MmioDeviceState St),
+      DeviceMmioInv C cfg mmioCfg cur →
+      DeviceMmioInv C cfg mmioCfg (acts.foldl (fun (cur, acc) act =>
+        let (cur', res) := stepMmioDevice (d.protocol cfg) mmioCfg pol cur act
+        (cur', acc ++ [res])) (cur, acc)).1 from this [] ds hInv
+  induction acts with
+  | nil => intro acc cur h; exact h
+  | cons a rest ih =>
+    intro acc cur h
+    exact ih _ _ (stepMmioDevice_preserves_certified_inv hCert pol h a)
+
+/-- **Universal PCI Multi-Step Guest RAM Spatial Confinement (§2.7, §2.8, §4.1, §5)**:
+    every finite trace of a certified PCI device leaves all guest physical addresses outside
+    `pciCfg.ram` completely unmodified. -/
+theorem T_device_pci_trace_writes_confined_to_ram {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState St) (acts : List PciDeviceAction)
+    (hInv : DevicePciInv C cfg pciCfg ds)
+    (addr : Nat) (hOut : ¬ pciCfg.ram.ContainsAddr addr) :
+    (runPciDeviceTrace (d.protocol cfg) pciCfg pol ds acts).1.mem addr = ds.mem addr := by
+  unfold runPciDeviceTrace
+  suffices ∀ (acc : List PciDeviceStepResult) (cur : PciDeviceState St),
+      DevicePciInv C cfg pciCfg cur →
+      (acts.foldl (fun (cur, acc) act =>
+        let (cur', res) := stepPciDevice (d.protocol cfg) pciCfg pol cur act
+        (cur', acc ++ [res])) (cur, acc)).1.mem addr = cur.mem addr from this [] ds hInv
+  induction acts with
+  | nil => intro acc cur _; rfl
+  | cons a rest ih =>
+    intro acc cur h
+    have hNext := stepPciDevice_preserves_certified_inv hCert pol h a
+    have hStep := T_pciDevice_step_writes_confined_to_ram (d.protocol cfg) pciCfg pol cur a h.2.1 addr hOut
+    exact (ih _ _ hNext).trans hStep
+
+/-- **Universal MMIO Multi-Step Guest RAM Spatial Confinement (§2.7, §2.8, §4.2, §5)**:
+    every finite trace of a certified MMIO device leaves all guest physical addresses outside
+    `mmioCfg.ram` completely unmodified. -/
+theorem T_device_mmio_trace_writes_confined_to_ram {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState St) (acts : List MmioDeviceAction)
+    (hInv : DeviceMmioInv C cfg mmioCfg ds)
+    (addr : Nat) (hOut : ¬ mmioCfg.ram.ContainsAddr addr) :
+    (runMmioDeviceTrace (d.protocol cfg) mmioCfg pol ds acts).1.mem addr = ds.mem addr := by
+  unfold runMmioDeviceTrace
+  suffices ∀ (acc : List MmioDeviceStepResult) (cur : MmioDeviceState St),
+      DeviceMmioInv C cfg mmioCfg cur →
+      (acts.foldl (fun (cur, acc) act =>
+        let (cur', res) := stepMmioDevice (d.protocol cfg) mmioCfg pol cur act
+        (cur', acc ++ [res])) (cur, acc)).1.mem addr = cur.mem addr from this [] ds hInv
+  induction acts with
+  | nil => intro acc cur _; rfl
+  | cons a rest ih =>
+    intro acc cur h
+    have hNext := stepMmioDevice_preserves_certified_inv hCert pol h a
+    have hStep := T_mmioDevice_step_writes_confined_to_ram (d.protocol cfg) mmioCfg pol cur a h.2.1 addr hOut
+    exact (ih _ _ hNext).trans hStep
+
+private theorem classifyPopBridgeOutcome_ne_deferred (out : BridgeStepOutcome) :
+    classifyPopBridgeOutcome out ≠ .deferred := by
+  cases out with
+  | splitStep sp _ _ _ => cases sp <;> intro h <;> cases h
+  | packedStep pk _ _ _ => cases pk <;> intro h <;> cases h
+  | _ => intro h; cases h
+
+private theorem classifyNotifyBridgeOutcome_ne_deferred (out : BridgeStepOutcome) :
+    classifyNotifyBridgeOutcome out ≠ .deferred := by
+  cases out with
+  | splitStep sp _ _ _ => cases sp <;> intro h <;> cases h
+  | packedStep pk _ _ _ => cases pk <;> intro h <;> cases h
+  | _ => intro h; cases h
+
+private theorem stepPciDeviceCompleteSplit_deferred_eq {σ : Type}
+    (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState σ) (qIdx : Nat) (headIdx : BitVec 16)
+    (hDef : (stepPciDeviceCompleteSplit proto cfg pol ds qIdx headIdx).2 = .deferred) :
+    (stepPciDeviceCompleteSplit proto cfg pol ds qIdx headIdx).1 = ds ∧
+    proto.canStart ds.devState qIdx = false := by
+  unfold stepPciDeviceCompleteSplit at hDef ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    simp only [hQ] at hDef; split at hDef <;> cases hDef
+  | some q =>
+    simp only [hQ] at hDef ⊢
+    split at hDef
+    · split at hDef <;> cases hDef
+    · rename_i hCan
+      simp only [hCan]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hAq] at hDef
+      | some aq =>
+        simp only [hAq] at hDef ⊢
+        cases aq with
+        | packed _ => simp at hDef
+        | split st =>
+          dsimp only at hDef ⊢
+          split at hDef
+          · cases hDef
+          · rename_i hNr
+            simp only [hNr]
+            cases hReq : lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with
+            | none =>
+              simp only [hReq] at hDef
+              cases hOp : (stepPciBridgedQueueOp cfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+              | splitStep sp _ _ _ => simp only [hOp] at hDef; cases sp <;> cases hDef
+              | _ => simp only [hOp] at hDef; cases hDef
+            | some req =>
+              simp only [hReq] at hDef ⊢
+              split at hDef
+              · cases hOp : (stepPciBridgedQueueOp cfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+                | splitStep sp _ _ _ => simp only [hOp] at hDef; cases sp <;> cases hDef
+                | _ => simp only [hOp] at hDef; cases hDef
+              · rename_i hOrd
+                simp only [hOrd]
+                cases hEx : execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ =>
+                  exact ⟨rfl, (execDeviceProtocolChain_deferred_inv proto ds.devState _ ds.mem _ qIdx req.readable req.writable hEx).2.2⟩
+                | faulted _ _ _ => simp [hEx] at hDef
+                | completed _ _ usedLen =>
+                  simp only [hEx] at hDef
+                  cases hOp : (stepPciBridgedQueueOp cfg pol ds.bridged qIdx (.split (.completeUsed headIdx usedLen))).2 with
+                  | splitStep sp _ _ _ => simp only [hOp] at hDef; cases sp <;> cases hDef
+                  | _ => simp only [hOp] at hDef; cases hDef
+
+private theorem stepPciDeviceCompletePacked_deferred_eq {σ : Type}
+    (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState σ) (qIdx : Nat) (bufferId : Nat)
+    (hDef : (stepPciDeviceCompletePacked proto cfg pol ds qIdx bufferId).2 = .deferred) :
+    (stepPciDeviceCompletePacked proto cfg pol ds qIdx bufferId).1 = ds ∧
+    proto.canStart ds.devState qIdx = false := by
+  unfold stepPciDeviceCompletePacked at hDef ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    simp only [hQ] at hDef; split at hDef <;> cases hDef
+  | some q =>
+    simp only [hQ] at hDef ⊢
+    split at hDef
+    · split at hDef <;> cases hDef
+    · rename_i hCan
+      simp only [hCan]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hAq] at hDef
+      | some aq =>
+        simp only [hAq] at hDef ⊢
+        cases aq with
+        | split _ => simp at hDef
+        | packed st =>
+          dsimp only at hDef ⊢
+          split at hDef
+          · cases hDef
+          · rename_i hNr
+            simp only [hNr]
+            cases hReq : lookupPackedInFlight ds.bridged.activeQueues qIdx bufferId with
+            | none =>
+              simp only [hReq] at hDef
+              cases hOp : (stepPciBridgedQueueOp cfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+              | packedStep pk _ _ _ => simp only [hOp] at hDef; cases pk <;> cases hDef
+              | _ => simp only [hOp] at hDef; cases hDef
+            | some req =>
+              simp only [hReq] at hDef ⊢
+              split at hDef
+              · cases hOp : (stepPciBridgedQueueOp cfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+                | packedStep pk _ _ _ => simp only [hOp] at hDef; cases pk <;> cases hDef
+                | _ => simp only [hOp] at hDef; cases hDef
+              · rename_i hOrd
+                simp only [hOrd]
+                cases hEx : execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ =>
+                  exact ⟨rfl, (execDeviceProtocolChain_deferred_inv proto ds.devState _ ds.mem _ qIdx req.readable req.writable hEx).2.2⟩
+                | faulted _ _ _ => simp [hEx] at hDef
+                | completed _ _ usedLen =>
+                  simp only [hEx] at hDef
+                  cases hOp : (stepPciBridgedQueueOp cfg pol ds.bridged qIdx (.packed (.completeUsed bufferId usedLen))).2 with
+                  | packedStep pk _ _ _ => simp only [hOp] at hDef; cases pk <;> cases hDef
+                  | _ => simp only [hOp] at hDef; cases hDef
+
+private theorem stepPciDevicePopSplit_popped_ready {σ : Type}
+    (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
+    (qIdx : Nat) (aIdx aHead : BitVec 16) (dD iD : List (Nat × SplitDesc))
+    (req : SplitInFlightReq)
+    (hQ : ds.bridged.transport.queues[qIdx]?.isSome = true)
+    (hPop : (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dD iD).2 = .poppedSplit req) :
+    isPciQueueReadyForPop ds qIdx false = true := by
+  cases hQs : ds.bridged.transport.queues[qIdx]? with
+  | none => simp [hQs] at hQ
+  | some q =>
+    unfold stepPciDevicePopSplit stepPciBridgedQueueOp at hPop
+    simp only [lookupPciQueue?_of_queues cfg _ hQs] at hPop
+    unfold isPciQueueReadyForPop
+    simp only [hQs, Bool.false_eq_true, ↓reduceIte]
+    cases hCan : canStepBridgedQueue ds.bridged.transport.status q (.split (.popAvail aIdx aHead dD iD)) ds.bridged.transport.suspendTransition with
+    | false =>
+      simp only [hCan, Bool.not_false, ↓reduceIte] at hPop
+      repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
+    | true =>
+      have hCan0 : canStepBridgedQueue ds.bridged.transport.status q (.split (.popAvail 0 0 [] [])) ds.bridged.transport.suspendTransition = true := by
+        simpa [canStepBridgedQueue, BridgedQueueOp.isRawReset, BridgedQueueOp.isSuspendDrainOp] using hCan
+      simp only [hCan0, Bool.true_and]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hCan, hAq, classifyPopBridgeOutcome] at hPop
+      | some aq =>
+        cases aq with
+        | packed _ => simp [hCan, hAq, classifyPopBridgeOutcome] at hPop
+        | split st =>
+          simp only [hCan, hAq, Bool.not_false, Bool.true_and] at hPop ⊢
+          cases hNr : st.needsReset with
+          | false => rfl
+          | true =>
+            have hHalt : stepSplitQueue pol cfg.ram st (.popAvail aIdx aHead dD iD) = (st, .haltedNeedsReset) := by
+              unfold stepSplitQueue; simp [hNr]
+            simp [hHalt, classifyPopBridgeOutcome] at hPop
+
+private theorem stepPciDevicePopPacked_popped_ready {σ : Type}
+    (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
+    (qIdx : Nat) (dD iD : List (Nat × PackedDesc))
+    (req : PackedInFlightReq)
+    (hQ : ds.bridged.transport.queues[qIdx]?.isSome = true)
+    (hPop : (stepPciDevicePopPacked cfg pol ds qIdx dD iD).2 = .poppedPacked req) :
+    isPciQueueReadyForPop ds qIdx true = true := by
+  cases hQs : ds.bridged.transport.queues[qIdx]? with
+  | none => simp [hQs] at hQ
+  | some q =>
+    unfold stepPciDevicePopPacked stepPciBridgedQueueOp at hPop
+    simp only [lookupPciQueue?_of_queues cfg _ hQs] at hPop
+    unfold isPciQueueReadyForPop
+    simp only [hQs, ↓reduceIte]
+    cases hCan : canStepBridgedQueue ds.bridged.transport.status q (.packed (.popAvail dD iD)) ds.bridged.transport.suspendTransition with
+    | false =>
+      simp only [hCan, Bool.not_false, ↓reduceIte] at hPop
+      repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
+    | true =>
+      have hCan0 : canStepBridgedQueue ds.bridged.transport.status q (.packed (.popAvail [] [])) ds.bridged.transport.suspendTransition = true := by
+        simpa [canStepBridgedQueue, BridgedQueueOp.isRawReset, BridgedQueueOp.isSuspendDrainOp] using hCan
+      simp only [hCan0, Bool.true_and]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hCan, hAq, classifyPopBridgeOutcome] at hPop
+      | some aq =>
+        cases aq with
+        | split _ => simp [hCan, hAq, classifyPopBridgeOutcome] at hPop
+        | packed st =>
+          simp only [hCan, hAq] at hPop ⊢
+          cases hNr : st.needsReset with
+          | false => rfl
+          | true =>
+            have hHalt : stepPackedQueue pol cfg.ram st (.popAvail dD iD) = (st, .haltedNeedsReset) := by
+              unfold stepPackedQueue; simp [hNr]
+            simp [hHalt, classifyPopBridgeOutcome] at hPop
+
+private theorem stepPciDevicePopSplit_popped_queues {σ : Type}
+    (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
+    (qIdx : Nat) (aIdx aHead : BitVec 16) (dD iD : List (Nat × SplitDesc))
+    (req : SplitInFlightReq)
+    (hPop : (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dD iD).2 = .poppedSplit req) :
+    (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dD iD).1.bridged.transport.queues =
+      ds.bridged.transport.queues := by
+  unfold stepPciDevicePopSplit stepPciBridgedQueueOp at hPop ⊢
+  cases hL : lookupPciQueue? cfg ds.bridged.transport qIdx with
+  | none =>
+    simp only [hL] at hPop; repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
+  | some q =>
+    simp only [hL] at hPop ⊢
+    cases hCan : canStepBridgedQueue ds.bridged.transport.status q (.split (.popAvail aIdx aHead dD iD)) ds.bridged.transport.suspendTransition with
+    | false =>
+      simp only [hCan, Bool.not_false, ↓reduceIte] at hPop
+      repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
+    | true =>
+      simp only [hCan, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hPop ⊢
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hAq, classifyPopBridgeOutcome] at hPop
+      | some aq =>
+        simp only [hAq] at hPop ⊢
+        cases aq with
+        | packed _ => simp [classifyPopBridgeOutcome] at hPop
+        | split st =>
+          dsimp only at hPop ⊢
+          rcases hStep : stepSplitQueue pol cfg.ram st (.popAvail aIdx aHead dD iD) with ⟨st', out⟩
+          simp only [hStep] at hPop ⊢
+          cases out with
+          | popped _ =>
+            simp only [stepPci]
+            split
+            · split
+              · unfold deliverPciConfigIrq; repeat (first | rfl | split)
+              · rfl
+            · rfl
+          | _ => simp [classifyPopBridgeOutcome] at hPop
+
+private theorem stepPciDevicePopPacked_popped_queues {σ : Type}
+    (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
+    (qIdx : Nat) (dD iD : List (Nat × PackedDesc))
+    (req : PackedInFlightReq)
+    (hPop : (stepPciDevicePopPacked cfg pol ds qIdx dD iD).2 = .poppedPacked req) :
+    (stepPciDevicePopPacked cfg pol ds qIdx dD iD).1.bridged.transport.queues =
+      ds.bridged.transport.queues := by
+  unfold stepPciDevicePopPacked stepPciBridgedQueueOp at hPop ⊢
+  cases hL : lookupPciQueue? cfg ds.bridged.transport qIdx with
+  | none =>
+    simp only [hL] at hPop; repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
+  | some q =>
+    simp only [hL] at hPop ⊢
+    cases hCan : canStepBridgedQueue ds.bridged.transport.status q (.packed (.popAvail dD iD)) ds.bridged.transport.suspendTransition with
+    | false =>
+      simp only [hCan, Bool.not_false, ↓reduceIte] at hPop
+      repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
+    | true =>
+      simp only [hCan, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hPop ⊢
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hAq, classifyPopBridgeOutcome] at hPop
+      | some aq =>
+        simp only [hAq] at hPop ⊢
+        cases aq with
+        | split _ => simp [classifyPopBridgeOutcome] at hPop
+        | packed st =>
+          dsimp only at hPop ⊢
+          rcases hStep : stepPackedQueue pol cfg.ram st (.popAvail dD iD) with ⟨st', out⟩
+          simp only [hStep] at hPop ⊢
+          cases out with
+          | popped _ =>
+            simp only [stepPci]
+            split
+            · split
+              · unfold deliverPciConfigIrq; repeat (first | rfl | split)
+              · rfl
+            · rfl
+          | _ => simp [classifyPopBridgeOutcome] at hPop
+
+/-- **Universal PCI Deferral No-Op Theorem (§2.7, §2.8, §4.1, §5)**:
+    whenever any PCI step yields `.queueStep .deferred`, the entire `PciDeviceState`
+    (`bridged`, `mem`, and `devState`) is completely unchanged (no descriptor consumed, no
+    guest RAM written, no device state mutated). -/
+theorem T_device_pci_step_deferred_preserves_all {σ : Type}
+    (proto : DeviceProtocol σ) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState σ) (act : PciDeviceAction)
+    (hDef : (stepPciDevice proto pciCfg pol ds act).2 = .queueStep .deferred) :
+    (stepPciDevice proto pciCfg pol ds act).1 = ds := by
+  cases act with
+  | transport tAct memAvailIdx =>
+    exfalso
+    simp only [stepPciDevice] at hDef
+    cases tAct with
+    | writeDeviceConfig offset width val =>
+      cases hCW : proto.onConfigWrite pciCfg.offeredFeatures ds.bridged.transport.driverFeatures
+          ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+      | delegateTransport =>
+        simp [hCW] at hDef
+      | handled _ newBytes? =>
+        simp only [hCW] at hDef
+        cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+          simp only [hG, Bool.false_eq_true, ↓reduceIte] at hDef
+        · cases newBytes? with
+          | none =>
+            cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND <;>
+              simp [hS] at hDef
+          | some bs =>
+            cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND <;>
+              simp only [hS, Bool.false_eq_true, ↓reduceIte] at hDef
+            · cases hL : (bs.length != ds.bridged.transport.configSpace.deviceConfig.length) <;>
+                simp [hL] at hDef
+            · cases hDef
+        · cases hDef
+      | rejectReadOnly | rejectNotAllowed =>
+        simp only [hCW] at hDef
+        cases hG : (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+          simp [hG] at hDef
+    | deviceUpdateConfig offset newBytes =>
+      dsimp only at hDef; split at hDef <;> cases hDef
+    | writeCommon offset width val =>
+      dsimp only at hDef
+      split at hDef
+      · cases hDef
+      · split at hDef
+        · cases hDef
+        · cases hDef
+    | _ =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at hDef; cases hDef
+  | queue qAct =>
+    simp only [stepPciDevice] at hDef ⊢
+    cases qAct with
+    | popSplit qIdx aIdx aHead dD iD =>
+      simp only [stepPciDeviceQueue] at hDef ⊢
+      split at hDef
+      · rename_i h; simp [h]
+      · exact absurd (PciDeviceStepResult.queueStep.inj hDef) (classifyPopBridgeOutcome_ne_deferred _)
+    | completeSplit qIdx headIdx =>
+      exact (stepPciDeviceCompleteSplit_deferred_eq proto pciCfg pol ds qIdx headIdx
+        (PciDeviceStepResult.queueStep.inj hDef)).1
+    | checkSplitNotify qIdx aF uE =>
+      exact absurd (PciDeviceStepResult.queueStep.inj hDef) (classifyNotifyBridgeOutcome_ne_deferred _)
+    | serveSplit qIdx aIdx aHead dD iD aF uE =>
+      simp only [stepPciDeviceQueue] at hDef ⊢
+      split at hDef
+      · rename_i h; simp [h]
+      · rename_i hNotDef
+        rcases hPop : stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD with ⟨ds1, popOut⟩
+        simp only [hPop] at hDef
+        cases popOut with
+        | poppedSplit req =>
+          rcases hComp : stepPciDeviceCompleteSplit proto pciCfg pol ds1 qIdx req.headIdx with ⟨ds2, compOut⟩
+          simp only [hComp] at hDef
+          cases compOut with
+          | completedSplit elem usedLen =>
+            rcases hN : stepPciDeviceCheckSplitNotify pciCfg pol ds2 qIdx aF uE with ⟨ds3, notifOut⟩
+            simp only [hN] at hDef
+            cases notifOut <;> cases hDef
+          | deferred =>
+            have hComp2 : (stepPciDeviceCompleteSplit proto pciCfg pol ds1 qIdx req.headIdx).2 = .deferred := by
+              rw [hComp]
+            have hCanFalse := (stepPciDeviceCompleteSplit_deferred_eq proto pciCfg pol ds1 qIdx req.headIdx hComp2).2
+            have hDs1Eq : ds1 = (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD).1 := by
+              rw [hPop]
+            rw [hDs1Eq] at hCanFalse
+            simp only [stepPciDevicePopSplit] at hCanFalse
+            have hPop2 : (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD).2 = .poppedSplit req := by
+              rw [hPop]
+            have hTr := stepPciDevicePopSplit_popped_queues pciCfg pol ds qIdx aIdx aHead dD iD req hPop2
+            have hQSome : ds.bridged.transport.queues[qIdx]?.isSome = true := by
+              cases hQs : ds.bridged.transport.queues[qIdx]? with
+              | some _ => rfl
+              | none =>
+                rw [hDs1Eq] at hComp2
+                unfold stepPciDeviceCompleteSplit at hComp2
+                rw [hTr, hQs] at hComp2
+                dsimp only at hComp2
+                split at hComp2 <;> cases hComp2
+            have hReady := stepPciDevicePopSplit_popped_ready pciCfg pol ds qIdx aIdx aHead dD iD req hQSome hPop2
+            exact False.elim (hNotDef (by simp [hReady, hCanFalse]))
+          | _ => cases hDef
+        | deferred =>
+          have hPop2 : (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD).2 = .deferred := by
+            rw [hPop]
+          exact False.elim (classifyPopBridgeOutcome_ne_deferred _ hPop2)
+        | _ => cases hDef
+    | popPacked qIdx dD iD =>
+      simp only [stepPciDeviceQueue] at hDef ⊢
+      split at hDef
+      · rename_i h; simp [h]
+      · exact absurd (PciDeviceStepResult.queueStep.inj hDef) (classifyPopBridgeOutcome_ne_deferred _)
+    | completePacked qIdx bufferId =>
+      exact (stepPciDeviceCompletePacked_deferred_eq proto pciCfg pol ds qIdx bufferId
+        (PciDeviceStepResult.queueStep.inj hDef)).1
+    | checkPackedNotify qIdx m eO =>
+      exact absurd (PciDeviceStepResult.queueStep.inj hDef) (classifyNotifyBridgeOutcome_ne_deferred _)
+    | servePacked qIdx dD iD m eO =>
+      simp only [stepPciDeviceQueue] at hDef ⊢
+      split at hDef
+      · rename_i h; simp [h]
+      · rename_i hNotDef
+        rcases hPop : stepPciDevicePopPacked pciCfg pol ds qIdx dD iD with ⟨ds1, popOut⟩
+        simp only [hPop] at hDef
+        cases popOut with
+        | poppedPacked req =>
+          rcases hComp : stepPciDeviceCompletePacked proto pciCfg pol ds1 qIdx req.bufferId with ⟨ds2, compOut⟩
+          simp only [hComp] at hDef
+          cases compOut with
+          | completedPacked bid written usedIdx =>
+            rcases hN : stepPciDeviceCheckPackedNotify pciCfg pol ds2 qIdx m eO with ⟨ds3, notifOut⟩
+            simp only [hN] at hDef
+            cases notifOut <;> cases hDef
+          | deferred =>
+            have hComp2 : (stepPciDeviceCompletePacked proto pciCfg pol ds1 qIdx req.bufferId).2 = .deferred := by
+              rw [hComp]
+            have hCanFalse := (stepPciDeviceCompletePacked_deferred_eq proto pciCfg pol ds1 qIdx req.bufferId hComp2).2
+            have hDs1Eq : ds1 = (stepPciDevicePopPacked pciCfg pol ds qIdx dD iD).1 := by
+              rw [hPop]
+            rw [hDs1Eq] at hCanFalse
+            simp only [stepPciDevicePopPacked] at hCanFalse
+            have hPop2 : (stepPciDevicePopPacked pciCfg pol ds qIdx dD iD).2 = .poppedPacked req := by
+              rw [hPop]
+            have hTr := stepPciDevicePopPacked_popped_queues pciCfg pol ds qIdx dD iD req hPop2
+            have hQSome : ds.bridged.transport.queues[qIdx]?.isSome = true := by
+              cases hQs : ds.bridged.transport.queues[qIdx]? with
+              | some _ => rfl
+              | none =>
+                rw [hDs1Eq] at hComp2
+                unfold stepPciDeviceCompletePacked at hComp2
+                rw [hTr, hQs] at hComp2
+                dsimp only at hComp2
+                split at hComp2 <;> cases hComp2
+            have hReady := stepPciDevicePopPacked_popped_ready pciCfg pol ds qIdx dD iD req hQSome hPop2
+            exact False.elim (hNotDef (by simp [hReady, hCanFalse]))
+          | _ => cases hDef
+        | deferred =>
+          have hPop2 : (stepPciDevicePopPacked pciCfg pol ds qIdx dD iD).2 = .deferred := by
+            rw [hPop]
+          exact False.elim (classifyPopBridgeOutcome_ne_deferred _ hPop2)
+        | _ => cases hDef
+
+private theorem stepMmioDeviceCompleteSplit_deferred_eq {σ : Type}
+    (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState σ) (qIdx : Nat) (headIdx : BitVec 16)
+    (hDef : (stepMmioDeviceCompleteSplit proto cfg pol ds qIdx headIdx).2 = .deferred) :
+    (stepMmioDeviceCompleteSplit proto cfg pol ds qIdx headIdx).1 = ds ∧
+    proto.canStart ds.devState qIdx = false := by
+  unfold stepMmioDeviceCompleteSplit at hDef ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    simp only [hQ] at hDef; split at hDef <;> cases hDef
+  | some q =>
+    simp only [hQ] at hDef ⊢
+    split at hDef
+    · split at hDef <;> cases hDef
+    · rename_i hCan
+      simp only [hCan]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hAq] at hDef
+      | some aq =>
+        simp only [hAq] at hDef ⊢
+        cases aq with
+        | packed _ => simp at hDef
+        | split st =>
+          dsimp only at hDef ⊢
+          split at hDef
+          · cases hDef
+          · rename_i hNr
+            simp only [hNr]
+            cases hReq : lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with
+            | none =>
+              simp only [hReq] at hDef
+              cases hOp : (stepMmioBridgedQueueOp cfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+              | splitStep sp _ _ _ => simp only [hOp] at hDef; cases sp <;> cases hDef
+              | _ => simp only [hOp] at hDef; cases hDef
+            | some req =>
+              simp only [hReq] at hDef ⊢
+              split at hDef
+              · cases hOp : (stepMmioBridgedQueueOp cfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+                | splitStep sp _ _ _ => simp only [hOp] at hDef; cases sp <;> cases hDef
+                | _ => simp only [hOp] at hDef; cases hDef
+              · rename_i hOrd
+                simp only [hOrd]
+                cases hEx : execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ =>
+                  exact ⟨rfl, (execDeviceProtocolChain_deferred_inv proto ds.devState _ ds.mem _ qIdx req.readable req.writable hEx).2.2⟩
+                | faulted _ _ _ => simp [hEx] at hDef
+                | completed _ _ usedLen =>
+                  simp only [hEx] at hDef
+                  cases hOp : (stepMmioBridgedQueueOp cfg pol ds.bridged qIdx (.split (.completeUsed headIdx usedLen))).2 with
+                  | splitStep sp _ _ _ => simp only [hOp] at hDef; cases sp <;> cases hDef
+                  | _ => simp only [hOp] at hDef; cases hDef
+
+private theorem stepMmioDeviceCompletePacked_deferred_eq {σ : Type}
+    (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState σ) (qIdx : Nat) (bufferId : Nat)
+    (hDef : (stepMmioDeviceCompletePacked proto cfg pol ds qIdx bufferId).2 = .deferred) :
+    (stepMmioDeviceCompletePacked proto cfg pol ds qIdx bufferId).1 = ds ∧
+    proto.canStart ds.devState qIdx = false := by
+  unfold stepMmioDeviceCompletePacked at hDef ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    simp only [hQ] at hDef; split at hDef <;> cases hDef
+  | some q =>
+    simp only [hQ] at hDef ⊢
+    split at hDef
+    · split at hDef <;> cases hDef
+    · rename_i hCan
+      simp only [hCan]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hAq] at hDef
+      | some aq =>
+        simp only [hAq] at hDef ⊢
+        cases aq with
+        | split _ => simp at hDef
+        | packed st =>
+          dsimp only at hDef ⊢
+          split at hDef
+          · cases hDef
+          · rename_i hNr
+            simp only [hNr]
+            cases hReq : lookupPackedInFlight ds.bridged.activeQueues qIdx bufferId with
+            | none =>
+              simp only [hReq] at hDef
+              cases hOp : (stepMmioBridgedQueueOp cfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+              | packedStep pk _ _ _ => simp only [hOp] at hDef; cases pk <;> cases hDef
+              | _ => simp only [hOp] at hDef; cases hDef
+            | some req =>
+              simp only [hReq] at hDef ⊢
+              split at hDef
+              · cases hOp : (stepMmioBridgedQueueOp cfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+                | packedStep pk _ _ _ => simp only [hOp] at hDef; cases pk <;> cases hDef
+                | _ => simp only [hOp] at hDef; cases hDef
+              · rename_i hOrd
+                simp only [hOrd]
+                cases hEx : execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ =>
+                  exact ⟨rfl, (execDeviceProtocolChain_deferred_inv proto ds.devState _ ds.mem _ qIdx req.readable req.writable hEx).2.2⟩
+                | faulted _ _ _ => simp [hEx] at hDef
+                | completed _ _ usedLen =>
+                  simp only [hEx] at hDef
+                  cases hOp : (stepMmioBridgedQueueOp cfg pol ds.bridged qIdx (.packed (.completeUsed bufferId usedLen))).2 with
+                  | packedStep pk _ _ _ => simp only [hOp] at hDef; cases pk <;> cases hDef
+                  | _ => simp only [hOp] at hDef; cases hDef
+
+private theorem stepMmioDevicePopSplit_popped_ready {σ : Type}
+    (cfg : MmioDeviceConfig) (pol : QueuePolicy) (ds : MmioDeviceState σ)
+    (qIdx : Nat) (aIdx aHead : BitVec 16) (dD iD : List (Nat × SplitDesc))
+    (req : SplitInFlightReq)
+    (hPop : (stepMmioDevicePopSplit cfg pol ds qIdx aIdx aHead dD iD).2 = .poppedSplit req) :
+    isMmioQueueReadyForPop ds qIdx false = true := by
+  unfold stepMmioDevicePopSplit stepMmioBridgedQueueOp at hPop
+  unfold isMmioQueueReadyForPop
+  cases hQs : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    simp only [hQs] at hPop
+    repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
+  | some q =>
+    simp only [hQs, Bool.false_eq_true, ↓reduceIte] at hPop ⊢
+    cases hCan : canStepBridgedQueue ds.bridged.transport.status q (.split (.popAvail aIdx aHead dD iD)) ds.bridged.transport.suspendTransition with
+    | false =>
+      simp only [hCan, Bool.not_false, ↓reduceIte] at hPop
+      repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
+    | true =>
+      have hCan0 : canStepBridgedQueue ds.bridged.transport.status q (.split (.popAvail 0 0 [] [])) ds.bridged.transport.suspendTransition = true := by
+        simpa [canStepBridgedQueue, BridgedQueueOp.isRawReset, BridgedQueueOp.isSuspendDrainOp] using hCan
+      simp only [hCan0, Bool.true_and]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hCan, hAq, classifyPopBridgeOutcome] at hPop
+      | some aq =>
+        cases aq with
+        | packed _ => simp [hCan, hAq, classifyPopBridgeOutcome] at hPop
+        | split st =>
+          simp only [hCan, hAq, Bool.not_false, Bool.true_and] at hPop ⊢
+          cases hNr : st.needsReset with
+          | false => rfl
+          | true =>
+            have hHalt : stepSplitQueue pol cfg.ram st (.popAvail aIdx aHead dD iD) = (st, .haltedNeedsReset) := by
+              unfold stepSplitQueue; simp [hNr]
+            simp [hHalt, classifyPopBridgeOutcome] at hPop
+
+private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
+    (cfg : MmioDeviceConfig) (pol : QueuePolicy) (ds : MmioDeviceState σ)
+    (qIdx : Nat) (dD iD : List (Nat × PackedDesc))
+    (req : PackedInFlightReq)
+    (hPop : (stepMmioDevicePopPacked cfg pol ds qIdx dD iD).2 = .poppedPacked req) :
+    isMmioQueueReadyForPop ds qIdx true = true := by
+  unfold stepMmioDevicePopPacked stepMmioBridgedQueueOp at hPop
+  unfold isMmioQueueReadyForPop
+  cases hQs : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    simp only [hQs] at hPop
+    repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
+  | some q =>
+    simp only [hQs, ↓reduceIte] at hPop ⊢
+    cases hCan : canStepBridgedQueue ds.bridged.transport.status q (.packed (.popAvail dD iD)) ds.bridged.transport.suspendTransition with
+    | false =>
+      simp only [hCan, Bool.not_false, ↓reduceIte] at hPop
+      repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
+    | true =>
+      have hCan0 : canStepBridgedQueue ds.bridged.transport.status q (.packed (.popAvail [] [])) ds.bridged.transport.suspendTransition = true := by
+        simpa [canStepBridgedQueue, BridgedQueueOp.isRawReset, BridgedQueueOp.isSuspendDrainOp] using hCan
+      simp only [hCan0, Bool.true_and]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hCan, hAq, classifyPopBridgeOutcome] at hPop
+      | some aq =>
+        cases aq with
+        | split _ => simp [hCan, hAq, classifyPopBridgeOutcome] at hPop
+        | packed st =>
+          simp only [hCan, hAq] at hPop ⊢
+          cases hNr : st.needsReset with
+          | false => rfl
+          | true =>
+            have hHalt : stepPackedQueue pol cfg.ram st (.popAvail dD iD) = (st, .haltedNeedsReset) := by
+              unfold stepPackedQueue; simp [hNr]
+            simp [hHalt, classifyPopBridgeOutcome] at hPop
+
+/-- **Universal MMIO Deferral No-Op Theorem (§2.7, §2.8, §4.2, §5)**:
+    whenever any MMIO step yields `.queueStep .deferred`, the entire `MmioDeviceState`
+    (`bridged`, `mem`, and `devState`) is completely unchanged. -/
+theorem T_device_mmio_step_deferred_preserves_all {σ : Type}
+    (proto : DeviceProtocol σ) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState σ) (act : MmioDeviceAction)
+    (hDef : (stepMmioDevice proto mmioCfg pol ds act).2 = .queueStep .deferred) :
+    (stepMmioDevice proto mmioCfg pol ds act).1 = ds := by
+  cases act with
+  | transport tAct memAvailIdx =>
+    exfalso
+    simp only [stepMmioDevice] at hDef
+    cases tAct with
+    | writeReg offset width val =>
+      dsimp only at hDef
+      by_cases hCfgOff : MMIO_REG_CONFIG_BASE ≤ offset
+      · simp only [hCfgOff, ↓reduceIte] at hDef
+        cases hCW : proto.onConfigWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState
+            (offset - MMIO_REG_CONFIG_BASE) width val with
+        | delegateTransport =>
+          simp only [hCW, Bool.false_eq_true, ↓reduceIte] at hDef
+          split at hDef <;> cases hDef
+        | handled _ newBytes? =>
+          simp only [hCW] at hDef
+          cases hPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) <;>
+            simp only [hPh, Bool.false_eq_true, ↓reduceIte] at hDef
+          · cases hG : (!proto.profile.hasConfigSpace ||
+                !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+              simp only [hG, Bool.false_eq_true, ↓reduceIte] at hDef
+            · cases newBytes? with
+              | none =>
+                cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND <;>
+                  simp [hS] at hDef
+              | some bs =>
+                cases hS : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND <;>
+                  simp only [hS, Bool.false_eq_true, ↓reduceIte] at hDef
+                · cases hL : (bs.length != ds.bridged.transport.configSpace.deviceConfig.length) <;>
+                    simp [hL] at hDef
+                · cases hDef
+            · cases hDef
+          · cases hDef
+        | rejectReadOnly | rejectNotAllowed =>
+          simp only [hCW] at hDef
+          cases hPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) <;>
+            simp only [hPh, Bool.false_eq_true, ↓reduceIte] at hDef
+          · cases hG : (!proto.profile.hasConfigSpace ||
+                !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+              simp [hG] at hDef
+          · cases hDef
+      · simp only [hCfgOff, Bool.false_eq_true, ↓reduceIte] at hDef
+        split at hDef <;> cases hDef
+    | deviceUpdateConfig offset newBytes =>
+      dsimp only at hDef; split at hDef <;> cases hDef
+    | _ =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at hDef; cases hDef
+  | queue qAct =>
+    simp only [stepMmioDevice] at hDef ⊢
+    cases qAct with
+    | popSplit qIdx aIdx aHead dD iD =>
+      simp only [stepMmioDeviceQueue] at hDef ⊢
+      split at hDef
+      · rename_i h; simp [h]
+      · exact absurd (MmioDeviceStepResult.queueStep.inj hDef) (classifyPopBridgeOutcome_ne_deferred _)
+    | completeSplit qIdx headIdx =>
+      exact (stepMmioDeviceCompleteSplit_deferred_eq proto mmioCfg pol ds qIdx headIdx
+        (MmioDeviceStepResult.queueStep.inj hDef)).1
+    | checkSplitNotify qIdx aF uE =>
+      exact absurd (MmioDeviceStepResult.queueStep.inj hDef) (classifyNotifyBridgeOutcome_ne_deferred _)
+    | serveSplit qIdx aIdx aHead dD iD aF uE =>
+      simp only [stepMmioDeviceQueue] at hDef ⊢
+      split at hDef
+      · rename_i h; simp [h]
+      · rename_i hNotDef
+        rcases hPop : stepMmioDevicePopSplit mmioCfg pol ds qIdx aIdx aHead dD iD with ⟨ds1, popOut⟩
+        simp only [hPop] at hDef
+        cases popOut with
+        | poppedSplit req =>
+          rcases hComp : stepMmioDeviceCompleteSplit proto mmioCfg pol ds1 qIdx req.headIdx with ⟨ds2, compOut⟩
+          simp only [hComp] at hDef
+          cases compOut with
+          | completedSplit elem usedLen =>
+            rcases hN : stepMmioDeviceCheckSplitNotify mmioCfg pol ds2 qIdx aF uE with ⟨ds3, notifOut⟩
+            simp only [hN] at hDef
+            cases notifOut <;> cases hDef
+          | deferred =>
+            have hComp2 : (stepMmioDeviceCompleteSplit proto mmioCfg pol ds1 qIdx req.headIdx).2 = .deferred := by
+              rw [hComp]
+            have hCanFalse := (stepMmioDeviceCompleteSplit_deferred_eq proto mmioCfg pol ds1 qIdx req.headIdx hComp2).2
+            have hDs1Eq : ds1 = (stepMmioDevicePopSplit mmioCfg pol ds qIdx aIdx aHead dD iD).1 := by
+              rw [hPop]
+            rw [hDs1Eq] at hCanFalse
+            simp only [stepMmioDevicePopSplit] at hCanFalse
+            have hPop2 : (stepMmioDevicePopSplit mmioCfg pol ds qIdx aIdx aHead dD iD).2 = .poppedSplit req := by
+              rw [hPop]
+            have hReady := stepMmioDevicePopSplit_popped_ready mmioCfg pol ds qIdx aIdx aHead dD iD req hPop2
+            exact False.elim (hNotDef (by simp [hReady, hCanFalse]))
+          | _ => cases hDef
+        | deferred =>
+          have hPop2 : (stepMmioDevicePopSplit mmioCfg pol ds qIdx aIdx aHead dD iD).2 = .deferred := by
+            rw [hPop]
+          exact False.elim (classifyPopBridgeOutcome_ne_deferred _ hPop2)
+        | _ => cases hDef
+    | popPacked qIdx dD iD =>
+      simp only [stepMmioDeviceQueue] at hDef ⊢
+      split at hDef
+      · rename_i h; simp [h]
+      · exact absurd (MmioDeviceStepResult.queueStep.inj hDef) (classifyPopBridgeOutcome_ne_deferred _)
+    | completePacked qIdx bufferId =>
+      exact (stepMmioDeviceCompletePacked_deferred_eq proto mmioCfg pol ds qIdx bufferId
+        (MmioDeviceStepResult.queueStep.inj hDef)).1
+    | checkPackedNotify qIdx m eO =>
+      exact absurd (MmioDeviceStepResult.queueStep.inj hDef) (classifyNotifyBridgeOutcome_ne_deferred _)
+    | servePacked qIdx dD iD m eO =>
+      simp only [stepMmioDeviceQueue] at hDef ⊢
+      split at hDef
+      · rename_i h; simp [h]
+      · rename_i hNotDef
+        rcases hPop : stepMmioDevicePopPacked mmioCfg pol ds qIdx dD iD with ⟨ds1, popOut⟩
+        simp only [hPop] at hDef
+        cases popOut with
+        | poppedPacked req =>
+          rcases hComp : stepMmioDeviceCompletePacked proto mmioCfg pol ds1 qIdx req.bufferId with ⟨ds2, compOut⟩
+          simp only [hComp] at hDef
+          cases compOut with
+          | completedPacked bid written usedIdx =>
+            rcases hN : stepMmioDeviceCheckPackedNotify mmioCfg pol ds2 qIdx m eO with ⟨ds3, notifOut⟩
+            simp only [hN] at hDef
+            cases notifOut <;> cases hDef
+          | deferred =>
+            have hComp2 : (stepMmioDeviceCompletePacked proto mmioCfg pol ds1 qIdx req.bufferId).2 = .deferred := by
+              rw [hComp]
+            have hCanFalse := (stepMmioDeviceCompletePacked_deferred_eq proto mmioCfg pol ds1 qIdx req.bufferId hComp2).2
+            have hDs1Eq : ds1 = (stepMmioDevicePopPacked mmioCfg pol ds qIdx dD iD).1 := by
+              rw [hPop]
+            rw [hDs1Eq] at hCanFalse
+            simp only [stepMmioDevicePopPacked] at hCanFalse
+            have hPop2 : (stepMmioDevicePopPacked mmioCfg pol ds qIdx dD iD).2 = .poppedPacked req := by
+              rw [hPop]
+            have hReady := stepMmioDevicePopPacked_popped_ready mmioCfg pol ds qIdx dD iD req hPop2
+            exact False.elim (hNotDef (by simp [hReady, hCanFalse]))
+          | _ => cases hDef
+        | deferred =>
+          have hPop2 : (stepMmioDevicePopPacked mmioCfg pol ds qIdx dD iD).2 = .deferred := by
+            rw [hPop]
+          exact False.elim (classifyPopBridgeOutcome_ne_deferred _ hPop2)
+        | _ => cases hDef
+
+/-- **Universal PCI Split Completion Contract Refinement (§2.7.8, §4.1, §5)**:
+    every completed Split request on a certified PCI device satisfies `C.Allowed` on the in-flight
+    request's `ChainRequest` and leaves all guest bytes outside `(flatRanges req.writable).take usedLen`
+    unmodified. -/
+theorem T_device_pci_completeSplit_allowed {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState St) (qIdx : Nat) (headIdx : BitVec 16)
+    (hInv : DevicePciInv C cfg pciCfg ds)
+    {elem : UsedElem} {usedLen : Nat}
+    (hComp : (stepPciDevice (d.protocol cfg) pciCfg pol ds (.queue (.completeSplit qIdx headIdx))).2 =
+      .queueStep (.completedSplit elem usedLen)) :
+    let ds' := (stepPciDevice (d.protocol cfg) pciCfg pol ds (.queue (.completeSplit qIdx headIdx))).1
+    ∃ req : SplitInFlightReq,
+      lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx = some req ∧
+      C.Allowed cfg ds.devState ⟨ds.mem, qIdx, req.readable, req.writable⟩
+        (.completed ds'.devState ds'.mem usedLen) ∧
+      (∀ a, a ∉ (flatRanges req.writable).take usedLen → ds'.mem a = ds.mem a) := by
+  have hCfg := (deviceSpec_pciConfigValid_parts hCert hInv.1).2.1
+  have hCInv := hInv.2.2.1
+  simp only [stepPciDevice, stepPciDeviceQueue] at hComp ⊢
+  have hC : (stepPciDeviceCompleteSplit (d.protocol cfg) pciCfg pol ds qIdx headIdx).2 =
+      .completedSplit elem usedLen := PciDeviceStepResult.queueStep.inj hComp
+  unfold stepPciDeviceCompleteSplit at hC ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none => simp only [hQ] at hC; split at hC <;> cases hC
+  | some q =>
+    simp only [hQ] at hC ⊢
+    split at hC
+    · split at hC <;> cases hC
+    · rename_i hCan; simp only [hCan]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hAq] at hC
+      | some aq =>
+        simp only [hAq] at hC ⊢
+        cases aq with
+        | packed _ => simp at hC
+        | split st =>
+          dsimp only at hC ⊢
+          split at hC
+          · cases hC
+          · rename_i hNr; simp only [hNr]
+            cases hReq : lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with
+            | none =>
+              simp only [hReq] at hC
+              cases hOp : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+              | splitStep sp _ _ _ => simp only [hOp] at hC; cases sp <;> cases hC
+              | _ => simp only [hOp] at hC; cases hC
+            | some req =>
+              simp only [hReq] at hC ⊢
+              split at hC
+              · cases hOp : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+                | splitStep sp _ _ _ => simp only [hOp] at hC; cases sp <;> cases hC
+                | _ => simp only [hOp] at hC; cases hC
+              · rename_i hOrd; simp only [hOrd]
+                cases hEx : execDeviceProtocolChain (d.protocol cfg) ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => simp [hEx] at hC
+                | faulted _ _ _ => simp [hEx] at hC
+                | completed devState' mem' uLen =>
+                  simp only [hEx] at hC ⊢
+                  cases hOp : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.split (.completeUsed headIdx uLen))).2 with
+                  | splitStep sp _ _ _ =>
+                    cases sp with
+                    | completed e' _ =>
+                      simp only [hOp] at hC ⊢
+                      cases hC
+                      refine ⟨req, rfl, ?_, ?_⟩
+                      · have hA := hCert.refines cfg ds.devState ⟨ds.mem, qIdx, req.readable, req.writable⟩ hCfg hCInv
+                        simpa [ChainRequest.run, hEx] using hA
+                      · exact (execDeviceProtocolChain_writes_confined (d.protocol cfg)
+                          ds.devState devState' ds.mem mem' qIdx req.readable req.writable usedLen hEx).1
+                    | _ => simp [hOp] at hC
+                  | _ => simp [hOp] at hC
+
+/-- **Universal PCI Packed Completion Contract Refinement (§2.8.4, §4.1, §5)**:
+    every completed Packed request on a certified PCI device satisfies `C.Allowed` on the in-flight
+    request's `ChainRequest` and leaves all guest bytes outside `(flatRanges req.writable).take usedLen`
+    unmodified. -/
+theorem T_device_pci_completePacked_allowed {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState St) (qIdx : Nat) (bufferId : Nat)
+    (hInv : DevicePciInv C cfg pciCfg ds)
+    {bid usedLen : Nat} {usedIdx : PackedIndex}
+    (hComp : (stepPciDevice (d.protocol cfg) pciCfg pol ds (.queue (.completePacked qIdx bufferId))).2 =
+      .queueStep (.completedPacked bid usedLen usedIdx)) :
+    let ds' := (stepPciDevice (d.protocol cfg) pciCfg pol ds (.queue (.completePacked qIdx bufferId))).1
+    ∃ req : PackedInFlightReq,
+      lookupPackedInFlight ds.bridged.activeQueues qIdx bufferId = some req ∧
+      C.Allowed cfg ds.devState ⟨ds.mem, qIdx, req.readable, req.writable⟩
+        (.completed ds'.devState ds'.mem usedLen) ∧
+      (∀ a, a ∉ (flatRanges req.writable).take usedLen → ds'.mem a = ds.mem a) := by
+  have hCfg := (deviceSpec_pciConfigValid_parts hCert hInv.1).2.1
+  have hCInv := hInv.2.2.1
+  simp only [stepPciDevice, stepPciDeviceQueue] at hComp ⊢
+  have hC : (stepPciDeviceCompletePacked (d.protocol cfg) pciCfg pol ds qIdx bufferId).2 =
+      .completedPacked bid usedLen usedIdx := PciDeviceStepResult.queueStep.inj hComp
+  unfold stepPciDeviceCompletePacked at hC ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none => simp only [hQ] at hC; split at hC <;> cases hC
+  | some q =>
+    simp only [hQ] at hC ⊢
+    split at hC
+    · split at hC <;> cases hC
+    · rename_i hCan; simp only [hCan]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hAq] at hC
+      | some aq =>
+        simp only [hAq] at hC ⊢
+        cases aq with
+        | split _ => simp at hC
+        | packed st =>
+          dsimp only at hC ⊢
+          split at hC
+          · cases hC
+          · rename_i hNr; simp only [hNr]
+            cases hReq : lookupPackedInFlight ds.bridged.activeQueues qIdx bufferId with
+            | none =>
+              simp only [hReq] at hC
+              cases hOp : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+              | packedStep pk _ _ _ => simp only [hOp] at hC; cases pk <;> cases hC
+              | _ => simp only [hOp] at hC; cases hC
+            | some req =>
+              simp only [hReq] at hC ⊢
+              split at hC
+              · cases hOp : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+                | packedStep pk _ _ _ => simp only [hOp] at hC; cases pk <;> cases hC
+                | _ => simp only [hOp] at hC; cases hC
+              · rename_i hOrd; simp only [hOrd]
+                cases hEx : execDeviceProtocolChain (d.protocol cfg) ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => simp [hEx] at hC
+                | faulted _ _ _ => simp [hEx] at hC
+                | completed devState' mem' uLen =>
+                  simp only [hEx] at hC ⊢
+                  cases hOp : (stepPciBridgedQueueOp pciCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId uLen))).2 with
+                  | packedStep pk _ _ _ =>
+                    cases pk with
+                    | completed b' w' u' =>
+                      simp only [hOp] at hC ⊢
+                      cases hC
+                      have hW : usedLen = uLen := by
+                        have hCanU : canStepBridgedQueue ds.bridged.transport.status q
+                            (.packed (.completeUsed bufferId uLen)) ds.bridged.transport.suspendTransition = true := by
+                          have hCanT : canStepBridgedQueue ds.bridged.transport.status q
+                              (.packed (.completeUsed bufferId 0)) ds.bridged.transport.suspendTransition = true := by
+                            cases hC0 : canStepBridgedQueue ds.bridged.transport.status q
+                                (.packed (.completeUsed bufferId 0)) ds.bridged.transport.suspendTransition <;> simp_all
+                          simpa [canStepBridgedQueue, BridgedQueueOp.isRawReset, BridgedQueueOp.isSuspendDrainOp] using hCanT
+                        unfold stepPciBridgedQueueOp at hOp
+                        simp only [lookupPciQueue?_of_queues pciCfg _ hQ, hCanU, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hAq] at hOp
+                        unfold stepPackedQueue at hOp
+                        simp only [hNr] at hOp
+                        cases hF : st.inFlight.find? (fun r => r.bufferId == bufferId) with
+                        | none => simp [hF] at hOp
+                        | some r =>
+                          simp only [hF] at hOp
+                          split at hOp
+                          · cases hOp
+                          · split at hOp
+                            · cases hOp
+                            · split at hOp
+                              · cases hOp
+                              · cases hOp; rfl
+                      subst hW
+                      refine ⟨req, rfl, ?_, ?_⟩
+                      · have hA := hCert.refines cfg ds.devState ⟨ds.mem, qIdx, req.readable, req.writable⟩ hCfg hCInv
+                        simpa [ChainRequest.run, hEx] using hA
+                      · exact (execDeviceProtocolChain_writes_confined (d.protocol cfg)
+                          ds.devState devState' ds.mem mem' qIdx req.readable req.writable usedLen hEx).1
+                    | _ => simp [hOp] at hC
+                  | _ => simp [hOp] at hC
+
+/-- **Universal MMIO Split Completion Contract Refinement (§2.7.8, §4.2, §5)**. -/
+theorem T_device_mmio_completeSplit_allowed {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState St) (qIdx : Nat) (headIdx : BitVec 16)
+    (hInv : DeviceMmioInv C cfg mmioCfg ds)
+    {elem : UsedElem} {usedLen : Nat}
+    (hComp : (stepMmioDevice (d.protocol cfg) mmioCfg pol ds (.queue (.completeSplit qIdx headIdx))).2 =
+      .queueStep (.completedSplit elem usedLen)) :
+    let ds' := (stepMmioDevice (d.protocol cfg) mmioCfg pol ds (.queue (.completeSplit qIdx headIdx))).1
+    ∃ req : SplitInFlightReq,
+      lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx = some req ∧
+      C.Allowed cfg ds.devState ⟨ds.mem, qIdx, req.readable, req.writable⟩
+        (.completed ds'.devState ds'.mem usedLen) ∧
+      (∀ a, a ∉ (flatRanges req.writable).take usedLen → ds'.mem a = ds.mem a) := by
+  have hCfg := (deviceSpec_mmioConfigValid_parts hCert hInv.1).2.1
+  have hCInv := hInv.2.2.1
+  simp only [stepMmioDevice, stepMmioDeviceQueue] at hComp ⊢
+  have hC : (stepMmioDeviceCompleteSplit (d.protocol cfg) mmioCfg pol ds qIdx headIdx).2 =
+      .completedSplit elem usedLen := MmioDeviceStepResult.queueStep.inj hComp
+  unfold stepMmioDeviceCompleteSplit at hC ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none => simp only [hQ] at hC; split at hC <;> cases hC
+  | some q =>
+    simp only [hQ] at hC ⊢
+    split at hC
+    · split at hC <;> cases hC
+    · rename_i hCan; simp only [hCan]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hAq] at hC
+      | some aq =>
+        simp only [hAq] at hC ⊢
+        cases aq with
+        | packed _ => simp at hC
+        | split st =>
+          dsimp only at hC ⊢
+          split at hC
+          · cases hC
+          · rename_i hNr; simp only [hNr]
+            cases hReq : lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with
+            | none =>
+              simp only [hReq] at hC
+              cases hOp : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+              | splitStep sp _ _ _ => simp only [hOp] at hC; cases sp <;> cases hC
+              | _ => simp only [hOp] at hC; cases hC
+            | some req =>
+              simp only [hReq] at hC ⊢
+              split at hC
+              · cases hOp : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.split (.completeUsed headIdx 0))).2 with
+                | splitStep sp _ _ _ => simp only [hOp] at hC; cases sp <;> cases hC
+                | _ => simp only [hOp] at hC; cases hC
+              · rename_i hOrd; simp only [hOrd]
+                cases hEx : execDeviceProtocolChain (d.protocol cfg) ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => simp [hEx] at hC
+                | faulted _ _ _ => simp [hEx] at hC
+                | completed devState' mem' uLen =>
+                  simp only [hEx] at hC ⊢
+                  cases hOp : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.split (.completeUsed headIdx uLen))).2 with
+                  | splitStep sp _ _ _ =>
+                    cases sp with
+                    | completed e' _ =>
+                      simp only [hOp] at hC ⊢
+                      cases hC
+                      refine ⟨req, rfl, ?_, ?_⟩
+                      · have hA := hCert.refines cfg ds.devState ⟨ds.mem, qIdx, req.readable, req.writable⟩ hCfg hCInv
+                        simpa [ChainRequest.run, hEx] using hA
+                      · exact (execDeviceProtocolChain_writes_confined (d.protocol cfg)
+                          ds.devState devState' ds.mem mem' qIdx req.readable req.writable usedLen hEx).1
+                    | _ => simp [hOp] at hC
+                  | _ => simp [hOp] at hC
+
+/-- **Universal MMIO Packed Completion Contract Refinement (§2.8.4, §4.2, §5)**. -/
+theorem T_device_mmio_completePacked_allowed {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState St) (qIdx : Nat) (bufferId : Nat)
+    (hInv : DeviceMmioInv C cfg mmioCfg ds)
+    {bid usedLen : Nat} {usedIdx : PackedIndex}
+    (hComp : (stepMmioDevice (d.protocol cfg) mmioCfg pol ds (.queue (.completePacked qIdx bufferId))).2 =
+      .queueStep (.completedPacked bid usedLen usedIdx)) :
+    let ds' := (stepMmioDevice (d.protocol cfg) mmioCfg pol ds (.queue (.completePacked qIdx bufferId))).1
+    ∃ req : PackedInFlightReq,
+      lookupPackedInFlight ds.bridged.activeQueues qIdx bufferId = some req ∧
+      C.Allowed cfg ds.devState ⟨ds.mem, qIdx, req.readable, req.writable⟩
+        (.completed ds'.devState ds'.mem usedLen) ∧
+      (∀ a, a ∉ (flatRanges req.writable).take usedLen → ds'.mem a = ds.mem a) := by
+  have hCfg := (deviceSpec_mmioConfigValid_parts hCert hInv.1).2.1
+  have hCInv := hInv.2.2.1
+  simp only [stepMmioDevice, stepMmioDeviceQueue] at hComp ⊢
+  have hC : (stepMmioDeviceCompletePacked (d.protocol cfg) mmioCfg pol ds qIdx bufferId).2 =
+      .completedPacked bid usedLen usedIdx := MmioDeviceStepResult.queueStep.inj hComp
+  unfold stepMmioDeviceCompletePacked at hC ⊢
+  cases hQ : ds.bridged.transport.queues[qIdx]? with
+  | none => simp only [hQ] at hC; split at hC <;> cases hC
+  | some q =>
+    simp only [hQ] at hC ⊢
+    split at hC
+    · split at hC <;> cases hC
+    · rename_i hCan; simp only [hCan]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => simp [hAq] at hC
+      | some aq =>
+        simp only [hAq] at hC ⊢
+        cases aq with
+        | split _ => simp at hC
+        | packed st =>
+          dsimp only at hC ⊢
+          split at hC
+          · cases hC
+          · rename_i hNr; simp only [hNr]
+            cases hReq : lookupPackedInFlight ds.bridged.activeQueues qIdx bufferId with
+            | none =>
+              simp only [hReq] at hC
+              cases hOp : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+              | packedStep pk _ _ _ => simp only [hOp] at hC; cases pk <;> cases hC
+              | _ => simp only [hOp] at hC; cases hC
+            | some req =>
+              simp only [hReq] at hC ⊢
+              split at hC
+              · cases hOp : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId 0))).2 with
+                | packedStep pk _ _ _ => simp only [hOp] at hC; cases pk <;> cases hC
+                | _ => simp only [hOp] at hC; cases hC
+              · rename_i hOrd; simp only [hOrd]
+                cases hEx : execDeviceProtocolChain (d.protocol cfg) ds.devState ds.mem qIdx req.readable req.writable with
+                | deferred _ _ => simp [hEx] at hC
+                | faulted _ _ _ => simp [hEx] at hC
+                | completed devState' mem' uLen =>
+                  simp only [hEx] at hC ⊢
+                  cases hOp : (stepMmioBridgedQueueOp mmioCfg pol ds.bridged qIdx (.packed (.completeUsed bufferId uLen))).2 with
+                  | packedStep pk _ _ _ =>
+                    cases pk with
+                    | completed b' w' u' =>
+                      simp only [hOp] at hC ⊢
+                      cases hC
+                      have hW : usedLen = uLen := by
+                        have hCanU : canStepBridgedQueue ds.bridged.transport.status q
+                            (.packed (.completeUsed bufferId uLen)) ds.bridged.transport.suspendTransition = true := by
+                          have hCanT : canStepBridgedQueue ds.bridged.transport.status q
+                              (.packed (.completeUsed bufferId 0)) ds.bridged.transport.suspendTransition = true := by
+                            cases hC0 : canStepBridgedQueue ds.bridged.transport.status q
+                                (.packed (.completeUsed bufferId 0)) ds.bridged.transport.suspendTransition <;> simp_all
+                          simpa [canStepBridgedQueue, BridgedQueueOp.isRawReset, BridgedQueueOp.isSuspendDrainOp] using hCanT
+                        unfold stepMmioBridgedQueueOp at hOp
+                        simp only [hQ, hCanU, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hAq] at hOp
+                        unfold stepPackedQueue at hOp
+                        simp only [hNr] at hOp
+                        cases hF : st.inFlight.find? (fun r => r.bufferId == bufferId) with
+                        | none => simp [hF] at hOp
+                        | some r =>
+                          simp only [hF] at hOp
+                          split at hOp
+                          · cases hOp
+                          · split at hOp
+                            · cases hOp
+                            · split at hOp
+                              · cases hOp
+                              · cases hOp; rfl
+                      subst hW
+                      refine ⟨req, rfl, ?_, ?_⟩
+                      · have hA := hCert.refines cfg ds.devState ⟨ds.mem, qIdx, req.readable, req.writable⟩ hCfg hCInv
+                        simpa [ChainRequest.run, hEx] using hA
+                      · exact (execDeviceProtocolChain_writes_confined (d.protocol cfg)
+                          ds.devState devState' ds.mem mem' qIdx req.readable req.writable usedLen hEx).1
+                    | _ => simp [hOp] at hC
+                  | _ => simp [hOp] at hC
+
+/-- **Universal PCI Full Reset Soundness (§2.4, §2.5, §4.1.4.3.1)**:
+    writing `0` to PCI `device_status` wipes all active queues, restores `initConfigBytes` of
+    exact length `pciCfg.configSpaceSize`, invokes `onReset`, preserves `C.Inv`, and preserves `mem`. -/
+theorem T_device_pci_reset_sound {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState St) (qIdx : Nat)
+    (hInv : DevicePciInv C cfg pciCfg ds) :
+    let res := stepPciDevice (d.protocol cfg) pciCfg pol ds (.transport (.writeCommon PCI_COMMON_STATUS 1 0))
+    res.1.bridged.transport.status = 0 ∧
+    res.1.bridged.activeQueues = [] ∧
+    activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
+    res.1.bridged.transport.configSpace.deviceConfig = (d.protocol cfg).initConfigBytes pciCfg.configSpaceSize ∧
+    res.1.bridged.transport.configSpace.deviceConfig.length = pciCfg.configSpaceSize ∧
+    res.1.devState = (d.protocol cfg).onReset ds.devState ∧
+    C.Inv cfg res.1.devState ∧
+    res.1.mem = ds.mem := by
+  have hBase := T_pciDevice_reset_wipes_queues_and_resets_dev (d.protocol cfg) pciCfg pol ds qIdx
+  rcases deviceSpec_pciConfigValid_parts hCert hInv.1 with ⟨hProf, hCfg, _⟩
+  rw [hCert.protocol_profile_eq cfg] at hProf
+  have hProfProp := (DeviceProfile.pciConfigValid_iff d.profile pciCfg).mp hProf
+  have hBytes : (stepPciDevice (d.protocol cfg) pciCfg pol ds
+      (.transport (.writeCommon PCI_COMMON_STATUS 1 0))).1.bridged.transport.configSpace.deviceConfig =
+      (d.protocol cfg).initConfigBytes pciCfg.configSpaceSize := by
+    have hT := (T_pci_reset_complete pciCfg ds.bridged.transport).1
+    have hNe : (0 == STATUS_INIT_FEATURES_OK.toNat) = false := by decide
+    unfold stepPciDevice stepPciBridged
+    simp only [hT, hNe, beq_self_eq_true, Bool.and_self,
+      Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte]
+    split
+    · rename_i hEq; exact (beq_iff_eq.mp hEq).symm
+    · rfl
+  have hLen := hCert.initConfigBytes_length cfg pciCfg.configSpaceSize hCfg
+    hProfProp.config_min_size hProfProp.no_extra_config
+  exact ⟨hBase.1, hBase.2.1, hBase.2.2.1, hBytes, by rw [hBytes]; exact hLen, hBase.2.2.2.1,
+    by rw [hBase.2.2.2.1]; exact (hCert.reset_sound cfg ds.devState hCfg hInv.2.2.1).1, hBase.2.2.2.2⟩
+
+/-- **Universal MMIO Full Reset Soundness (§2.4, §2.5, §4.2.2.1)**:
+    writing `0` to MMIO `Status` wipes all active queues, restores `initConfigBytes` of
+    exact length `mmioCfg.configSpaceSize`, invokes `onReset`, preserves `C.Inv`, and preserves `mem`. -/
+theorem T_device_mmio_reset_sound {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState St) (qIdx : Nat)
+    (hInv : DeviceMmioInv C cfg mmioCfg ds) :
+    let res := stepMmioDevice (d.protocol cfg) mmioCfg pol ds (.transport (.writeReg MMIO_REG_STATUS 4 0))
+    res.1.bridged.transport.status = 0 ∧
+    res.1.bridged.activeQueues = [] ∧
+    activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
+    res.1.bridged.transport.configSpace.deviceConfig = (d.protocol cfg).initConfigBytes mmioCfg.configSpaceSize ∧
+    res.1.bridged.transport.configSpace.deviceConfig.length = mmioCfg.configSpaceSize ∧
+    res.1.devState = (d.protocol cfg).onReset ds.devState ∧
+    C.Inv cfg res.1.devState ∧
+    res.1.mem = ds.mem := by
+  rcases deviceSpec_mmioConfigValid_parts hCert hInv.1 with ⟨hProf, hCfg, _⟩
+  rw [hCert.protocol_profile_eq cfg] at hProf
+  have hProfProp := (DeviceProfile.mmioConfigValid_iff d.profile mmioCfg).mp hProf
+  have hDevNe : mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER := by
+    intro hEq
+    apply hProfProp.valid_device_id
+    rw [← hProfProp.device_id_match, hEq]
+    rfl
+  have hBase := T_mmioDevice_reset_wipes_queues_and_resets_dev (d.protocol cfg) mmioCfg pol ds qIdx hDevNe
+  have hBytes : (stepMmioDevice (d.protocol cfg) mmioCfg pol ds
+      (.transport (.writeReg MMIO_REG_STATUS 4 0))).1.bridged.transport.configSpace.deviceConfig =
+      (d.protocol cfg).initConfigBytes mmioCfg.configSpaceSize := by
+    have hT := (T_mmio_reset_complete mmioCfg ds.bridged.transport hDevNe).1
+    have hNe : (0 == STATUS_INIT_FEATURES_OK.toNat) = false := by decide
+    have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ MMIO_REG_STATUS) := by decide
+    unfold stepMmioDevice stepMmioBridged
+    simp only [hNotCfg, hT, hNe, Nat.zero_mod, beq_self_eq_true,
+      Bool.and_self, Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte]
+    split
+    · rename_i hEq; exact (beq_iff_eq.mp hEq).symm
+    · rfl
+  have hLen := hCert.initConfigBytes_length cfg mmioCfg.configSpaceSize hCfg
+    hProfProp.config_min_size hProfProp.no_extra_config
+  exact ⟨hBase.1, hBase.2.1, hBase.2.2.1, hBytes, by rw [hBytes]; exact hLen, hBase.2.2.2.1,
+    by rw [hBase.2.2.2.1]; exact (hCert.reset_sound cfg ds.devState hCfg hInv.2.2.1).1, hBase.2.2.2.2⟩
+
+/-- **Universal PCI Per-Queue Reset Isolation (§2.6.1, §4.1.4.3.1)**. -/
+theorem T_device_pci_ring_reset_isolates_siblings {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (_hCert : DeviceCertified d C)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState St) (qIdx : Nat) {q : QueueSlotConfig}
+    (hCanRst : canResetQueueStatus ds.bridged.transport.status = true)
+    (hq : ds.bridged.transport.queues[qIdx]? = some q)
+    (hRst : q.resetting = true) :
+    let res := stepPciDevice (d.protocol cfg) pciCfg pol ds (.transport (.completeQueueReset qIdx))
+    lookupActiveQueue res.1.bridged.activeQueues qIdx = none ∧
+    activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
+    (∀ j, j ≠ qIdx → lookupActiveQueue res.1.bridged.activeQueues j =
+      lookupActiveQueue ds.bridged.activeQueues j) ∧
+    res.1.devState = (d.protocol cfg).onQueueReset qIdx ds.devState ∧
+    res.1.mem = ds.mem :=
+  T_pciDevice_ring_reset_wipes_inflight_and_isolates_siblings (d.protocol cfg) pciCfg pol ds qIdx hCanRst hq hRst
+
+/-- **Universal MMIO Per-Queue Reset Isolation (§2.6.1, §4.2.2.1)**. -/
+theorem T_device_mmio_ring_reset_isolates_siblings {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (_hCert : DeviceCertified d C)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState St) (qIdx : Nat) {q : QueueSlotConfig}
+    (hCanRst : canResetQueueStatus ds.bridged.transport.status = true)
+    (hq : ds.bridged.transport.queues[qIdx]? = some q)
+    (hRst : q.resetting = true) :
+    let res := stepMmioDevice (d.protocol cfg) mmioCfg pol ds (.transport (.completeQueueReset qIdx))
+    lookupActiveQueue res.1.bridged.activeQueues qIdx = none ∧
+    activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
+    (∀ j, j ≠ qIdx → lookupActiveQueue res.1.bridged.activeQueues j =
+      lookupActiveQueue ds.bridged.activeQueues j) ∧
+    res.1.devState = (d.protocol cfg).onQueueReset qIdx ds.devState ∧
+    res.1.mem = ds.mem :=
+  T_mmioDevice_ring_reset_wipes_inflight_and_isolates_siblings (d.protocol cfg) mmioCfg pol ds qIdx hCanRst hq hRst
+
+/-- **Universal PCI Pre-`DRIVER_OK` / Non-Live Queue Gating (§2.1, §3.1.1, §4.1)**. -/
+theorem T_device_pci_pre_driver_ok_blocked {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (_hCert : DeviceCertified d C)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState St) (qAct : DeviceQueueAction)
+    (hNotLive : isDeviceLive ds.bridged.transport.status = false)
+    (hNotDrain : isDeviceSuspendingDrain ds.bridged.transport.status ds.bridged.transport.suspendTransition = false) :
+    let res := stepPciDevice (d.protocol cfg) pciCfg pol ds (.queue qAct)
+    res.1.bridged = ds.bridged ∧ res.1.mem = ds.mem ∧ res.1.devState = ds.devState ∧
+    res.2 = .queueStep .blockedNotOperational :=
+  T_pciDevice_pre_driver_ok_blocked_and_mem_unchanged (d.protocol cfg) pciCfg pol ds qAct hNotLive hNotDrain
+
+/-- **Universal MMIO Pre-`DRIVER_OK` / Non-Live Queue Gating (§2.1, §3.1.1, §4.2)**. -/
+theorem T_device_mmio_pre_driver_ok_blocked {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (_hCert : DeviceCertified d C)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState St) (qAct : DeviceQueueAction)
+    (hNotLive : isDeviceLive ds.bridged.transport.status = false)
+    (hNotDrain : isDeviceSuspendingDrain ds.bridged.transport.status ds.bridged.transport.suspendTransition = false) :
+    let res := stepMmioDevice (d.protocol cfg) mmioCfg pol ds (.queue qAct)
+    res.1.bridged = ds.bridged ∧ res.1.mem = ds.mem ∧ res.1.devState = ds.devState ∧
+    res.2 = .queueStep .blockedNotOperational :=
+  T_mmioDevice_pre_driver_ok_blocked_and_mem_unchanged (d.protocol cfg) mmioCfg pol ds qAct hNotLive hNotDrain
+
+/-- **Universal PCI Suspended Config-Write Rejection (§3.4.1, §4.1)**:
+    while `VIRTIO_STATUS_SUSPEND` is set, EVERY driver write to PCI device-specific configuration
+    space is rejected and leaves `ds` (`bridged`, `mem`, and `devState`) completely unchanged,
+    regardless of how `proto.onConfigWrite` is implemented. -/
+theorem T_device_pci_config_write_suspended_rejected {σ : Type}
+    (proto : DeviceProtocol σ) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState σ) (offset width val : Nat)
+    (hSusp : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = true) :
+    let res := stepPciDevice proto pciCfg pol ds (.transport (.writeDeviceConfig offset width val))
+    res.1 = ds ∧
+    ∃ err, res.2 = .transportStep (.rejected err ds.bridged.transport) none := by
+  have hCant : canWriteConfigSpace ds.bridged.transport.status = false := by
+    unfold canWriteConfigSpace; simp [hSusp]
+  dsimp only
+  unfold stepPciDevice
+  cases hCW : proto.onConfigWrite pciCfg.offeredFeatures ds.bridged.transport.driverFeatures
+      ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+  | delegateTransport =>
+    simp [hCW, stepPciBridged, stepPci, hCant]
+  | handled _ newBytes? =>
+    simp only [hCW]
+    cases (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+    · cases newBytes? <;> simp [hSusp]
+    · simp
+  | rejectReadOnly =>
+    simp only [hCW]
+    cases (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+      simp
+  | rejectNotAllowed =>
+    simp only [hCW]
+    cases (!proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width) <;>
+      simp
+
+/-- **Universal MMIO Suspended Config-Write Rejection (§3.4.1, §4.2)**:
+    while `VIRTIO_STATUS_SUSPEND` is set, EVERY driver write to MMIO device-specific configuration
+    space (`offset ≥ MMIO_REG_CONFIG_BASE`) is rejected and leaves `ds` completely unchanged. -/
+theorem T_device_mmio_config_write_suspended_rejected {σ : Type}
+    (proto : DeviceProtocol σ) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState σ) (offset width val : Nat)
+    (hCfgOff : MMIO_REG_CONFIG_BASE ≤ offset)
+    (hSusp : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = true) :
+    let res := stepMmioDevice proto mmioCfg pol ds (.transport (.writeReg offset width val))
+    res.1 = ds ∧
+    ∃ err, res.2 = .transportStep (.rejected err ds.bridged.transport) none := by
+  have hCant : canWriteConfigSpace ds.bridged.transport.status = false := by
+    unfold canWriteConfigSpace; simp [hSusp]
+  dsimp only
+  unfold stepMmioDevice
+  simp only [hCfgOff, ↓reduceIte]
+  cases hCW : proto.onConfigWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
+      ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState
+      (offset - MMIO_REG_CONFIG_BASE) width val with
+  | delegateTransport =>
+    have hNotStatus : (offset == MMIO_REG_STATUS) = false := by
+      apply beq_false_of_ne; unfold MMIO_REG_CONFIG_BASE MMIO_REG_STATUS at *; omega
+    cases hPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) <;>
+      simp [hNotStatus, stepMmioBridged, stepMmio, stepMmioWrite, hCfgOff, hCant, hPh]
+  | handled _ newBytes? =>
+    cases (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) <;>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+    · cases (!proto.profile.hasConfigSpace ||
+          !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+      · cases newBytes? <;> simp [hSusp]
+      · simp
+    · simp
+  | rejectReadOnly =>
+    cases (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) <;>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+    · cases (!proto.profile.hasConfigSpace ||
+          !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+        simp
+    · simp
+  | rejectNotAllowed =>
+    cases (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) <;>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+    · cases (!proto.profile.hasConfigSpace ||
+          !ds.bridged.transport.configSpace.accessValid (offset - MMIO_REG_CONFIG_BASE) width) <;>
+        simp
+    · simp
+
+/-- **Universal PCI Zero-Config-Space Invariant (§2.5, §4.1)**:
+    when `d.profile.hasConfigSpace = false`, both `deviceUpdateConfig` and driver
+    `writeDeviceConfig` (when `configSpace.deviceConfig.isEmpty`) are rejected without mutating state. -/
+theorem T_device_pci_zero_config_space_invariant {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState St)
+    (hNoCfg : d.profile.hasConfigSpace = false)
+    (offset : Nat) (newBytes : List UInt8) :
+    let res := stepPciDevice (d.protocol cfg) pciCfg pol ds (.transport (.deviceUpdateConfig offset newBytes))
+    res.1 = ds ∧
+    res.2 = .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none := by
+  unfold stepPciDevice
+  simp [hCert.protocol_profile_eq cfg, hNoCfg]
+
+/-- **Universal MMIO Zero-Config-Space Invariant (§2.5, §4.2)**. -/
+theorem T_device_mmio_zero_config_space_invariant {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState St)
+    (hNoCfg : d.profile.hasConfigSpace = false)
+    (offset : Nat) (newBytes : List UInt8) :
+    let res := stepMmioDevice (d.protocol cfg) mmioCfg pol ds (.transport (.deviceUpdateConfig offset newBytes))
+    res.1 = ds ∧
+    res.2 = .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none := by
+  unfold stepMmioDevice
+  simp [hCert.protocol_profile_eq cfg, hNoCfg]
+
+/-- **Universal PCI `FEATURES_OK` Lock & Least-Privilege Queue Narrowing (§2.2, §3.1.1, §4.1, §5)**:
+    upon successful `FEATURES_OK` from unlocked `STATUS_INIT_DRIVER`, features lock,
+    `C.FeaturesLockedInv` is established on `onFeaturesLocked`, and every queue slot `i` has
+    `maxSize = 0` when `queueAllowedAfterFeatures driverFeatures i = false` while allowed slots
+    retain their exact pre-lock configuration. -/
+theorem T_device_pci_features_ok_locks_and_narrows {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState St)
+    (hInv : DevicePciInv C cfg pciCfg ds)
+    (hSt : ds.bridged.transport.status = STATUS_INIT_DRIVER)
+    (hUnl : ds.bridged.transport.featuresLocked = false)
+    (hPO : d.profile.offeredFeaturesValid .pci pciCfg.offeredFeatures pciCfg.featureDeps pciCfg.sriovCap = true)
+    (hPA : d.profile.acceptedFeaturesValid .pci pciCfg.offeredFeatures ds.bridged.transport.driverFeatures pciCfg.featureDeps pciCfg.sriovCap = true)
+    (hTO : deviceOfferedFeaturesValid .pci pciCfg.offeredFeatures pciCfg.featureDeps pciCfg.sriovCap = true)
+    (hTA : driverAcceptedFeaturesValid .pci pciCfg.offeredFeatures ds.bridged.transport.driverFeatures pciCfg.featureDeps pciCfg.sriovCap = true) :
+    let res := stepPciDevice (d.protocol cfg) pciCfg pol ds (.transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat))
+    res.1.bridged.transport.featuresLocked = true ∧
+    res.1.bridged.transport.status = STATUS_INIT_FEATURES_OK ∧
+    res.1.devState = (d.protocol cfg).onFeaturesLocked ds.bridged.transport.driverFeatures ds.devState ∧
+    C.FeaturesLockedInv cfg ds.bridged.transport.driverFeatures res.1.devState ∧
+    res.1.bridged.transport.queues =
+      applyQueueFeatureMask ((d.protocol cfg).queueAllowedAfterFeatures ds.bridged.transport.driverFeatures)
+        ds.bridged.transport.queues ∧
+    res.1.mem = ds.mem := by
+  have hProfEq := hCert.protocol_profile_eq cfg
+  have hBase := (T_pciDevice_features_ok_onFeaturesLocked (d.protocol cfg) pciCfg pol ds hSt).1
+    (by rw [hProfEq]; exact hPO) (by rw [hProfEq]; exact hPA) hTO hTA
+  have hCfg := (deviceSpec_pciConfigValid_parts hCert hInv.1).2.1
+  have hLockValid := DeviceProfile.acceptedFeaturesValid_implies_lockFeaturesValid hPA
+  have hFL := (hCert.lock_sound cfg .pci ds.bridged.transport.driverFeatures ds.devState hCfg hInv.2.2.1 hLockValid).2
+  have hPres := stepPciBridged_featuresOk_preserves_queues pciCfg pol ds.bridged none hSt
+  have hAdv : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat true b2 =
+      .advanced STATUS_INIT_FEATURES_OK := fun b2 => by cases b2 <;> decide
+  have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
+  have hBrOk : ∃ t', (stepPciBridged pciCfg pol ds.bridged
+      (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) none).2.1 = .ok t' ∧
+      (stepPciBridged pciCfg pol ds.bridged
+        (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) none).1.transport.driverFeatures =
+        ds.bridged.transport.driverFeatures := by
+    unfold stepPciBridged stepPci stepPciWriteCommon
+    simp only [PCI_COMMON_STATUS, hSt, hTO, hTA, Bool.and_self, hAdv, hNe0,
+      Bool.false_eq_true, Bool.and_false, ↓reduceIte]
+    exact ⟨_, rfl, rfl⟩
+  have hQueues : (stepPciDevice (d.protocol cfg) pciCfg pol ds
+      (.transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat))).1.bridged.transport.queues =
+      applyQueueFeatureMask ((d.protocol cfg).queueAllowedAfterFeatures ds.bridged.transport.driverFeatures)
+        ds.bridged.transport.queues := by
+    rcases hBrOk with ⟨t', hOk, hDF⟩
+    unfold stepPciDevice
+    simp only [hProfEq, hSt, hUnl, hPO, hPA, hNe0, beq_self_eq_true, Bool.and_self,
+      Bool.not_true, Bool.not_false, Bool.false_eq_true, Bool.and_false, ↓reduceIte, hOk, hDF, hPres.1]
+    split
+    · rename_i hEq; dsimp only; rw [hPres.1]; exact (beq_iff_eq.mp hEq).symm
+    · rfl
+  exact ⟨hBase.1, hBase.2.1, hBase.2.2.1, by rw [hBase.2.2.1]; exact hFL, hQueues, hBase.2.2.2⟩
+
+/-- **Universal MMIO `FEATURES_OK` Lock & Least-Privilege Queue Narrowing (§2.2, §3.1.1, §4.2, §5)**. -/
+theorem T_device_mmio_features_ok_locks_and_narrows {Cfg St : Type}
+    {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
+    (ds : MmioDeviceState St)
+    (hInv : DeviceMmioInv C cfg mmioCfg ds)
+    (hSt : ds.bridged.transport.status = STATUS_INIT_DRIVER)
+    (hUnl : ds.bridged.transport.featuresLocked = false)
+    (hPO : d.profile.offeredFeaturesValid .mmio mmioCfg.offeredFeatures mmioCfg.featureDeps false = true)
+    (hPA : d.profile.acceptedFeaturesValid .mmio mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures mmioCfg.featureDeps false = true)
+    (hTO : deviceOfferedFeaturesValid .mmio mmioCfg.offeredFeatures mmioCfg.featureDeps = true)
+    (hTA : driverAcceptedFeaturesValid .mmio mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures mmioCfg.featureDeps = true) :
+    let res := stepMmioDevice (d.protocol cfg) mmioCfg pol ds (.transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat))
+    res.1.bridged.transport.featuresLocked = true ∧
+    res.1.bridged.transport.status = STATUS_INIT_FEATURES_OK ∧
+    res.1.devState = (d.protocol cfg).onFeaturesLocked ds.bridged.transport.driverFeatures ds.devState ∧
+    C.FeaturesLockedInv cfg ds.bridged.transport.driverFeatures res.1.devState ∧
+    res.1.bridged.transport.queues =
+      applyQueueFeatureMask ((d.protocol cfg).queueAllowedAfterFeatures ds.bridged.transport.driverFeatures)
+        ds.bridged.transport.queues ∧
+    res.1.mem = ds.mem := by
+  have hProfEq := hCert.protocol_profile_eq cfg
+  rcases deviceSpec_mmioConfigValid_parts hCert hInv.1 with ⟨hProf, hCfg, _⟩
+  rw [hProfEq] at hProf
+  have hProfProp := (DeviceProfile.mmioConfigValid_iff d.profile mmioCfg).mp hProf
+  have hDevNe : mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER := by
+    intro hEq
+    apply hProfProp.valid_device_id
+    rw [← hProfProp.device_id_match, hEq]
+    rfl
+  have hBase := (T_mmioDevice_features_ok_onFeaturesLocked (d.protocol cfg) mmioCfg pol ds hDevNe hSt).1
+    (by rw [hProfEq]; exact hPO) (by rw [hProfEq]; exact hPA) hTO hTA
+  have hLockValid := DeviceProfile.acceptedFeaturesValid_implies_lockFeaturesValid hPA
+  have hFL := (hCert.lock_sound cfg .mmio ds.bridged.transport.driverFeatures ds.devState hCfg hInv.2.2.1 hLockValid).2
+  have hMod : STATUS_INIT_FEATURES_OK.toNat % U32_MOD = STATUS_INIT_FEATURES_OK.toNat := by decide
+  have hBv : (BitVec.ofNat 32 STATUS_INIT_FEATURES_OK.toNat).toNat = STATUS_INIT_FEATURES_OK.toNat := by decide
+  have hPres := stepMmioBridged_featuresOk_preserves_queues mmioCfg pol ds.bridged none hSt hMod
+  have hPhF : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDevNe
+  have hPhNe : (mmioCfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER) = true := bne_iff_ne.mpr hDevNe
+  have hAdv : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat true b2 =
+      .advanced STATUS_INIT_FEATURES_OK := fun b2 => by cases b2 <;> decide
+  have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
+  have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ MMIO_REG_STATUS) := by decide
+  have hNotCfg112 : ¬ (MMIO_REG_CONFIG_BASE ≤ 112) := by decide
+  have hNotQ : isMmioQueueConfigOffset MMIO_REG_STATUS = false := by decide
+  have hNotReady : (MMIO_REG_STATUS == MMIO_REG_QUEUE_READY) = false := by decide
+  have hNotNotif : (MMIO_REG_STATUS == MMIO_REG_QUEUE_NOTIFY) = false := by decide
+  have hFokBit : statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_FEATURES_OK = true := by decide
+  have hStep : stepMmio mmioCfg ds.bridged.transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat) =
+      .ok { ds.bridged.transport with
+        status := STATUS_INIT_FEATURES_OK
+        featuresLocked := true
+        activated := ds.bridged.transport.activated || statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_DRIVER_OK
+        suspendTransition := .none } := by
+    unfold stepMmio stepMmioWrite
+    simp only [hPhF, Bool.false_eq_true, ↓reduceIte, MMIO_REG_STATUS, hNotCfg112, hBv, hSt, hTO, hTA, Bool.and_self]
+    rw [hAdv]
+    simp [hFokBit]
+  have hBrOk : ∃ t', (stepMmioBridged mmioCfg pol ds.bridged
+      (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat) none).2.1 = .ok t' ∧
+      (stepMmioBridged mmioCfg pol ds.bridged
+        (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat) none).1.transport.driverFeatures =
+        ds.bridged.transport.driverFeatures := by
+    unfold stepMmioBridged
+    rw [hStep]
+    simp [hMod, hNe0, hNotReady, hNotNotif, hNotQ]
+  have hQueues : (stepMmioDevice (d.protocol cfg) mmioCfg pol ds
+      (.transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat))).1.bridged.transport.queues =
+      applyQueueFeatureMask ((d.protocol cfg).queueAllowedAfterFeatures ds.bridged.transport.driverFeatures)
+        ds.bridged.transport.queues := by
+    rcases hBrOk with ⟨t', hOk, hDF⟩
+    unfold stepMmioDevice
+    simp only [hNotCfg, hProfEq, hPhNe, hSt, hUnl, hMod, hPO, hPA, hNe0, beq_self_eq_true,
+      Bool.and_self, Bool.not_true, Bool.not_false, Bool.false_eq_true,
+      Bool.and_false, ↓reduceIte, hOk, hDF, hPres.1]
+    split
+    · rename_i hEq; dsimp only; rw [hPres.1]; exact (beq_iff_eq.mp hEq).symm
+    · rfl
+  exact ⟨hBase.1, hBase.2.1, hBase.2.2.1, by rw [hBase.2.2.1]; exact hFL, hQueues, hBase.2.2.2⟩
 
 end LeanVirtio.Device
