@@ -81,9 +81,9 @@ private def sampleValidSplitOracle : SplitDescOracle
   | _, _ => none
 
 private def sampleValidPackedOracle : PackedDescOracle
-  | 0, 0 => some { addr := 0x10000, len := 32, id := 0,
+  | 0, 0 => some { addr := 0x10000#64, len := 32#32, id := 0#16,
                    flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
-  | 1, 1 => some { addr := 0x20000, len := 64, id := 42,
+  | 1, 1 => some { addr := 0x20000#64, len := 64#32, id := 42#16,
                    flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE }
   | _, _ => none
 
@@ -179,7 +179,7 @@ def evalSplitConsumerUnderPolicy
       s!"RES|BUDGET_CAP|{usedLen}|{b2s auditOk}"
     | .completed _ m1 usedLen allocBytes =>
       let reqSlice := (readByteStream m0 vc.readable).take readReqLen
-      let elem : UsedElem := { id := UInt32.ofNat head, len := UInt32.ofNat usedLen }
+      let elem : UsedElem := { id := BitVec.ofNat 32 head, len := BitVec.ofNat 32 usedLen }
       let writtenSlice := splitDrvConsumeUsedBytes elem (readByteStream m1 vc.writable)
       let expWrite := min writeRespLen writeCap
       let expAlloc := max readCap reqAlloc
@@ -259,7 +259,7 @@ def evalSplitWorkerTraceM
   if !isPowerOfTwo sz then .error .range
   else
     let parsed ← steps.mapM (parseSplitWorkerStepM sz)
-    let initSt := initSplitWorkerSimState (UInt16.ofNat initAvail) (UInt16.ofNat initUsed)
+    let initSt := initSplitWorkerSimState (BitVec.ofNat 16 initAvail) (BitVec.ofNat 16 initUsed)
     let (stF, outs) := runSplitWorkerTrace sz inOrd initSt parsed
     let notes := outs.map formatSplitWorkerTraceOutcome
     let notesStr := if notes.isEmpty then "NONE" else ",".intercalate notes
@@ -309,15 +309,15 @@ def evalSplitWorkerExecM
     let m0 : ByteMem := fun a => UInt8.ofNat (((a * 131) + 0x5A) % 256)
     let ring0 : SplitSharedRing := {
       (initSplitSharedRing cfg) with
-      availIdx := UInt16.ofNat initAvail
-      usedIdx  := UInt16.ofNat initUsed
-      usedEvent := UInt16.ofNat initUsed
+      availIdx := BitVec.ofNat 16 initAvail
+      usedIdx  := BitVec.ofNat 16 initUsed
+      usedEvent := BitVec.ofNat 16 initUsed
     }
     let dev0 : SplitDevState := {
       (initSplitDevState cfg) with
-      nextAvail := UInt16.ofNat initUsed
-      nextUsed  := UInt16.ofNat initUsed
-      lastCheckedUsed := UInt16.ofNat initUsed
+      nextAvail := BitVec.ofNat 16 initUsed
+      nextUsed  := BitVec.ofNat 16 initUsed
+      lastCheckedUsed := BitVec.ofNat 16 initUsed
     }
     let w0 : SplitConsumerWorkerState Unit := {
       ring := ring0, dev := dev0, mem := m0, devModelState := ()
@@ -334,20 +334,20 @@ def evalSplitWorkerExecM
           let wAddr := 0x900000 + 0x2000 * slot
           let ring1 :=
             if rLen == 0 then
-              let d0 : SplitDesc := { addr := wAddr, len := wLen, flags := VIRTQ_DESC_F_WRITE, next := 0 }
+              let d0 : SplitDesc := { addr := BitVec.ofNat 64 wAddr, len := BitVec.ofNat 32 wLen, flags := VIRTQ_DESC_F_WRITE, next := 0 }
               let avSlot := w.ring.availIdx.toNat % sz
               { w.ring with
                 descTable := w.ring.descTable.set slot d0
-                availRing := w.ring.availRing.set avSlot (UInt16.ofNat slot)
+                availRing := w.ring.availRing.set avSlot (BitVec.ofNat 16 slot)
                 availIdx  := w.ring.availIdx + 1 }
             else
               let slot2 := (slot + 1) % sz
-              let d0 : SplitDesc := { addr := rAddr, len := rLen, flags := VIRTQ_DESC_F_NEXT, next := slot2 }
-              let d1 : SplitDesc := { addr := wAddr, len := wLen, flags := VIRTQ_DESC_F_WRITE, next := 0 }
+              let d0 : SplitDesc := { addr := BitVec.ofNat 64 rAddr, len := BitVec.ofNat 32 rLen, flags := VIRTQ_DESC_F_NEXT, next := BitVec.ofNat 16 slot2 }
+              let d1 : SplitDesc := { addr := BitVec.ofNat 64 wAddr, len := BitVec.ofNat 32 wLen, flags := VIRTQ_DESC_F_WRITE, next := 0 }
               let avSlot := w.ring.availIdx.toNat % sz
               { w.ring with
                 descTable := (w.ring.descTable.set slot d0).set slot2 d1
-                availRing := w.ring.availRing.set avSlot (UInt16.ofNat slot)
+                availRing := w.ring.availRing.set avSlot (BitVec.ofNat 16 slot)
                 availIdx  := w.ring.availIdx + 1 }
           .ok ({ w with ring := ring1 }, s!"PUB_{slot}" :: acc)
       | ["PUB_OOB_HEAD", badHeadStr] =>
@@ -355,7 +355,7 @@ def evalSplitWorkerExecM
         let avSlot := w.ring.availIdx.toNat % sz
         let ring1 := {
           w.ring with
-          availRing := w.ring.availRing.set avSlot (UInt16.ofNat badHead)
+          availRing := w.ring.availRing.set avSlot (BitVec.ofNat 16 badHead)
           availIdx  := w.ring.availIdx + 1
         }
         .ok ({ w with ring := ring1 }, s!"PUB_OOB_{badHead}" :: acc)
@@ -424,10 +424,10 @@ def evalPackedWorkerExecM
         if slot >= sz then .error .range
         else
           let d : PackedDesc := {
-            addr  := 0x900000 + 0x2000 * bid
-            len   := wLen
-            id    := bid
-            flags := packedEncodeAvailFlags VIRTQ_DESC_F_WRITE wBit
+            addr  := BitVec.ofNat 64 (0x900000 + 0x2000 * bid)
+            len   := BitVec.ofNat 32 wLen
+            id    := BitVec.ofNat 16 bid
+            flags := packedEncodeAvailFlags (VIRTQ_DESC_F_WRITE) wBit
           }
           let ring1 := { w.ring with descRing := w.ring.descRing.set slot d }
           .ok ({ w with ring := ring1 }, s!"PUB_{bid}@{slot}" :: acc)
@@ -439,10 +439,10 @@ def evalPackedWorkerExecM
         if slot >= sz then .error .range
         else
           let d : PackedDesc := {
-            addr  := 0x100000 + 0x2000 * bid
-            len   := rLen
-            id    := bid
-            flags := packedEncodeAvailFlags 0 wBit
+            addr  := BitVec.ofNat 64 (0x100000 + 0x2000 * bid)
+            len   := BitVec.ofNat 32 rLen
+            id    := BitVec.ofNat 16 bid
+            flags := packedEncodeAvailFlags 0#16 wBit
           }
           let ring1 := { w.ring with descRing := w.ring.descRing.set slot d }
           .ok ({ w with ring := ring1 }, s!"PUB_RO_{bid}@{slot}" :: acc)
@@ -453,10 +453,10 @@ def evalPackedWorkerExecM
         if slot >= sz then .error .range
         else
           let d : PackedDesc := {
-            addr  := 0x2000_0000
-            len   := 64
-            id    := bid
-            flags := packedEncodeAvailFlags VIRTQ_DESC_F_WRITE wBit
+            addr  := 0x2000_0000#64
+            len   := 64#32
+            id    := BitVec.ofNat 16 bid
+            flags := packedEncodeAvailFlags (VIRTQ_DESC_F_WRITE) wBit
           }
           let ring1 := { w.ring with descRing := w.ring.descRing.set slot d }
           .ok ({ w with ring := ring1 }, s!"PUB_OOB_{bid}@{slot}" :: acc)
@@ -592,13 +592,13 @@ def evalCommandM (kind : CommandKind) (args : List String) : ParseM String := do
   | .DecodeSplitDescLe, [bytesStr] =>
     let bs ← parseRaw16BytesM bytesStr
     match decodeSplitDescLE bs with
-    | some d => .ok s!"RES|OK|{d.addr}|{d.len}|{d.flags}|{d.next}"
+    | some d => .ok s!"RES|OK|{d.addr.toNat}|{d.len.toNat}|{d.flags.toNat}|{d.next.toNat}"
     | none   => .error .parse
 
   | .DecodePackedDescLe, [bytesStr] =>
     let bs ← parseRaw16BytesM bytesStr
     match decodePackedDescLE bs with
-    | some d => .ok s!"RES|OK|{d.addr}|{d.len}|{d.id}|{d.flags}"
+    | some d => .ok s!"RES|OK|{d.addr.toNat}|{d.len.toNat}|{d.id.toNat}|{d.flags.toNat}"
     | none   => .error .parse
 
   | .SplitIndirectChainWalk, szStr :: indFeatStr :: inOrdStr :: headStr :: dirStr :: indStr :: optPol =>
@@ -1103,7 +1103,7 @@ private def selfTestSessionSuite (_ : Unit) : Bool :=
 def runSelfTest : IO UInt32 := do
   let checks : List (String × Bool) :=
     [ ("virtqNeedEvent wrap boundary",
-        virtqNeedEvent (UInt16.ofNat 65533) (UInt16.ofNat 3) (UInt16.ofNat 65530))
+        virtqNeedEvent (BitVec.ofNat 16 65533) (BitVec.ofNat 16 3) (BitVec.ofNat 16 65530))
     , ("PackedIndex.advanceClosed wrap flip",
         ({ index := 250, wrapCounter := true } : PackedIndex).advanceClosed 256 10 ==
           { index := 4, wrapCounter := false })

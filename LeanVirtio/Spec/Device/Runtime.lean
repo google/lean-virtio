@@ -67,7 +67,7 @@ def activeQueueInFlightCount (aqs : List (Nat × ActiveQueueRuntime)) (qIdx : Na
 
 /-- Look up an in-flight Split request by `headIdx` on active queue `qIdx`. -/
 def lookupSplitInFlight
-    (aqs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) (headIdx : UInt16) :
+    (aqs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) (headIdx : BitVec 16) :
     Option SplitInFlightReq :=
   match lookupActiveQueue aqs qIdx with
   | some (.split st) => st.inFlight.find? (fun r => r.headIdx == headIdx)
@@ -117,15 +117,15 @@ def latchMmioDeviceFault
 /-- Steady-state device-level virtqueue action dispatched through a bridged transport (§2.7, §2.8, §5). -/
 inductive DeviceQueueAction where
   /-- Pop one Split descriptor chain into `inFlight` without completing it yet. -/
-  | popSplit (qIdx : Nat) (availIdx availHead : UInt16)
+  | popSplit (qIdx : Nat) (availIdx availHead : BitVec 16)
       (directDescs indDescs : List (Nat × SplitDesc))
   /-- Execute `DeviceProtocol` on an in-flight Split request `headIdx` and commit to the Used Ring. -/
-  | completeSplit (qIdx : Nat) (headIdx : UInt16)
+  | completeSplit (qIdx : Nat) (headIdx : BitVec 16)
   /-- Evaluate Split used-buffer notification suppression and deliver IRQ if warranted. -/
-  | checkSplitNotify (qIdx : Nat) (availFlags usedEvent : UInt16)
+  | checkSplitNotify (qIdx : Nat) (availFlags usedEvent : BitVec 16)
   /-- Atomic 1-step Split service: `popSplit` → `completeSplit` → `checkSplitNotify`. -/
-  | serveSplit (qIdx : Nat) (availIdx availHead : UInt16)
-      (directDescs indDescs : List (Nat × SplitDesc)) (availFlags usedEvent : UInt16)
+  | serveSplit (qIdx : Nat) (availIdx availHead : BitVec 16)
+      (directDescs indDescs : List (Nat × SplitDesc)) (availFlags usedEvent : BitVec 16)
   /-- Pop one Packed descriptor chain into `inFlight` without completing it yet. -/
   | popPacked (qIdx : Nat) (directDescs indDescs : List (Nat × PackedDesc))
   /-- Execute `DeviceProtocol` on an in-flight Packed request `bufferId` and commit used descriptor. -/
@@ -209,7 +209,7 @@ def initPciDeviceState {σ : Type}
 
 /-- Unified action on a bridged VirtIO 1.4 PCI device. -/
 inductive PciDeviceAction where
-  | transport (act : PciAction) (memAvailIdx : Option UInt16 := none)
+  | transport (act : PciAction) (memAvailIdx : Option (BitVec 16) := none)
   | queue (act : DeviceQueueAction)
   deriving DecidableEq, Repr
 
@@ -222,7 +222,7 @@ inductive PciDeviceStepResult where
 /-- Pop one Split descriptor chain on PCI queue `qIdx` (§2.7, §4.1). -/
 def stepPciDevicePopSplit {σ : Type}
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
-    (qIdx : Nat) (availIdx availHead : UInt16)
+    (qIdx : Nat) (availIdx availHead : BitVec 16)
     (directDescs indDescs : List (Nat × SplitDesc)) :
     PciDeviceState σ × DeviceQueueOutcome :=
   let (b', out) := stepPciBridgedQueueOp cfg pol ds.bridged qIdx
@@ -232,7 +232,7 @@ def stepPciDevicePopSplit {σ : Type}
 /-- Complete an in-flight Split request `headIdx` on PCI queue `qIdx` via `proto` (§2.7, §4.1, §5). -/
 def stepPciDeviceCompleteSplit {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
-    (ds : PciDeviceState σ) (qIdx : Nat) (headIdx : UInt16) :
+    (ds : PciDeviceState σ) (qIdx : Nat) (headIdx : BitVec 16) :
     PciDeviceState σ × DeviceQueueOutcome :=
   let statusOk :=
     isDeviceLive ds.bridged.transport.status ||
@@ -292,7 +292,7 @@ def stepPciDeviceCompleteSplit {σ : Type}
 /-- Evaluate Split used-buffer notification suppression on PCI queue `qIdx` (§2.7.7, §4.1). -/
 def stepPciDeviceCheckSplitNotify {σ : Type}
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
-    (qIdx : Nat) (availFlags usedEvent : UInt16) :
+    (qIdx : Nat) (availFlags usedEvent : BitVec 16) :
     PciDeviceState σ × DeviceQueueOutcome :=
   let (b', out) := stepPciBridgedQueueOp cfg pol ds.bridged qIdx
     (.split (.checkUsedNotify availFlags usedEvent))
@@ -446,7 +446,7 @@ def stepPciDevice {σ : Type}
       | .writeCommon offset width val =>
         offset == PCI_COMMON_STATUS && width == 1 &&
         ds.bridged.transport.status == STATUS_INIT_DRIVER &&
-        val == STATUS_INIT_FEATURES_OK &&
+        val == STATUS_INIT_FEATURES_OK.toNat &&
         !(proto.profile.offeredFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
           proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
             ds.bridged.transport.driverFeatures cfg.featureDeps cfg.sriovCap)
@@ -467,7 +467,7 @@ def stepPciDevice {σ : Type}
             proto.onReset ds.devState
           else if offset == PCI_COMMON_STATUS && width == 1 &&
               ds.bridged.transport.status == STATUS_INIT_DRIVER &&
-              val == STATUS_INIT_FEATURES_OK then
+              val == STATUS_INIT_FEATURES_OK.toNat then
             proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
           else
             ds.devState
@@ -510,7 +510,7 @@ def initMmioDeviceState {σ : Type}
 
 /-- Unified action on a bridged VirtIO 1.4 MMIO device. -/
 inductive MmioDeviceAction where
-  | transport (act : MmioAction) (memAvailIdx : Option UInt16 := none)
+  | transport (act : MmioAction) (memAvailIdx : Option (BitVec 16) := none)
   | queue (act : DeviceQueueAction)
   deriving DecidableEq, Repr
 
@@ -523,7 +523,7 @@ inductive MmioDeviceStepResult where
 /-- Pop one Split descriptor chain on MMIO queue `qIdx` (§2.7, §4.2). -/
 def stepMmioDevicePopSplit {σ : Type}
     (cfg : MmioDeviceConfig) (pol : QueuePolicy) (ds : MmioDeviceState σ)
-    (qIdx : Nat) (availIdx availHead : UInt16)
+    (qIdx : Nat) (availIdx availHead : BitVec 16)
     (directDescs indDescs : List (Nat × SplitDesc)) :
     MmioDeviceState σ × DeviceQueueOutcome :=
   let (b', out) := stepMmioBridgedQueueOp cfg pol ds.bridged qIdx
@@ -533,7 +533,7 @@ def stepMmioDevicePopSplit {σ : Type}
 /-- Complete an in-flight Split request `headIdx` on MMIO queue `qIdx` via `proto` (§2.7, §4.2, §5). -/
 def stepMmioDeviceCompleteSplit {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
-    (ds : MmioDeviceState σ) (qIdx : Nat) (headIdx : UInt16) :
+    (ds : MmioDeviceState σ) (qIdx : Nat) (headIdx : BitVec 16) :
     MmioDeviceState σ × DeviceQueueOutcome :=
   let statusOk :=
     isDeviceLive ds.bridged.transport.status ||
@@ -593,7 +593,7 @@ def stepMmioDeviceCompleteSplit {σ : Type}
 /-- Evaluate Split used-buffer notification suppression on MMIO queue `qIdx` (§2.7.7, §4.2). -/
 def stepMmioDeviceCheckSplitNotify {σ : Type}
     (cfg : MmioDeviceConfig) (pol : QueuePolicy) (ds : MmioDeviceState σ)
-    (qIdx : Nat) (availFlags usedEvent : UInt16) :
+    (qIdx : Nat) (availFlags usedEvent : BitVec 16) :
     MmioDeviceState σ × DeviceQueueOutcome :=
   let (b', out) := stepMmioBridgedQueueOp cfg pol ds.bridged qIdx
     (.split (.checkUsedNotify availFlags usedEvent))
@@ -750,7 +750,7 @@ def stepMmioDevice {σ : Type}
         cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER &&
         offset == MMIO_REG_STATUS && width == 4 &&
         ds.bridged.transport.status == STATUS_INIT_DRIVER &&
-        (val % U32_MOD) == STATUS_INIT_FEATURES_OK &&
+        (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat &&
         !(proto.profile.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
           proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
             ds.bridged.transport.driverFeatures cfg.featureDeps false)
@@ -771,10 +771,10 @@ def stepMmioDevice {σ : Type}
             proto.onReset ds.devState
           else if offset == MMIO_REG_STATUS && width == 4 &&
               ds.bridged.transport.status == STATUS_INIT_DRIVER &&
-              (val % U32_MOD) == STATUS_INIT_FEATURES_OK then
+              (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
             proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
           else if isMmioQueueConfigOffset offset && width == 4 then
-            proto.onQueueReset ds.bridged.transport.queueSelect ds.devState
+            proto.onQueueReset ds.bridged.transport.queueSelect.toNat ds.devState
           else
             ds.devState
         | .ok _, .completeQueueReset qIdx => -- §2.6.1: per-queue reset invokes device hook, ignoring transport snapshot

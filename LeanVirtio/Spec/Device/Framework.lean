@@ -179,14 +179,14 @@ def pciConfigValid (p : DeviceProfile) (cfg : PciDeviceConfig) : Bool :=
   decide (p.minConfigSpaceSize ≤ cfg.configSpaceSize) &&
   (p.hasConfigSpace || (cfg.configSpaceSize == 0)) &&
   pciNotifyCapWF (hasFeatureBit cfg.offeredFeatures VIRTIO_F_NOTIFICATION_DATA)
-    cfg.notifyCapOffset cfg.notifyCapLength cfg.notifyOffMultiplier (List.range cfg.queueMaxSizes.length) &&
+    cfg.notifyCapOffset.toNat cfg.notifyCapLength.toNat cfg.notifyOffMultiplier.toNat (List.range cfg.queueMaxSizes.length) &&
   pciAdminVqConfigValid (hasFeatureBit cfg.offeredFeatures VIRTIO_F_ADMIN_VQ)
-    cfg.queueMaxSizes.length cfg.adminQueueIndex cfg.adminQueueNum
+    cfg.queueMaxSizes.length cfg.adminQueueIndex.toNat cfg.adminQueueNum.toNat
 
 /-- Executable check that an `MmioDeviceConfig` satisfies device profile `p` (§2.2, §2.5, §4.2, §5, §6). -/
 def mmioConfigValid (p : DeviceProfile) (cfg : MmioDeviceConfig) : Bool :=
   decide (p.deviceId ≠ VIRTIO_DEV_ID_RESERVED) &&
-  decide (cfg.deviceId = p.deviceId) &&
+  decide (cfg.deviceId.toNat = p.deviceId) &&
   p.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
   p.queueCountValid cfg.queueMaxSizes &&
   decide (p.minConfigSpaceSize ≤ cfg.configSpaceSize) &&
@@ -236,15 +236,15 @@ structure DeviceProfilePciConfigProp (p : DeviceProfile) (cfg : PciDeviceConfig)
   config_min_size      : p.minConfigSpaceSize ≤ cfg.configSpaceSize
   no_extra_config      : p.hasConfigSpace = true ∨ cfg.configSpaceSize = 0
   notify_cap_ok        : PciNotifyCapOk (hasFeatureBit cfg.offeredFeatures VIRTIO_F_NOTIFICATION_DATA)
-                           cfg.notifyCapOffset cfg.notifyCapLength cfg.notifyOffMultiplier
+                           cfg.notifyCapOffset.toNat cfg.notifyCapLength.toNat cfg.notifyOffMultiplier.toNat
                            (List.range cfg.queueMaxSizes.length)
   admin_vq_ok          : PciAdminVqConfigOk (hasFeatureBit cfg.offeredFeatures VIRTIO_F_ADMIN_VQ)
-                           cfg.queueMaxSizes.length cfg.adminQueueIndex cfg.adminQueueNum
+                           cfg.queueMaxSizes.length cfg.adminQueueIndex.toNat cfg.adminQueueNum.toNat
 
 /-- Independent declarative specification of a valid MMIO transport config for `p` (§4.2, §5, §6). -/
 structure DeviceProfileMmioConfigProp (p : DeviceProfile) (cfg : MmioDeviceConfig) : Prop where
   valid_device_id  : p.deviceId ≠ VIRTIO_DEV_ID_RESERVED
-  device_id_match  : cfg.deviceId = p.deviceId
+  device_id_match  : cfg.deviceId.toNat = p.deviceId
   offered_features : DeviceProfileOfferedFeaturesProp p .mmio cfg.offeredFeatures cfg.featureDeps false
   queue_counts     : DeviceProfileQueueCountProp p cfg.queueMaxSizes
   config_min_size  : p.minConfigSpaceSize ≤ cfg.configSpaceSize

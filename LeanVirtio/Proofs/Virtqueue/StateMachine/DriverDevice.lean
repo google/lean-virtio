@@ -246,9 +246,9 @@ theorem packedDrvWriteTailThenHead_eq_writeIndexedEntries (descRing : List Packe
 
 /-- Exact 16-bit modular subtraction over unbounded monotonic counters `b ≤ a` within `< 2^16`. -/
 theorem mod16Sub_ofNat_eq_sub {a b : Nat} (hle : b ≤ a) (hbound : a - b < U16_MOD) :
-    mod16Sub (UInt16.ofNat a).toNat (UInt16.ofNat b).toNat = a - b := by
-  unfold mod16Sub U16_MOD at *
-  simp only [UInt16.toNat_ofNat']
+    (BitVec.ofNat 16 a - BitVec.ofNat 16 b).toNat = a - b := by
+  unfold U16_MOD at hbound
+  simp
   omega
 
 /-- Two monotonic slot indices within `< size` of each other never collide modulo `size`. -/
@@ -360,10 +360,10 @@ theorem packedChainSlots_inOrder_step {size base count k : Nat}
 
 /-- `packedEncodeAvailFlags` and `packedEncodeUsedFlags` coincide with `Strong.markAvailFlags`
     and `Strong.markUsedFlags`. -/
-theorem packedEncodeAvailFlags_eq_markAvailFlags (f : Nat) (w : Bool) :
+theorem packedEncodeAvailFlags_eq_markAvailFlags (f : BitVec 16) (w : Bool) :
     packedEncodeAvailFlags f w = markAvailFlags f w := rfl
 
-theorem packedEncodeUsedFlags_eq_markUsedFlags (f : Nat) (w : Bool) :
+theorem packedEncodeUsedFlags_eq_markUsedFlags (f : BitVec 16) (w : Bool) :
     packedEncodeUsedFlags f w = markUsedFlags f w := rfl
 
 /-- **Algebraic Out-of-Order Wrap-Counter Folding Identity (§2.8.1, §2.8.12, §2.8.22)**:
@@ -584,7 +584,7 @@ theorem stepPackedDevice_preserves_driverEvent
 
 /-- **Split Driver → Device Kick Progress (No Lost Kick, §2.7.10.1, §2.7.13.4)**:
     Whenever the Driver has exposed `k > 0` new available entries since its last notification check
-    (`drv.availIdxShadow = drv.lastNotifiedAvail + UInt16.ofNat k`), if the Device has armed
+    (`drv.availIdxShadow = drv.lastNotifiedAvail + BitVec.ofNat 16 k`), if the Device has armed
     available-buffer notifications at `availEvent = drv.lastNotifiedAvail` (under `EVENT_IDX`) or
     cleared `VIRTQ_USED_F_NO_NOTIFY` (`usedFlags = 0`, without `EVENT_IDX`), then
     `splitDrvCheckAvailNotify` **unconditionally returns `true`** across both sub-lap (`k < 2^16`)
@@ -592,7 +592,7 @@ theorem stepPackedDevice_preserves_driverEvent
 theorem splitDrvCheckAvailNotify_armed_fires
     (ring : SplitSharedRing) (drv : SplitDriverState)
     (hpos : drv.publishedSinceNotify > 0)
-    (hadv : drv.availIdxShadow = drv.lastNotifiedAvail + UInt16.ofNat drv.publishedSinceNotify)
+    (hadv : drv.availIdxShadow = drv.lastNotifiedAvail + BitVec.ofNat 16 drv.publishedSinceNotify)
     (harmed : if drv.cfg.features.eventIdx then
                 ring.availEvent = drv.lastNotifiedAvail
               else
@@ -611,7 +611,7 @@ theorem splitDrvCheckAvailNotify_armed_fires
     · have hk_lt : drv.publishedSinceNotify < U16_MOD := by omega
       rw [harmed, hadv]
       have hfire : virtqNeedEvent drv.lastNotifiedAvail
-          (drv.lastNotifiedAvail + UInt16.ofNat drv.publishedSinceNotify)
+          (drv.lastNotifiedAvail + BitVec.ofNat 16 drv.publishedSinceNotify)
           drv.lastNotifiedAvail = true := by
         rw [T5_virtqNeedEvent_iff_step_crossed _ _ _ hk_lt]
         exact ⟨0, hpos, by simp⟩
@@ -619,7 +619,7 @@ theorem splitDrvCheckAvailNotify_armed_fires
 
 /-- **Split Device → Driver Notification Progress (No Lost Wakeup, §2.7.7.2)**:
     Whenever a non-faulted Split Device has completed `k > 0` entries since its last notification
-    check (`dev.nextUsed = dev.lastCheckedUsed + UInt16.ofNat k`, `dev.completedSinceCheck = k`),
+    check (`dev.nextUsed = dev.lastCheckedUsed + BitVec.ofNat 16 k`, `dev.completedSinceCheck = k`),
     if the Driver has armed used-buffer notifications (`usedEvent = dev.lastCheckedUsed` under
     `EVENT_IDX`, or `availFlags = 0` without `EVENT_IDX`, with valid `availFlags`), then
     `stepSplitDevice ... .checkUsedNotify` **unconditionally returns `.notified true`** across
@@ -630,7 +630,7 @@ theorem splitDevCheckUsedNotify_armed_fires
     (hnr : dev.needsReset = false)
     (hflags_ok : splitDevCheckAvailFlagsOk ring.availFlags = true)
     (hpos : dev.completedSinceCheck > 0)
-    (hadv : dev.nextUsed = dev.lastCheckedUsed + UInt16.ofNat dev.completedSinceCheck)
+    (hadv : dev.nextUsed = dev.lastCheckedUsed + BitVec.ofNat 16 dev.completedSinceCheck)
     (harmed : if dev.cfg.features.eventIdx then
                 ring.usedEvent = dev.lastCheckedUsed
               else
@@ -654,7 +654,7 @@ theorem splitDevCheckUsedNotify_armed_fires
     · simp [hlap]
     · rw [harmed, hadv]
       have hfire : virtqNeedEvent dev.lastCheckedUsed
-          (dev.lastCheckedUsed + UInt16.ofNat dev.completedSinceCheck)
+          (dev.lastCheckedUsed + BitVec.ofNat 16 dev.completedSinceCheck)
           dev.lastCheckedUsed = true := by
         rw [T5_virtqNeedEvent_iff_step_crossed _ _ _ (by omega)]
         exact ⟨0, hpos, by simp⟩
@@ -777,7 +777,7 @@ theorem packedDevCheckUsedNotify_armed_fires
     lines 718–734), tracking final `last_seen_used`, notification-enable state, unexposed slot
     indices erroneously read when the ring is empty, and whether an unexposed slot was accessed. -/
 structure OasisSec2714PollResult where
-  lastSeenUsed         : UInt16
+  lastSeenUsed         : BitVec 16
   notificationsEnabled : Bool
   consumedSlots        : List Nat
   readUnexposedSlot    : Bool
@@ -788,8 +788,8 @@ structure OasisSec2714PollResult where
     instead of `==` on both the outer check (line 721) and the post-`mb()` `break` check (line 725).
     Here `usedIdxAfterMb` models the `virtq->used.idx` value observed after `mb()`. -/
 def oasisLiteralSec2714PollAux
-    (queueSize : Nat) (usedIdxAfterMb : UInt16)
-    (curUsedIdx lastSeenUsed : UInt16) (notifEnabled : Bool)
+    (queueSize : Nat) (usedIdxAfterMb : BitVec 16)
+    (curUsedIdx lastSeenUsed : BitVec 16) (notifEnabled : Bool)
     (accSlots : List Nat) (readBogus : Bool) : Nat → OasisSec2714PollResult
   | 0 =>
     { lastSeenUsed         := lastSeenUsed
@@ -814,7 +814,7 @@ def oasisLiteralSec2714PollAux
 
 /-- Run the literal OASIS §2.7.14 C polling loop starting with used-buffer notifications disabled. -/
 def oasisLiteralSec2714Poll
-    (fuel queueSize : Nat) (lastSeenUsed usedIdx usedIdxAfterMb : UInt16) :
+    (fuel queueSize : Nat) (lastSeenUsed usedIdx usedIdxAfterMb : BitVec 16) :
     OasisSec2714PollResult :=
   oasisLiteralSec2714PollAux queueSize usedIdxAfterMb usedIdx lastSeenUsed false [] false fuel
 
@@ -844,7 +844,7 @@ def oasisLiteralSec28211StepCursor (cur : PackedIndex) (size : Nat) : PackedInde
        (`lastSeen + 1 ≠ lastSeen`), whereas `splitDrvConsumeUsed` cleanly
        returns `none`! -/
 theorem oasis_defect_12_split_sec_2_7_14_inverted_loop
-    (queueSize : Nat) (hsz : 0 < queueSize) (lastSeen usedIdx usedIdxAfterMb : UInt16) :
+    (queueSize : Nat) (hsz : 0 < queueSize) (lastSeen usedIdx usedIdxAfterMb : BitVec 16) :
     (lastSeen ≠ usedIdx → lastSeen ≠ usedIdxAfterMb →
       oasisLiteralSec2714Poll (queueSize + 1) queueSize lastSeen usedIdx usedIdxAfterMb =
         { lastSeenUsed         := lastSeen
@@ -869,23 +869,11 @@ theorem oasis_defect_12_split_sec_2_7_14_inverted_loop
     rw [oasisLiteralSec2714PollAux]
     have hself : (lastSeen != lastSeen) = false := by simp
     have hsz_b : (queueSize == 0) = false := by simp; omega
-    have hsucc_ne : (lastSeen + 1 != lastSeen) = true := by
-      apply bne_iff_ne.mpr
-      intro heq
-      have h1 := congrArg UInt16.toNat heq
-      have hlt := NotificationAux.toNat_lt lastSeen
-      simp only [UInt16.toNat_add, UInt16.toNat_one] at h1
-      omega
     simp only [hself, hsz_b, Bool.false_eq_true, ↓reduceIte, List.nil_append]
     rw [oasisLiteralSec2714PollAux]
-    simp [hsucc_ne]
+    simp
   · intro ring drv heq
-    unfold splitDrvConsumeUsed
-    have hmod0 : mod16Sub ring.usedIdx.toNat drv.lastSeenUsed.toNat = 0 := by
-      rw [heq]; unfold mod16Sub U16_MOD; omega
-    have hcond : (drv.cfg.size == 0 || mod16Sub ring.usedIdx.toNat drv.lastSeenUsed.toNat == 0) = true := by
-      rw [hmod0]; simp
-    exact ite_eq_left hcond
+    simp [splitDrvConsumeUsed, heq]
 
 /-- **OASIS Spec Defect #13a (§2.8.21.1 *Placing Available Buffers Into The Descriptor Ring*)**:
     Steps 9–10 of §2.8.21.1 (`packed-ring.tex` lines 554–557) state:
@@ -928,9 +916,9 @@ theorem oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync :
       descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
     let ram : RamLayout := { ranges := [⟨0, 0x100000⟩] }
     let pol : QueuePolicy := { QueuePolicy.oasisStrict with forbidInFlightCollision := false }
-    let d0 : PackedDesc := { addr := 0x10000, len := 64, id := 7, flags := packedEncodeAvailFlags 0 true }
-    let d1 : PackedDesc := { addr := 0x20000, len := 64, id := 0, flags := packedEncodeAvailFlags VIRTQ_DESC_F_NEXT true }
-    let d2 : PackedDesc := { addr := 0x21000, len := 64, id := 7, flags := packedEncodeAvailFlags 0 true }
+    let d0 : PackedDesc := { addr := 0x10000#64, len := 64#32, id := 7#16, flags := packedEncodeAvailFlags 0#16 true }
+    let d1 : PackedDesc := { addr := 0x20000#64, len := 64#32, id := 0#16, flags := packedEncodeAvailFlags (VIRTQ_DESC_F_NEXT) true }
+    let d2 : PackedDesc := { addr := 0x21000#64, len := 64#32, id := 7#16, flags := packedEncodeAvailFlags 0#16 true }
     let ring0 : PackedSharedRing := { (initPackedSharedRing cfg) with descRing := [d0, d1, d2, zeroPackedDesc] }
     let (ring1, dev1, outPopA) := stepPackedDevice pol ram ring0 (initPackedDevState cfg) .popAvail
     let (ring2, dev2, outPopB) := stepPackedDevice pol ram ring1 dev1 .popAvail
@@ -945,8 +933,8 @@ theorem oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync :
         { bufferId := 7, slotCount := 2, readable := [⟨0x20000, 64⟩, ⟨0x21000, 64⟩], writable := [], writableCap := 0 }
       ] }
     let stepConsume := packedDrvConsumeUsed ring3 drvBefore
-    outPopA = .popped { bufferId := 7, headSlot := 0, slotCount := 1, readable := [⟨0x10000, 64⟩], writable := [], writableCap := 0 } ∧
-    outPopB = .popped { bufferId := 7, headSlot := 1, slotCount := 2, readable := [⟨0x20000, 64⟩, ⟨0x21000, 64⟩], writable := [], writableCap := 0 } ∧
+    outPopA = .popped { wireId := 7#16, headSlot := 0, slotCount := 1, readable := [⟨0x10000, 64⟩], writable := [], writableCap := 0 } ∧
+    outPopB = .popped { wireId := 7#16, headSlot := 1, slotCount := 2, readable := [⟨0x20000, 64⟩, ⟨0x21000, 64⟩], writable := [], writableCap := 0 } ∧
     outCompB = .completed 7 0 ⟨0, true⟩ ∧
     dev3.usedCursor = ⟨2, true⟩ ∧
     stepConsume.map (fun x => x.1.usedCursor) = some ⟨1, true⟩ ∧
@@ -1046,19 +1034,19 @@ theorem oasis_defect_15_packed_desc_event_multislot_skip_loses_wakeup
     placement index `oldIdx` is never equal to `usedEvent`, so literal §2.7.7.2 suppresses the
     notification (`false`), whereas `virtqNeedEvent` (`virtq_need_event` in Appendix A) fires `true`! -/
 theorem oasis_defect_16_split_in_order_batch_skips_point_used_event
-    (oldIdx : UInt16) (batchSize : Nat)
+    (oldIdx : BitVec 16) (batchSize : Nat)
     (hb_ge : 2 ≤ batchSize) (hb_lt : batchSize < U16_MOD) :
     let usedEvent := oldIdx + 1
-    let newIdx    := oldIdx + UInt16.ofNat batchSize
+    let newIdx    := oldIdx + BitVec.ofNat 16 batchSize
     decide (oldIdx = usedEvent) = false ∧
     virtqNeedEvent usedEvent newIdx oldIdx = true := by
   dsimp only
   refine ⟨?_, ?_⟩
   · apply decide_eq_false
     intro heq
-    have h1 := congrArg UInt16.toNat heq
-    have hlt := NotificationAux.toNat_lt oldIdx
-    simp only [UInt16.toNat_add, UInt16.toNat_one] at h1
+    have h1 := congrArg BitVec.toNat heq
+    have hlt := oldIdx.isLt
+    simp at h1
     omega
   · rw [T5_virtqNeedEvent_iff_step_crossed (oldIdx + 1) oldIdx batchSize hb_lt]
     exact ⟨1, by omega, by simp⟩
@@ -1125,16 +1113,16 @@ theorem walkSplitChainWithIndirect_mono_ok
           by_cases hinOrd : cfg.features.inOrder && !splitRingInOrderNextOk cfg.size currIdx d
           · simp [hinOrd] at hok
           · simp only [hinOrd, Bool.false_eq_true, ↓reduceIte] at hok ⊢
-            let segOk := if d.len > 0 then ram.validRange d.toRange else true
+            let segOk := if d.len.toNat > 0 then ram.validRange d.toRange else true
             change (if (!segOk) = true then _ else _) = _ at hok ⊢
             by_cases hseg : (!segOk) = true
             · rw [ite_eq_left hseg] at hok; cases hok
             · rw [ite_eq_right hseg] at hok ⊢
               by_cases hraw : (seenWrite && !d.isWrite &&
-                  (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = true
+                  (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = true
               · rw [ite_eq_left hraw] at hok; cases hok
               · rw [ite_eq_right hraw] at hok ⊢
-                by_cases htot : totalBytes + d.len > U32_MOD
+                by_cases htot : totalBytes + d.len.toNat > U32_MOD
                 · rw [ite_eq_left htot] at hok; cases hok
                 · rw [ite_eq_right htot] at hok ⊢
                   by_cases hnext : d.hasNext = true
@@ -1187,13 +1175,13 @@ theorem walkPackedDirectChainNoIndirect_mono_ok_some
           · simp only [hind, ↓reduceIte] at hok
             split at hok <;> cases hok
           · simp only [hind, Bool.false_eq_true, ↓reduceIte] at hok ⊢
-            let segOk := if d.len > 0 then ram.validRange d.toRange else true
+            let segOk := if d.len.toNat > 0 then ram.validRange d.toRange else true
             change (if (!segOk) = true then _ else _) = _ at hok ⊢
             by_cases hseg : (!segOk) = true
             · rw [ite_eq_left hseg] at hok; cases hok
             · rw [ite_eq_right hseg] at hok ⊢
               by_cases hraw : (seenWrite && !d.isWrite &&
-                  (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = true
+                  (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = true
               · rw [ite_eq_left hraw] at hok; cases hok
               · rw [ite_eq_right hraw] at hok ⊢
                 by_cases hnext : d.hasNext = true
@@ -1473,7 +1461,7 @@ theorem initPacked_satisfies_initOk (cfg : VqConfig) :
 /-- §2.7.8.2 (`split.used.len_prior_to_idx`): Whenever `stepSplitDeviceWithCommitEvents`
     (from which `stepSplitDevice` projects) completes a request (`.completeUsed` returning
     `.completed elem true` with emitted commit event trace `evs`), `dev'.nextUsed = dev.nextUsed + 1`,
-    `elem = { id := UInt32.ofNat headIdx.toNat, len := UInt32.ofNat bytesWritten }`, the **exact**
+    `elem = { id := headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten }`, the **exact**
     emitted trace `evs` satisfies `SplitUsedLenPriorToIdx slot elem dev'.nextUsed evs` (non-vacuously
     rejecting any reordering of `writeUsedIdx` before `writeUsedLen`), `ring' = applySplitUsedCommit ring evs`,
     and `ring'.usedRing = ring.usedRing.set slot elem` with `ring'.usedIdx = dev'.nextUsed`. -/
@@ -1481,7 +1469,7 @@ theorem initPacked_satisfies_initOk (cfg : VqConfig) :
 theorem stepSplitDevice_completeUsed_len_prior_to_idx
     {pol : QueuePolicy} {ram : RamLayout}
     {ring ring' : SplitSharedRing} {dev dev' : SplitDevState}
-    {headIdx : UInt16} {bytesWritten : Nat} {elem : UsedElem}
+    {headIdx : BitVec 16} {bytesWritten : Nat} {elem : UsedElem}
     {evs : List SplitUsedCommitEvent}
     (h : stepSplitDeviceWithCommitEvents pol ram ring dev (.completeUsed headIdx bytesWritten) =
       (ring', dev', .completed elem true, evs)) :
@@ -1489,7 +1477,7 @@ theorem stepSplitDevice_completeUsed_len_prior_to_idx
     stepSplitDevice pol ram ring dev (.completeUsed headIdx bytesWritten) =
       (ring', dev', .completed elem true) ∧
     dev'.nextUsed = dev.nextUsed + 1 ∧
-    elem = { id := UInt32.ofNat headIdx.toNat, len := UInt32.ofNat bytesWritten } ∧
+    elem = { id := headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten } ∧
     ring'.usedRing = ring.usedRing.set slot elem ∧
     ring'.usedIdx = dev'.nextUsed ∧
     ring' = applySplitUsedCommit ring evs ∧
@@ -1502,7 +1490,7 @@ theorem stepSplitDevice_completeUsed_len_prior_to_idx
     cases hb : dev.needsReset <;> simp_all
   have ⟨hnu, hElem, hEvsEq, hRingEq⟩ :
       dev'.nextUsed = dev.nextUsed + 1 ∧
-      elem = { id := UInt32.ofNat headIdx.toNat, len := UInt32.ofNat bytesWritten } ∧
+      elem = { id := headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten } ∧
       evs = emitSplitUsedCommit (if dev.cfg.size == 0 then 0 else dev.nextUsed.toNat % dev.cfg.size)
           elem dev'.nextUsed ∧
       ring' = applySplitUsedCommit ring evs := by

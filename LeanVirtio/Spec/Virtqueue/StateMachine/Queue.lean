@@ -60,7 +60,7 @@ theorem layoutWF_iff_feature_dispatch (cfg : VqConfig) (ram : RamLayout) :
     - `chainPolicy`: descriptor-chain policy (`AMB-01` zero-len read-after-write).
     - `maxChainDescriptors`: optional device sub-`size` descriptor limit per chain
       (§2.7.4.1 `split.framing.device_chain_limit`, §2.8.17 `packed.sg.device_list_limit`).
-    - `checkAvailIdxBounds`: whether out-of-bounds `avail.idx` jumps (`mod16Sub availIdx nextAvail > cfg.size`)
+    - `checkAvailIdxBounds`: whether out-of-bounds `avail.idx` jumps (`(availIdx - nextAvail).toNat > cfg.size`)
       or out-of-range Packed notification offsets (`>= cfg.size`) trigger a fault (§2.7.6.1, §2.8.16).
     - `checkDriverEventParams`: whether `.checkUsedNotify` validates `splitDevCheckAvailFlagsOk` (§2.7.7.1)
       and `packedDevCheckEventParamsOk` (§2.8.10.1).
@@ -151,7 +151,7 @@ def indirectTableWritableDisjoint (writable : List GuestRange) : Option GuestRan
 
 /-- Explicit protocol fault reasons that trigger `DEVICE_NEEDS_RESET` (§2.7.5, §2.8.15). -/
 inductive QueueFaultReason where
-  | availJumpBeyondQueueSize (availIdx : UInt16) (nextAvail : UInt16) (size : Nat)
+  | availJumpBeyondQueueSize (availIdx : BitVec 16) (nextAvail : BitVec 16) (size : Nat)
   | availHeadOutOfBounds (headIdx : Nat) (size : Nat)
   | duplicateInFlightId (id : Nat)
   | inFlightCapacityExceeded (inFlightCount : Nat) (size : Nat)
@@ -167,16 +167,16 @@ inductive QueueFaultReason where
   | inOrderCompletionViolation (expectedId : Nat) (actualId : Nat)
   | writeExceedsWritableCapacity (bytesWritten : Nat) (writableCap : Nat)
   | writeLengthOverflow32 (bytesWritten : Nat)
-  | usedFlagsNonZeroWithEventIdx (usedFlags : UInt16)
-  | invalidUsedFlags (usedFlags : UInt16)
-  | invalidAvailFlags (availFlags : UInt16)
+  | usedFlagsNonZeroWithEventIdx (usedFlags : BitVec 16)
+  | invalidUsedFlags (usedFlags : BitVec 16)
+  | invalidAvailFlags (availFlags : BitVec 16)
   deriving DecidableEq, Repr
 
 /-! ## Stateful Split Virtqueue Transition Machine (§2.7) -/
 
 /-- An in-flight Split Virtqueue request popped from the Available Ring and awaiting completion. -/
 structure SplitInFlightReq where
-  headIdx      : UInt16
+  headIdx      : BitVec 16
   readable     : List GuestRange
   writable     : List GuestRange
   writableCap  : Nat
@@ -199,13 +199,13 @@ def splitCrossReqNoAlias (inFlight : List SplitInFlightReq) (vc : ValidatedChain
     `completedSinceCheck` counts completions since that check. -/
 structure SplitDevState where
   cfg                 : VqConfig
-  nextAvail           : UInt16
-  nextUsed            : UInt16
-  lastCheckedUsed     : UInt16
+  nextAvail           : BitVec 16
+  nextUsed            : BitVec 16
+  lastCheckedUsed     : BitVec 16
   completedSinceCheck : Nat
   inFlight            : List SplitInFlightReq
-  usedFlags           : UInt16
-  availEvent          : UInt16
+  usedFlags           : BitVec 16
+  availEvent          : BitVec 16
   usedRing            : List (Nat × UsedElem)
   needsReset          : Bool
   faultReason         : Option QueueFaultReason
@@ -228,11 +228,11 @@ def initSplitDevState (cfg : VqConfig) : SplitDevState :=
 /-- Stateful Split Virtqueue driver state (§2.7). -/
 structure SplitDrvState where
   cfg              : VqConfig
-  availIdx         : UInt16
-  lastConsumedUsed : UInt16
-  availFlags       : UInt16
-  usedEvent        : UInt16
-  activeHeads      : List UInt16
+  availIdx         : BitVec 16
+  lastConsumedUsed : BitVec 16
+  availFlags       : BitVec 16
+  usedEvent        : BitVec 16
+  activeHeads      : List (BitVec 16)
   deriving DecidableEq, Repr
 
 /-- Initial Split Virtqueue driver state (§2.7). -/
@@ -246,23 +246,22 @@ def initSplitDrvState (cfg : VqConfig) : SplitDrvState :=
 
 /-- §2.7.6.1 (`split.avail.monotonic_idx`): A driver `avail.idx` update from `oldAvailIdx` to
     `newAvailIdx` is valid iff `size ≤ MAX_QUEUE_SIZE` and the modular delta
-    `mod16Sub newAvailIdx.toNat oldAvailIdx.toNat` does not exceed remaining queue capacity
+    `(newAvailIdx - oldAvailIdx).toNat` does not exceed remaining queue capacity
     `size - inFlightCount` (the driver MUST NOT decrement `avail.idx`). -/
 @[oasis "split.avail.monotonic_idx" decision]
-def splitAvailMonotonicOk (size : Nat) (inFlightCount : Nat) (oldAvailIdx newAvailIdx : UInt16) : Bool :=
-  let delta := mod16Sub newAvailIdx.toNat oldAvailIdx.toNat
+def splitAvailMonotonicOk (size : Nat) (inFlightCount : Nat) (oldAvailIdx newAvailIdx : BitVec 16) : Bool :=
+  let delta := (newAvailIdx - oldAvailIdx).toNat
   decide (size ≤ MAX_QUEUE_SIZE) && decide (inFlightCount + delta ≤ size)
 
 /-- §2.7.7.1 (`split.notify.drv_handle_spurious`): When the driver receives a device notification
     and `devUsedIdx == st.lastConsumedUsed`, the driver handles the spurious notification as an
     idempotent no-op. -/
 @[oasis "split.notify.drv_handle_spurious" decision]
-def splitDrvHandleNotification (st : SplitDrvState) (devUsedIdx : UInt16) : SplitDrvState × Nat :=
-  let newlyUsed := mod16Sub devUsedIdx.toNat st.lastConsumedUsed.toNat
-  if newlyUsed == 0 then
+def splitDrvHandleNotification (st : SplitDrvState) (devUsedIdx : BitVec 16) : SplitDrvState × Nat :=
+  if devUsedIdx == st.lastConsumedUsed then
     (st, 0)
   else
-    ({ st with lastConsumedUsed := devUsedIdx }, newlyUsed)
+    ({ st with lastConsumedUsed := devUsedIdx }, (devUsedIdx - st.lastConsumedUsed).toNat)
 
 /-- §2.7.8.3 (`split.used.drv_ignore_beyond_len`): When consuming a Used Ring element `elem` for a
     request with writable buffer byte stream `writableBytes : List UInt8`, the driver MUST only trust
@@ -280,7 +279,7 @@ def splitDrvConsumeUsedBytes (elem : UsedElem) (writableBytes : List UInt8) : Li
       `virtqNeedEvent usedEvent st.nextUsed st.lastCheckedUsed == true`.
     - Without `VIRTIO_F_EVENT_IDX`: notifies iff `(availFlags &&& VIRTQ_AVAIL_F_NO_INTERRUPT) == 0`. -/
 def splitStatefulShouldNotify
-    (st : SplitDevState) (availFlags usedEvent : UInt16) : Bool :=
+    (st : SplitDevState) (availFlags usedEvent : BitVec 16) : Bool :=
   if st.completedSinceCheck == 0 then
     false
   else if st.cfg.features.eventIdx then
@@ -307,12 +306,12 @@ inductive SplitStepOutcome where
 
 /-- Input actions for the stateful Split Virtqueue device transition system (§2.7). -/
 inductive SplitQueueAction where
-  | kick (availIdx : UInt16)
-  | popAvail (availIdx : UInt16) (availHead : UInt16)
+  | kick (availIdx : BitVec 16)
+  | popAvail (availIdx : BitVec 16) (availHead : BitVec 16)
       (directDescs : List (Nat × SplitDesc)) (indDescs : List (Nat × SplitDesc))
-  | completeUsed (headIdx : UInt16) (bytesWritten : Nat)
-  | checkUsedNotify (availFlags : UInt16) (usedEvent : UInt16)
-  | updateAvailEvent (newUsedFlags : UInt16) (newAvailEvent : UInt16)
+  | completeUsed (headIdx : BitVec 16) (bytesWritten : Nat)
+  | checkUsedNotify (availFlags : BitVec 16) (usedEvent : BitVec 16)
+  | updateAvailEvent (newUsedFlags : BitVec 16) (newAvailEvent : BitVec 16)
   | resetQueue
   deriving DecidableEq, Repr
 
@@ -341,14 +340,14 @@ def stepSplitQueue
       -- §2.7.10.2 (`split.notify.dev_handle_spurious`):
       -- Spurious notifications when `availIdx == st.nextAvail` are handled cleanly as no-ops;
       -- if `availIdx` jumped ahead by more than `cfg.size`, reject under `pol.checkAvailIdxBounds`.
-      let pending := mod16Sub availIdx.toNat st.nextAvail.toNat
+      let pending := (availIdx - st.nextAvail).toNat
       if pol.checkAvailIdxBounds && pending > st.cfg.size then
         let reason := QueueFaultReason.availJumpBeyondQueueSize availIdx st.nextAvail st.cfg.size
         (applySplitFault st reason, .faultTriggered reason)
       else
         (st, .spuriousKick)
     | .popAvail availIdx availHead directDescs indDescs =>
-      let pending := mod16Sub availIdx.toNat st.nextAvail.toNat
+      let pending := (availIdx - st.nextAvail).toNat
       if pol.checkAvailIdxBounds && pending > st.cfg.size then
         let reason := QueueFaultReason.availJumpBeyondQueueSize availIdx st.nextAvail st.cfg.size
         (applySplitFault st reason, .faultTriggered reason)
@@ -421,7 +420,7 @@ def stepSplitQueue
           -- §2.7.8.2 (`split.used.len_prior_to_idx`):
           -- Construct `UsedElem` with `len := bytesWritten < U32_MOD` and commit to `usedRing` slot
           -- prior to advancing `nextUsed`.
-          let elem : UsedElem := { id := UInt32.ofNat headIdx.toNat, len := UInt32.ofNat bytesWritten }
+          let elem : UsedElem := { id := headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten }
           let slot := st.nextUsed.toNat % st.cfg.size
           let usedRing' := (slot, elem) :: st.usedRing.filter (fun p => p.1 != slot)
           let st' : SplitDevState := {
@@ -495,7 +494,7 @@ def SplitChainInOrderNextOffsetsOk (cfg : VqConfig)
   cfg.features.inOrder = true →
     ∀ p ∈ tr, p.1 < cfg.size ∧
       (p.2.hasNext = true →
-        p.2.next = (if p.1 + 1 = cfg.size then 0 else p.1 + 1))
+        p.2.next.toNat = (if p.1 + 1 = cfg.size then 0 else p.1 + 1))
 
 /-- §2.7.5.2 (`split.desc.in_order_next_offsets`): Executable check for `VIRTIO_F_IN_ORDER`
     sequential `next` offsets across a Split descriptor table trace. -/
@@ -532,12 +531,12 @@ structure SplitIndirectDriverRulesOk (cfg : VqConfig)
   no_indirect_with_next : ¬ (ptr.isIndirect = true ∧ ptr.hasNext = true)
   indirect_len_valid :
     ptr.isIndirect = true →
-      (ptr.len > 0 ∧ ptr.len % 16 = 0 ∧ indTable.length = ptr.len / 16)
+      (ptr.len.toNat > 0 ∧ ptr.len.toNat % 16 = 0 ∧ indTable.length = ptr.len.toNat / 16)
   no_nested_indirect : ∀ d ∈ indTable, d.isIndirect = false
   in_order_sequential_next :
     cfg.features.inOrder = true →
       ∀ (i : Nat) (hi : i < indTable.length),
-        indTable[i].hasNext = true → indTable[i].next = i + 1
+        indTable[i].hasNext = true → indTable[i].next.toNat = i + 1
 
 /-- §2.7.5.3.1 (`split.indirect.driver_table_rules`): Executable checker for Split indirect
     descriptor driver table rules. -/
@@ -546,39 +545,39 @@ def splitIndirectDriverRulesCheck (cfg : VqConfig)
     (ptr : SplitDesc) (indTable : List SplitDesc) : Bool :=
   (!ptr.isIndirect || cfg.features.indirectDesc) &&
   !(ptr.isIndirect && ptr.hasNext) &&
-  (!ptr.isIndirect || (decide (ptr.len > 0) && decide (ptr.len % 16 = 0) && decide (indTable.length = ptr.len / 16))) &&
+  (!ptr.isIndirect || (decide (ptr.len.toNat > 0) && decide (ptr.len.toNat % 16 = 0) && decide (indTable.length = ptr.len.toNat / 16))) &&
   splitIndirectEntriesSeqOk cfg.features.inOrder 0 indTable
 
 /-- §2.7.6.1 (`split.avail.monotonic_idx`): Declarative non-decrement invariant on driver `avail.idx`
     updates: `size ≤ MAX_QUEUE_SIZE` and the 16-bit forward modular advance
-    `mod16Sub newAvailIdx.toNat oldAvailIdx.toNat` fits within remaining unexposed queue slots
+    `(newAvailIdx - oldAvailIdx).toNat` fits within remaining unexposed queue slots
     `size - inFlightCount` (forbidding any backward step that would unexpose buffers). -/
 @[oasis "split.avail.monotonic_idx" definition]
-def SplitAvailMonotonicStep (size inFlightCount : Nat) (oldAvailIdx newAvailIdx : UInt16) : Prop :=
+def SplitAvailMonotonicStep (size inFlightCount : Nat) (oldAvailIdx newAvailIdx : BitVec 16) : Prop :=
   size ≤ MAX_QUEUE_SIZE ∧
-  inFlightCount + mod16Sub newAvailIdx.toNat oldAvailIdx.toNat ≤ size
+  inFlightCount + (newAvailIdx - oldAvailIdx).toNat ≤ size
 
 /-- §2.7.7.1 (`split.notify.drv_handle_spurious`): Declarative specification of guest driver
     used-ring notification handling:
     - `spurious_noop`: When `devUsedIdx = st.lastConsumedUsed`, `st' = st` and `consumed = 0`.
     - `genuine_advance`: When `devUsedIdx ≠ st.lastConsumedUsed`, `lastConsumedUsed` advances to
-      `devUsedIdx` and `consumed = mod16Sub devUsedIdx.toNat st.lastConsumedUsed.toNat`. -/
+      `devUsedIdx` and `consumed = (devUsedIdx - st.lastConsumedUsed).toNat`. -/
 @[oasis "split.notify.drv_handle_spurious" definition]
-structure SplitDrvNotificationHandled (st : SplitDrvState) (devUsedIdx : UInt16)
+structure SplitDrvNotificationHandled (st : SplitDrvState) (devUsedIdx : BitVec 16)
     (st' : SplitDrvState) (consumed : Nat) : Prop where
   spurious_noop :
     devUsedIdx = st.lastConsumedUsed → st' = st ∧ consumed = 0
   genuine_advance :
     devUsedIdx ≠ st.lastConsumedUsed →
       st' = { st with lastConsumedUsed := devUsedIdx } ∧
-      consumed = mod16Sub devUsedIdx.toNat st.lastConsumedUsed.toNat
+      consumed = (devUsedIdx - st.lastConsumedUsed).toNat
 
 /-- Shared-memory store event emitted when the device commits an entry to the Split Used Ring
     (§2.7.8, §2.7.8.2 `split.used.len_prior_to_idx`). -/
 inductive SplitUsedCommitEvent where
-  | writeUsedId (slot : Nat) (id : UInt32)
-  | writeUsedLen (slot : Nat) (len : UInt32)
-  | writeUsedIdx (newIdx : UInt16)
+  | writeUsedId (slot : Nat) (id : BitVec 32)
+  | writeUsedLen (slot : Nat) (len : BitVec 32)
+  | writeUsedIdx (newIdx : BitVec 16)
   deriving DecidableEq, Repr
 
 /-- Test whether a Split Used Ring store event updates `used.idx` (§2.7.8.2). -/
@@ -593,13 +592,13 @@ def SplitUsedCommitEvent.isSlotLenWrite (slot : Nat) : SplitUsedCommitEvent → 
 
 /-- Canonical shared-memory store sequence for committing `elem` at `slot` and advancing `used.idx`
     to `newIdx` (§2.7.8.2): writes `id`, then `len`, and only then updates `used.idx`. -/
-def emitSplitUsedCommit (slot : Nat) (elem : UsedElem) (newIdx : UInt16) : List SplitUsedCommitEvent :=
+def emitSplitUsedCommit (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16) : List SplitUsedCommitEvent :=
   [.writeUsedId slot elem.id, .writeUsedLen slot elem.len, .writeUsedIdx newIdx]
 
 /-- Split a store trace at its first `writeUsedIdx` event into `(priorStores, idxVal, postStores)` (§2.7.8.2). -/
 def splitAtFirstIdxWrite :
     List SplitUsedCommitEvent →
-      Option (List SplitUsedCommitEvent × UInt16 × List SplitUsedCommitEvent)
+      Option (List SplitUsedCommitEvent × BitVec 16 × List SplitUsedCommitEvent)
   | [] => none
   | .writeUsedIdx idxVal :: post => some ([], idxVal, post)
   | ev :: rest =>
@@ -608,7 +607,7 @@ def splitAtFirstIdxWrite :
     | some (pre, idxVal, post) => some (ev :: pre, idxVal, post)
 
 /-- Return the final `used.ring[slot].len` value written in a store sequence, if any (§2.7.8.2). -/
-def lastSlotLenWrite (slot : Nat) : List SplitUsedCommitEvent → Option UInt32
+def lastSlotLenWrite (slot : Nat) : List SplitUsedCommitEvent → Option (BitVec 32)
   | [] => none
   | ev :: rest =>
     match lastSlotLenWrite slot rest with
@@ -625,7 +624,7 @@ def lastSlotLenWrite (slot : Nat) : List SplitUsedCommitEvent → Option UInt32
     preventing any pre-`idx` overwrite with another length), no `used.idx` write precedes it, and
     `used.ring[slot].len` is not written in `post`. -/
 @[oasis "split.used.len_prior_to_idx" definition]
-def SplitUsedLenPriorToIdx (slot : Nat) (elem : UsedElem) (newIdx : UInt16)
+def SplitUsedLenPriorToIdx (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16)
     (evs : List SplitUsedCommitEvent) : Prop :=
   ∃ pre post,
     evs = pre ++ (.writeUsedIdx newIdx :: post) ∧
@@ -637,7 +636,7 @@ def SplitUsedLenPriorToIdx (slot : Nat) (elem : UsedElem) (newIdx : UInt16)
     the final store to `used.ring[slot].len` prior to updating `used.idx` to `newIdx` sets `elem.len`
     and no subsequent store mutates `used.ring[slot].len`. -/
 @[oasis "split.used.len_prior_to_idx" decision]
-def splitUsedLenPriorToIdxCheck (slot : Nat) (elem : UsedElem) (newIdx : UInt16)
+def splitUsedLenPriorToIdxCheck (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16)
     (evs : List SplitUsedCommitEvent) : Bool :=
   match splitAtFirstIdxWrite evs with
   | none => false
@@ -682,12 +681,12 @@ def splitDrvUsedSliceCheck (elem : UsedElem)
     of driver notifications (`.kick availIdx`) on a Split Virtqueue, including idempotent no-op
     handling of spurious kicks when `availIdx = st.nextAvail`. -/
 @[oasis "split.notify.dev_handle_spurious" definition]
-def SplitDevSpuriousKickHandled (pol : QueuePolicy) (st : SplitDevState) (availIdx : UInt16)
+def SplitDevSpuriousKickHandled (pol : QueuePolicy) (st : SplitDevState) (availIdx : BitVec 16)
     (st' : SplitDevState) (out : SplitStepOutcome) : Prop :=
   if st.needsReset = true then
     st' = st ∧ out = .haltedNeedsReset
   else
-    let pending := mod16Sub availIdx.toNat st.nextAvail.toNat
+    let pending := (availIdx - st.nextAvail).toNat
     if pol.checkAvailIdxBounds = true ∧ pending > st.cfg.size then
       let reason := QueueFaultReason.availJumpBeyondQueueSize availIdx st.nextAvail st.cfg.size
       st' = applySplitFault st reason ∧
@@ -699,11 +698,11 @@ def SplitDevSpuriousKickHandled (pol : QueuePolicy) (st : SplitDevState) (availI
     transition without delegating to `stepSplitQueue`. -/
 @[oasis "split.notify.dev_handle_spurious" decision]
 def splitDevKickStepCheck (pol : QueuePolicy) (_ram : RamLayout) (st : SplitDevState)
-    (availIdx : UInt16) (st' : SplitDevState) (out : SplitStepOutcome) : Bool :=
+    (availIdx : BitVec 16) (st' : SplitDevState) (out : SplitStepOutcome) : Bool :=
   if st.needsReset then
     decide (st' = st) && decide (out = .haltedNeedsReset)
   else
-    let pending := mod16Sub availIdx.toNat st.nextAvail.toNat
+    let pending := (availIdx - st.nextAvail).toNat
     if pol.checkAvailIdxBounds && decide (pending > st.cfg.size) then
       let reason := QueueFaultReason.availJumpBeyondQueueSize availIdx st.nextAvail st.cfg.size
       decide (st' = applySplitFault st reason) &&
@@ -723,13 +722,17 @@ inductive PackedSlotOwner where
 
 /-- An in-flight Packed Virtqueue request popped from the Descriptor Ring and awaiting completion. -/
 structure PackedInFlightReq where
-  bufferId    : Nat
+  wireId      : BitVec 16
   headSlot    : Nat
   slotCount   : Nat
   readable    : List GuestRange
   writable    : List GuestRange
   writableCap : Nat
   deriving DecidableEq, Repr
+
+/-- Numeric view of the in-flight Packed buffer identifier (§2.8.6). -/
+@[inline] def PackedInFlightReq.bufferId (r : PackedInFlightReq) : Nat :=
+  r.wireId.toNat
 
 /-- Check that a Packed request's buffers and indirect table do not alias any in-flight request's
     writable buffers (nor vice versa), and that its indirect table does not overlap its own readable
@@ -783,8 +786,8 @@ def packedDrvSpaceBeforePublishOk (ringSize usedSlots chainSlotCount : Nat) : Bo
     `VIRTQ_DESC_F_NEXT` is reserved in used descriptors and MUST be ignored by drivers when
     consuming a completed Packed descriptor. -/
 @[oasis "packed.chaining.used_next_ignored" decision]
-def packedDrvIgnoreUsedNextFlag (d : PackedDesc) : Nat :=
-  d.flags - (d.flags &&& VIRTQ_DESC_F_NEXT)
+def packedDrvIgnoreUsedNextFlag (d : PackedDesc) : BitVec 16 :=
+  d.flags &&& ~~~(VIRTQ_DESC_F_NEXT)
 
 /-- §2.8.16 (`packed.notify.drv_notification_payload_and_repeats`):
     When the driver sends an available-buffer notification with payload `(notifOff, notifWrap)`,
@@ -947,7 +950,7 @@ def stepPackedQueue
             else
               let writableCap := (vc.writable.map GuestRange.len).sum
               let req : PackedInFlightReq := {
-                bufferId    := vc.bufferId
+                wireId      := vc.wireId
                 headSlot    := st.availCursor.index
                 slotCount   := slotCount
                 readable    := vc.readable
@@ -997,7 +1000,7 @@ def stepPackedQueue
     | .checkUsedNotify mode eventOff =>
       if pol.checkDriverEventParams &&
           !packedDevCheckEventParamsOk st.cfg.features st.cfg.size mode eventOff then
-        let reason := QueueFaultReason.invalidAvailFlags (ringEventModeCode mode)
+        let reason := QueueFaultReason.invalidAvailFlags ((ringEventModeCode mode).zeroExtend 16)
         (applyPackedFault st reason, .faultTriggered reason)
       else
         let sent := packedStatefulShouldNotify st mode eventOff
@@ -1056,7 +1059,7 @@ def packedDescIsUsed (d : PackedDesc) (usedWrap : Bool) : Bool :=
 def packedDrvConsumeUsedDesc (usedWrap : Bool) (d : PackedDesc) : Option (Nat × Nat) :=
   let sanitized : PackedDesc := { d with flags := packedDrvIgnoreUsedNextFlag d }
   if packedDescIsUsed sanitized usedWrap then
-    some (sanitized.id, if sanitized.isWrite then sanitized.len else 0)
+    some (sanitized.id.toNat, if sanitized.isWrite then sanitized.len.toNat else 0)
   else
     none
 
@@ -1067,7 +1070,7 @@ def packedDrvConsumeUsedDesc (usedWrap : Bool) (d : PackedDesc) : Option (Nat ×
 def PackedDrvUsedNextIgnoredSpec (usedWrap : Bool) (d : PackedDesc)
     (res : Option (Nat × Nat)) : Prop :=
   (packedDescIsUsed d usedWrap = true ∧
-    res = some (d.id, if d.isWrite = true then d.len else 0)) ∨
+    res = some (d.id.toNat, if d.isWrite = true then d.len.toNat else 0)) ∨
   (packedDescIsUsed d usedWrap = false ∧ res = none)
 
 /-- §2.8.6 (`packed.chaining.used_next_ignored`): Executable boolean check for
@@ -1378,14 +1381,14 @@ def setIndTable {α : Type} (indTables : List (Nat × List (Nat × α))) (key : 
 structure SplitSharedRing where
   descTable  : List SplitDesc
   indTables  : List (Nat × List (Nat × SplitDesc))
-  availFlags : UInt16
-  availIdx   : UInt16
-  availRing  : List UInt16
-  usedEvent  : UInt16
-  usedFlags  : UInt16
-  usedIdx    : UInt16
+  availFlags : BitVec 16
+  availIdx   : BitVec 16
+  availRing  : List (BitVec 16)
+  usedEvent  : BitVec 16
+  usedFlags  : BitVec 16
+  usedIdx    : BitVec 16
   usedRing   : List UsedElem
-  availEvent : UInt16
+  availEvent : BitVec 16
   deriving DecidableEq, Repr
 
 /-- Allocate and zero-initialize a Split Virtqueue shared ring of `cfg.size` entries
@@ -1425,18 +1428,18 @@ def applySplitUsedCommit (ring : SplitSharedRing) (evs : List SplitUsedCommitEve
 /-! ## 3. Packed Virtqueue Flag Encoders & Shared Ring (§2.8, §2.8.1, §2.8.13, §2.8.14) -/
 
 /-- Clear `VIRTQ_DESC_F_AVAIL` (bit 7) and `VIRTQ_DESC_F_USED` (bit 15) from `flags`. -/
-def packedClearAvailUsedFlags (flags : Nat) : Nat :=
-  flags ^^^ (flags &&& (VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED))
+def packedClearAvailUsedFlags (flags : BitVec 16) : BitVec 16 :=
+  flags &&& ~~~(VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED)
 
 /-- Encode `flags` as available under wrap counter `wrap` (`AVAIL = wrap`, `USED = !wrap`, §2.8.1). -/
-def packedEncodeAvailFlags (baseFlags : Nat) (wrap : Bool) : Nat :=
+def packedEncodeAvailFlags (baseFlags : BitVec 16) (wrap : Bool) : BitVec 16 :=
   packedClearAvailUsedFlags baseFlags |||
     (if wrap then VIRTQ_DESC_F_AVAIL else VIRTQ_DESC_F_USED)
 
 /-- Encode `flags` as used under wrap counter `wrap` (`AVAIL = wrap`, `USED = wrap`, §2.8.1). -/
-def packedEncodeUsedFlags (baseFlags : Nat) (wrap : Bool) : Nat :=
+def packedEncodeUsedFlags (baseFlags : BitVec 16) (wrap : Bool) : BitVec 16 :=
   packedClearAvailUsedFlags baseFlags |||
-    (if wrap then VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED else 0)
+    (if wrap then VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED else 0#16)
 
 /-- Shared memory of a Packed Virtqueue (§2.8, §2.8.10, §2.8.13, §2.8.14):
     - `descRing`: circular descriptor ring read and written by both Driver and Device according to
@@ -1469,29 +1472,30 @@ def initPackedSharedRing (cfg : VqConfig) : PackedSharedRing :=
     - Bytes `0..1` (`desc`): `desc_event_off : 15` (`off.index % MAX_QUEUE_SIZE`) | `desc_event_wrap : 1` (bit 15).
     - Bytes `2..3` (`flags`): `desc_event_flags : 2` (`ringEventModeCode mode`) | `reserved : 14 = 0`. -/
 def encodePackedEventSuppressLE (mode : RingEventMode) (off : PackedIndex) : List UInt8 :=
-  let descWord := (off.index % MAX_QUEUE_SIZE) + (if off.wrapCounter then MAX_QUEUE_SIZE else 0)
-  let flagsWord := (ringEventModeCode mode).toNat
-  encodeU16LE descWord ++ encodeU16LE flagsWord
+  let descWord : BitVec 16 :=
+    (if off.wrapCounter then 1#1 else 0#1) ++ BitVec.ofNat 15 off.index
+  let flagsWord : BitVec 16 :=
+    0#14 ++ ringEventModeCode mode
+  encodeLE16 descWord ++ encodeLE16 flagsWord
 
 /-- Decode the architectural bitfields of a 4-byte little-endian `struct pvirtq_event_suppress`
     (§2.8.14):
-    - Bytes `0..1` (`desc`): `desc_event_off : 15` (`descWord % MAX_QUEUE_SIZE`) and
-      `desc_event_wrap : 1` (`descWord >= MAX_QUEUE_SIZE`).
-    - Bytes `2..3` (`flags`): low 2-bit `desc_event_flags : 2` (`flagsWord % 4`), without
-      imposing reader-side rejection on the upper 14 `reserved` bits. -/
+    - Bytes `0..1` (`desc`): `desc_event_off : 15` and `desc_event_wrap : 1` (bit 15).
+    - Bytes `2..3` (`flags`): low 2-bit `desc_event_flags : 2`, without imposing reader-side
+      rejection on the upper 14 `reserved` bits. -/
 def decodePackedEventSuppressLE : List UInt8 → Option (RingEventMode × PackedIndex)
   | [b0, b1, b2, b3] =>
-    let descWord := decodeU16LE b0 b1
-    let flagsWord := decodeU16LE b2 b3
+    let descWord := decodeLE16 b0 b1
+    let flagsWord := decodeLE16 b2 b3
     let mode : RingEventMode :=
-      match flagsWord % 4 with
-      | 0 => .Enable
-      | 1 => .Disable
-      | 2 => .Desc
+      match flagsWord.extractLsb' 0 2 with
+      | 0#2 => .Enable
+      | 1#2 => .Disable
+      | 2#2 => .Desc
       | _ => .Reserved
     let off : PackedIndex := {
-      index       := descWord % MAX_QUEUE_SIZE
-      wrapCounter := decide (descWord ≥ MAX_QUEUE_SIZE)
+      index       := (descWord.extractLsb' 0 15).toNat
+      wrapCounter := descWord.getLsbD 15
     }
     some (mode, off)
   | _ => none
@@ -1499,7 +1503,7 @@ def decodePackedEventSuppressLE : List UInt8 → Option (RingEventMode × Packed
 /-- Writer-side check that the upper 14 `reserved` bits of `struct pvirtq_event_suppress.flags`
     are zero (`reserved : 14; /* Reserved, set to 0 */`, §2.8.14). -/
 def packedEventSuppressReservedZeroCheck : List UInt8 → Bool
-  | [_, _, b2, b3] => decide (decodeU16LE b2 b3 < 4)
+  | [_, _, b2, b3] => (decodeLE16 b2 b3).extractLsb' 2 14 == 0#14
   | _ => false
 
 /-- Read and decode a 4-byte Packed Event Suppression structure at physical address `addr` (§2.8.14). -/

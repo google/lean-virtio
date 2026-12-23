@@ -102,6 +102,8 @@ class TestOracleVectors(unittest.TestCase):
             "PACKED_LAYOUT_WF|300|4098|12288|12304|0,268435456",
             "DECODE_SPLIT_DESC_LE|0,16,0,0,0,0,0,0,64,0,0,0,2,0,1,0",
             "DECODE_PACKED_DESC_LE|0010000000000000400000002a008200",
+            "DECODE_SPLIT_DESC_LE|ffffffffffffffffffffffff0080ffff",
+            "DECODE_PACKED_DESC_LE|000000000000008000000080ffff0080",
         ]
         expected = [
             "RES|1",
@@ -110,6 +112,8 @@ class TestOracleVectors(unittest.TestCase):
             "RES|0",
             "RES|OK|4096|64|2|1",
             "RES|OK|4096|64|42|130",
+            "RES|OK|18446744073709551615|4294967295|32768|65535",
+            "RES|OK|9223372036854775808|2147483648|65535|32768",
         ]
         self.assertEqual(_run_oracle_lines(cmds), expected)
 
@@ -173,6 +177,9 @@ class TestOracleVectors(unittest.TestCase):
             ("SPLIT_QUEUE_TRACE|0|16|K:0", "ERR|PARSE"),
             ("SPLIT_QUEUE_TRACE|1|16|K:0", "ERR|PARSE"),
             ("SPLIT_QUEUE_TRACE|oasis|0|K:0", "ERR|RANGE"),
+            ("SPLIT_QUEUE_TRACE|oasis|8|P:1:0:18446744073709551616:1:0", "ERR|RANGE"),
+            ("SPLIT_QUEUE_TRACE|oasis|8|P:1:0:65536:4294967296:0", "ERR|RANGE"),
+            ("PACKED_QUEUE_TRACE|oasis|8|PM:0,65536,1,65536,128:NONE", "ERR|RANGE"),
             ("PACKED_STATEFUL_TRACE|0|1,2,0,1", "ERR|RANGE"),
             ("PACKED_STATEFUL_TRACE|8|1,4,0,1", "ERR|RANGE"),
             ("PACKED_STATEFUL_TRACE|8|1,2,8,1", "ERR|RANGE"),

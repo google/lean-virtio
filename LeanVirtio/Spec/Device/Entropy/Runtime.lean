@@ -61,8 +61,8 @@ def mkEntropyPciConfig
     msixTableSize   := msixTableSize
     configSpaceSize := 0
     sriovCap        := sriovCap
-    adminQueueIndex := 1
-    adminQueueNum   := 0 }
+    adminQueueIndex := 1#16
+    adminQueueNum   := 0#16 }
 
 /-- Build a modern MMIO v2 transport configuration for an OASIS 1.4 §5.4 Entropy Device:
     `deviceId := 4` (§5.4.1), 1 virtqueue (`[queueMaxSize]`), `0`-byte configuration space (§5.4.4),
@@ -71,8 +71,8 @@ def mkEntropyMmioConfig
     (ram : RamLayout)
     (queueMaxSize : Nat)
     (extraFeatures : Nat := 0)
-    (vendorId : Nat := 0) : MmioDeviceConfig :=
-  { deviceId        := VIRTIO_DEV_ID_ENTROPY
+    (vendorId : BitVec 32 := 0#32) : MmioDeviceConfig :=
+  { deviceId        := BitVec.ofNat 32 VIRTIO_DEV_ID_ENTROPY
     vendorId        := vendorId
     offeredFeatures := featureBit VIRTIO_F_VERSION_1 ||| extraFeatures
     featureDeps     := []
@@ -175,11 +175,11 @@ def stepEntropyPciExplicitFill
         if st.needsReset then
           (ds, .blockedNotOperational)
         else if reqId ≥ U16_MOD then
-          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without UInt16 truncation
+          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without BitVec 16 truncation
           let (b', cfgIrq) := latchPciDeviceFault pciCfg ds.bridged ENTROPY_REQUESTQ
           ({ ds with bridged := b' }, .queueFaulted (.invalidCompletionId reqId) cfgIrq)
         else
-          let head16 := UInt16.ofNat reqId
+          let head16 := BitVec.ofNat 16 reqId
           match lookupSplitInFlight ds.bridged.activeQueues ENTROPY_REQUESTQ head16 with
           | none =>
             let (b', out) := stepPciBridgedQueueOp pciCfg pol ds.bridged ENTROPY_REQUESTQ
@@ -292,11 +292,11 @@ def stepEntropyMmioExplicitFill
         if st.needsReset then
           (ds, .blockedNotOperational)
         else if reqId ≥ U16_MOD then
-          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without UInt16 truncation
+          -- §2.7.8.2, §2.1.2: Split descriptor IDs are 16-bit; reject out-of-range reqId without BitVec 16 truncation
           let (b', cfgIrq) := latchMmioDeviceFault mmioCfg ds.bridged ENTROPY_REQUESTQ
           ({ ds with bridged := b' }, .queueFaulted (.invalidCompletionId reqId) cfgIrq)
         else
-          let head16 := UInt16.ofNat reqId
+          let head16 := BitVec.ofNat 16 reqId
           match lookupSplitInFlight ds.bridged.activeQueues ENTROPY_REQUESTQ head16 with
           | none =>
             let (b', out) := stepMmioBridgedQueueOp mmioCfg pol ds.bridged ENTROPY_REQUESTQ

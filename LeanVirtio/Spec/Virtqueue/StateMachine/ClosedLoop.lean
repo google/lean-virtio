@@ -70,18 +70,18 @@ inductive SplitCoupledAction where
   | drvPublishIndirect (indTableAddr : Addr) (readable writable : List GuestRange)
   | drvCheckAndKick (forceSpuriousKick : Bool)
   | drvConsumeUsed
-  | drvSetUsedNotifyHints (availFlags usedEvent : UInt16)
+  | drvSetUsedNotifyHints (availFlags usedEvent : BitVec 16)
   | devPopAvail
   | devCompleteHead (bytesWritten : Nat)
-  | devCompleteById (headIdx : UInt16) (bytesWritten : Nat)
+  | devCompleteById (headIdx : BitVec 16) (bytesWritten : Nat)
   | devCheckUsedNotify
-  | devUpdateAvailEvent (usedFlags availEvent : UInt16)
+  | devUpdateAvailEvent (usedFlags availEvent : BitVec 16)
   | resetAll
   deriving DecidableEq, Repr
 
 /-- Observable outcome of a single Split closed-loop step. -/
 inductive SplitCoupledOutcome where
-  | drvPublished (headIdx : UInt16)
+  | drvPublished (headIdx : BitVec 16)
   | drvPublishRejected
   | drvKickChecked (sent : Bool) (devOut : Option SplitStepOutcome)
   | drvConsumed (elem : Option UsedElem)

@@ -543,19 +543,17 @@ partial def findTraceRun? (e : Expr) : Option (TraceRunner × Expr) :=
 partial def findCoupledRun? (e : Expr) : Option Expr :=
   (findTraceRun? e).map Prod.snd
 
-/-- Re-fold reduced `UInt*.ofBitVec (BitVec.ofFin (Fin.mk n _))` terms back into readable numerals. -/
+/-- Re-fold reduced `UInt*` and `BitVec` terms into readable numerals. -/
 partial def reboxUIntLiterals (e : Expr) : MetaM Expr := do
   let fn := e.getAppFn
-  if (fn.isConstOf ``UInt8.ofBitVec || fn.isConstOf ``UInt16.ofBitVec ||
-      fn.isConstOf ``UInt32.ofBitVec || fn.isConstOf ``UInt64.ofBitVec) &&
-      e.getAppNumArgs == 1 then
-    let bv := e.getArg! 0
-    if bv.getAppNumArgs == 2 && bv.getAppFn.isConstOf ``BitVec.ofFin then
-      let fin := bv.getArg! 1
-      if fin.getAppNumArgs == 3 && fin.getAppFn.isConstOf ``Fin.mk then
-        if let .lit (.natVal n) := fin.getArg! 1 then
-          let ty ← Meta.inferType e
-          return ← Meta.mkNumeral ty n
+  let isUInt := (fn.isConstOf ``UInt8.ofBitVec || fn.isConstOf ``UInt16.ofBitVec ||
+      fn.isConstOf ``UInt32.ofBitVec || fn.isConstOf ``UInt64.ofBitVec) && e.getAppNumArgs == 1
+  let bv := if isUInt then e.getArg! 0 else e
+  if bv.isAppOfArity ``BitVec.ofFin 2 then
+    let fin := bv.getArg! 1
+    if fin.isAppOfArity ``Fin.mk 3 then
+      if let .lit (.natVal n) := fin.getArg! 1 then
+        return ← Meta.mkNumeral (← Meta.inferType e) n
   match e with
   | .app f a => return mkApp (← reboxUIntLiterals f) (← reboxUIntLiterals a)
   | _ => return e
@@ -575,6 +573,10 @@ def projStructField? (st : Expr) (structName fieldName : Name) : MetaM (Option E
   | none => return none
 
 def reduceNat? (e : Expr) : MetaM (Option Nat) := do
+  let ty ← whnf (← Meta.inferType e)
+  let e := if ty.isAppOfArity ``BitVec 1 then
+    mkApp2 (mkConst ``BitVec.toNat) ty.appArg! e
+  else e
   let v ← whnf e
   match v with
   | .lit (.natVal n) => return some n

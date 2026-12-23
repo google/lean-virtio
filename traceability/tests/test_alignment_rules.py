@@ -198,7 +198,7 @@ class TestAlignmentRules(unittest.TestCase):
         errs3 = self._run_with(self._with_alignment(
             '\n[[requirements.alignments]]\nsentence_id = "split-ring.tex:drv-indirect-descriptors#b4a5a29d"\n'
             'lean_target = "LeanVirtio.SplitDesc.len"\nin_decl = "LeanVirtio.walkSplitChainWithIndirect"\n'
-            'line_text = "let newTotal := totalBytes + d.len"\n'))
+            'line_text = "let newTotal := totalBytes + d.len.toNat"\n'))
         self.assertFalse(any("R8" in e for e in errs3), errs3)
 
     def test_r8_non_unique_span_fails(self) -> None:

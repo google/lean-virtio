@@ -245,7 +245,7 @@ def packedFaultClauseId : QueueFaultReason → UInt16
 
 /-- Map a Split pre-transition notification check to its OASIS requirement ID in `0 .. 63`. -/
 def splitNotifyClauseId (cfg : VqConfig) (preSt : SplitDevState)
-    (availFlags : UInt16) (ob : SplitNotifyObligation3) : UInt16 :=
+    (availFlags : BitVec 16) (ob : SplitNotifyObligation3) : UInt16 :=
   match ob with
   | .mustNot => 51
   | .must =>

@@ -32,7 +32,7 @@ Proves:
    - `T_console_queue_indices_in_bounds`
 4. Config space & control message little-endian roundtrips (§5.3.4, §5.3.5, §5.3.6.2):
    - `T_console_config_encode_length`, `T_console_config_roundtrip`, `T_console_config_decode_encode`
-   - `ConsoleControlEvent.fromUInt16?_toUInt16`, `T_console_control_header_roundtrip`
+   - `ConsoleControlEvent.fromBitVec16?_toBitVec16`, `T_console_control_header_roundtrip`
    - `T_console_control_msg_roundtrip`, `T_console_port_name_nul_rejected`
    - `T_console_emerg_write_pre_init_semantics`
 5. Data-plane directional rejection & compliant execution (§5.3.6.1):
@@ -55,6 +55,7 @@ module
 
 public import LeanVirtio.Spec.Device.Console.Protocol
 public import LeanVirtio.Proofs.Device.Framework
+import LeanVirtio.Proofs.Basic
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 
@@ -341,80 +342,45 @@ theorem T_console_queue_indices_in_bounds (maxNrPorts p : Nat)
 
 /-! ## 3. §5.3.4 Config Space & §5.3.6.2 Control Message Roundtrip Theorems -/
 
-private theorem uint8_of_toNat_eq {a b : UInt8} (h : a.toNat = b.toNat) : a = b :=
-  UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
+private theorem encodeLE16_decodeLE16 (b0 b1 : UInt8) :
+    encodeLE16 (decodeLE16 b0 b1) = [b0, b1] := by
+  simp only [encodeLE16, decodeLE16]
+  have h0 : (⟨(b1.toBitVec ++ b0.toBitVec).extractLsb' 0 8⟩ : UInt8) = b0 :=
+    UInt8.eq_of_toBitVec_eq (by bv_normalize)
+  have h1 : (⟨(b1.toBitVec ++ b0.toBitVec).extractLsb' 8 8⟩ : UInt8) = b1 :=
+    UInt8.eq_of_toBitVec_eq (by bv_normalize)
+  rw [h0, h1]
 
-private theorem uint16_of_toNat_eq {a b : UInt16} (h : a.toNat = b.toNat) : a = b :=
-  UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
-
-private theorem uint32_of_toNat_eq {a b : UInt32} (h : a.toNat = b.toNat) : a = b :=
-  UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
-
-private theorem decodeU16LE_encodeU16LE (v : UInt16) :
-    decodeU16LE (UInt8.ofNat (v.toNat % 256)) (UInt8.ofNat ((v.toNat / 256) % 256)) = v := by
-  have hLt : v.toNat < 65536 := v.toBitVec.isLt
-  apply uint16_of_toNat_eq
-  unfold decodeU16LE
-  simp only [UInt16.toNat_ofNat', UInt8.toNat_ofNat']
-  omega
-
-private theorem decodeU32LE_encodeU32LE (v : UInt32) :
-    decodeU32LE
-      (UInt8.ofNat (v.toNat % 256))
-      (UInt8.ofNat ((v.toNat / 256) % 256))
-      (UInt8.ofNat ((v.toNat / 65536) % 256))
-      (UInt8.ofNat ((v.toNat / 16777216) % 256)) = v := by
-  have hLt : v.toNat < 4294967296 := v.toBitVec.isLt
-  apply uint32_of_toNat_eq
-  unfold decodeU32LE
-  simp only [UInt32.toNat_ofNat', UInt8.toNat_ofNat']
-  omega
-
-private theorem encodeU16LE_decodeU16LE (b0 b1 : UInt8) :
-    encodeU16LE (decodeU16LE b0 b1) = [b0, b1] := by
-  have h0 : b0.toNat < 256 := b0.toBitVec.isLt
-  have h1 : b1.toNat < 256 := b1.toBitVec.isLt
-  unfold encodeU16LE decodeU16LE
-  have hMod : (b0.toNat + b1.toNat * 256) % 65536 = b0.toNat + b1.toNat * 256 := by omega
-  simp only [UInt16.toNat_ofNat', hMod]
-  have e0 : UInt8.ofNat ((b0.toNat + b1.toNat * 256) % 256) = b0 := by
-    apply uint8_of_toNat_eq; simp only [UInt8.toNat_ofNat']; omega
-  have e1 : UInt8.ofNat ((b0.toNat + b1.toNat * 256) / 256 % 256) = b1 := by
-    apply uint8_of_toNat_eq; simp only [UInt8.toNat_ofNat']; omega
-  rw [e0, e1]
-
-private theorem encodeU32LE_decodeU32LE (b0 b1 b2 b3 : UInt8) :
-    encodeU32LE (decodeU32LE b0 b1 b2 b3) = [b0, b1, b2, b3] := by
-  have h0 : b0.toNat < 256 := b0.toBitVec.isLt
-  have h1 : b1.toNat < 256 := b1.toBitVec.isLt
-  have h2 : b2.toNat < 256 := b2.toBitVec.isLt
-  have h3 : b3.toNat < 256 := b3.toBitVec.isLt
-  unfold encodeU32LE decodeU32LE
-  have hMod : (b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216) % 4294967296 =
-      b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216 := by omega
-  simp only [UInt32.toNat_ofNat', hMod]
-  have e0 : UInt8.ofNat ((b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216) % 256) = b0 := by
-    apply uint8_of_toNat_eq; simp only [UInt8.toNat_ofNat']; omega
-  have e1 : UInt8.ofNat ((b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216) / 256 % 256) = b1 := by
-    apply uint8_of_toNat_eq; simp only [UInt8.toNat_ofNat']; omega
-  have e2 : UInt8.ofNat ((b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216) / 65536 % 256) = b2 := by
-    apply uint8_of_toNat_eq; simp only [UInt8.toNat_ofNat']; omega
-  have e3 : UInt8.ofNat ((b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216) / 16777216 % 256) = b3 := by
-    apply uint8_of_toNat_eq; simp only [UInt8.toNat_ofNat']; omega
-  rw [e0, e1, e2, e3]
+private theorem encodeLE32_decodeLE32 (b0 b1 b2 b3 : UInt8) :
+    encodeLE32 (decodeLE32 b0 b1 b2 b3) = [b0, b1, b2, b3] := by
+  simp only [encodeLE32, decodeLE32, encodeLE16, decodeLE16, List.cons_append, List.nil_append]
+  have h0 : (⟨((b3.toBitVec ++ b2.toBitVec ++ (b1.toBitVec ++ b0.toBitVec)).extractLsb' 0 16).extractLsb' 0 8⟩ : UInt8) = b0 :=
+    UInt8.eq_of_toBitVec_eq (by bv_normalize)
+  have h1 : (⟨((b3.toBitVec ++ b2.toBitVec ++ (b1.toBitVec ++ b0.toBitVec)).extractLsb' 0 16).extractLsb' 8 8⟩ : UInt8) = b1 :=
+    UInt8.eq_of_toBitVec_eq (by bv_normalize)
+  have h2 : (⟨((b3.toBitVec ++ b2.toBitVec ++ (b1.toBitVec ++ b0.toBitVec)).extractLsb' 16 16).extractLsb' 0 8⟩ : UInt8) = b2 :=
+    UInt8.eq_of_toBitVec_eq (by bv_normalize)
+  have h3 : (⟨((b3.toBitVec ++ b2.toBitVec ++ (b1.toBitVec ++ b0.toBitVec)).extractLsb' 16 16).extractLsb' 8 8⟩ : UInt8) = b3 :=
+    UInt8.eq_of_toBitVec_eq (by bv_normalize)
+  rw [h0, h1, h2, h3]
 
 /-- §5.3.4: Every encoded `ConsoleConfigSpace` has exact length `12`. -/
 theorem T_console_config_encode_length (c : ConsoleConfigSpace) :
     (encodeConsoleConfig c).length = CONSOLE_CONFIG_SPACE_SIZE := by
-  simp [encodeConsoleConfig, encodeU16LE, encodeU32LE, CONSOLE_CONFIG_SPACE_SIZE]
+  simp [encodeConsoleConfig, encodeLE16, encodeLE32, CONSOLE_CONFIG_SPACE_SIZE]
 
 /-- **§5.3.4 Config Space Encode → Decode Roundtrip Theorem**. -/
 theorem T_console_config_roundtrip (c : ConsoleConfigSpace) :
     decodeConsoleConfig? (encodeConsoleConfig c) = some c := by
   cases c with
   | mk cols rows maxNrPorts emergWr =>
-    unfold encodeConsoleConfig encodeU16LE encodeU32LE decodeConsoleConfig?
-    simp only [List.cons_append, List.nil_append, decodeU16LE_encodeU16LE, decodeU32LE_encodeU32LE]
+    have hCols := Strong.decodeLE16_encodeLE16 cols
+    have hRows := Strong.decodeLE16_encodeLE16 rows
+    have hMax := Strong.decodeLE32_encodeLE32 maxNrPorts
+    have hEmerg := Strong.decodeLE32_encodeLE32 emergWr
+    unfold encodeConsoleConfig encodeLE32 encodeLE16 decodeConsoleConfig? at *
+    simp only [List.cons_append, List.nil_append] at *
+    rw [hCols, hRows, hMax, hEmerg]
 
 /-- **§5.3.4 Config Space Decode → Encode Roundtrip Theorem**. -/
 theorem T_console_config_decode_encode (bs : List UInt8) (c : ConsoleConfigSpace)
@@ -425,8 +391,8 @@ theorem T_console_config_decode_encode (bs : List UInt8) (c : ConsoleConfigSpace
     unfold decodeConsoleConfig? at h
     cases h
     unfold encodeConsoleConfig
-    rw [encodeU16LE_decodeU16LE, encodeU16LE_decodeU16LE,
-        encodeU32LE_decodeU32LE, encodeU32LE_decodeU32LE]
+    rw [encodeLE16_decodeLE16, encodeLE16_decodeLE16,
+        encodeLE32_decodeLE32, encodeLE32_decodeLE32]
     rfl
   | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _] | [_, _, _, _, _]
   | [_, _, _, _, _, _] | [_, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _]
@@ -434,9 +400,9 @@ theorem T_console_config_decode_encode (bs : List UInt8) (c : ConsoleConfigSpace
   | [_, _, _, _, _, _, _, _, _, _, _] | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ =>
     simp [decodeConsoleConfig?] at h
 
-/-- §5.3.6.2: All 8 `ConsoleControlEvent` values roundtrip through `toUInt16` and `fromUInt16?`. -/
-theorem ConsoleControlEvent.fromUInt16?_toUInt16 (ev : ConsoleControlEvent) :
-    ConsoleControlEvent.fromUInt16? ev.toUInt16 = some ev := by
+/-- §5.3.6.2: All 8 `ConsoleControlEvent` values roundtrip through `toBitVec16` and `fromBitVec16?`. -/
+theorem ConsoleControlEvent.fromBitVec16?_toBitVec16 (ev : ConsoleControlEvent) :
+    ConsoleControlEvent.fromBitVec16? ev.toBitVec16 = some ev := by
   cases ev <;> decide
 
 /-- §5.3.6.2: `ConsoleControlHeader` roundtrips cleanly through 8-byte LE encoding/decoding. -/
@@ -444,74 +410,105 @@ theorem T_console_control_header_roundtrip (h : ConsoleControlHeader) :
     decodeConsoleControlHeader? (encodeConsoleControlHeader h) = some h := by
   cases h with
   | mk id ev val =>
-    unfold encodeConsoleControlHeader encodeU32LE encodeU16LE decodeConsoleControlHeader?
-    simp only [List.cons_append, List.nil_append, decodeU32LE_encodeU32LE, decodeU16LE_encodeU16LE]
+    have hId := Strong.decodeLE32_encodeLE32 id
+    have hEv := Strong.decodeLE16_encodeLE16 ev
+    have hVal := Strong.decodeLE16_encodeLE16 val
+    unfold encodeConsoleControlHeader encodeLE32 encodeLE16 decodeConsoleControlHeader? at *
+    simp only [List.cons_append, List.nil_append] at *
+    rw [hId, hEv, hVal]
+
+private theorem decodeConsoleControlMsg?_encode_header
+    (h : ConsoleControlHeader) (tail : List UInt8) :
+    decodeConsoleControlMsg? (encodeConsoleControlHeader h ++ tail) =
+      match ConsoleControlEvent.fromBitVec16? h.event with
+      | none => none
+      | some .deviceReady =>
+        if tail.isEmpty && (h.value == 0 || h.value == 1) then
+          some (.deviceReady (h.value == 1))
+        else none
+      | some .deviceAdd =>
+        if tail.isEmpty then some (.deviceAdd h.id) else none
+      | some .deviceRemove =>
+        if tail.isEmpty then some (.deviceRemove h.id) else none
+      | some .portReady =>
+        if tail.isEmpty && (h.value == 0 || h.value == 1) then
+          some (.portReady h.id (h.value == 1))
+        else none
+      | some .consolePort =>
+        if tail.isEmpty && (h.value == 0 || h.value == 1) then
+          some (.consolePort h.id (h.value == 1))
+        else none
+      | some .resize =>
+        match tail with
+        | [c0, c1, r0, r1] => some (.resize h.id (decodeLE16 c0 c1) (decodeLE16 r0 r1))
+        | _ => none
+      | some .portOpen =>
+        if tail.isEmpty && (h.value == 0 || h.value == 1) then
+          some (.portOpen h.id (h.value == 1))
+        else none
+      | some .portName =>
+        if tail.any (fun b => b == 0) then none else some (.portName h.id tail) := by
+  have hLen : (encodeConsoleControlHeader h).length = CONSOLE_CONTROL_HEADER_SIZE := by
+    simp [encodeConsoleControlHeader, encodeLE32, encodeLE16, CONSOLE_CONTROL_HEADER_SIZE]
+  have hGe : ¬ ((encodeConsoleControlHeader h ++ tail).length < CONSOLE_CONTROL_HEADER_SIZE) := by
+    simp only [List.length_append, hLen]
+    omega
+  have hTake : (encodeConsoleControlHeader h ++ tail).take CONSOLE_CONTROL_HEADER_SIZE =
+      encodeConsoleControlHeader h := by
+    rw [← hLen, List.take_left]
+  have hDrop : (encodeConsoleControlHeader h ++ tail).drop CONSOLE_CONTROL_HEADER_SIZE = tail := by
+    rw [← hLen, List.drop_left]
+  unfold decodeConsoleControlMsg?
+  simp only [hGe, ↓reduceIte, hTake, hDrop, T_console_control_header_roundtrip]
+  rfl
 
 /-- **§5.3.6.2 Control Message Encode → Decode Roundtrip Theorem**:
     Every `ConsoleControlMsg` (with non-NUL `PORT_NAME` bytes) roundtrips losslessly. -/
 theorem T_console_control_msg_roundtrip (msg : ConsoleControlMsg)
     (hNoNul : ∀ pid bs, msg = .portName pid bs → ∀ b ∈ bs, b ≠ 0) :
     decodeConsoleControlMsg? (encodeConsoleControlMsg msg) = some msg := by
+  have hHdr := decodeConsoleControlMsg?_encode_header
   cases msg with
   | deviceReady ok =>
     cases ok <;> decide
   | deviceAdd pid =>
-    unfold encodeConsoleControlMsg decodeConsoleControlMsg?
-    simp only [encodeConsoleControlHeader, encodeU32LE, encodeU16LE, CONSOLE_CONTROL_HEADER_SIZE,
-      List.cons_append, List.nil_append, List.length_cons, List.length_nil, Nat.reduceAdd,
-      Nat.lt_irrefl, ↓reduceIte, List.take_succ_cons, List.take_zero, List.drop_succ_cons,
-      List.drop_zero, decodeConsoleControlHeader?, decodeU32LE_encodeU32LE]
-    have hEv : decodeU16LE (UInt8.ofNat (VIRTIO_CONSOLE_DEVICE_ADD.toNat % 256))
-        (UInt8.ofNat (VIRTIO_CONSOLE_DEVICE_ADD.toNat / 256 % 256)) = VIRTIO_CONSOLE_DEVICE_ADD :=
-      decodeU16LE_encodeU16LE VIRTIO_CONSOLE_DEVICE_ADD
-    rw [hEv]
-    rfl
+    have hEv : ConsoleControlEvent.fromBitVec16? VIRTIO_CONSOLE_DEVICE_ADD = some .deviceAdd := rfl
+    simpa [encodeConsoleControlMsg, hEv] using
+      hHdr { id := pid, event := VIRTIO_CONSOLE_DEVICE_ADD, value := 0 } []
   | deviceRemove pid =>
-    unfold encodeConsoleControlMsg decodeConsoleControlMsg?
-    simp only [encodeConsoleControlHeader, encodeU32LE, encodeU16LE, CONSOLE_CONTROL_HEADER_SIZE,
-      List.cons_append, List.nil_append, List.length_cons, List.length_nil, Nat.reduceAdd,
-      Nat.lt_irrefl, ↓reduceIte, List.take_succ_cons, List.take_zero, List.drop_succ_cons,
-      List.drop_zero, decodeConsoleControlHeader?, decodeU32LE_encodeU32LE]
-    have hEv : decodeU16LE (UInt8.ofNat (VIRTIO_CONSOLE_DEVICE_REMOVE.toNat % 256))
-        (UInt8.ofNat (VIRTIO_CONSOLE_DEVICE_REMOVE.toNat / 256 % 256)) = VIRTIO_CONSOLE_DEVICE_REMOVE :=
-      decodeU16LE_encodeU16LE VIRTIO_CONSOLE_DEVICE_REMOVE
-    rw [hEv]
-    rfl
+    have hEv : ConsoleControlEvent.fromBitVec16? VIRTIO_CONSOLE_DEVICE_REMOVE = some .deviceRemove := rfl
+    simpa [encodeConsoleControlMsg, hEv] using
+      hHdr { id := pid, event := VIRTIO_CONSOLE_DEVICE_REMOVE, value := 0 } []
   | portReady pid ok =>
-    cases ok <;> (
-      unfold encodeConsoleControlMsg decodeConsoleControlMsg?
-      simp only [encodeConsoleControlHeader, encodeU32LE, encodeU16LE, CONSOLE_CONTROL_HEADER_SIZE,
-        List.cons_append, List.nil_append, List.length_cons, List.length_nil, Nat.reduceAdd,
-        Nat.lt_irrefl, ↓reduceIte, List.take_succ_cons, List.take_zero, List.drop_succ_cons,
-        List.drop_zero, decodeConsoleControlHeader?, decodeU32LE_encodeU32LE]
-      rw [decodeU16LE_encodeU16LE VIRTIO_CONSOLE_PORT_READY]
-      rfl)
+    have hEv : ConsoleControlEvent.fromBitVec16? VIRTIO_CONSOLE_PORT_READY = some .portReady := rfl
+    cases ok
+    · simpa [encodeConsoleControlMsg, hEv] using
+        hHdr { id := pid, event := VIRTIO_CONSOLE_PORT_READY, value := 0 } []
+    · simpa [encodeConsoleControlMsg, hEv] using
+        hHdr { id := pid, event := VIRTIO_CONSOLE_PORT_READY, value := 1 } []
   | consolePort pid isCon =>
-    cases isCon <;> (
-      unfold encodeConsoleControlMsg decodeConsoleControlMsg?
-      simp only [encodeConsoleControlHeader, encodeU32LE, encodeU16LE, CONSOLE_CONTROL_HEADER_SIZE,
-        List.cons_append, List.nil_append, List.length_cons, List.length_nil, Nat.reduceAdd,
-        Nat.lt_irrefl, ↓reduceIte, List.take_succ_cons, List.take_zero, List.drop_succ_cons,
-        List.drop_zero, decodeConsoleControlHeader?, decodeU32LE_encodeU32LE]
-      rw [decodeU16LE_encodeU16LE VIRTIO_CONSOLE_CONSOLE_PORT]
-      rfl)
+    have hEv : ConsoleControlEvent.fromBitVec16? VIRTIO_CONSOLE_CONSOLE_PORT = some .consolePort := rfl
+    cases isCon
+    · simpa [encodeConsoleControlMsg, hEv] using
+        hHdr { id := pid, event := VIRTIO_CONSOLE_CONSOLE_PORT, value := 0 } []
+    · simpa [encodeConsoleControlMsg, hEv] using
+        hHdr { id := pid, event := VIRTIO_CONSOLE_CONSOLE_PORT, value := 1 } []
   | resize pid cols rows =>
-    unfold encodeConsoleControlMsg decodeConsoleControlMsg?
-    simp only [encodeConsoleControlHeader, encodeU32LE, encodeU16LE, CONSOLE_CONTROL_HEADER_SIZE,
-      List.cons_append, List.nil_append, List.length_cons, List.length_nil, Nat.reduceAdd,
-      Nat.not_lt.mpr (Nat.le_add_left 8 4), ↓reduceIte, List.take_succ_cons, List.take_zero,
-      List.drop_succ_cons, List.drop_zero, decodeConsoleControlHeader?,
-      decodeU32LE_encodeU32LE, decodeU16LE_encodeU16LE]
-    rfl
+    have hCols := Strong.decodeLE16_encodeLE16 cols
+    have hRows := Strong.decodeLE16_encodeLE16 rows
+    have h := hHdr { id := pid, event := VIRTIO_CONSOLE_RESIZE, value := 0 } (encodeLE16 cols ++ encodeLE16 rows)
+    change decodeConsoleControlMsg? (encodeConsoleControlHeader { id := pid, event := VIRTIO_CONSOLE_RESIZE, value := 0 } ++ encodeLE16 cols ++ encodeLE16 rows) = _
+    rw [List.append_assoc, h]
+    unfold encodeLE16 at hCols hRows ⊢
+    have hEv : ConsoleControlEvent.fromBitVec16? VIRTIO_CONSOLE_RESIZE = some .resize := rfl
+    simp [hEv, hCols, hRows]
   | portOpen pid isOpen =>
-    cases isOpen <;> (
-      unfold encodeConsoleControlMsg decodeConsoleControlMsg?
-      simp only [encodeConsoleControlHeader, encodeU32LE, encodeU16LE, CONSOLE_CONTROL_HEADER_SIZE,
-        List.cons_append, List.nil_append, List.length_cons, List.length_nil, Nat.reduceAdd,
-        Nat.lt_irrefl, ↓reduceIte, List.take_succ_cons, List.take_zero, List.drop_succ_cons,
-        List.drop_zero, decodeConsoleControlHeader?, decodeU32LE_encodeU32LE]
-      rw [decodeU16LE_encodeU16LE VIRTIO_CONSOLE_PORT_OPEN]
-      rfl)
+    have hEv : ConsoleControlEvent.fromBitVec16? VIRTIO_CONSOLE_PORT_OPEN = some .portOpen := rfl
+    cases isOpen
+    · simpa [encodeConsoleControlMsg, hEv] using
+        hHdr { id := pid, event := VIRTIO_CONSOLE_PORT_OPEN, value := 0 } []
+    · simpa [encodeConsoleControlMsg, hEv] using
+        hHdr { id := pid, event := VIRTIO_CONSOLE_PORT_OPEN, value := 1 } []
   | portName pid nameBytes =>
     have hNul : nameBytes.any (fun b => b == 0) = false := by
       cases hAny : nameBytes.any (fun b => b == 0) with
@@ -519,37 +516,33 @@ theorem T_console_control_msg_roundtrip (msg : ConsoleControlMsg)
       | true =>
         rcases List.any_eq_true.mp hAny with ⟨b, hbMem, hbEq⟩
         exact absurd (beq_iff_eq.mp hbEq) (hNoNul pid nameBytes rfl b hbMem)
-    have hGe8 : ¬ (nameBytes.length + 8 < 8) := by omega
-    unfold encodeConsoleControlMsg decodeConsoleControlMsg?
-    simp only [encodeConsoleControlHeader, encodeU32LE, encodeU16LE, CONSOLE_CONTROL_HEADER_SIZE,
-      List.cons_append, List.nil_append, List.length_cons, hGe8,
-      ↓reduceIte, List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero,
-      decodeConsoleControlHeader?, decodeU32LE_encodeU32LE, decodeU16LE_encodeU16LE, hNul]
-    rfl
+    have h := hHdr { id := pid, event := VIRTIO_CONSOLE_PORT_NAME, value := 0 } nameBytes
+    have hEv : ConsoleControlEvent.fromBitVec16? VIRTIO_CONSOLE_PORT_NAME = some .portName := rfl
+    simpa [encodeConsoleControlMsg, hEv, hNul] using h
 
 /-- §5.3.6.2: Any `PORT_NAME` payload containing a NUL (`0x00`) byte is rejected by `decodeConsoleControlMsg?`. -/
-theorem T_console_port_name_nul_rejected (pid : UInt32) (nameBytes : List UInt8)
+theorem T_console_port_name_nul_rejected (pid : BitVec 32) (nameBytes : List UInt8)
     (hHasNul : (0 : UInt8) ∈ nameBytes) :
     decodeConsoleControlMsg? (encodeConsoleControlMsg (.portName pid nameBytes)) = none := by
   have hAny : nameBytes.any (fun b => b == 0) = true :=
     List.any_eq_true.mpr ⟨0, hHasNul, rfl⟩
-  have hGe8 : ¬ (nameBytes.length + 8 < 8) := by omega
-  unfold encodeConsoleControlMsg decodeConsoleControlMsg?
-  simp only [encodeConsoleControlHeader, encodeU32LE, encodeU16LE, CONSOLE_CONTROL_HEADER_SIZE,
-    List.cons_append, List.nil_append, List.length_cons, hGe8,
-    ↓reduceIte, List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero,
-    decodeConsoleControlHeader?, decodeU32LE_encodeU32LE, decodeU16LE_encodeU16LE, hAny]
-  rfl
+  have h := decodeConsoleControlMsg?_encode_header { id := pid, event := VIRTIO_CONSOLE_PORT_NAME, value := 0 } nameBytes
+  have hEv : ConsoleControlEvent.fromBitVec16? VIRTIO_CONSOLE_PORT_NAME = some .portName := rfl
+  simpa [encodeConsoleControlMsg, hEv, hAny] using h
 
 /-- §5.3.5.1: `applyConsoleEmergWrite` appends the lower byte of `val` to `emergLog`
     while preserving all port states and `ConsolePortLifecycleInv`. -/
-theorem T_console_emerg_write_pre_init_semantics (st : ConsoleState) (val : UInt32)
+theorem T_console_emerg_write_pre_init_semantics (st : ConsoleState) (val : BitVec 32)
     (hInv : ConsolePortLifecycleInv st) :
     let st' := applyConsoleEmergWrite st val
     st'.emergLog = st.emergLog ++ [UInt8.ofNat (val.toNat % 256)] ∧
     st'.ports = st.ports ∧
-    ConsolePortLifecycleInv st' :=
-  ⟨rfl, rfl, ⟨hInv.ports_in_bounds, hInv.ports_unique⟩⟩
+    ConsolePortLifecycleInv st' := by
+  have hByte : consoleEmergWrByte val = UInt8.ofNat (val.toNat % 256) := by
+    apply UInt8.eq_of_toBitVec_eq
+    apply BitVec.eq_of_toNat_eq
+    simp [consoleEmergWrByte, BitVec.extractLsb'_toNat, UInt8.toNat_ofNat']
+  exact ⟨by simp [applyConsoleEmergWrite, hByte], rfl, ⟨hInv.ports_in_bounds, hInv.ports_unique⟩⟩
 
 /-! ## 4. Bidirectional `*_iff` Equivalences for §5.3.6 Data & Control Validators -/
 
@@ -1093,7 +1086,7 @@ theorem T_console_handleChain_preserves_portLifecycleInv
 
 /-- **§5.3.6.2.1 `DEVICE_ADD` Normative Rejection Theorem**:
     The device MUST NOT specify an existing port or a port `≥ max_nr_ports` in `DEVICE_ADD`. -/
-theorem T_console_device_add_rejects_duplicate_and_oob (st : ConsoleState) (pid : UInt32) :
+theorem T_console_device_add_rejects_duplicate_and_oob (st : ConsoleState) (pid : BitVec 32) :
     (consolePortExists st.ports pid.toNat = true →
       emitConsoleDeviceControl st (.deviceAdd pid) = none) ∧
     (st.maxNrPorts ≤ pid.toNat →
@@ -1107,7 +1100,7 @@ theorem T_console_device_add_rejects_duplicate_and_oob (st : ConsoleState) (pid 
 
 /-- **§5.3.6.2.1 `DEVICE_REMOVE` Normative Rejection Theorem**:
     The device MUST NOT specify a port in `DEVICE_REMOVE` that was not created by `DEVICE_ADD`. -/
-theorem T_console_device_remove_rejects_missing (st : ConsoleState) (pid : UInt32)
+theorem T_console_device_remove_rejects_missing (st : ConsoleState) (pid : BitVec 32)
     (hMissing : consolePortExists st.ports pid.toNat = false) :
     emitConsoleDeviceControl st (.deviceRemove pid) = none := by
   simp [emitConsoleDeviceControl, consoleDeviceControlEmitCheck, hMissing]
@@ -1116,7 +1109,7 @@ theorem T_console_device_remove_rejects_missing (st : ConsoleState) (pid : UInt3
     Before the driver signals `VIRTIO_CONSOLE_DEVICE_READY(1)` (or when `multiport = false`),
     the device MUST NOT emit `DEVICE_ADD`, `DEVICE_REMOVE`, or any per-port control message,
     and the driver cannot apply `PORT_READY` or `PORT_OPEN`. -/
-theorem T_console_device_add_requires_device_ready (st : ConsoleState) (pid : UInt32)
+theorem T_console_device_add_requires_device_ready (st : ConsoleState) (pid : BitVec 32)
     (hNotReady : st.multiport = false ∨ st.driverDeviceReady = false) :
     emitConsoleDeviceControl st (.deviceAdd pid) = none ∧
     emitConsoleDeviceControl st (.deviceRemove pid) = none ∧
@@ -1130,8 +1123,8 @@ theorem T_console_device_add_requires_device_ready (st : ConsoleState) (pid : UI
     (`port.driverReady = true`), the device MUST NOT emit `CONSOLE_PORT`, `RESIZE`, `PORT_OPEN`,
     or `PORT_NAME` for `pid`, and driver `PORT_OPEN(pid, _)` is rejected. -/
 theorem T_console_per_port_options_require_port_ready
-    (st : ConsoleState) (pid : UInt32) (port : ConsolePortState)
-    (isCon isOpen : Bool) (cols rows : UInt16) (nameBytes : List UInt8)
+    (st : ConsoleState) (pid : BitVec 32) (port : ConsolePortState)
+    (isCon isOpen : Bool) (cols rows : BitVec 16) (nameBytes : List UInt8)
     (hLook : lookupConsolePort st.ports pid.toNat = some port)
     (hNotReady : port.driverReady = false) :
     emitConsoleDeviceControl st (.consolePort pid isCon) = none ∧
@@ -1156,7 +1149,7 @@ theorem T_console_per_port_options_require_port_ready
 /-- **§5.3.6.2 `RESIZE` Console-Port Gate**:
     `VIRTIO_CONSOLE_RESIZE` is rejected on any port with `isConsole = false`. -/
 theorem T_console_resize_requires_console_port
-    (st : ConsoleState) (pid : UInt32) (port : ConsolePortState) (cols rows : UInt16)
+    (st : ConsoleState) (pid : BitVec 32) (port : ConsolePortState) (cols rows : BitVec 16)
     (hLook : lookupConsolePort st.ports pid.toNat = some port)
     (hNotCon : port.isConsole = false) :
     emitConsoleDeviceControl st (.resize pid cols rows) = none := by
@@ -1233,7 +1226,7 @@ theorem T_console_data_plane_requires_port_open
     `pendingConsolePortOpen`; driver `PORT_OPEN(pid, true)` clears the pending obligation,
     whereas `PORT_OPEN(pid, false)` leaves it pending. -/
 theorem T_console_console_port_requires_port_open_1
-    (st : ConsoleState) (pid : UInt32) (port : ConsolePortState)
+    (st : ConsoleState) (pid : BitVec 32) (port : ConsolePortState)
     (hMp : st.multiport = true)
     (hDevReady : st.driverDeviceReady = true)
     (hLook : lookupConsolePort st.ports pid.toNat = some port)

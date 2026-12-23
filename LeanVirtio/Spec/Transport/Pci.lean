@@ -66,16 +66,16 @@ def PCI_COMMON_ADMIN_Q_IDX : Nat := 0x3C     -- le16 R (VIRTIO_F_ADMIN_VQ)
 def PCI_COMMON_ADMIN_Q_NUM : Nat := 0x3E     -- le16 R (VIRTIO_F_ADMIN_VQ)
 
 /-- ISR bit 0: Queue Interrupt (§4.1.4.5). -/
-def PCI_ISR_QUEUE : Nat := 1
+def PCI_ISR_QUEUE : BitVec 8 := 1#8
 /-- ISR bit 1: Device Configuration Interrupt (§4.1.4.5). -/
-def PCI_ISR_CONFIG : Nat := 2
+def PCI_ISR_CONFIG : BitVec 8 := 2#8
 
 /-! ## 2. PCI Notification Capability & Administration Virtqueue Validation (§4.1.4.3.1, §4.1.4.4) -/
 
 /-- Compute the Queue Notify byte offset within the Notification BAR:
     `capOffset + queueNotifyOff * notifyOffMultiplier` (§4.1.4.4). -/
-def pciQueueNotifyAddr (capOffset queueNotifyOff notifyOffMultiplier : Nat) : Nat :=
-  capOffset + queueNotifyOff * notifyOffMultiplier
+def pciQueueNotifyAddr (capOffset : Nat) (queueNotifyOff : BitVec 16) (notifyOffMultiplier : Nat) : Nat :=
+  capOffset + queueNotifyOff.toNat * notifyOffMultiplier
 
 /-- Validate the PCI notification capability layout for all configured queues (§4.1.4.4.1). -/
 def pciNotifyCapWF
@@ -133,34 +133,34 @@ structure PciDeviceConfig where
   /-- Number of MSI-X vectors supported (`0..0x800`; valid entries are `0 .. msixTableSize - 1`). -/
   msixTableSize       : Nat := 0
   configSpaceSize     : Nat := 64
-  notifyCapOffset     : Nat := 0
-  notifyCapLength     : Nat := 4096
-  notifyOffMultiplier : Nat := 4
+  notifyCapOffset     : BitVec 32 := 0#32
+  notifyCapLength     : BitVec 32 := 4096#32
+  notifyOffMultiplier : BitVec 32 := 4#32
   /-- Whether this PCI device presents a PCI SR-IOV capability structure (§6). -/
   sriovCap            : Bool := true
   /-- Index of the first administration virtqueue (`admin_queue_index`, §4.1.4.3). -/
-  adminQueueIndex     : Nat := 0
+  adminQueueIndex     : BitVec 16 := 0#16
   /-- Number of supported administration virtqueues (`admin_queue_num`, §4.1.4.3). -/
-  adminQueueNum       : Nat := 0
+  adminQueueNum       : BitVec 16 := 0#16
   /-- Maximum queue size for PCI administration virtqueues (independent of `queueMaxSizes[0]`, §4.1.4.3). -/
   adminQueueMaxSize   : Nat := 64
   deriving DecidableEq, Repr, Inhabited
 
 /-- Dynamic state of a modern VirtIO 1.4 PCI transport (§4.1, §3.4). -/
 structure PciState where
-  status               : Nat := 0
-  deviceFeatureSelect  : Nat := 0
-  driverFeatureSelect  : Nat := 0
+  status               : BitVec 8 := 0#8
+  deviceFeatureSelect  : BitVec 32 := 0#32
+  driverFeatureSelect  : BitVec 32 := 0#32
   driverFeatures       : Nat := 0
   featuresLocked       : Bool := false
-  configMsixVector     : Nat := VIRTIO_MSI_NO_VECTOR
-  isrStatus            : Nat := 0
+  configMsixVector     : BitVec 16 := VIRTIO_MSI_NO_VECTOR
+  isrStatus            : BitVec 8 := 0#8
   configSpace          : ConfigSpaceState .pci := {}
-  queueSelect          : Nat := 0
+  queueSelect          : BitVec 16 := 0#16
   queues               : List QueueSlotConfig := []
   activated            : Bool := false
   /-- Log of delivered MSI-X vector numbers (for differential & theorem observability). -/
-  msixDelivered        : List Nat := []
+  msixDelivered        : List (BitVec 16) := []
   /-- Pending asynchronous §3.4 suspend/resume transition. -/
   suspendTransition    : SuspendTransition := .none
   /-- Deferred configuration change notification accumulated while suspended (§3.4.2). -/
@@ -175,17 +175,17 @@ structure PciState where
 /-- Initial clean post-reset PCI transport state (§2.4, §4.1.4.3.1, §4.1.5.1.2). -/
 def initPciState (cfg : PciDeviceConfig) : PciState :=
   let adminSlots :=
-    (List.range cfg.adminQueueNum).map fun j =>
-      QueueSlotConfig.initFor .pci (cfg.adminQueueIndex + j) cfg.adminQueueMaxSize
-  { status               := 0
-    deviceFeatureSelect  := 0
-    driverFeatureSelect  := 0
+    (List.range cfg.adminQueueNum.toNat).map fun j =>
+      QueueSlotConfig.initFor .pci (cfg.adminQueueIndex.toNat + j) cfg.adminQueueMaxSize
+  { status               := 0#8
+    deviceFeatureSelect  := 0#32
+    driverFeatureSelect  := 0#32
     driverFeatures       := 0
     featuresLocked       := false
     configMsixVector     := VIRTIO_MSI_NO_VECTOR
-    isrStatus            := 0
+    isrStatus            := 0#8
     configSpace          := ConfigSpaceState.init cfg.configSpaceSize
-    queueSelect          := 0
+    queueSelect          := 0#16
     queues               := initQueueSlots .pci cfg.queueMaxSizes
     activated            := false
     msixDelivered        := []
@@ -205,10 +205,10 @@ def resetPciState (cfg : PciDeviceConfig) (cs : ConfigSpaceState .pci) : PciStat
 inductive PciError where
   | invalidAccess (offset width : Nat)
   | readOnlyRegister (offset : Nat)
-  | featureWriteNotAllowed (status : Nat)
+  | featureWriteNotAllowed (status : BitVec 8)
   | statusError (err : StatusTransitionError)
   | invalidQueueSelect (sel : Nat)
-  | queueConfigNotAllowed (sel status : Nat)
+  | queueConfigNotAllowed (sel : Nat) (status : BitVec 8)
   | queueAlreadyEnabled (sel : Nat)
   | invalidQueueSize (sel sz : Nat)
   | queueEnableZeroForbidden (sel : Nat)
@@ -216,13 +216,13 @@ inductive PciError where
   | queueLayoutInvalid (sel : Nat)
   | ringResetNotNegotiated
   | invalidQueueResetValue (val : Nat)
-  | notifyBeforeDriverOk (status : Nat)
+  | notifyBeforeDriverOk (status : BitVec 8)
   | notifyInactiveQueue (vqId : Nat)
   | notifyWidthMismatch (width expected : Nat)
-  | configAccessNotAllowed (status : Nat)
+  | configAccessNotAllowed (status : BitVec 8)
   | configOutOfBounds (offset width : Nat)
-  | suspendTransitionNotPending (status : Nat)
-  | suspendDrainIncomplete (status : Nat)
+  | suspendTransitionNotPending (status : BitVec 8)
+  | suspendDrainIncomplete (status : BitVec 8)
   deriving DecidableEq, Repr
 
 /-- Transport operations on a VirtIO PCI device (§4.1, §3.4). -/
@@ -270,7 +270,7 @@ def deliverPciConfigIrq (cfg : PciDeviceConfig) (st : PciState) : PciState :=
 def pciAdminVqActive (cfg : PciDeviceConfig) (st : PciState) : Bool :=
   hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ &&
   st.featuresLocked &&
-  pciAdminVqConfigValid true st.queues.length cfg.adminQueueIndex cfg.adminQueueNum
+  pciAdminVqConfigValid true st.queues.length cfg.adminQueueIndex.toNat cfg.adminQueueNum.toNat
 
 /-- Look up a PCI virtqueue slot — either a regular virtqueue `0 .. queues.length - 1` or an
     active administration virtqueue `adminQueueIndex .. adminQueueIndex + adminQueueNum - 1` (§4.1.4.3). -/
@@ -279,9 +279,9 @@ def lookupPciQueue? (cfg : PciDeviceConfig) (st : PciState) (qIdx : Nat) : Optio
   | some q => some q
   | none =>
     if pciAdminVqActive cfg st &&
-        decide (cfg.adminQueueIndex ≤ qIdx) &&
-        decide (qIdx < cfg.adminQueueIndex + cfg.adminQueueNum) then
-      st.adminQueues[qIdx - cfg.adminQueueIndex]?
+        decide (cfg.adminQueueIndex.toNat ≤ qIdx) &&
+        decide (qIdx < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat) then
+      st.adminQueues[qIdx - cfg.adminQueueIndex.toNat]?
     else
       none
 
@@ -291,9 +291,9 @@ def updatePciQueue (cfg : PciDeviceConfig) (st : PciState) (qIdx : Nat)
   if qIdx < st.queues.length then
     { st with queues := updateListAt st.queues qIdx upd }
   else if pciAdminVqActive cfg st &&
-      decide (cfg.adminQueueIndex ≤ qIdx) &&
-      decide (qIdx < cfg.adminQueueIndex + cfg.adminQueueNum) then
-    { st with adminQueues := updateListAt st.adminQueues (qIdx - cfg.adminQueueIndex) upd }
+      decide (cfg.adminQueueIndex.toNat ≤ qIdx) &&
+      decide (qIdx < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat) then
+    { st with adminQueues := updateListAt st.adminQueues (qIdx - cfg.adminQueueIndex.toNat) upd }
   else
     st
 
@@ -302,24 +302,24 @@ def updatePciQueue (cfg : PciDeviceConfig) (st : PciState) (qIdx : Nat)
 def allPciQueueSlots (cfg : PciDeviceConfig) (st : PciState) : List (Nat × QueueSlotConfig) :=
   let regular := (List.range st.queues.length).zip st.queues
   if pciAdminVqActive cfg st then
-    let admin := ((List.range st.adminQueues.length).map (fun j => cfg.adminQueueIndex + j)).zip st.adminQueues
+    let admin := ((List.range st.adminQueues.length).map (fun j => cfg.adminQueueIndex.toNat + j)).zip st.adminQueues
     regular ++ admin
   else
     regular
 
 /-- Resolve target PCI queue `(qIdx, slot)` from a 16-bit notification token (§4.1.5.2),
-    enforcing `q.maxSize > 0` and unique `notifConfigData % U16_MOD` disambiguation when
+    enforcing `q.maxSize > 0` and unique `notifConfigData` disambiguation when
     `VIRTIO_F_NOTIF_CONFIG_DATA` is negotiated. -/
 def lookupPciNotifyToken? (cfg : PciDeviceConfig) (st : PciState) (vqToken : Nat) :
     Option (Nat × QueueSlotConfig) :=
-  let tok := vqToken % U16_MOD
+  let tok := BitVec.ofNat 16 vqToken
   if !hasFeatureBit st.driverFeatures VIRTIO_F_NOTIF_CONFIG_DATA then
-    match lookupPciQueue? cfg st tok with
-    | some q => if q.maxSize > 0 then some (tok, q) else none
+    match lookupPciQueue? cfg st tok.toNat with
+    | some q => if q.maxSize > 0 then some (tok.toNat, q) else none
     | none => none
   else
     let matchesList := (allPciQueueSlots cfg st).filter (fun p =>
-      p.2.maxSize > 0 && p.2.notifConfigData % U16_MOD == tok)
+      p.2.maxSize > 0 && p.2.notifConfigData == tok)
     match matchesList with
     | [(qIdx, q)] => some (qIdx, q)
     | _ => none -- §4.1.5.2: zero matches or ambiguous duplicate notifConfigData token
@@ -339,12 +339,11 @@ def deliverPciQueueIrq (cfg : PciDeviceConfig) (st : PciState) (queueIdx : Nat) 
 
 /-- Map a driver-written MSI-X vector against `cfg.msixTableSize`, returning
     `VIRTIO_MSI_NO_VECTOR` on unmap or out-of-range failure (§4.1.5.1.2). -/
-def mapMsixVector (cfg : PciDeviceConfig) (val : Nat) : Nat :=
-  let v := val % U16_MOD
-  if v == VIRTIO_MSI_NO_VECTOR then
+def mapMsixVector (cfg : PciDeviceConfig) (val : BitVec 16) : BitVec 16 :=
+  if val == VIRTIO_MSI_NO_VECTOR then
     VIRTIO_MSI_NO_VECTOR
-  else if v < cfg.msixTableSize && v < 0x800 then
-    v
+  else if val.toNat < cfg.msixTableSize && val.toNat < 0x800 then
+    val
   else
     VIRTIO_MSI_NO_VECTOR
 
@@ -357,25 +356,25 @@ def resolvePciNotifyTargetQueue
     (cfg : PciDeviceConfig)
     (st : PciState)
     (barOffset widthBytes vqToken : Nat) : Option (Nat × QueueSlotConfig) :=
-  let tok := vqToken % U16_MOD
-  if barOffset < cfg.notifyCapOffset ||
-      barOffset + widthBytes > cfg.notifyCapOffset + cfg.notifyCapLength then
+  let tok := BitVec.ofNat 16 vqToken
+  if barOffset < cfg.notifyCapOffset.toNat ||
+      barOffset + widthBytes > cfg.notifyCapOffset.toNat + cfg.notifyCapLength.toNat then
     none
   else if !hasFeatureBit st.driverFeatures VIRTIO_F_NOTIF_CONFIG_DATA then
-    match lookupPciQueue? cfg st tok with
+    match lookupPciQueue? cfg st tok.toNat with
     | none => none
     | some q =>
-      let expectedAddr := pciQueueNotifyAddr cfg.notifyCapOffset q.notifyOff cfg.notifyOffMultiplier
+      let expectedAddr := pciQueueNotifyAddr cfg.notifyCapOffset.toNat q.notifyOff cfg.notifyOffMultiplier.toNat
       if q.maxSize > 0 && barOffset == expectedAddr then
-        some (tok, q)
+        some (tok.toNat, q)
       else
         none
   else
     let matchesList := (allPciQueueSlots cfg st).filter (fun p =>
       let q := p.2
       q.maxSize > 0 &&
-      q.notifConfigData % U16_MOD == tok &&
-      barOffset == pciQueueNotifyAddr cfg.notifyCapOffset q.notifyOff cfg.notifyOffMultiplier)
+      q.notifConfigData == tok &&
+      barOffset == pciQueueNotifyAddr cfg.notifyCapOffset.toNat q.notifyOff cfg.notifyOffMultiplier.toNat)
     match matchesList with
     | [(qIdx, q)] => some (qIdx, q)
     | _ => none -- §4.1.5.2: zero matches or ambiguous duplicate notifConfigData at same BAR offset
@@ -383,30 +382,30 @@ def resolvePciNotifyTargetQueue
 /-- Read a register in `virtio_pci_common_cfg` enforcing exact field width (§4.1.3.1, §4.1.4.3). -/
 def stepPciReadCommon (cfg : PciDeviceConfig) (st : PciState) (offset width : Nat) :
     PciStepOutcome :=
-  let selQ? := lookupPciQueue? cfg st st.queueSelect
+  let selQ? := lookupPciQueue? cfg st st.queueSelect.toNat
   match offset, width with
-  | 0x00, 4 => .readOk st.deviceFeatureSelect st
-  | 0x04, 4 => .readOk (featureWord cfg.offeredFeatures st.deviceFeatureSelect) st
-  | 0x08, 4 => .readOk st.driverFeatureSelect st
-  | 0x0C, 4 => .readOk (featureWord st.driverFeatures st.driverFeatureSelect) st
-  | 0x10, 2 => .readOk st.configMsixVector st
+  | 0x00, 4 => .readOk st.deviceFeatureSelect.toNat st
+  | 0x04, 4 => .readOk (featureWord cfg.offeredFeatures st.deviceFeatureSelect.toNat).toNat st
+  | 0x08, 4 => .readOk st.driverFeatureSelect.toNat st
+  | 0x0C, 4 => .readOk (featureWord st.driverFeatures st.driverFeatureSelect.toNat).toNat st
+  | 0x10, 2 => .readOk st.configMsixVector.toNat st
   | 0x12, 2 => .readOk st.queues.length st
-  | 0x14, 1 => .readOk st.status st
+  | 0x14, 1 => .readOk st.status.toNat st
   | 0x15, 1 => .readOk (st.configSpace.exposedGeneration) st
-  | 0x16, 2 => .readOk st.queueSelect st
+  | 0x16, 2 => .readOk st.queueSelect.toNat st
   | 0x18, 2 => .readOk (match selQ? with | some q => q.size | none => 0) st
-  | 0x1A, 2 => .readOk (match selQ? with | some q => q.msixVector | none => VIRTIO_MSI_NO_VECTOR) st
+  | 0x1A, 2 => .readOk (match selQ? with | some q => q.msixVector.toNat | none => VIRTIO_MSI_NO_VECTOR.toNat) st
   | 0x1C, 2 => .readOk (match selQ? with | some q => if q.enabled then 1 else 0 | none => 0) st
-  | 0x1E, 2 => .readOk (match selQ? with | some q => q.notifyOff | none => 0) st
-  | 0x20, 4 => .readOk (match selQ? with | some q => q.descLo | none => 0) st
-  | 0x24, 4 => .readOk (match selQ? with | some q => q.descHi | none => 0) st
-  | 0x28, 4 => .readOk (match selQ? with | some q => q.driverLo | none => 0) st
-  | 0x2C, 4 => .readOk (match selQ? with | some q => q.driverHi | none => 0) st
-  | 0x30, 4 => .readOk (match selQ? with | some q => q.deviceLo | none => 0) st
-  | 0x34, 4 => .readOk (match selQ? with | some q => q.deviceHi | none => 0) st
+  | 0x1E, 2 => .readOk (match selQ? with | some q => q.notifyOff.toNat | none => 0) st
+  | 0x20, 4 => .readOk (match selQ? with | some q => q.descLo.toNat | none => 0) st
+  | 0x24, 4 => .readOk (match selQ? with | some q => q.descHi.toNat | none => 0) st
+  | 0x28, 4 => .readOk (match selQ? with | some q => q.driverLo.toNat | none => 0) st
+  | 0x2C, 4 => .readOk (match selQ? with | some q => q.driverHi.toNat | none => 0) st
+  | 0x30, 4 => .readOk (match selQ? with | some q => q.deviceLo.toNat | none => 0) st
+  | 0x34, 4 => .readOk (match selQ? with | some q => q.deviceHi.toNat | none => 0) st
   | 0x38, 2 =>
     if hasFeatureBit st.driverFeatures VIRTIO_F_NOTIF_CONFIG_DATA && st.featuresLocked then
-      .readOk (match selQ? with | some q => q.notifConfigData | none => 0) st
+      .readOk (match selQ? with | some q => q.notifConfigData.toNat | none => 0) st
     else
       .rejected (.invalidAccess offset width) st
   | 0x3A, 2 =>
@@ -416,12 +415,12 @@ def stepPciReadCommon (cfg : PciDeviceConfig) (st : PciState) (offset width : Na
       .rejected (.invalidAccess offset width) st
   | 0x3C, 2 =>
     if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then
-      .readOk (cfg.adminQueueIndex % U16_MOD) st
+      .readOk cfg.adminQueueIndex.toNat st
     else
       .rejected (.invalidAccess offset width) st
   | 0x3E, 2 =>
     if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then
-      .readOk (cfg.adminQueueNum % U16_MOD) st
+      .readOk cfg.adminQueueNum.toNat st
     else
       .rejected (.invalidAccess offset width) st
   | _, _ => .rejected (.invalidAccess offset width) st -- §4.1.3.1, §4.1.4.3: unknown or wrong-width common_cfg offset
@@ -430,19 +429,21 @@ def stepPciReadCommon (cfg : PciDeviceConfig) (st : PciState) (offset width : Na
 def writePciQueueAddrHalf
     (cfg : PciDeviceConfig) (st : PciState) (upd : QueueSlotConfig → QueueSlotConfig) :
     PciStepOutcome :=
-  match lookupPciQueue? cfg st st.queueSelect with
-  | none => .rejected (.invalidQueueSelect st.queueSelect) st
+  let sel := st.queueSelect.toNat
+  match lookupPciQueue? cfg st sel with
+  | none => .rejected (.invalidQueueSelect sel) st
   | some q =>
     if q.enabled then
-      .rejected (.queueAlreadyEnabled st.queueSelect) st
+      .rejected (.queueAlreadyEnabled sel) st
     else if !q.canMutateConfig st.status st.driverFeatures then
-      .rejected (.queueConfigNotAllowed st.queueSelect st.status) st
+      .rejected (.queueConfigNotAllowed sel st.status) st
     else
-      .ok (updatePciQueue cfg st st.queueSelect upd)
+      .ok (updatePciQueue cfg st sel upd)
 
 /-- Write a register in `virtio_pci_common_cfg` enforcing §2.1, §2.2, §2.4, §3.1, §4.1.4.3. -/
 def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val : Nat) :
     PciStepOutcome :=
+  let sel := st.queueSelect.toNat
   match offset, width with
   -- Read-only registers (§4.1.4.3.2)
   | 0x04, 4 | 0x12, 2 | 0x15, 1 | 0x1E, 2 | 0x38, 2 | 0x3C, 2 | 0x3E, 2 =>
@@ -452,25 +453,25 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
     if statusHasBit st.status VIRTIO_STATUS_SUSPEND then
       .rejected (.configAccessNotAllowed st.status) st
     else
-      .ok { st with deviceFeatureSelect := val % U32_MOD }
+      .ok { st with deviceFeatureSelect := BitVec.ofNat 32 val }
   -- driver_feature_select (le32, §3.4.1/§3.4.2: forbidden while SUSPEND is set)
   | 0x08, 4 =>
     if statusHasBit st.status VIRTIO_STATUS_SUSPEND then
       .rejected (.configAccessNotAllowed st.status) st
     else
-      .ok { st with driverFeatureSelect := val % U32_MOD }
+      .ok { st with driverFeatureSelect := BitVec.ofNat 32 val }
   -- driver_feature (le32)
   | 0x0C, 4 =>
     if !canWriteDriverFeatures st.status || st.featuresLocked then
       .rejected (.featureWriteNotAllowed st.status) st
     else
-      .ok { st with driverFeatures := writeFeatureWord st.driverFeatures st.driverFeatureSelect val }
+      .ok { st with driverFeatures := writeFeatureWord st.driverFeatures st.driverFeatureSelect.toNat (BitVec.ofNat 32 val) }
   -- config_msix_vector (le16, §3.4.1/§3.4.2: forbidden while SUSPEND is set)
   | 0x10, 2 =>
     if statusHasBit st.status VIRTIO_STATUS_SUSPEND then
       .rejected (.configAccessNotAllowed st.status) st
     else
-      .ok { st with configMsixVector := mapMsixVector cfg val }
+      .ok { st with configMsixVector := mapMsixVector cfg (BitVec.ofNat 16 val) }
   -- device_status (u8)
   | 0x14, 1 =>
     let acceptable :=
@@ -498,60 +499,60 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
     if statusHasBit st.status VIRTIO_STATUS_SUSPEND then
       .rejected (.configAccessNotAllowed st.status) st
     else
-      .ok { st with queueSelect := val % U16_MOD }
+      .ok { st with queueSelect := BitVec.ofNat 16 val }
   -- queue_size (le16)
   | 0x18, 2 =>
-    match lookupPciQueue? cfg st st.queueSelect with
-    | none => .rejected (.invalidQueueSelect st.queueSelect) st
+    match lookupPciQueue? cfg st sel with
+    | none => .rejected (.invalidQueueSelect sel) st
     | some q =>
       if q.enabled then
-        .rejected (.queueAlreadyEnabled st.queueSelect) st
+        .rejected (.queueAlreadyEnabled sel) st
       else if !q.canMutateConfig st.status st.driverFeatures then
-        .rejected (.queueConfigNotAllowed st.queueSelect st.status) st
+        .rejected (.queueConfigNotAllowed sel st.status) st
       else if !q.sizeValueValid st.driverFeatures val then
-        .rejected (.invalidQueueSize st.queueSelect val) st
+        .rejected (.invalidQueueSize sel val) st
       else
-        .ok (updatePciQueue cfg st st.queueSelect (fun slot => { slot with size := val }))
+        .ok (updatePciQueue cfg st sel (fun slot => { slot with size := val }))
   -- queue_msix_vector (le16, §3.4.1/§3.4.2: forbidden while SUSPEND is set; requires maxSize > 0)
   | 0x1A, 2 =>
     if statusHasBit st.status VIRTIO_STATUS_SUSPEND then
       .rejected (.configAccessNotAllowed st.status) st
     else
-      match lookupPciQueue? cfg st st.queueSelect with
-      | none => .rejected (.invalidQueueSelect st.queueSelect) st
+      match lookupPciQueue? cfg st sel with
+      | none => .rejected (.invalidQueueSelect sel) st
       | some q =>
         if q.maxSize == 0 then
-          .rejected (.invalidQueueSelect st.queueSelect) st
+          .rejected (.invalidQueueSelect sel) st
         else
-          let mapped := mapMsixVector cfg val
-          .ok (updatePciQueue cfg st st.queueSelect (fun slot => { slot with msixVector := mapped }))
+          let mapped := mapMsixVector cfg (BitVec.ofNat 16 val)
+          .ok (updatePciQueue cfg st sel (fun slot => { slot with msixVector := mapped }))
   -- queue_enable (le16)
   | 0x1C, 2 =>
     if val == 0 then
       -- §4.1.4.3.2: The driver MUST NOT write a 0 to queue_enable.
-      .rejected (.queueEnableZeroForbidden st.queueSelect) st
+      .rejected (.queueEnableZeroForbidden sel) st
     else if val != 1 then
-      .rejected (.invalidQueueEnableValue st.queueSelect val) st
+      .rejected (.invalidQueueEnableValue sel val) st
     else
-      match lookupPciQueue? cfg st st.queueSelect with
-      | none => .rejected (.invalidQueueSelect st.queueSelect) st
+      match lookupPciQueue? cfg st sel with
+      | none => .rejected (.invalidQueueSelect sel) st
       | some q =>
         if q.enabled then
-          .rejected (.queueAlreadyEnabled st.queueSelect) st
+          .rejected (.queueAlreadyEnabled sel) st
         else if !q.canMutateConfig st.status st.driverFeatures then
-          .rejected (.queueConfigNotAllowed st.queueSelect st.status) st
+          .rejected (.queueConfigNotAllowed sel st.status) st
         else if !q.canEnable st.driverFeatures cfg.ram then
-          .rejected (.queueLayoutInvalid st.queueSelect) st
+          .rejected (.queueLayoutInvalid sel) st
         else
-          .ok (updatePciQueue cfg st st.queueSelect (fun slot =>
+          .ok (updatePciQueue cfg st sel (fun slot =>
             { slot with enabled := true, resetting := false }))
   -- Independent 32-bit split address writes (§4.1.3.1): staged without early validation
-  | 0x20, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with descLo := val % U32_MOD })
-  | 0x24, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with descHi := val % U32_MOD })
-  | 0x28, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with driverLo := val % U32_MOD })
-  | 0x2C, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with driverHi := val % U32_MOD })
-  | 0x30, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with deviceLo := val % U32_MOD })
-  | 0x34, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with deviceHi := val % U32_MOD })
+  | 0x20, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with descLo := BitVec.ofNat 32 val })
+  | 0x24, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with descHi := BitVec.ofNat 32 val })
+  | 0x28, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with driverLo := BitVec.ofNat 32 val })
+  | 0x2C, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with driverHi := BitVec.ofNat 32 val })
+  | 0x30, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with deviceLo := BitVec.ofNat 32 val })
+  | 0x34, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with deviceHi := BitVec.ofNat 32 val })
   -- queue_reset (le16, requires VIRTIO_F_RING_RESET, §2.6.1, §3.4, §4.1.4.3.1)
   | 0x3A, 2 =>
     if !hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET || !st.featuresLocked then
@@ -559,15 +560,15 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
     else if val != 1 then
       .rejected (.invalidQueueResetValue val) st
     else if !canResetQueueStatus st.status then
-      .rejected (.queueConfigNotAllowed st.queueSelect st.status) st
+      .rejected (.queueConfigNotAllowed sel st.status) st
     else
-      match lookupPciQueue? cfg st st.queueSelect with
-      | none => .rejected (.invalidQueueSelect st.queueSelect) st
+      match lookupPciQueue? cfg st sel with
+      | none => .rejected (.invalidQueueSelect sel) st
       | some q =>
         if q.maxSize == 0 then
-          .rejected (.invalidQueueSelect st.queueSelect) st
+          .rejected (.invalidQueueSelect sel) st
         else
-          .ok (updatePciQueue cfg st st.queueSelect (fun slot =>
+          .ok (updatePciQueue cfg st sel (fun slot =>
             { slot with resetting := true }))
   | _, _ => .rejected (.invalidAccess offset width) st -- §4.1.3.1, §4.1.4.3: unknown or wrong-width common_cfg offset
 
@@ -575,7 +576,7 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
 
 /-- Executable activation precondition for PCI `queue_enable = 1` on the selected queue (§4.1.4.3.2, §4.1.5.1.3). -/
 def pciQueueEnableCheck (cfg : PciDeviceConfig) (st : PciState) : Bool :=
-  match lookupPciQueue? cfg st st.queueSelect with
+  match lookupPciQueue? cfg st st.queueSelect.toNat with
   | none => false
   | some q =>
     !q.enabled &&
@@ -585,7 +586,7 @@ def pciQueueEnableCheck (cfg : PciDeviceConfig) (st : PciState) : Bool :=
 /-- Independent declarative precondition for PCI `queue_enable = 1` on the selected queue (§4.1.4.3.2, §4.1.5.1.3). -/
 def PciQueueEnableOk (cfg : PciDeviceConfig) (st : PciState) : Prop :=
   ∃ q,
-    lookupPciQueue? cfg st st.queueSelect = some q ∧
+    lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧
     q.enabled = false ∧
     q.resetting = false ∧
     statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true ∧
@@ -601,6 +602,7 @@ def PciQueueEnableOk (cfg : PciDeviceConfig) (st : PciState) : Prop :=
 /-- Executable driver write-legality check for `virtio_pci_common_cfg` (§4.1.3.1, §4.1.4.3, §4.1.5.1.3):
     returns `true` iff writing `(offset, width, val)` is accepted without `.rejected`. -/
 def pciCommonWriteCheck (cfg : PciDeviceConfig) (st : PciState) (offset width val : Nat) : Bool :=
+  let sel := st.queueSelect.toNat
   match offset, width with
   | 0x00, 4 | 0x08, 4 | 0x10, 2 | 0x16, 2 => !statusHasBit st.status VIRTIO_STATUS_SUSPEND
   | 0x0C, 4 => canWriteDriverFeatures st.status && !st.featuresLocked
@@ -613,7 +615,7 @@ def pciCommonWriteCheck (cfg : PciDeviceConfig) (st : PciState) (offset width va
     | .rejected _ => false -- §2.1: rejected status write fails legality check
     | _ => true -- §2.1, §2.4, §3.4: reset, forward step, suspend/resume request, failed latch, or FEATURES_OK rejection
   | 0x18, 2 =>
-    match lookupPciQueue? cfg st st.queueSelect with
+    match lookupPciQueue? cfg st sel with
     | none => false
     | some q =>
       !q.enabled &&
@@ -621,12 +623,12 @@ def pciCommonWriteCheck (cfg : PciDeviceConfig) (st : PciState) (offset width va
       q.sizeValueValid st.driverFeatures val
   | 0x1A, 2 =>
     !statusHasBit st.status VIRTIO_STATUS_SUSPEND &&
-    match lookupPciQueue? cfg st st.queueSelect with
+    match lookupPciQueue? cfg st sel with
     | some q => decide (0 < q.maxSize)
     | none => false
   | 0x1C, 2 => (val == 1) && pciQueueEnableCheck cfg st
   | 0x20, 4 | 0x24, 4 | 0x28, 4 | 0x2C, 4 | 0x30, 4 | 0x34, 4 =>
-    match lookupPciQueue? cfg st st.queueSelect with
+    match lookupPciQueue? cfg st sel with
     | none => false
     | some q => !q.enabled && q.canMutateConfig st.status st.driverFeatures
   | 0x3A, 2 =>
@@ -634,7 +636,7 @@ def pciCommonWriteCheck (cfg : PciDeviceConfig) (st : PciState) (offset width va
     st.featuresLocked &&
     (val == 1) &&
     canResetQueueStatus st.status &&
-    match lookupPciQueue? cfg st st.queueSelect with
+    match lookupPciQueue? cfg st sel with
     | some q => decide (0 < q.maxSize)
     | none => false
   | _, _ => false -- §4.1.4.3: read-only, unaligned, or unknown common_cfg register
@@ -656,20 +658,20 @@ def PciCommonWriteValid (cfg : PciDeviceConfig) (st : PciState) (offset width va
       StatusWriteRel st.status val acc (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) res ∧
       (∀ err, res ≠ .rejected err)) ∨
   (offset = PCI_COMMON_Q_SIZE ∧ width = 2 ∧
-    ∃ q, lookupPciQueue? cfg st st.queueSelect = some q ∧
+    ∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧
       q.enabled = false ∧
       q.canMutateConfig st.status st.driverFeatures = true ∧
       0 < val ∧ val ≤ q.maxSize ∧ q.maxSize ≤ MAX_QUEUE_SIZE ∧
       (hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED = true ∨ isPowerOfTwo val = true)) ∨
   (offset = PCI_COMMON_Q_MSIX ∧ width = 2 ∧
     statusHasBit st.status VIRTIO_STATUS_SUSPEND = false ∧
-    ∃ q, lookupPciQueue? cfg st st.queueSelect = some q ∧ 0 < q.maxSize) ∨
+    ∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧ 0 < q.maxSize) ∨
   (offset = PCI_COMMON_Q_ENABLE ∧ width = 2 ∧
     val = 1 ∧ PciQueueEnableOk cfg st) ∨
   ((offset = PCI_COMMON_Q_DESCLO ∨ offset = PCI_COMMON_Q_DESCHI ∨
     offset = PCI_COMMON_Q_DRIVERLO ∨ offset = PCI_COMMON_Q_DRIVERHI ∨
     offset = PCI_COMMON_Q_DEVICELO ∨ offset = PCI_COMMON_Q_DEVICEHI) ∧ width = 4 ∧
-    ∃ q, lookupPciQueue? cfg st st.queueSelect = some q ∧
+    ∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧
       q.enabled = false ∧
       q.canMutateConfig st.status st.driverFeatures = true) ∨
   (offset = PCI_COMMON_Q_RESET ∧ width = 2 ∧
@@ -677,7 +679,7 @@ def PciCommonWriteValid (cfg : PciDeviceConfig) (st : PciState) (offset width va
     st.featuresLocked = true ∧
     val = 1 ∧
     canResetQueueStatus st.status = true ∧
-    ∃ q, lookupPciQueue? cfg st st.queueSelect = some q ∧ 0 < q.maxSize)
+    ∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧ 0 < q.maxSize)
 
 /-- Execute one deterministic step of the VirtIO 1.4 PCI transport state machine (§4.1, §3.4). -/
 def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutcome
@@ -687,7 +689,7 @@ def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutco
     stepPciWriteCommon cfg st offset width val
   | .readIsr =>
     -- §4.1.4.5.1: Reading ISR status resets it to 0.
-    .readOk st.isrStatus { st with isrStatus := 0 }
+    .readOk st.isrStatus.toNat { st with isrStatus := 0#8 }
   | .notifyQueue width rawVal =>
     if !isDeviceLive st.status then
       .rejected (.notifyBeforeDriverOk st.status) st
@@ -698,12 +700,15 @@ def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutco
       let expectedWidth := if notifData then 4 else 2
       if width != expectedWidth then
         .rejected (.notifyWidthMismatch width expectedWidth) st
+      else if rawVal ≥ U32_MOD then
+        .rejected (.notifyInactiveQueue rawVal) st
       else
-        let vqId := if notifData then (decodeDriverNotify32 rawVal).vqId else rawVal
+        let raw32 := BitVec.ofNat 32 rawVal
+        let vqId := if notifData then (decodeDriverNotify32 raw32).vqId.toNat else rawVal
         match lookupPciNotifyToken? cfg st vqId with
         | some (qIdx, q) =>
           if q.enabled && !q.resetting then
-            match decodeDriverNotify .pci notifData notifCfg packed qIdx q.notifConfigData width rawVal with
+            match decodeDriverNotify .pci notifData notifCfg packed (BitVec.ofNat 16 qIdx) q.notifConfigData width raw32 with
             | .ok _ => .ok st -- §2.9/§4.1.5.2: decoded notify payload accepted for active PCI queue
             | .error _ => .rejected (.notifyInactiveQueue vqId) st -- §2.9: malformed PCI notify payload (e.g. high bits non-zero without NOTIFICATION_DATA)
           else .rejected (.notifyInactiveQueue vqId) st

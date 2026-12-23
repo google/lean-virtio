@@ -66,8 +66,8 @@ def mkConsolePciConfig
     msixTableSize   := msixTableSize
     configSpaceSize := CONSOLE_CONFIG_SPACE_SIZE
     sriovCap        := sriovCap
-    adminQueueIndex := numQ
-    adminQueueNum   := 0 }
+    adminQueueIndex := BitVec.ofNat 16 numQ
+    adminQueueNum   := 0#16 }
 
 /-- Build a modern MMIO v2 transport configuration for an OASIS 1.4 §5.3 Console Device:
     `deviceId := 3` (§5.3.1), `consoleNumQueues multiport maxNrPorts` virtqueues of size
@@ -78,10 +78,10 @@ def mkConsoleMmioConfig
     (multiport : Bool := false)
     (maxNrPorts : Nat := 1)
     (extraFeatures : Nat := 0)
-    (vendorId : Nat := 0) : MmioDeviceConfig :=
+    (vendorId : BitVec 32 := 0#32) : MmioDeviceConfig :=
   let numQ := consoleNumQueues multiport maxNrPorts
   let mpBit := if multiport then featureBit VIRTIO_CONSOLE_F_MULTIPORT else 0
-  { deviceId        := VIRTIO_DEV_ID_CONSOLE
+  { deviceId        := BitVec.ofNat 32 VIRTIO_DEV_ID_CONSOLE
     vendorId        := vendorId
     offeredFeatures := featureBit VIRTIO_F_VERSION_1 ||| mpBit ||| extraFeatures
     featureDeps     := []
@@ -91,7 +91,7 @@ def mkConsoleMmioConfig
 
 /-- Combined Console + PCI transport configuration validity check (§5.3.2, §5.3.3, §5.3.4):
     enforces `1 ≤ conCfg.maxNrPorts < 2^32` (preventing both `maxNrPorts = 0` inconsistency and
-    silent `UInt32` wrap), `consoleProfile.pciConfigValid pciCfg`, bidirectional agreement between
+    silent `BitVec 32` wrap), `consoleProfile.pciConfigValid pciCfg`, bidirectional agreement between
     `conCfg.multiport` and offered `VIRTIO_CONSOLE_F_MULTIPORT`, and exact §5.3.2 queue count
     agreement (`2` without multiport, `2 * maxNrPorts + 2 ≥ 4` with multiport). -/
 def consolePciConfigValid (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) : Bool :=
@@ -123,7 +123,7 @@ def initConsoleConfigBytes (conCfg : ConsoleConfig) : List UInt8 :=
   encodeConsoleConfig
     { cols       := conCfg.initialCols
       rows       := conCfg.initialRows
-      maxNrPorts := UInt32.ofNat (max 1 conCfg.maxNrPorts)
+      maxNrPorts := BitVec.ofNat 32 (max 1 conCfg.maxNrPorts)
       emergWr    := 0 }
 
 /-- Initial `virtio_console_config` image preserving any §2.5.1 trailing config-space padding
@@ -176,7 +176,7 @@ def stepConsolePci
     else if offset == CONSOLE_CFG_OFF_EMERG_WR then
       if !statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
           consoleEmergWriteAllowed pciCfg.offeredFeatures offset width then
-        let dev' := applyConsoleEmergWrite ds.devState (UInt32.ofNat (val % U32_MOD))
+        let dev' := applyConsoleEmergWrite ds.devState (BitVec.ofNat 32 (val % U32_MOD))
         ({ ds with devState := dev' }, .transportStep (.ok ds.bridged.transport) none)
       else
         (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
@@ -200,7 +200,7 @@ def stepConsolePci
       -- §2.4: non-ok outcomes preserve `ds1` and `res` unchanged.
       | _ => (ds1, res)
     else if conCfg.multiport && offset == PCI_COMMON_STATUS && width == 1 &&
-        val == STATUS_INIT_FEATURES_OK then
+        val == STATUS_INIT_FEATURES_OK.toNat then
       let (ds1, res) := stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
         (.transport (.writeCommon offset width val) memAvailIdx)
       if ds.bridged.transport.status == STATUS_INIT_DRIVER &&
@@ -269,7 +269,7 @@ def stepConsoleMmio
         else if cfgOff == CONSOLE_CFG_OFF_EMERG_WR then
           if !statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
               consoleEmergWriteAllowed mmioCfg.offeredFeatures cfgOff width then
-            let dev' := applyConsoleEmergWrite ds.devState (UInt32.ofNat (val % U32_MOD))
+            let dev' := applyConsoleEmergWrite ds.devState (BitVec.ofNat 32 (val % U32_MOD))
             ({ ds with devState := dev' }, .transportStep (.ok ds.bridged.transport) none)
           else
             (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
@@ -291,7 +291,7 @@ def stepConsoleMmio
         -- §2.4: non-ok outcomes preserve `ds1` and `res` unchanged.
         | _ => (ds1, res)
       else if conCfg.multiport && offset == MMIO_REG_STATUS && width == 4 &&
-          val % U32_MOD == STATUS_INIT_FEATURES_OK then
+          val % U32_MOD == STATUS_INIT_FEATURES_OK.toNat then
         let (ds1, res) := stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds act
         if ds.bridged.transport.status == STATUS_INIT_DRIVER &&
             !ds.bridged.transport.featuresLocked &&
@@ -339,7 +339,7 @@ inductive ConsoleEmergWriteOutcome where
     in-bounds aligned access to `emerg_wr`, updating `devState.emergLog` with the lower byte
     without mutating guest `ByteMem`. -/
 def stepConsolePciEmergWrite
-    (pciCfg : PciDeviceConfig) (ds : ConsolePciState) (offset width : Nat) (val : UInt32) :
+    (pciCfg : PciDeviceConfig) (ds : ConsolePciState) (offset width : Nat) (val : BitVec 32) :
     ConsolePciState × ConsoleEmergWriteOutcome :=
   if statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND then
     (ds, .rejectedSuspended)
@@ -360,7 +360,7 @@ def stepConsolePciEmergWrite
     access to `emerg_wr`, updating `devState.emergLog` with the lower byte without mutating
     guest `ByteMem`. -/
 def stepConsoleMmioEmergWrite
-    (mmioCfg : MmioDeviceConfig) (ds : ConsoleMmioState) (offset width : Nat) (val : UInt32) :
+    (mmioCfg : MmioDeviceConfig) (ds : ConsoleMmioState) (offset width : Nat) (val : BitVec 32) :
     ConsoleMmioState × ConsoleEmergWriteOutcome :=
   if mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER then
     (ds, .rejectedPlaceholderDevice)
@@ -392,7 +392,7 @@ def stepConsoleMmioEmergWrite
       placeholder slots, or pre-lock/faulted states). -/
 inductive ConsoleHostAction where
   | emitControl (msg : ConsoleControlMsg)
-  | resizeSinglePort (cols rows : UInt16)
+  | resizeSinglePort (cols rows : BitVec 16)
   | enqueueRx (portId : Nat) (bs : List UInt8)
   deriving DecidableEq, Repr
 
@@ -426,7 +426,7 @@ def stepConsolePciHost
       match resizeConsoleSinglePort ds.devState cols rows with
       | none => (ds, .controlRejected)
       | some dev' =>
-        let sizeBytes := encodeU16LE cols ++ encodeU16LE rows
+        let sizeBytes := encodeLE16 cols ++ encodeLE16 rows
         match stepPci pciCfg t (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS sizeBytes) with
         | .ok t' =>
           ({ ds with bridged := { ds.bridged with transport := t' }, devState := dev' },
@@ -443,7 +443,7 @@ def stepConsolePciHost
         match msg with
         | .resize pid cols rows =>
           if pid.toNat == 0 && hasFeatureBit t.driverFeatures VIRTIO_CONSOLE_F_SIZE then
-            let sizeBytes := encodeU16LE cols ++ encodeU16LE rows
+            let sizeBytes := encodeLE16 cols ++ encodeLE16 rows
             match stepPci pciCfg t (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS sizeBytes) with
             | .ok t' =>
               ({ ds with bridged := { ds.bridged with transport := t' }, devState := dev' },
@@ -484,7 +484,7 @@ def stepConsoleMmioHost
         match resizeConsoleSinglePort ds.devState cols rows with
         | none => (ds, .controlRejected)
         | some dev' =>
-          let sizeBytes := encodeU16LE cols ++ encodeU16LE rows
+          let sizeBytes := encodeLE16 cols ++ encodeLE16 rows
           match stepMmio mmioCfg t (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS sizeBytes) with
           | .ok t' =>
             ({ ds with bridged := { ds.bridged with transport := t' }, devState := dev' },
@@ -501,7 +501,7 @@ def stepConsoleMmioHost
           match msg with
           | .resize pid cols rows =>
             if pid.toNat == 0 && hasFeatureBit t.driverFeatures VIRTIO_CONSOLE_F_SIZE then
-              let sizeBytes := encodeU16LE cols ++ encodeU16LE rows
+              let sizeBytes := encodeLE16 cols ++ encodeLE16 rows
               match stepMmio mmioCfg t (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS sizeBytes) with
               | .ok t' =>
                 ({ ds with bridged := { ds.bridged with transport := t' }, devState := dev' },

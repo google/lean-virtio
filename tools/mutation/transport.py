@@ -192,12 +192,12 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         "conjunct_drop",
         "§2.1",
         "Lifecycle",
-        "Drop `status < 256` bound in `statusValidBits` (allowing 32-bit high status bits)",
+        "Drop `newStatus ≥ 256` bound in `validateStatusWrite` (allowing 32-bit high status bits)",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "  decide (status < 256) && ((status &&& VIRTIO_STATUS_KNOWN_MASK) == status)",
-                "  ((status &&& VIRTIO_STATUS_KNOWN_MASK) == status)",
+                "  else if newStatus ≥ 256 then\n    .rejected (.undefinedBits newStatus)",
+                "  else if false then\n    .rejected (.undefinedBits newStatus)",
             ),
         ),
     ),
@@ -210,8 +210,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "  decide (status < 256) && ((status &&& VIRTIO_STATUS_KNOWN_MASK) == status)",
-                "  decide (status < 256)",
+                "  (status &&& VIRTIO_STATUS_KNOWN_MASK) == status",
+                "  true",
             ),
         ),
     ),
@@ -224,9 +224,9 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "  else if !statusHasBit curStatus VIRTIO_STATUS_DEVICE_NEEDS_RESET &&\n"
-                "      statusHasBit newStatus VIRTIO_STATUS_DEVICE_NEEDS_RESET then",
-                "  else if false then",
+                "    else if !statusHasBit curStatus VIRTIO_STATUS_DEVICE_NEEDS_RESET &&\n"
+                "        statusHasBit newB VIRTIO_STATUS_DEVICE_NEEDS_RESET then",
+                "    else if false then",
             ),
         ),
     ),
@@ -239,8 +239,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "  else if (newStatus &&& curStatus) != curStatus then\n    .rejected (.clearedBit curStatus newStatus)",
-                "  else if false then\n    .rejected (.clearedBit curStatus newStatus)",
+                "    else if (newB &&& curStatus) != curStatus then\n      .rejected (.clearedBit curStatus newB)",
+                "    else if false then\n      .rejected (.clearedBit curStatus newB)",
             ),
         ),
     ),
@@ -253,8 +253,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "  else if statusHasBit curStatus VIRTIO_STATUS_FAILED then\n    .rejected (.failedRequiresReset curStatus newStatus)",
-                "  else if false then\n    .rejected (.failedRequiresReset curStatus newStatus)",
+                "    else if statusHasBit curStatus VIRTIO_STATUS_FAILED then\n      .rejected (.failedRequiresReset curStatus newB)",
+                "    else if false then\n      .rejected (.failedRequiresReset curStatus newB)",
             ),
         ),
     ),
@@ -267,8 +267,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "  else if statusHasBit curStatus VIRTIO_STATUS_DEVICE_NEEDS_RESET then\n    .rejected (.needsResetRequiresReset curStatus newStatus)",
-                "  else if false then\n    .rejected (.needsResetRequiresReset curStatus newStatus)",
+                "    else if statusHasBit curStatus VIRTIO_STATUS_DEVICE_NEEDS_RESET then\n      .rejected (.needsResetRequiresReset curStatus newB)",
+                "    else if false then\n      .rejected (.needsResetRequiresReset curStatus newB)",
             ),
         ),
     ),
@@ -281,8 +281,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "    if featuresAcceptable then\n      .advanced STATUS_INIT_FEATURES_OK",
-                "    if true then\n      .advanced STATUS_INIT_FEATURES_OK",
+                "      if featuresAcceptable then\n        .advanced STATUS_INIT_FEATURES_OK",
+                "      if true then\n        .advanced STATUS_INIT_FEATURES_OK",
             ),
         ),
     ),
@@ -393,8 +393,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/StateMachine.lean",
-                "  (if notifConfigData then queueNotifConfigData else vqIndex) % U16_MOD",
-                "  vqIndex % U16_MOD",
+                "  if notifConfigData then queueNotifConfigData else vqIndex",
+                "  vqIndex",
             ),
         ),
     ),
@@ -403,12 +403,12 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         "conjunct_drop",
         "§2.9",
         "Lifecycle",
-        "Drop `&&& 0x7FFF` 15-bit mask for Packed `nextOff` in `decodeDriverNotify`",
+        "Shift Packed `nextOff` slice to `31:17` in `decodeDriverNotify` (`BitVec 15` enforces width)",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/StateMachine.lean",
-                "      let nextOff := (raw >>> 16) &&& 0x7FFF",
-                "      let nextOff := raw >>> 16",
+                "      .ok (.packedWithData actualTok (raw.extractLsb 30 16) (raw.getLsbD 31))",
+                "      .ok (.packedWithData actualTok (raw.extractLsb 31 17) (raw.getLsbD 31))",
             ),
         ),
     ),
@@ -431,12 +431,12 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         "conjunct_drop",
         "§2.9",
         "Lifecycle",
-        "Drop `% 32768` 15-bit mask when decoding `nextOff` in `decodeDriverNotify32`",
+        "Shift `nextOff` slice to `31:17` in `decodeDriverNotify32` (`BitVec 15` enforces width)",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/StateMachine.lean",
-                "    nextOff  := (raw >>> 16) % 32768",
-                "    nextOff  := (raw >>> 16)",
+                "    nextOff  := raw.extractLsb 30 16",
+                "    nextOff  := raw.extractLsb 31 17",
             ),
         ),
     ),
@@ -507,8 +507,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/QueueSlot.lean",
-                "  (lo % U32_MOD) + (hi % U32_MOD) * U32_MOD",
-                "  (lo % U32_MOD)",
+                "  hi ++ lo",
+                "  0#32 ++ lo",
             ),
         ),
     ),
@@ -676,8 +676,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "      if q.enabled then\n        .rejected (.queueAlreadyEnabled st.queueSelect) st\n      else if !q.canMutateConfig st.status st.driverFeatures then\n        .rejected (.queueConfigNotAllowed st.queueSelect st.status) st\n      else if !q.sizeValueValid st.driverFeatures val then",
-                "      if false then\n        .rejected (.queueAlreadyEnabled st.queueSelect) st\n      else if !q.canMutateConfig st.status st.driverFeatures then\n        .rejected (.queueConfigNotAllowed st.queueSelect st.status) st\n      else if !q.sizeValueValid st.driverFeatures val then",
+                "      if q.enabled then\n        .rejected (.queueAlreadyEnabled sel) st\n      else if !q.canMutateConfig st.status st.driverFeatures then\n        .rejected (.queueConfigNotAllowed sel st.status) st\n      else if !q.sizeValueValid st.driverFeatures val then",
+                "      if false then\n        .rejected (.queueAlreadyEnabled sel) st\n      else if !q.canMutateConfig st.status st.driverFeatures then\n        .rejected (.queueConfigNotAllowed sel st.status) st\n      else if !q.sizeValueValid st.driverFeatures val then",
             ),
         ),
     ),
@@ -690,8 +690,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "    if q.enabled then\n      .rejected (.queueAlreadyEnabled st.queueSelect) st",
-                "    if false then\n      .rejected (.queueAlreadyEnabled st.queueSelect) st",
+                "    if q.enabled then\n      .rejected (.queueAlreadyEnabled sel) st",
+                "    if false then\n      .rejected (.queueAlreadyEnabled sel) st",
             ),
         ),
     ),
@@ -704,8 +704,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "    if val == 0 then\n      -- §4.1.4.3.2: The driver MUST NOT write a 0 to queue_enable.\n      .rejected (.queueEnableZeroForbidden st.queueSelect) st",
-                "    if false then\n      -- §4.1.4.3.2: The driver MUST NOT write a 0 to queue_enable.\n      .rejected (.queueEnableZeroForbidden st.queueSelect) st",
+                "    if val == 0 then\n      -- §4.1.4.3.2: The driver MUST NOT write a 0 to queue_enable.\n      .rejected (.queueEnableZeroForbidden sel) st",
+                "    if false then\n      -- §4.1.4.3.2: The driver MUST NOT write a 0 to queue_enable.\n      .rejected (.queueEnableZeroForbidden sel) st",
             ),
         ),
     ),
@@ -732,8 +732,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "    .readOk st.isrStatus { st with isrStatus := 0 }",
-                "    .readOk st.isrStatus st",
+                "    .readOk st.isrStatus.toNat { st with isrStatus := 0#8 }",
+                "    .readOk st.isrStatus.toNat st",
             ),
         ),
     ),
@@ -845,8 +845,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => len % U32_MOD | none => MMIO_SHM_UNIMPLEMENTED_WORD) st",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => len % U32_MOD | none => 0) st",
+                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
+                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
             ),
         ),
     ),
@@ -860,7 +860,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
                 "    | 0x030 =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := word }",
-                "    | 0x030 =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := word % U16_MOD }",
+                "    | 0x030 =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := BitVec.ofNat 32 (word.toNat % U16_MOD) }",
             ),
         ),
     ),
@@ -873,8 +873,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    if q.enabled then\n      .rejected (.queueAlreadyReady st.queueSelect) st",
-                "    if false then\n      .rejected (.queueAlreadyReady st.queueSelect) st",
+                "    if q.enabled then\n      .rejected (.queueAlreadyReady sel) st",
+                "    if false then\n      .rejected (.queueAlreadyReady sel) st",
             ),
         ),
     ),
@@ -887,8 +887,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "      match validateStatusWrite st.status word acceptable suspNeg with",
-                "      match validateStatusWrite st.status (word % 256) acceptable suspNeg with",
+                "      match validateStatusWrite st.status word.toNat acceptable suspNeg with",
+                "      match validateStatusWrite st.status (word.toNat % 256) acceptable suspNeg with",
             ),
         ),
     ),
@@ -1085,10 +1085,10 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "  else if curStatus == STATUS_INIT_DRIVER_OK && newStatus == STATUS_SUSPENDING then\n"
-                "    if suspendNegotiated then",
-                "  else if curStatus == STATUS_INIT_DRIVER_OK && newStatus == STATUS_SUSPENDING then\n"
-                "    if true then",
+                "    else if curStatus == STATUS_INIT_DRIVER_OK && newB == STATUS_SUSPENDING then\n"
+                "      if suspendNegotiated then",
+                "    else if curStatus == STATUS_INIT_DRIVER_OK && newB == STATUS_SUSPENDING then\n"
+                "      if true then",
             ),
         ),
     ),
@@ -1178,8 +1178,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "    else if !canResetQueueStatus st.status then\n      .rejected (.queueConfigNotAllowed st.queueSelect st.status) st",
-                "    else if false then\n      .rejected (.queueConfigNotAllowed st.queueSelect st.status) st",
+                "    else if !canResetQueueStatus st.status then\n      .rejected (.queueConfigNotAllowed sel st.status) st",
+                "    else if false then\n      .rejected (.queueConfigNotAllowed sel st.status) st",
             ),
         ),
     ),
@@ -1284,17 +1284,17 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         "paired_clause",
         "§2.9",
         "Lifecycle",
-        "Symmetrically omit `&&& 0x7FFF` Packed `nextOff` mask in BOTH `decodeDriverNotify` and `DriverNotifyEncodedOk`",
+        "Symmetrically shift Packed `nextOff` slice to `31:17` in BOTH `decodeDriverNotify` and `DriverNotifyEncodedOk`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/StateMachine.lean",
-                "      let nextOff := (raw >>> 16) &&& 0x7FFF",
-                "      let nextOff := (raw >>> 16)",
+                "      .ok (.packedWithData actualTok (raw.extractLsb 30 16) (raw.getLsbD 31))",
+                "      .ok (.packedWithData actualTok (raw.extractLsb 31 17) (raw.getLsbD 31))",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/StateMachine.lean",
-                "       .packedWithData tok ((raw >>> 16) &&& 0x7FFF) (((raw >>> 31) &&& 1) == 1))",
-                "       .packedWithData tok (raw >>> 16) (((raw >>> 31) &&& 1) == 1))",
+                "       .packedWithData tok (raw.extractLsb 30 16) (raw.getLsbD 31))",
+                "       .packedWithData tok (raw.extractLsb 31 17) (raw.getLsbD 31))",
             ),
         ),
     ),
@@ -1590,8 +1590,8 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "def MMIO_DEVICE_ID_PLACEHOLDER : Nat := 0",
-                "def MMIO_DEVICE_ID_PLACEHOLDER : Nat := 0xFFFFFFFF",
+                "def MMIO_DEVICE_ID_PLACEHOLDER : BitVec 32 := 0#32",
+                "def MMIO_DEVICE_ID_PLACEHOLDER : BitVec 32 := 0xFFFFFFFF#32",
             ),
         ),
     ),
@@ -1668,7 +1668,7 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
                 "  !statusHasBit status VIRTIO_STATUS_DEVICE_NEEDS_RESET",
                 "  statusHasBit status VIRTIO_STATUS_DRIVER_OK &&\n"
                 "  !statusHasBit status VIRTIO_STATUS_SUSPEND &&\n"
-                "  decide (0 ≤ status) &&\n"
+                "  decide (0 ≤ status.toNat) &&\n"
                 "  !statusHasBit status VIRTIO_STATUS_DEVICE_NEEDS_RESET",
             ),
             SpecEdit(
@@ -1679,7 +1679,7 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
                 "  !statusHasBit status VIRTIO_STATUS_DEVICE_NEEDS_RESET &&",
                 "  statusHasBit status VIRTIO_STATUS_DRIVER_OK &&\n"
                 "  statusHasBit status VIRTIO_STATUS_SUSPEND &&\n"
-                "  decide (0 ≤ status) &&\n"
+                "  decide (0 ≤ status.toNat) &&\n"
                 "  !statusHasBit status VIRTIO_STATUS_DEVICE_NEEDS_RESET &&",
             ),
             SpecEdit(
@@ -1777,11 +1777,11 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
                 "  | 0x20, 4 | 0x24, 4 | 0x28, 4 | 0x2C, 4 | 0x30, 4 | 0x34, 4 =>\n"
-                "    match lookupPciQueue? cfg st st.queueSelect with\n"
+                "    match lookupPciQueue? cfg st sel with\n"
                 "    | none => false\n"
                 "    | some q => !q.enabled && q.canMutateConfig st.status st.driverFeatures",
                 "  | 0x20, 4 | 0x24, 4 | 0x28, 4 | 0x2C, 4 | 0x30, 4 | 0x34, 4 =>\n"
-                "    match lookupPciQueue? cfg st st.queueSelect with\n"
+                "    match lookupPciQueue? cfg st sel with\n"
                 "    | none => false\n"
                 "    | some q => (!q.enabled || !q.resetting) && q.canMutateConfig st.status st.driverFeatures",
             ),
@@ -1790,13 +1790,13 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
                 "  ((offset = PCI_COMMON_Q_DESCLO ∨ offset = PCI_COMMON_Q_DESCHI ∨\n"
                 "    offset = PCI_COMMON_Q_DRIVERLO ∨ offset = PCI_COMMON_Q_DRIVERHI ∨\n"
                 "    offset = PCI_COMMON_Q_DEVICELO ∨ offset = PCI_COMMON_Q_DEVICEHI) ∧ width = 4 ∧\n"
-                "    ∃ q, lookupPciQueue? cfg st st.queueSelect = some q ∧\n"
+                "    ∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧\n"
                 "      q.enabled = false ∧\n"
                 "      q.canMutateConfig st.status st.driverFeatures = true) ∨",
                 "  ((offset = PCI_COMMON_Q_DESCLO ∨ offset = PCI_COMMON_Q_DESCHI ∨\n"
                 "    offset = PCI_COMMON_Q_DRIVERLO ∨ offset = PCI_COMMON_Q_DRIVERHI ∨\n"
                 "    offset = PCI_COMMON_Q_DEVICELO ∨ offset = PCI_COMMON_Q_DEVICEHI) ∧ width = 4 ∧\n"
-                "    ∃ q, lookupPciQueue? cfg st st.queueSelect = some q ∧\n"
+                "    ∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧\n"
                 "      (q.enabled = false ∨ q.resetting = false) ∧\n"
                 "      q.canMutateConfig st.status st.driverFeatures = true) ∨",
             ),
@@ -1855,7 +1855,7 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
                 "  !statusHasBit status VIRTIO_STATUS_FAILED &&\n"
                 "  !statusHasBit status VIRTIO_STATUS_DEVICE_NEEDS_RESET",
                 "  statusHasBit status VIRTIO_STATUS_DRIVER_OK &&\n"
-                "  decide (0 ≤ status) &&\n"
+                "  decide (0 ≤ status.toNat) &&\n"
                 "  !statusHasBit status VIRTIO_STATUS_FAILED &&\n"
                 "  !statusHasBit status VIRTIO_STATUS_DEVICE_NEEDS_RESET",
             ),
@@ -1902,8 +1902,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "  else if (newStatus &&& curStatus) != curStatus then\n    .rejected (.clearedBit curStatus newStatus)",
-                "  else if false then\n    .rejected (.clearedBit curStatus newStatus)",
+                "    else if (newB &&& curStatus) != curStatus then\n      .rejected (.clearedBit curStatus newB)",
+                "    else if false then\n      .rejected (.clearedBit curStatus newB)",
             ),
         ),
         executable_oracle=True,
@@ -1918,9 +1918,9 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "  else if !statusHasBit curStatus VIRTIO_STATUS_DEVICE_NEEDS_RESET &&\n"
-                "      statusHasBit newStatus VIRTIO_STATUS_DEVICE_NEEDS_RESET then",
-                "  else if false then",
+                "    else if !statusHasBit curStatus VIRTIO_STATUS_DEVICE_NEEDS_RESET &&\n"
+                "        statusHasBit newB VIRTIO_STATUS_DEVICE_NEEDS_RESET then",
+                "    else if false then",
             ),
         ),
         executable_oracle=True,
@@ -1935,8 +1935,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "  else if statusHasBit curStatus VIRTIO_STATUS_FAILED then\n    .rejected (.failedRequiresReset curStatus newStatus)",
-                "  else if false then\n    .rejected (.failedRequiresReset curStatus newStatus)",
+                "    else if statusHasBit curStatus VIRTIO_STATUS_FAILED then\n      .rejected (.failedRequiresReset curStatus newB)",
+                "    else if false then\n      .rejected (.failedRequiresReset curStatus newB)",
             ),
         ),
         executable_oracle=True,
@@ -2033,8 +2033,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/StateMachine.lean",
-                "  (if notifConfigData then queueNotifConfigData else vqIndex) % U16_MOD",
-                "  vqIndex % U16_MOD",
+                "  if notifConfigData then queueNotifConfigData else vqIndex",
+                "  vqIndex",
             ),
         ),
         executable_oracle=True,
@@ -2045,12 +2045,12 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         "oracle_scenario",
         "§2.9",
         "Lifecycle",
-        "Executable oracle relaxation: drop 15-bit `next_off` mask on Packed 32-bit doorbell decode",
+        "Executable oracle relaxation: shift Packed 32-bit doorbell `next_off` slice to `31:17` (`BitVec 15` enforces width)",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/StateMachine.lean",
-                "      let nextOff := (raw >>> 16) &&& 0x7FFF",
-                "      let nextOff := raw >>> 16",
+                "      .ok (.packedWithData actualTok (raw.extractLsb 30 16) (raw.getLsbD 31))",
+                "      .ok (.packedWithData actualTok (raw.extractLsb 31 17) (raw.getLsbD 31))",
             ),
         ),
         executable_oracle=True,
@@ -2131,8 +2131,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "    if val == 0 then\n      -- §4.1.4.3.2: The driver MUST NOT write a 0 to queue_enable.\n      .rejected (.queueEnableZeroForbidden st.queueSelect) st",
-                "    if false then\n      -- §4.1.4.3.2: The driver MUST NOT write a 0 to queue_enable.\n      .rejected (.queueEnableZeroForbidden st.queueSelect) st",
+                "    if val == 0 then\n      -- §4.1.4.3.2: The driver MUST NOT write a 0 to queue_enable.\n      .rejected (.queueEnableZeroForbidden sel) st",
+                "    if false then\n      -- §4.1.4.3.2: The driver MUST NOT write a 0 to queue_enable.\n      .rejected (.queueEnableZeroForbidden sel) st",
             ),
         ),
         executable_oracle=True,
@@ -2147,8 +2147,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "    if q.enabled then\n      .rejected (.queueAlreadyEnabled st.queueSelect) st",
-                "    if false then\n      .rejected (.queueAlreadyEnabled st.queueSelect) st",
+                "    if q.enabled then\n      .rejected (.queueAlreadyEnabled sel) st",
+                "    if false then\n      .rejected (.queueAlreadyEnabled sel) st",
             ),
         ),
         executable_oracle=True,
@@ -2195,8 +2195,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "    .readOk st.isrStatus { st with isrStatus := 0 }",
-                "    .readOk st.isrStatus st",
+                "    .readOk st.isrStatus.toNat { st with isrStatus := 0#8 }",
+                "    .readOk st.isrStatus.toNat st",
             ),
         ),
         executable_oracle=True,
@@ -2212,8 +2212,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "      match validateStatusWrite st.status word acceptable suspNeg with",
-                "      match validateStatusWrite st.status (word % 256) acceptable suspNeg with",
+                "      match validateStatusWrite st.status word.toNat acceptable suspNeg with",
+                "      match validateStatusWrite st.status (word.toNat % 256) acceptable suspNeg with",
             ),
         ),
         executable_oracle=True,
@@ -2244,8 +2244,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => len % U32_MOD | none => MMIO_SHM_UNIMPLEMENTED_WORD) st",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => len % U32_MOD | none => 0) st",
+                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
+                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
             ),
         ),
         executable_oracle=True,
@@ -2297,10 +2297,10 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Lifecycle/Status.lean",
-                "  else if curStatus == STATUS_INIT_DRIVER_OK && newStatus == STATUS_SUSPENDING then\n"
-                "    if suspendNegotiated then",
-                "  else if curStatus == STATUS_INIT_DRIVER_OK && newStatus == STATUS_SUSPENDING then\n"
-                "    if true then",
+                "    else if curStatus == STATUS_INIT_DRIVER_OK && newB == STATUS_SUSPENDING then\n"
+                "      if suspendNegotiated then",
+                "    else if curStatus == STATUS_INIT_DRIVER_OK && newB == STATUS_SUSPENDING then\n"
+                "      if true then",
             ),
         ),
         executable_oracle=True,

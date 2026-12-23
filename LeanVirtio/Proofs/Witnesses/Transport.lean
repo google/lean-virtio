@@ -69,13 +69,13 @@ set_option maxRecDepth 4096 in
     MSI-X delivery, `DEVICE_NEEDS_RESET` config IRQ, and clean reset recovery. -/
 theorem pos_pci_split_full_lifecycle_and_reset_recovery :
     let acts : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 0
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 0)
+      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 0).toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1)
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK
+      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
       , .writeCommon PCI_COMMON_MSIX_CONFIG 2 0
       , .writeCommon PCI_COMMON_Q_SELECT 2 0
       , .writeCommon PCI_COMMON_Q_SIZE 2 16
@@ -87,7 +87,7 @@ theorem pos_pci_split_full_lifecycle_and_reset_recovery :
       , .writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000
       , .writeCommon PCI_COMMON_Q_DEVICEHI 4 1
       , .writeCommon PCI_COMMON_Q_ENABLE 2 1
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
       , .notifyQueue 2 0
       , .deviceSignalUsed 0
       , .deviceSignalNeedsReset ]
@@ -107,11 +107,11 @@ set_option maxRecDepth 4096 in
     single-queue reset, reconfiguration to size `100`, and re-enable. -/
 theorem pos_pci_packed_non_pow2_and_ring_reset :
     let acts : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessPackedResetFeatures 1)
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK
+      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessPackedResetFeatures 1).toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
       , .writeCommon PCI_COMMON_Q_SELECT 2 1
       , .writeCommon PCI_COMMON_Q_SIZE 2 300
       , .writeCommon PCI_COMMON_Q_DESCLO 4 0x1000
@@ -121,7 +121,7 @@ theorem pos_pci_packed_non_pow2_and_ring_reset :
       , .writeCommon PCI_COMMON_Q_DEVICELO 4 0x5000
       , .writeCommon PCI_COMMON_Q_DEVICEHI 4 1
       , .writeCommon PCI_COMMON_Q_ENABLE 2 1
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
       , .writeCommon PCI_COMMON_Q_RESET 2 1
       , .completeQueueReset 1
       , .writeCommon PCI_COMMON_Q_SIZE 2 100
@@ -142,13 +142,13 @@ set_option maxRecDepth 4096 in
 /-- Positive witness: MMIO Split queue full lifecycle above 4 GiB + `InterruptACK` + full reset. -/
 theorem pos_mmio_split_full_lifecycle_and_reset :
     let acts : List MmioAction :=
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER
+      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
       , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 0
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 0)
+      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 0).toNat
       , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 1)
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK
+      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat
       , .writeReg MMIO_REG_QUEUE_SEL 4 0
       , .writeReg MMIO_REG_QUEUE_SIZE 4 16
       , .writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x1000
@@ -158,10 +158,10 @@ theorem pos_mmio_split_full_lifecycle_and_reset :
       , .writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x3000
       , .writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 1
       , .writeReg MMIO_REG_QUEUE_READY 4 1
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat
       , .writeReg MMIO_REG_QUEUE_NOTIFY 4 0
       , .deviceSignalUsed 0
-      , .writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_USED_BUFFER ]
+      , .writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_USED_BUFFER.toNat ]
     let res := runMmioTrace witnessMmioCfg (initMmioState witnessMmioCfg) acts
     res.1.status = STATUS_INIT_DRIVER_OK ∧
     res.1.interruptStatus = 0 ∧
@@ -173,11 +173,11 @@ theorem pos_mmio_split_full_lifecycle_and_reset :
     outside `witnessRam`) is rejected on `queue_enable = 1`. -/
 theorem neg_pci_partial_split_write_rejected_on_enable :
     let setup : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1)
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK
+      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
       , .writeCommon PCI_COMMON_Q_SELECT 2 0
       , .writeCommon PCI_COMMON_Q_SIZE 2 16
       , .writeCommon PCI_COMMON_Q_DESCLO 4 0x1000
@@ -194,11 +194,11 @@ theorem neg_pci_partial_split_write_rejected_on_enable :
     are strictly rejected instead of silently truncating to `16` or `0`. -/
 theorem neg_mmio_32bit_truncation_attacks_rejected :
     let setup : List MmioAction :=
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER
+      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
       , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 1)
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK
+      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat
       , .writeReg MMIO_REG_QUEUE_SEL 4 0 ]
     let st := (runMmioTrace witnessMmioCfg (initMmioState witnessMmioCfg) setup).1
     stepMmio witnessMmioCfg st (.writeReg MMIO_REG_QUEUE_SIZE 4 0x10010) =
@@ -211,11 +211,11 @@ theorem neg_mmio_32bit_truncation_attacks_rejected :
     are all rejected on an enabled queue. -/
 theorem neg_pci_active_queue_mutation_and_disable_rejected :
     let setup : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1)
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK
+      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
       , .writeCommon PCI_COMMON_Q_SELECT 2 0
       , .writeCommon PCI_COMMON_Q_SIZE 2 16
       , .writeCommon PCI_COMMON_Q_DESCLO 4 0x1000
@@ -238,17 +238,17 @@ theorem neg_pci_active_queue_mutation_and_disable_rejected :
     negotiating PCI-only `VIRTIO_F_SR_IOV` on MMIO are all rejected. -/
 theorem neg_lifecycle_feature_lock_and_mmio_sriov_rejected :
     let setup : List MmioAction :=
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER
+      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
       , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 1)
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK ]
+      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat ]
     let st := (runMmioTrace witnessMmioCfg (initMmioState witnessMmioCfg) setup).1
     let badMmioCfg : MmioDeviceConfig :=
       { witnessMmioCfg with offeredFeatures := witnessSplitFeatures ||| featureBit VIRTIO_F_SR_IOV }
     stepMmio witnessMmioCfg st (.writeReg MMIO_REG_DRIVER_FEATURES 4 0) =
       .rejected (.featureWriteNotAllowed STATUS_INIT_FEATURES_OK) st ∧
-    stepMmio witnessMmioCfg st (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER) =
+    stepMmio witnessMmioCfg st (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat) =
       .rejected (.statusError (.clearedBit STATUS_INIT_FEATURES_OK STATUS_INIT_DRIVER)) st ∧
     deviceOfferedFeaturesValid .mmio badMmioCfg.offeredFeatures [] = false := by
   decide
@@ -257,11 +257,11 @@ theorem neg_lifecycle_feature_lock_and_mmio_sriov_rejected :
     driver notification before `DRIVER_OK` rejected on both PCI and MMIO. -/
 theorem neg_split_non_pow2_and_early_notify_rejected :
     let setup : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1)
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK
+      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
       , .writeCommon PCI_COMMON_Q_SELECT 2 1 ]
     let st := (runPciTrace witnessPciCfg (initPciState witnessPciCfg) setup).1
     stepPci witnessPciCfg st (.writeCommon PCI_COMMON_Q_SIZE 2 300) =
@@ -293,12 +293,12 @@ theorem pos_lifecycle_runTrace_and_all_12_features_both_polarities :
     let cfg : LifecycleConfig :=
       { kind := .pci, offeredFeatures := witnessAll12ReservedFeatures, sriovCap := true }
     let acts : List LifecycleAction :=
-      [ .writeStatus STATUS_INIT_ACK
-      , .writeStatus STATUS_INIT_DRIVER
-      , .writeDriverFeatureWord 0 (featureWord witnessAll12ReservedFeatures 0)
-      , .writeDriverFeatureWord 1 (featureWord witnessAll12ReservedFeatures 1)
-      , .writeStatus STATUS_INIT_FEATURES_OK
-      , .writeStatus STATUS_INIT_DRIVER_OK
+      [ .writeStatus STATUS_INIT_ACK.toNat
+      , .writeStatus STATUS_INIT_DRIVER.toNat
+      , .writeDriverFeatureWord 0 (featureWord witnessAll12ReservedFeatures 0).toNat
+      , .writeDriverFeatureWord 1 (featureWord witnessAll12ReservedFeatures 1).toNat
+      , .writeStatus STATUS_INIT_FEATURES_OK.toNat
+      , .writeStatus STATUS_INIT_DRIVER_OK.toNat
       , .deviceSignalNeedsReset
       , .ackConfigChange ]
     let res := runLifecycleTrace cfg initLifecycleState acts
@@ -358,11 +358,11 @@ theorem pos_pci_admin_vq_shared_doorbell_and_notify_combos :
         adminQueueIndex     := 2
         adminQueueNum       := 1 }
     let setup : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1)
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK ]
+      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat ]
     let st := (runPciTrace cfg (initPciState cfg) setup).1
     let stAdmEnabled := (runPciTrace cfg st
       [ .writeCommon PCI_COMMON_Q_SELECT 2 2
@@ -374,19 +374,19 @@ theorem pos_pci_admin_vq_shared_doorbell_and_notify_combos :
       , .writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000
       , .writeCommon PCI_COMMON_Q_DEVICEHI 4 1
       , .writeCommon PCI_COMMON_Q_ENABLE 2 1
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK ]).1
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat ]).1
     let stNoCfg := { st with driverFeatures := featureBit VIRTIO_F_VERSION_1 }
     let stCfgDistinct :=
       { st with
         queues :=
           [ { QueueSlotConfig.initFor .pci 0 16 with notifyOff := 0, notifConfigData := 0x1111 }
           , { QueueSlotConfig.initFor .pci 1 32 with notifyOff := 7, notifConfigData := 0x2222 } ] }
-    pciAdminVqConfigValid true cfg.queueMaxSizes.length cfg.adminQueueIndex cfg.adminQueueNum = true ∧
-    pciNotifyCapWF true cfg.notifyCapOffset cfg.notifyCapLength cfg.notifyOffMultiplier [0, 7] = true ∧
+    pciAdminVqConfigValid true cfg.queueMaxSizes.length cfg.adminQueueIndex.toNat cfg.adminQueueNum.toNat = true ∧
+    pciNotifyCapWF true cfg.notifyCapOffset.toNat cfg.notifyCapLength.toNat cfg.notifyOffMultiplier.toNat [0, 7] = true ∧
     stepPci cfg st (.readCommon PCI_COMMON_ADMIN_Q_IDX 2) = .readOk 2 st ∧
     stepPci cfg st (.readCommon PCI_COMMON_ADMIN_Q_NUM 2) = .readOk 1 st ∧
     stepPci cfg stAdmEnabled (.readCommon PCI_COMMON_Q_ENABLE 2) = .readOk 1 stAdmEnabled ∧
-    (stepPci cfg stAdmEnabled (.notifyQueue 4 ((encodePackedNotify32 2 0 true).getD 0)) = .ok stAdmEnabled) ∧
+    (stepPci cfg stAdmEnabled (.notifyQueue 4 (encodePackedNotify32 2 0 true).toNat) = .ok stAdmEnabled) ∧
     (resolvePciNotifyTargetQueue cfg stNoCfg 0x100 2 0).map Prod.fst = some 0 ∧
     (resolvePciNotifyTargetQueue cfg stNoCfg 0x100 2 1).map Prod.fst = some 1 ∧
     (resolvePciNotifyTargetQueue cfg stCfgDistinct 0x100 4 0x1111).map Prod.fst = some 0 ∧
@@ -396,7 +396,7 @@ theorem pos_pci_admin_vq_shared_doorbell_and_notify_combos :
     decodeDriverNotify .pci true false false 1 0x55 4 (encodeSplitNotify32 1 0xBEEF) =
       .ok (.splitWithData 1 0xBEEF) ∧
     decodeDriverNotify .pci true true true 1 0x55 4
-      ((encodePackedNotify32 0x55 77 true).getD 0) =
+      (encodePackedNotify32 0x55 77 true) =
       .ok (.packedWithData 0x55 77 true) := by
   exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
     by decide, by decide, rfl, rfl, rfl, rfl⟩
@@ -404,8 +404,8 @@ theorem pos_pci_admin_vq_shared_doorbell_and_notify_combos :
 /-- Positive witness: MMIO discovery probe, `SHM*` 64-bit base/len + `0xFFFFFFFF` sentinel,
     selector-before-access (`DeviceFeaturesSel`/`DriverFeaturesSel`), and selective W1C `InterruptACK`. -/
 theorem pos_mmio_probe_shm_selector_and_selective_w1c :
-    let shmBase : Nat := 0x200001000
-    let shmLen  : Nat := 0x100004000
+    let shmBase : BitVec 64 := 0x200001000
+    let shmLen : BitVec 64 := 0x100004000
     let cfg : MmioDeviceConfig :=
       { witnessMmioCfg with shmRegions := [(shmBase, shmLen)] }
     let st0 := initMmioState cfg
@@ -417,19 +417,19 @@ theorem pos_mmio_probe_shm_selector_and_selective_w1c :
     mmioProbeDevice MMIO_MAGIC_VALUE_CONST MMIO_VERSION_MODERN cfg.deviceId = .validDevice 2 ∧
     mmioDriverAccessCheck cfg st1 false MMIO_REG_DEVICE_FEATURES 4 = true ∧
     mmioDriverAccessCheck cfg st2 true MMIO_REG_DRIVER_FEATURES 4 = true ∧
-    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_BASE_LOW 4) = .readOk (shmBase % U32_MOD) stShm0 ∧
-    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk (shmBase / U32_MOD) stShm0 ∧
-    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk (shmLen % U32_MOD) stShm0 ∧
-    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_LEN_HIGH 4) = .readOk (shmLen / U32_MOD) stShm0 ∧
-    stepMmio cfg stShmMiss (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD stShmMiss ∧
-    stepMmio cfg stShmMiss (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD stShmMiss ∧
-    (stepMmio cfg stBothIrq (.writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_USED_BUFFER)).state.interruptStatus =
+    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_BASE_LOW 4) = .readOk (shmBase.toNat % U32_MOD) stShm0 ∧
+    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk (shmBase.toNat / U32_MOD) stShm0 ∧
+    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk (shmLen.toNat % U32_MOD) stShm0 ∧
+    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_LEN_HIGH 4) = .readOk (shmLen.toNat / U32_MOD) stShm0 ∧
+    stepMmio cfg stShmMiss (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat stShmMiss ∧
+    stepMmio cfg stShmMiss (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat stShmMiss ∧
+    (stepMmio cfg stBothIrq (.writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_USED_BUFFER.toNat)).state.interruptStatus =
       MMIO_INT_CONFIG_CHANGE := by
   decide
 
 @[expose] def witnessTornConfigTrace {kind : TransportKind} (t : StepIdx) : ConfigSpaceState kind :=
-  let initial : ConfigSpaceState kind := { deviceConfig := encodeU64LE (0x11111111 + 0x22222222 * U32_MOD) }
-  let bytes := encodeU64LE (0x33333333 + 0x44444444 * U32_MOD)
+  let initial : ConfigSpaceState kind := { deviceConfig := encodeLE64 (BitVec.ofNat 64 (0x11111111 + 0x22222222 * U32_MOD)) }
+  let bytes := encodeLE64 (BitVec.ofNat 64 (0x33333333 + 0x44444444 * U32_MOD))
   if t ≤ 1 then initial else ((initial.deviceUpdate? 0 bytes).getD initial).afterRead
 
 #guard (do
@@ -455,14 +455,14 @@ theorem neg_pci_no_sriov_cap_and_feature_violations :
     let cfgNoSriov : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := withSriov, sriovCap := false }
     let setup : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord withSriov 1) ]
+      , .writeCommon PCI_COMMON_GF 4 (featureWord withSriov 1).toNat ]
     let st := (runPciTrace cfgNoSriov (initPciState cfgNoSriov) setup).1
     deviceOfferedFeaturesValid .pci withSriov [] false = false ∧
     driverAcceptedFeaturesValid .pci withSriov withSriov [] false = false ∧
-    stepPci cfgNoSriov st (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK) =
+    stepPci cfgNoSriov st (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) =
       .featuresRejected st ∧
     deviceOfferedFeaturesValid .pci 0 [] true = false ∧
     driverAcceptedFeaturesValid .pci (featureBit VIRTIO_F_VERSION_1)
@@ -499,13 +499,13 @@ theorem neg_mmio_placeholder_device_id_zero_aborts :
     let phCfg : MmioDeviceConfig := { witnessMmioCfg with deviceId := 0 }
     let st := initMmioState phCfg
     mmioProbeDevice MMIO_MAGIC_VALUE_CONST MMIO_VERSION_MODERN 0 = .placeholderAbortNoError ∧
-    stepMmio phCfg st (.readReg MMIO_REG_MAGIC_VALUE 4) = .readOk MMIO_MAGIC_VALUE_CONST st ∧
-    stepMmio phCfg st (.readReg MMIO_REG_VERSION 4) = .readOk MMIO_VERSION_MODERN st ∧
+    stepMmio phCfg st (.readReg MMIO_REG_MAGIC_VALUE 4) = .readOk MMIO_MAGIC_VALUE_CONST.toNat st ∧
+    stepMmio phCfg st (.readReg MMIO_REG_VERSION 4) = .readOk MMIO_VERSION_MODERN.toNat st ∧
     stepMmio phCfg st (.readReg MMIO_REG_DEVICE_ID 4) = .readOk 0 st ∧
     stepMmio phCfg st (.readReg MMIO_REG_VENDOR_ID 4) = .rejected .placeholderDevice st ∧
     stepMmio phCfg st (.readReg MMIO_REG_STATUS 4) = .rejected .placeholderDevice st ∧
     stepMmio phCfg st (.readReg MMIO_REG_CONFIG_BASE 1) = .rejected .placeholderDevice st ∧
-    stepMmio phCfg st (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK) = .rejected .placeholderDevice st ∧
+    stepMmio phCfg st (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat) = .rejected .placeholderDevice st ∧
     stepMmio phCfg st (.writeReg MMIO_REG_CONFIG_BASE 4 0) = .rejected .placeholderDevice st := by
   decide
 
@@ -542,37 +542,37 @@ theorem pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq :
     let feats := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_SUSPEND
     let lcfg : LifecycleConfig := { kind := .pci, offeredFeatures := feats }
     let lActs : List LifecycleAction :=
-      [ .writeStatus STATUS_INIT_ACK
-      , .writeStatus STATUS_INIT_DRIVER
-      , .writeDriverFeatureWord 1 (featureWord feats 1)
-      , .writeStatus STATUS_INIT_FEATURES_OK
-      , .writeStatus STATUS_INIT_DRIVER_OK
-      , .writeStatus STATUS_SUSPENDING
+      [ .writeStatus STATUS_INIT_ACK.toNat
+      , .writeStatus STATUS_INIT_DRIVER.toNat
+      , .writeDriverFeatureWord 1 (featureWord feats 1).toNat
+      , .writeStatus STATUS_INIT_FEATURES_OK.toNat
+      , .writeStatus STATUS_INIT_DRIVER_OK.toNat
+      , .writeStatus STATUS_SUSPENDING.toNat
       , .deviceCompleteSuspend true
       , .deviceConfigChange
-      , .writeStatus STATUS_SUSPENDING
+      , .writeStatus STATUS_SUSPENDING.toNat
       , .deviceCompleteResume true ]
     let lRes := runLifecycleTrace lcfg initLifecycleState lActs
     let lSuspendingActs : List LifecycleAction :=
-      [ .writeStatus STATUS_INIT_ACK
-      , .writeStatus STATUS_INIT_DRIVER
-      , .writeDriverFeatureWord 1 (featureWord feats 1)
-      , .writeStatus STATUS_INIT_FEATURES_OK
-      , .writeStatus STATUS_INIT_DRIVER_OK
-      , .writeStatus STATUS_SUSPENDING
+      [ .writeStatus STATUS_INIT_ACK.toNat
+      , .writeStatus STATUS_INIT_DRIVER.toNat
+      , .writeDriverFeatureWord 1 (featureWord feats 1).toNat
+      , .writeStatus STATUS_INIT_FEATURES_OK.toNat
+      , .writeStatus STATUS_INIT_DRIVER_OK.toNat
+      , .writeStatus STATUS_SUSPENDING.toNat
       , .deviceConfigChange
       , .deviceCompleteSuspend true
-      , .writeStatus STATUS_SUSPENDING
+      , .writeStatus STATUS_SUSPENDING.toNat
       , .deviceCompleteResume true ]
     let lSuspendingRes := runLifecycleTrace lcfg initLifecycleState lSuspendingActs
     let pcfg : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := feats, msixEnabled := false, msixTableSize := 0 }
     let pActs : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1)
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK
+      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
       , .writeCommon PCI_COMMON_Q_SELECT 2 0
       , .writeCommon PCI_COMMON_Q_SIZE 2 8
       , .writeCommon PCI_COMMON_Q_DESCLO 4 0x1000
@@ -582,33 +582,33 @@ theorem pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq :
       , .writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000
       , .writeCommon PCI_COMMON_Q_DEVICEHI 4 1
       , .writeCommon PCI_COMMON_Q_ENABLE 2 1
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
       , .deviceSignalUsed 0
       , .deviceCompleteSuspend true
       , .deviceUpdateConfig 0 [0x42]
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteResume true ]
     let pRes := runPciTrace pcfg (initPciState pcfg) pActs
     let pSuspendingRes := runPciTrace pcfg (initPciState pcfg)
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1)
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING
+      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
       , .deviceUpdateConfig 0 [0x43]
       , .deviceCompleteSuspend true
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteResume true ]
     let mcfg : MmioDeviceConfig := { witnessMmioCfg with offeredFeatures := feats }
     let mActs : List MmioAction :=
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER
+      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
       , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1)
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK
+      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1).toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat
       , .writeReg MMIO_REG_QUEUE_SEL 4 0
       , .writeReg MMIO_REG_QUEUE_SIZE 4 8
       , .writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x1000
@@ -618,25 +618,25 @@ theorem pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq :
       , .writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x3000
       , .writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 1
       , .writeReg MMIO_REG_QUEUE_READY 4 1
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK
-      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat
       , .deviceSignalUsed 0
       , .deviceCompleteSuspend true
       , .deviceUpdateConfig 0 [0x42]
-      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING
+      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat
       , .deviceCompleteResume true ]
     let mRes := runMmioTrace mcfg (initMmioState mcfg) mActs
     let mSuspendingRes := runMmioTrace mcfg (initMmioState mcfg)
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER
+      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
       , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1)
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK
-      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING
+      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1).toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat
       , .deviceUpdateConfig 0 [0x43]
       , .deviceCompleteSuspend true
-      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING
+      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat
       , .deviceCompleteResume true ]
     driverAcceptedFeaturesValid .pci witnessAll13ReservedFeatures witnessAll13ReservedFeatures [] true = true ∧
     driverAcceptedFeaturesValid .mmio feats feats [] false = true ∧
@@ -664,20 +664,20 @@ theorem neg_suspend_unnegotiated_and_preinit_rejected :
     let onlyV1 := featureBit VIRTIO_F_VERSION_1
     let lcfg : LifecycleConfig := { kind := .pci, offeredFeatures := feats }
     let stNoSusp := (runLifecycleTrace { kind := .pci, offeredFeatures := onlyV1 } initLifecycleState
-      [ .writeStatus STATUS_INIT_ACK
-      , .writeStatus STATUS_INIT_DRIVER
-      , .writeDriverFeatureWord 1 (featureWord onlyV1 1)
-      , .writeStatus STATUS_INIT_FEATURES_OK
-      , .writeStatus STATUS_INIT_DRIVER_OK ]).1
+      [ .writeStatus STATUS_INIT_ACK.toNat
+      , .writeStatus STATUS_INIT_DRIVER.toNat
+      , .writeDriverFeatureWord 1 (featureWord onlyV1 1).toNat
+      , .writeStatus STATUS_INIT_FEATURES_OK.toNat
+      , .writeStatus STATUS_INIT_DRIVER_OK.toNat ]).1
     let stPreInit := (runLifecycleTrace lcfg initLifecycleState
-      [ .writeStatus STATUS_INIT_ACK
-      , .writeStatus STATUS_INIT_DRIVER
-      , .writeDriverFeatureWord 1 (featureWord feats 1)
-      , .writeStatus STATUS_INIT_FEATURES_OK ]).1
+      [ .writeStatus STATUS_INIT_ACK.toNat
+      , .writeStatus STATUS_INIT_DRIVER.toNat
+      , .writeDriverFeatureWord 1 (featureWord feats 1).toNat
+      , .writeStatus STATUS_INIT_FEATURES_OK.toNat ]).1
     hasFeatureBit onlyV1 VIRTIO_F_SUSPEND = false ∧
-    stepLifecycle { kind := .pci, offeredFeatures := onlyV1 } stNoSusp (.writeStatus STATUS_SUSPENDING) =
+    stepLifecycle { kind := .pci, offeredFeatures := onlyV1 } stNoSusp (.writeStatus STATUS_SUSPENDING.toNat) =
       .rejected (.statusError (.suspendNotNegotiated STATUS_INIT_DRIVER_OK STATUS_SUSPENDING)) stNoSusp ∧
-    stepLifecycle lcfg stPreInit (.writeStatus (STATUS_INIT_FEATURES_OK ||| VIRTIO_STATUS_SUSPEND)) =
+    stepLifecycle lcfg stPreInit (.writeStatus (STATUS_INIT_FEATURES_OK ||| VIRTIO_STATUS_SUSPEND).toNat) =
       .rejected (.statusError (.invalidSequence STATUS_INIT_FEATURES_OK STATUS_SUSPENDED)) stPreInit := by
   decide
 
@@ -690,13 +690,13 @@ theorem neg_suspend_driver_and_device_quiescence :
     let pcfg : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := feats, msixEnabled := false, msixTableSize := 0 }
     let stPciSusp := (runPciTrace pcfg (initPciState pcfg)
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1)
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING
+      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteSuspend true ]).1
     let stPciCfgWhileSusp := (stepPci pcfg stPciSusp (.deviceUpdateConfig 0 [0x99])).state
     stepPci pcfg stPciSusp (.writeDeviceConfig 0 1 0x55) =
@@ -720,27 +720,27 @@ theorem neg_suspend_completion_not_pending_and_failure_needs_reset :
     let pcfg : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := feats, msixEnabled := false, msixTableSize := 0 }
     let stLifeLive := (runLifecycleTrace lcfg initLifecycleState
-      [ .writeStatus STATUS_INIT_ACK
-      , .writeStatus STATUS_INIT_DRIVER
-      , .writeDriverFeatureWord 1 (featureWord feats 1)
-      , .writeStatus STATUS_INIT_FEATURES_OK
-      , .writeStatus STATUS_INIT_DRIVER_OK ]).1
+      [ .writeStatus STATUS_INIT_ACK.toNat
+      , .writeStatus STATUS_INIT_DRIVER.toNat
+      , .writeDriverFeatureWord 1 (featureWord feats 1).toNat
+      , .writeStatus STATUS_INIT_FEATURES_OK.toNat
+      , .writeStatus STATUS_INIT_DRIVER_OK.toNat ]).1
     let stPciLive := (runPciTrace pcfg (initPciState pcfg)
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1)
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK ]).1
+      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat ]).1
     let stPciSusp := (runPciTrace pcfg stPciLive
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteSuspend true ]).1
     let stPciSuspFail := (runPciTrace pcfg stPciLive
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
       , .deviceUpdateConfig 0 [0x77]
       , .deviceCompleteSuspend false ]).1
     let stPciResFail := (runPciTrace pcfg stPciSusp
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteResume false ]).1
     stepLifecycle lcfg stLifeLive (.deviceCompleteSuspend true) =
       .rejected (.suspendTransitionNotPending STATUS_INIT_DRIVER_OK) stLifeLive ∧
@@ -764,22 +764,22 @@ theorem neg_suspend_blocks_selectors_msix_and_queue_reset :
     let mcfg : MmioDeviceConfig :=
       { witnessMmioCfg with offeredFeatures := feats }
     let stPciSusp := (runPciTrace pcfg (initPciState pcfg)
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER
+      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
       , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1)
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING
+      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
+      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteSuspend true ]).1
     let stMmioSusp := (runMmioTrace mcfg (initMmioState mcfg)
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER
+      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
       , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1)
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK
-      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING
+      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1).toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat
+      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat
       , .deviceCompleteSuspend true ]).1
     stepPci pcfg stPciSusp (.writeCommon PCI_COMMON_Q_SELECT 2 0) =
       .rejected (.configAccessNotAllowed STATUS_SUSPENDED) stPciSusp ∧

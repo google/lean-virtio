@@ -36,11 +36,11 @@ namespace LeanVirtio
 
 /-- Packed Virtqueue buffer availability flag: bit 7 (§2.8.1). -/
 @[oasis "packed.wrap.counter_and_avail_used_bits" definition]
-def VIRTQ_DESC_F_AVAIL : Nat := 1 <<< 7   -- 128
+def VIRTQ_DESC_F_AVAIL : BitVec 16 := 1#16 <<< 7   -- 128
 
 /-- Packed Virtqueue buffer used flag: bit 15 (§2.8.1). -/
 @[oasis "packed.wrap.counter_and_avail_used_bits" definition]
-def VIRTQ_DESC_F_USED  : Nat := 1 <<< 15  -- 32768
+def VIRTQ_DESC_F_USED  : BitVec 16 := 1#16 <<< 15  -- 32768
 
 /-- Event suppression flags in Packed Virtqueues (§2.8.10). -/
 @[oasis "packed.notify.event_suppression_protocol" definition]
@@ -55,22 +55,22 @@ inductive RingEventMode where
 @[oasis "packed.wrap.counter_and_avail_used_bits" definition,
   oasis "packed.desc.no_write_readable" definition]
 structure PackedDesc where
-  addr  : Nat
-  len   : Nat
-  id    : Nat
-  flags : Nat
+  addr  : BitVec 64
+  len   : BitVec 32
+  id    : BitVec 16
+  flags : BitVec 16
   deriving DecidableEq, Repr, Inhabited
 
 namespace PackedDesc
 
-def hasNext (d : PackedDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_NEXT) != 0
+def hasNext (d : PackedDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_NEXT) != 0#16
 /-- True iff `VIRTQ_DESC_F_WRITE` (`2`) is set, marking a device-writable buffer (§2.8.15). -/
 @[oasis "packed.desc.no_write_readable" decision]
-def isWrite (d : PackedDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_WRITE) != 0
-def isIndirect (d : PackedDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_INDIRECT) != 0
+def isWrite (d : PackedDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_WRITE) != 0#16
+def isIndirect (d : PackedDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_INDIRECT) != 0#16
 
-def availBit (d : PackedDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_AVAIL) != 0
-def usedBit (d : PackedDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_USED) != 0
+def availBit (d : PackedDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_AVAIL) != 0#16
+def usedBit (d : PackedDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_USED) != 0#16
 
 /-- Invariant §2.8.1: A descriptor is available if and only if its AVAIL flag matches
     the driver's current wrap counter and its USED flag differs. -/
@@ -80,7 +80,7 @@ def isAvailable (d : PackedDesc) (wrapCounter : Bool) : Bool :=
   d.availBit == wrapCounter && d.usedBit != wrapCounter
 
 def toRange (d : PackedDesc) : GuestRange :=
-  ⟨d.addr, d.len⟩
+  ⟨d.addr.toNat, d.len.toNat⟩
 
 end PackedDesc
 
@@ -198,16 +198,16 @@ def packedWF (cfg : VqConfig) (ram : RamLayout) : Bool :=
 
 end VqConfig
 
-/-- Encode `RingEventMode` as its 2-bit integer value (`0..3`) for fault reporting (§2.8.10.1). -/
-def ringEventModeCode : RingEventMode → UInt16
-  | .Enable   => 0
-  | .Disable  => 1
-  | .Desc     => 2
-  | .Reserved => 3
+/-- Encode `RingEventMode` as its 2-bit integer value (`0..3`) for wire encoding and fault reporting (§2.8.10.1, §2.8.14). -/
+def ringEventModeCode : RingEventMode → BitVec 2
+  | .Enable   => 0#2
+  | .Disable  => 1#2
+  | .Desc     => 2#2
+  | .Reserved => 3#2
 
 /-- Canonical all-zero Packed descriptor (`addr = 0`, `len = 0`, `id = 0`, `flags = 0`, §2.8.1, §2.8.13). -/
 def zeroPackedDesc : PackedDesc :=
-  { addr := 0, len := 0, id := 0, flags := 0 }
+  { addr := 0#64, len := 0#32, id := 0#16, flags := 0#16 }
 
 /-- Read oracle interface for Packed descriptor ring entries. -/
 abbrev PackedDescOracle := StepIdx → Nat → Option PackedDesc
@@ -216,7 +216,7 @@ abbrev PackedDescOracle := StepIdx → Nat → Option PackedDesc
     count (`stepsVisited`), and optional 1-level indirect descriptor table range (§2.8.6, §2.8.19). -/
 @[oasis "packed.chaining.flags_and_buffer_id" definition]
 structure ValidatedPackedChain where
-  bufferId : Nat
+  wireId : BitVec 16
   readable : List GuestRange
   writable : List GuestRange
   totalBytes : Nat
@@ -224,6 +224,10 @@ structure ValidatedPackedChain where
   stepsVisited : Nat := 0
   indirectTableRange : Option GuestRange := none
   deriving DecidableEq, Repr, Inhabited
+
+/-- Numeric view of the terminal Packed buffer identifier (§2.8.6). -/
+@[inline] def ValidatedPackedChain.bufferId (vc : ValidatedPackedChain) : Nat :=
+  vc.wireId.toNat
 
 /-- Fuel-bounded Packed descriptor chain traversal (§2.8.6, §2.8.17) under policy `pol`. -/
 @[oasis "packed.chaining.flags_and_buffer_id" decision,
@@ -263,23 +267,23 @@ def walkPackedChain
           .error (.IndirectNotModelled cur.index)
         else
           let isW := d.isWrite
-          if seenWritable && !isW && (pol.zeroLenReadAfterWriteIsViolation || d.len > 0) then
+          if seenWritable && !isW && (pol.zeroLenReadAfterWriteIsViolation || d.len.toNat > 0) then
             .error (.WriteFollowedByRead cur.index)
           else
-            let nextSeenWritable := seenWritable || (isW && (pol.zeroLenReadAfterWriteIsViolation || d.len > 0))
+            let nextSeenWritable := seenWritable || (isW && (pol.zeroLenReadAfterWriteIsViolation || d.len.toNat > 0))
             let seg := d.toRange
-            if d.len > 0 && !ram.validRange seg then
-              .error (.RangeInvalid d.addr d.len)
+            if d.len.toNat > 0 && !ram.validRange seg then
+              .error (.RangeInvalid d.addr.toNat d.len.toNat)
             else
-              let nextRead := if !isW && d.len > 0 then readAcc ++ [seg] else readAcc
-              let nextWrite := if isW && d.len > 0 then writeAcc ++ [seg] else writeAcc
-              let nextTotal := totalBytes + d.len
+              let nextRead := if !isW && d.len.toNat > 0 then readAcc ++ [seg] else readAcc
+              let nextWrite := if isW && d.len.toNat > 0 then writeAcc ++ [seg] else writeAcc
+              let nextTotal := totalBytes + d.len.toNat
               let nextIdx := cur.stepOne cfg.size
               if d.hasNext then
                 walkPackedChain pol cfg ram rd fuel' (step + 1) nextIdx nextSeenWritable nextRead nextWrite nextTotal
               else
                 .ok (some {
-                  bufferId := d.id
+                  wireId := d.id
                   readable := nextRead
                   writable := nextWrite
                   totalBytes := nextTotal
@@ -391,13 +395,13 @@ structure PackedChainTrace (cfg : VqConfig) (rd : PackedDescOracle) (cur : Packe
 @[oasis "packed.chaining.flags_and_buffer_id" definition]
 def PackedDescLocalOk (ram : RamLayout) (d : PackedDesc) : Prop :=
   d.isIndirect = false ∧
-  (d.len > 0 → ram.Covers d.toRange)
+  (d.len.toNat > 0 → ram.Covers d.toRange)
 
 /-- §2.8.17 under policy `pol`: `later` placed after a device-writable `earlier`. -/
 @[oasis "packed.sg.writable_after_readable" definition]
 def PackedReadAfterWrite (pol : ChainPolicy) (earlier later : PackedDesc) : Prop :=
-  earlier.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ earlier.len > 0) ∧
-    later.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ later.len > 0)
+  earlier.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ earlier.len.toNat > 0) ∧
+    later.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ later.len.toNat > 0)
 
 /-- Declarative acceptance of a Packed descriptor list under policy `pol` (§2.8.17). -/
 @[oasis "packed.sg.writable_after_readable" definition]
@@ -409,12 +413,12 @@ structure PackedChainAccepted (pol : ChainPolicy) (ram : RamLayout) (ds : List P
 @[oasis "packed.chaining.flags_and_buffer_id" definition,
   oasis "packed.desc.no_write_readable" definition,
   oasis "packed.sg.use_in_chained_order" definition]
-def packedChainView (cfg : VqConfig) (cur : PackedIndex) (bufferId : Nat) (ds : List PackedDesc) :
+def packedChainView (cfg : VqConfig) (cur : PackedIndex) (bufferId : BitVec 16) (ds : List PackedDesc) :
     ValidatedPackedChain where
-  bufferId := bufferId
-  readable := (ds.filter (fun d => !d.isWrite && d.len > 0)).map PackedDesc.toRange
-  writable := (ds.filter (fun d => d.isWrite && d.len > 0)).map PackedDesc.toRange
-  totalBytes := (ds.map PackedDesc.len).sum
+  wireId := bufferId
+  readable := (ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange
+  writable := (ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange
+  totalBytes := (ds.map (fun d => d.len.toNat)).sum
   nextAvail := cur.advance cfg.size ds.length
   stepsVisited := ds.length
 
@@ -423,16 +427,16 @@ def packedChainView (cfg : VqConfig) (cur : PackedIndex) (bufferId : Nat) (ds : 
 def decodePackedDescLE : List UInt8 → Option PackedDesc
   | [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] =>
     some {
-      addr  := decodeU64LE b0 b1 b2 b3 b4 b5 b6 b7
-      len   := decodeU32LE b8 b9 b10 b11
-      id    := decodeU16LE b12 b13
-      flags := decodeU16LE b14 b15
+      addr  := decodeLE64 b0 b1 b2 b3 b4 b5 b6 b7
+      len   := decodeLE32 b8 b9 b10 b11
+      id    := decodeLE16 b12 b13
+      flags := decodeLE16 b14 b15
     }
   | _ => none
 
 /-- Encode a Packed Virtqueue descriptor into 16 little-endian bytes (§2.8.15). -/
 def encodePackedDescLE (d : PackedDesc) : List UInt8 :=
-  encodeU64LE d.addr ++ encodeU32LE d.len ++ encodeU16LE d.id ++ encodeU16LE d.flags
+  encodeLE64 d.addr ++ encodeLE32 d.len ++ encodeLE16 d.id ++ encodeLE16 d.flags
 
 /-- Decode the `idx`-th 16-byte Packed descriptor from a table at `tableAddr` in `mem`. -/
 def readPackedDescAt (mem : GuestByteMem) (tableAddr : Addr) (idx : Nat) : Option PackedDesc :=
@@ -466,7 +470,7 @@ abbrev PackedIndirectOracle := StepIdx → Nat → Option PackedDesc
     weaker device-side acceptance predicate `packedIndirectEntryDeviceFlagsOk` below. -/
 @[oasis "packed.indirect.table_and_chaining_rules" decision]
 def packedIndirectEntryFlagsOk (d : PackedDesc) : Bool :=
-  d.flags == 0 || d.flags == VIRTQ_DESC_F_WRITE
+  d.flags == 0#16 || d.flags == VIRTQ_DESC_F_WRITE
 
 /-- Device-side flag acceptance for a Packed indirect descriptor entry (§2.8.7, §2.8.19;
     `packed.indirect.table_and_chaining_rules`):
@@ -480,7 +484,7 @@ def packedIndirectEntryDeviceFlagsOk (d : PackedDesc) : Bool :=
 /-- Declarative local validity of a single Packed indirect descriptor entry (§2.8.7, §2.8.19). -/
 def PackedIndirectEntryLocalOk (ram : RamLayout) (d : PackedDesc) : Prop :=
   packedIndirectEntryDeviceFlagsOk d = true ∧
-  (d.len > 0 → ram.Covers d.toRange)
+  (d.len.toNat > 0 → ram.Covers d.toRange)
 
 /-- Executable sequential walker for a Packed indirect descriptor table of `tableEntries = d.len / 16`
     entries (§2.8.7, §2.8.19). Unlike Split indirect tables, Packed indirect entries are read
@@ -493,7 +497,7 @@ def walkPackedIndirectTable
     (ram : RamLayout)
     (tableEntries : Nat)
     (indRd : PackedIndirectOracle)
-    (headBufferId : Nat)
+    (headBufferId : BitVec 16)
     (nextAvail : PackedIndex)
     (ptrReg : GuestRange)
     (step : StepIdx)
@@ -506,7 +510,7 @@ def walkPackedIndirectTable
   match remaining with
   | 0 =>
     .ok {
-      bufferId           := headBufferId
+      wireId             := headBufferId
       readable           := readAcc
       writable           := writeAcc
       totalBytes         := totalBytes
@@ -522,21 +526,21 @@ def walkPackedIndirectTable
       | none => .error (.oracleFault step indIdx)
       | some d =>
         if !packedIndirectEntryDeviceFlagsOk d then
-          .error (.invalidIndirectEntryFlags step indIdx d.flags)
+          .error (.invalidIndirectEntryFlags step indIdx d.flags.toNat)
         else
-          let segOk := if d.len > 0 then ram.validRange d.toRange else true
+          let segOk := if d.len.toNat > 0 then ram.validRange d.toRange else true
           if !segOk then
             .error (.invalidBufferRange step indIdx d.toRange)
           else
             let isReadAfterWrite :=
-              seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))
+              seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))
             if isReadAfterWrite then
               .error (.writeOrderViolation step indIdx)
             else
-              let newTotal := totalBytes + d.len
-              let seenWrite' := seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0)))
-              let readAcc'   := if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc
-              let writeAcc'  := if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc
+              let newTotal := totalBytes + d.len.toNat
+              let seenWrite' := seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0)))
+              let readAcc'   := if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc
+              let writeAcc'  := if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc
               walkPackedIndirectTable pol ram tableEntries indRd headBufferId nextAvail ptrReg
                 (step + 1) (indIdx + 1) rem' seenWrite' readAcc' writeAcc' newTotal
 
@@ -575,26 +579,26 @@ def walkPackedDirectChainNoIndirect
           else
             .error (.indirectInChainedList step curr.index)
         else
-          let segOk := if d.len > 0 then ram.validRange d.toRange else true
+          let segOk := if d.len.toNat > 0 then ram.validRange d.toRange else true
           if !segOk then
             .error (.invalidBufferRange step curr.index d.toRange)
           else
             let isReadAfterWrite :=
-              seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))
+              seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))
             if isReadAfterWrite then
               .error (.writeOrderViolation step curr.index)
             else
-              let newTotal := totalBytes + d.len
-              let seenWrite' := seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0)))
-              let readAcc'   := if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc
-              let writeAcc'  := if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc
+              let newTotal := totalBytes + d.len.toNat
+              let seenWrite' := seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0)))
+              let readAcc'   := if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc
+              let writeAcc'  := if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc
               let nextIdx    := curr.stepOne cfg.size
               if d.hasNext then
                 walkPackedDirectChainNoIndirect pol cfg ram rd
                   fuel' (step + 1) nextIdx seenWrite' readAcc' writeAcc' newTotal
               else
                 .ok (some {
-                  bufferId     := d.id
+                  wireId       := d.id
                   readable     := readAcc'
                   writable     := writeAcc'
                   totalBytes   := newTotal
@@ -627,10 +631,10 @@ def packedChainSpecWithIndirect
           .error (.unnegotiatedIndirect 0 avail.index)
         else if d.hasNext then
           .error (.indirectInChainedList 0 avail.index)
-        else if d.len == 0 || d.len % 16 != 0 then
-          .error (.invalidIndirectTableLen 0 avail.index d.len)
+        else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then
+          .error (.invalidIndirectTableLen 0 avail.index d.len.toNat)
         else
-          let tableEntries := d.len / 16
+          let tableEntries := d.len.toNat / 16
           if tableEntries > cfg.size then
             .error (.loopOrLimitExceeded tableEntries)
           else if !ram.validRange d.toRange then
@@ -663,17 +667,17 @@ structure PackedIndirectPtrValid (cfg : VqConfig) (ram : RamLayout) (availWrap :
   is_indirect : ptr.isIndirect = true
   feature_negotiated : cfg.features.indirectDesc = true
   no_next : ptr.hasNext = false
-  table_len_aligned : ptr.len > 0 ∧ ptr.len % 16 = 0
-  entries_within_size : ptr.len / 16 ≤ cfg.size
+  table_len_aligned : ptr.len.toNat > 0 ∧ ptr.len.toNat % 16 = 0
+  entries_within_size : ptr.len.toNat / 16 ≤ cfg.size
   table_in_ram : ram.Covers ptr.toRange
 
 /-- Canonical `ValidatedPackedChain` view produced by a Packed indirect descriptor table `ds` (§2.8.19). -/
-def packedIndirectChainView (headBufferId : Nat) (nextAvail : PackedIndex) (ptrReg : GuestRange)
+def packedIndirectChainView (headBufferId : BitVec 16) (nextAvail : PackedIndex) (ptrReg : GuestRange)
     (ds : List PackedDesc) : ValidatedPackedChain where
-  bufferId           := headBufferId
-  readable           := (ds.filter (fun d => !d.isWrite && d.len > 0)).map PackedDesc.toRange
-  writable           := (ds.filter (fun d => d.isWrite && d.len > 0)).map PackedDesc.toRange
-  totalBytes         := (ds.map PackedDesc.len).sum
+  wireId             := headBufferId
+  readable           := (ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange
+  writable           := (ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange
+  totalBytes         := (ds.map (fun d => d.len.toNat)).sum
   nextAvail          := nextAvail
   stepsVisited       := ds.length
   indirectTableRange := some ptrReg
@@ -691,7 +695,7 @@ def PackedDeviceIndirectChainAccepted
   ((∃ ptr ds,
       directRd 0 avail.index = some ptr ∧
       PackedIndirectPtrValid cfg ram avail.wrapCounter ptr ∧
-      PackedIndirectTableEntriesAt (ptr.len / 16) indRd 1 0 (ptr.len / 16) ds ∧
+      PackedIndirectTableEntriesAt (ptr.len.toNat / 16) indRd 1 0 (ptr.len.toNat / 16) ds ∧
       PackedIndirectTableAccepted pol ram ds ∧
       vc = packedIndirectChainView ptr.id (avail.stepOne cfg.size) ptr.toRange ds) ∨
     (∃ ds last,
@@ -720,7 +724,7 @@ structure PackedIndirectAndChainingRulesOk (cfg : VqConfig)
     ((∃ d ∈ directList, d.hasNext = true) ∨ directList.length > 1) →
       ∀ d ∈ directList, d.isIndirect = false
   indirect_entries_write_only_flag :
-    ∀ d ∈ indTable, d.flags = 0 ∨ d.flags = VIRTQ_DESC_F_WRITE
+    ∀ d ∈ indTable, d.flags = 0#16 ∨ d.flags = VIRTQ_DESC_F_WRITE
   indirect_table_within_ring :
     indTable.length ≤ cfg.size
 

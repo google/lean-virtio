@@ -119,7 +119,8 @@ private def parseSplitDescHexEntryM (s : String) : ParseM (Nat × SplitDesc) := 
     let len ← parseU32OrHexM lenS
     let flags ← parseU16OrHexM flagsS
     let next ← parseU16OrHexM nextS
-    .ok (idx, { addr := addr, len := len, flags := flags, next := next })
+    .ok (idx, { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len,
+                flags := BitVec.ofNat 16 flags, next := BitVec.ofNat 16 next })
   | _ => .error .parse
 
 private def parseSplitDescHexListM (raw : String) : ParseM (List (Nat × SplitDesc)) := do
@@ -137,7 +138,7 @@ private def parsePackedDescHexEntryM (s : String) : ParseM (Nat × PackedDesc) :
     let len ← parseU32OrHexM lenS
     let id ← parseU16OrHexM idS
     let flags ← parseU16OrHexM flagsS
-    .ok (idx, { addr := addr, len := len, id := id, flags := flags })
+    .ok (idx, { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len, id := BitVec.ofNat 16 id, flags := BitVec.ofNat 16 flags })
   | _ => .error .parse
 
 private def parsePackedDescHexListM (raw : String) : ParseM (List (Nat × PackedDesc)) := do
@@ -169,15 +170,15 @@ private def parseCommonDeviceQueueStepM (sp : List String) :
     let addr ← parseU64OrHexM addrStr
     let len ← parseU32OrHexM lenStr
     let fl ← parseU16OrHexM flStr
-    let d : SplitDesc := { addr := addr, len := len, flags := fl, next := 0 }
-    .ok (some (.inl (.popSplit q (UInt16.ofNat av) (UInt16.ofNat head) [(head, d)] [])))
+    let d : SplitDesc := { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len, flags := BitVec.ofNat 16 fl, next := 0 }
+    .ok (some (.inl (.popSplit q (BitVec.ofNat 16 av) (BitVec.ofNat 16 head) [(head, d)] [])))
   | ["EPOP_SM", qStr, avStr, headStr, dirStr, indStr] =>
     let q ← parseNatOrHexM qStr
     let av ← parseU16OrHexM avStr
     let head ← parseU16OrHexM headStr
     let dir ← parseSplitDescHexListM dirStr
     let ind ← parseSplitDescHexListM indStr
-    .ok (some (.inl (.popSplit q (UInt16.ofNat av) (UInt16.ofNat head) dir ind)))
+    .ok (some (.inl (.popSplit q (BitVec.ofNat 16 av) (BitVec.ofNat 16 head) dir ind)))
   | ["EPOP_P", qStr, idxStr, addrStr, lenStr, idStr, flStr] =>
     let q ← parseNatOrHexM qStr
     let idx ← parseU16OrHexM idxStr
@@ -185,7 +186,7 @@ private def parseCommonDeviceQueueStepM (sp : List String) :
     let len ← parseU32OrHexM lenStr
     let bid ← parseU16OrHexM idStr
     let fl ← parseU16OrHexM flStr
-    let d : PackedDesc := { addr := addr, len := len, id := bid, flags := fl }
+    let d : PackedDesc := { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len, id := BitVec.ofNat 16 bid, flags := BitVec.ofNat 16 fl }
     .ok (some (.inl (.popPacked q [(idx, d)] [])))
   | ["EPOP_PM", qStr, dirStr, indStr] =>
     let q ← parseNatOrHexM qStr
@@ -195,7 +196,7 @@ private def parseCommonDeviceQueueStepM (sp : List String) :
   | ["ECOMP_S", qStr, headStr] =>
     let q ← parseNatOrHexM qStr
     let head ← parseU16OrHexM headStr
-    .ok (some (.inl (.completeSplit q (UInt16.ofNat head))))
+    .ok (some (.inl (.completeSplit q (BitVec.ofNat 16 head))))
   | ["ECOMP_P", qStr, bidStr] =>
     let q ← parseNatOrHexM qStr
     let bid ← parseU16OrHexM bidStr
@@ -204,7 +205,7 @@ private def parseCommonDeviceQueueStepM (sp : List String) :
     let q ← parseNatOrHexM qStr
     let fl ← parseU16OrHexM flStr
     let ue ← parseU16OrHexM ueStr
-    .ok (some (.inl (.checkSplitNotify q (UInt16.ofNat fl) (UInt16.ofNat ue))))
+    .ok (some (.inl (.checkSplitNotify q (BitVec.ofNat 16 fl) (BitVec.ofNat 16 ue))))
   | ["ENOTIFY_P", qStr, modeStr, evIdxStr, evWrapStr] =>
     let q ← parseNatOrHexM qStr
     let mode ← parseModeM modeStr
@@ -220,9 +221,9 @@ private def parseCommonDeviceQueueStepM (sp : List String) :
     let fl ← parseU16OrHexM flStr
     let avFl ← parseU16OrHexM avFlStr
     let ue ← parseU16OrHexM ueStr
-    let d : SplitDesc := { addr := addr, len := len, flags := fl, next := 0 }
-    .ok (some (.inl (.serveSplit q (UInt16.ofNat av) (UInt16.ofNat head)
-      [(head, d)] [] (UInt16.ofNat avFl) (UInt16.ofNat ue))))
+    let d : SplitDesc := { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len, flags := BitVec.ofNat 16 fl, next := 0 }
+    .ok (some (.inl (.serveSplit q (BitVec.ofNat 16 av) (BitVec.ofNat 16 head)
+      [(head, d)] [] (BitVec.ofNat 16 avFl) (BitVec.ofNat 16 ue))))
   | ["ESERVE_P", qStr, idxStr, addrStr, lenStr, idStr, flStr, modeStr, evIdxStr, evWrapStr] =>
     let q ← parseNatOrHexM qStr
     let idx ← parseU16OrHexM idxStr
@@ -233,7 +234,7 @@ private def parseCommonDeviceQueueStepM (sp : List String) :
     let mode ← parseModeM modeStr
     let evIdx ← parseU16OrHexM evIdxStr
     let evWrap ← parseBool01M evWrapStr
-    let d : PackedDesc := { addr := addr, len := len, id := bid, flags := fl }
+    let d : PackedDesc := { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len, id := BitVec.ofNat 16 bid, flags := BitVec.ofNat 16 fl }
     .ok (some (.inl (.servePacked q [(idx, d)] [] mode { index := evIdx, wrapCounter := evWrap })))
   | ["EFILL", reqIdStr, hexStr, repLenStr] =>
     let reqId ← parseU16OrHexM reqIdStr
@@ -454,7 +455,7 @@ private def evalEntropyTraceM
         (initEntropyPciState entCfg pciCfg, [])
       let st := dsF.bridged.transport
       let inFlight := activeQueueInFlightCount dsF.bridged.activeQueues ENTROPY_REQUESTQ
-      .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus}|{st.configSpace.exposedGeneration}|{inFlight}|{dsF.devState.totalBytesServed}|{devJoinOrDash revOuts.reverse}"
+      .ok s!"RES|{st.status.toNat}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus.toNat}|{st.configSpace.exposedGeneration}|{inFlight}|{dsF.devState.totalBytesServed}|{devJoinOrDash revOuts.reverse}"
     | .mmio =>
       let (vendorId, maxChunk) ←
         match extOpt with
@@ -463,7 +464,7 @@ private def evalEntropyTraceM
       let steps ← parseEntropyMmioStepsM stepsStr
       let entCfg : EntropyConfig := { maxChunk := maxChunk }
       let mmioCfg : MmioDeviceConfig :=
-        { (mkEntropyMmioConfig ram qMax 0 vendorId) with offeredFeatures := offered }
+        { (mkEntropyMmioConfig ram qMax 0 (BitVec.ofNat 32 vendorId)) with offeredFeatures := offered }
       let (dsF, revOuts) := steps.foldl (fun (ds, acc) stp =>
         match stp with
         | .devAction act =>
@@ -480,7 +481,7 @@ private def evalEntropyTraceM
         (initEntropyMmioState entCfg mmioCfg, [])
       let st := dsF.bridged.transport
       let inFlight := activeQueueInFlightCount dsF.bridged.activeQueues ENTROPY_REQUESTQ
-      .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus}|{st.configSpace.exposedGeneration}|{inFlight}|{dsF.devState.totalBytesServed}|{devJoinOrDash revOuts.reverse}"
+      .ok s!"RES|{st.status.toNat}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus.toNat}|{st.configSpace.exposedGeneration}|{inFlight}|{dsF.devState.totalBytesServed}|{devJoinOrDash revOuts.reverse}"
 
 /-- Control step token for `DEVICE_CONSOLE_CONTROL`. -/
 inductive ConsoleCtrlStep where
@@ -498,38 +499,38 @@ private def parseConsoleCtrlStepsM (raw : String) : ParseM (List ConsoleCtrlStep
       match (trimToken item).splitOn ":" with
       | ["DADD", pidS] =>
         let pid ← parseU32OrHexM pidS
-        .ok (.devEmit (.deviceAdd (UInt32.ofNat pid)))
+        .ok (.devEmit (.deviceAdd (BitVec.ofNat 32 pid)))
       | ["DREM", pidS] =>
         let pid ← parseU32OrHexM pidS
-        .ok (.devEmit (.deviceRemove (UInt32.ofNat pid)))
+        .ok (.devEmit (.deviceRemove (BitVec.ofNat 32 pid)))
       | ["DCON", pidS, vS] =>
         let pid ← parseU32OrHexM pidS
         let v ← parseBool01M vS
-        .ok (.devEmit (.consolePort (UInt32.ofNat pid) v))
+        .ok (.devEmit (.consolePort (BitVec.ofNat 32 pid) v))
       | ["DRES", pidS, cS, rS] =>
         let pid ← parseU32OrHexM pidS
         let c ← parseU16OrHexM cS
         let r ← parseU16OrHexM rS
-        .ok (.devEmit (.resize (UInt32.ofNat pid) (UInt16.ofNat c) (UInt16.ofNat r)))
+        .ok (.devEmit (.resize (BitVec.ofNat 32 pid) (BitVec.ofNat 16 c) (BitVec.ofNat 16 r)))
       | ["DOPEN", pidS, vS] =>
         let pid ← parseU32OrHexM pidS
         let v ← parseBool01M vS
-        .ok (.devEmit (.portOpen (UInt32.ofNat pid) v))
+        .ok (.devEmit (.portOpen (BitVec.ofNat 32 pid) v))
       | ["DNAME", pidS, hexS] =>
         let pid ← parseU32OrHexM pidS
         let bs ← parseHexBytesM hexS
-        .ok (.devEmit (.portName (UInt32.ofNat pid) bs))
+        .ok (.devEmit (.portName (BitVec.ofNat 32 pid) bs))
       | ["GDEV", vS] =>
         let v ← parseBool01M vS
         .ok (.drvApply (.deviceReady v))
       | ["GPORT", pidS, vS] =>
         let pid ← parseU32OrHexM pidS
         let v ← parseBool01M vS
-        .ok (.drvApply (.portReady (UInt32.ofNat pid) v))
+        .ok (.drvApply (.portReady (BitVec.ofNat 32 pid) v))
       | ["GOPEN", pidS, vS] =>
         let pid ← parseU32OrHexM pidS
         let v ← parseBool01M vS
-        .ok (.drvApply (.portOpen (UInt32.ofNat pid) v))
+        .ok (.drvApply (.portOpen (BitVec.ofNat 32 pid) v))
       | ["WIRE", hexS] =>
         let bs ← parseHexBytesM hexS
         .ok (.wireCheck bs)
@@ -538,7 +539,7 @@ private def parseConsoleCtrlStepsM (raw : String) : ParseM (List ConsoleCtrlStep
 /-- Trace step token for `DEVICE_CONSOLE_TRACE` (PCI). -/
 inductive ConsolePciTraceStep where
   | devAction (act : PciDeviceAction)
-  | emergWrite (offset width : Nat) (val : UInt32)
+  | emergWrite (offset width : Nat) (val : BitVec 32)
   | rxIn (portId : Nat) (bs : List UInt8)
   | devEmit (msg : ConsoleControlMsg)
   deriving DecidableEq, Repr
@@ -546,7 +547,7 @@ inductive ConsolePciTraceStep where
 /-- Trace step token for `DEVICE_CONSOLE_TRACE` (MMIO). -/
 inductive ConsoleMmioTraceStep where
   | devAction (act : MmioDeviceAction)
-  | emergWrite (offset width : Nat) (val : UInt32)
+  | emergWrite (offset width : Nat) (val : BitVec 32)
   | rxIn (portId : Nat) (bs : List UInt8)
   | devEmit (msg : ConsoleControlMsg)
   deriving DecidableEq, Repr
@@ -563,34 +564,34 @@ private def parseConsolePciStepsM (raw : String) : ParseM (List ConsolePciTraceS
         let off ← parseNatOrHexM offS
         let w ← parseNatOrHexM wS
         let v ← parseU32OrHexM valS
-        .ok (.emergWrite off w (UInt32.ofNat v))
+        .ok (.emergWrite off w (BitVec.ofNat 32 v))
       | ["RXIN", pidS, hexS] =>
         let pid ← parseNatOrHexM pidS
         let bs ← parseHexBytesM hexS
         .ok (.rxIn pid bs)
       | ["DADD", pidS] =>
         let pid ← parseU32OrHexM pidS
-        .ok (.devEmit (.deviceAdd (UInt32.ofNat pid)))
+        .ok (.devEmit (.deviceAdd (BitVec.ofNat 32 pid)))
       | ["DREM", pidS] =>
         let pid ← parseU32OrHexM pidS
-        .ok (.devEmit (.deviceRemove (UInt32.ofNat pid)))
+        .ok (.devEmit (.deviceRemove (BitVec.ofNat 32 pid)))
       | ["DCON", pidS, vS] =>
         let pid ← parseU32OrHexM pidS
         let v ← parseBool01M vS
-        .ok (.devEmit (.consolePort (UInt32.ofNat pid) v))
+        .ok (.devEmit (.consolePort (BitVec.ofNat 32 pid) v))
       | ["DRES", pidS, cS, rS] =>
         let pid ← parseU32OrHexM pidS
         let c ← parseU16OrHexM cS
         let r ← parseU16OrHexM rS
-        .ok (.devEmit (.resize (UInt32.ofNat pid) (UInt16.ofNat c) (UInt16.ofNat r)))
+        .ok (.devEmit (.resize (BitVec.ofNat 32 pid) (BitVec.ofNat 16 c) (BitVec.ofNat 16 r)))
       | ["DOPEN", pidS, vS] =>
         let pid ← parseU32OrHexM pidS
         let v ← parseBool01M vS
-        .ok (.devEmit (.portOpen (UInt32.ofNat pid) v))
+        .ok (.devEmit (.portOpen (BitVec.ofNat 32 pid) v))
       | ["DNAME", pidS, hexS] =>
         let pid ← parseU32OrHexM pidS
         let bs ← parseHexBytesM hexS
-        .ok (.devEmit (.portName (UInt32.ofNat pid) bs))
+        .ok (.devEmit (.portName (BitVec.ofNat 32 pid) bs))
       | _ =>
         match (← parseEntropyPciStepsM item) with
         | [.devAction act] => .ok (.devAction act)
@@ -608,34 +609,34 @@ private def parseConsoleMmioStepsM (raw : String) : ParseM (List ConsoleMmioTrac
         let off ← parseNatOrHexM offS
         let w ← parseNatOrHexM wS
         let v ← parseU32OrHexM valS
-        .ok (.emergWrite off w (UInt32.ofNat v))
+        .ok (.emergWrite off w (BitVec.ofNat 32 v))
       | ["RXIN", pidS, hexS] =>
         let pid ← parseNatOrHexM pidS
         let bs ← parseHexBytesM hexS
         .ok (.rxIn pid bs)
       | ["DADD", pidS] =>
         let pid ← parseU32OrHexM pidS
-        .ok (.devEmit (.deviceAdd (UInt32.ofNat pid)))
+        .ok (.devEmit (.deviceAdd (BitVec.ofNat 32 pid)))
       | ["DREM", pidS] =>
         let pid ← parseU32OrHexM pidS
-        .ok (.devEmit (.deviceRemove (UInt32.ofNat pid)))
+        .ok (.devEmit (.deviceRemove (BitVec.ofNat 32 pid)))
       | ["DCON", pidS, vS] =>
         let pid ← parseU32OrHexM pidS
         let v ← parseBool01M vS
-        .ok (.devEmit (.consolePort (UInt32.ofNat pid) v))
+        .ok (.devEmit (.consolePort (BitVec.ofNat 32 pid) v))
       | ["DRES", pidS, cS, rS] =>
         let pid ← parseU32OrHexM pidS
         let c ← parseU16OrHexM cS
         let r ← parseU16OrHexM rS
-        .ok (.devEmit (.resize (UInt32.ofNat pid) (UInt16.ofNat c) (UInt16.ofNat r)))
+        .ok (.devEmit (.resize (BitVec.ofNat 32 pid) (BitVec.ofNat 16 c) (BitVec.ofNat 16 r)))
       | ["DOPEN", pidS, vS] =>
         let pid ← parseU32OrHexM pidS
         let v ← parseBool01M vS
-        .ok (.devEmit (.portOpen (UInt32.ofNat pid) v))
+        .ok (.devEmit (.portOpen (BitVec.ofNat 32 pid) v))
       | ["DNAME", pidS, hexS] =>
         let pid ← parseU32OrHexM pidS
         let bs ← parseHexBytesM hexS
-        .ok (.devEmit (.portName (UInt32.ofNat pid) bs))
+        .ok (.devEmit (.portName (BitVec.ofNat 32 pid) bs))
       | _ =>
         match (← parseEntropyMmioStepsM item) with
         | [.devAction act] => .ok (.devAction act)
@@ -688,7 +689,7 @@ private def evalConsoleTraceM
           | (ds', _)                 => (ds', "CTRL_ERR" :: acc))
         (initConsolePciState conCfg pciCfg, [])
       let st := dsF.bridged.transport
-      .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus}|{dsF.devState.rxBytesServed}|{dsF.devState.txBytesConsumed}|{fmtHexBytes dsF.devState.emergLog}|{devJoinOrDash revOuts.reverse}"
+      .ok s!"RES|{st.status.toNat}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus.toNat}|{dsF.devState.rxBytesServed}|{dsF.devState.txBytesConsumed}|{fmtHexBytes dsF.devState.emergLog}|{devJoinOrDash revOuts.reverse}"
     | .mmio =>
       let steps ← parseConsoleMmioStepsM stepsStr
       let mmioCfg : MmioDeviceConfig :=
@@ -715,7 +716,7 @@ private def evalConsoleTraceM
           | (ds', _)                 => (ds', "CTRL_ERR" :: acc))
         (initConsoleMmioState conCfg mmioCfg, [])
       let st := dsF.bridged.transport
-      .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus}|{dsF.devState.rxBytesServed}|{dsF.devState.txBytesConsumed}|{fmtHexBytes dsF.devState.emergLog}|{devJoinOrDash revOuts.reverse}"
+      .ok s!"RES|{st.status.toNat}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus.toNat}|{dsF.devState.rxBytesServed}|{dsF.devState.txBytesConsumed}|{fmtHexBytes dsF.devState.emergLog}|{devJoinOrDash revOuts.reverse}"
 
 /-- Evaluate one parsed `DeviceCommandKind` oracle command. -/
 def evalDeviceCommandM (kind : DeviceCommandKind) (args : List String) : ParseM String := do
@@ -811,14 +812,14 @@ def evalDeviceCommandM (kind : DeviceCommandKind) (args : List String) : ParseM 
       let drvFeatOk := consoleAcceptedFeaturesCheck tk offered accepted sriov
       let bothOk := devFeatOk && drvFeatOk
       let cfgStruct : ConsoleConfigSpace :=
-        { cols := UInt16.ofNat cols
-          rows := UInt16.ofNat rows
-          maxNrPorts := UInt32.ofNat maxPorts
-          emergWr := UInt32.ofNat emergWr }
+        { cols := BitVec.ofNat 16 cols
+          rows := BitVec.ofNat 16 rows
+          maxNrPorts := BitVec.ofNat 32 maxPorts
+          emergWr := BitVec.ofNat 32 emergWr }
       let cfgBytes := encodeConsoleConfig cfgStruct
       let rtOk := decodeConsoleConfig? cfgBytes == some cfgStruct
       let emergAllowed := consoleEmergWriteAllowed offered CONSOLE_CFG_OFF_EMERG_WR 4
-      let emergByte := consoleEmergWrByte (UInt32.ofNat emergWr)
+      let emergByte := consoleEmergWrByte (BitVec.ofNat 32 emergWr)
       .ok s!"RES|{devId}|{numQueues}|{cfgSize}|{b2s devFeatOk}|{b2s drvFeatOk}|{b2s bothOk}|{fmtHexBytes cfgBytes}|{b2s rtOk}|{b2s emergAllowed}|{fmtHexBytes [emergByte]}"
 
   | .DeviceConsoleControl, [maxPortsStr, stepsStr] =>

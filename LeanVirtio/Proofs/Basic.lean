@@ -28,27 +28,6 @@ import all LeanVirtio.Trace.Attr
 
 @[expose] public section
 
-namespace LeanVirtio
-
-/-! ## Part 5: Notification Suppression Theorems (§2.7.7.2, §2.8.10) -/
-
-theorem uint16_sub_toNat_eq_mod16Sub (a b : UInt16) :
-    (a - b).toNat = mod16Sub a.toNat b.toNat := by
-  have ha : a.toNat < 65536 := a.toBitVec.isLt
-  have hb : b.toNat < 65536 := b.toBitVec.isLt
-  unfold mod16Sub U16_MOD
-  simp only [UInt16.toNat_sub]
-  omega
-
-theorem uint16_sub_sub_one_toNat_eq_mod16Sub (newIdx eventIdx : UInt16) :
-    (newIdx - eventIdx - 1).toNat = mod16Sub newIdx.toNat (eventIdx.toNat + 1) := by
-  have hn : newIdx.toNat < 65536 := newIdx.toBitVec.isLt
-  have he : eventIdx.toNat < 65536 := eventIdx.toBitVec.isLt
-  unfold mod16Sub U16_MOD
-  simp only [UInt16.toNat_sub, UInt16.toNat_one]
-  omega
-
-end LeanVirtio
 
 namespace LeanVirtio.Strong
 
@@ -223,66 +202,38 @@ theorem Covers_split_iff (ram : RamLayout) (addr k m : Nat) :
 /-! ## Raw 16-Byte Little-Endian Encoding & Decoding Characterizations (§2.7.5, §2.8.15) -/
 
 @[simp]
-theorem encodeU16LE_length (v : Nat) : (encodeU16LE v).length = 2 := rfl
+theorem encodeLE16_length (v : BitVec 16) : (encodeLE16 v).length = 2 := rfl
 
 @[simp]
-theorem encodeU32LE_length (v : Nat) : (encodeU32LE v).length = 4 := rfl
+theorem encodeLE32_length (v : BitVec 32) : (encodeLE32 v).length = 4 := rfl
 
 @[simp]
-theorem encodeU64LE_length (v : Nat) : (encodeU64LE v).length = 8 := rfl
+theorem encodeLE64_length (v : BitVec 64) : (encodeLE64 v).length = 8 := rfl
 
 @[simp]
 theorem readBytesAt_length (mem : GuestByteMem) (base : Addr) (n : Nat) :
     (readBytesAt mem base n).length = n := by
   simp [readBytesAt]
 
-theorem decodeU16LE_lt (b0 b1 : UInt8) : decodeU16LE b0 b1 < U16_MOD := by
-  unfold decodeU16LE U16_MOD
-  have h0 := b0.toNat_lt
-  have h1 := b1.toNat_lt
-  omega
-
-theorem decodeU32LE_lt (b0 b1 b2 b3 : UInt8) : decodeU32LE b0 b1 b2 b3 < U32_MOD := by
-  unfold decodeU32LE U32_MOD
-  have h0 := b0.toNat_lt
-  have h1 := b1.toNat_lt
-  have h2 := b2.toNat_lt
-  have h3 := b3.toNat_lt
-  omega
-
-theorem decodeU64LE_lt (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
-    decodeU64LE b0 b1 b2 b3 b4 b5 b6 b7 < U64_MOD := by
-  unfold decodeU64LE U64_MOD
-  have hlo := decodeU32LE_lt b0 b1 b2 b3
-  have hhi := decodeU32LE_lt b4 b5 b6 b7
-  unfold U32_MOD at hlo hhi
-  omega
-
-theorem decodeU16LE_encodeU16LE (v : Nat) (hv : v < U16_MOD) :
-    match encodeU16LE v with
-    | [b0, b1] => decodeU16LE b0 b1 = v
+theorem decodeLE16_encodeLE16 (v : BitVec 16) :
+    match encodeLE16 v with
+    | [b0, b1] => decodeLE16 b0 b1 = v
     | _ => False := by
-  unfold encodeU16LE decodeU16LE U16_MOD at *
-  simp
-  omega
+  simp only [encodeLE16, decodeLE16]
+  bv_normalize
 
-theorem decodeU32LE_encodeU32LE (v : Nat) (hv : v < U32_MOD) :
-    match encodeU32LE v with
-    | [b0, b1, b2, b3] => decodeU32LE b0 b1 b2 b3 = v
+theorem decodeLE32_encodeLE32 (v : BitVec 32) :
+    match encodeLE32 v with
+    | [b0, b1, b2, b3] => decodeLE32 b0 b1 b2 b3 = v
     | _ => False := by
-  unfold encodeU32LE decodeU32LE U32_MOD at *
-  simp
-  omega
+  simp only [encodeLE32, decodeLE32, encodeLE16, decodeLE16, List.cons_append, List.nil_append]
+  bv_normalize
 
-theorem decodeU64LE_encodeU64LE (v : Nat) (hv : v < U64_MOD) :
-    match encodeU64LE v with
-    | [b0, b1, b2, b3, b4, b5, b6, b7] => decodeU64LE b0 b1 b2 b3 b4 b5 b6 b7 = v
+theorem decodeLE64_encodeLE64 (v : BitVec 64) :
+    match encodeLE64 v with
+    | [b0, b1, b2, b3, b4, b5, b6, b7] => decodeLE64 b0 b1 b2 b3 b4 b5 b6 b7 = v
     | _ => False := by
-  unfold encodeU64LE decodeU64LE U64_MOD at *
-  have hlo := decodeU32LE_encodeU32LE (v % 4294967296) (by unfold U32_MOD; omega)
-  have hhi := decodeU32LE_encodeU32LE (v / 4294967296) (by unfold U32_MOD; omega)
-  unfold encodeU32LE at hlo hhi ⊢
-  simp only [List.cons_append, List.nil_append] at *
-  omega
+  simp only [encodeLE64, decodeLE64, encodeLE32, decodeLE32, encodeLE16, decodeLE16, List.cons_append, List.nil_append]
+  bv_normalize
 
 end LeanVirtio.Strong

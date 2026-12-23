@@ -49,9 +49,9 @@ namespace LeanVirtio
 inductive SplitDeviceAction where
   | kick
   | popAvail
-  | completeUsed (headIdx : UInt16) (bytesWritten : Nat)
+  | completeUsed (headIdx : BitVec 16) (bytesWritten : Nat)
   | checkUsedNotify
-  | updateAvailEvent (newUsedFlags : UInt16) (newAvailEvent : UInt16)
+  | updateAvailEvent (newUsedFlags : BitVec 16) (newAvailEvent : BitVec 16)
   deriving DecidableEq, Repr
 
 /-- Execute one Split Device transition over `(ring, dev)` returning the explicit ordered
@@ -71,7 +71,7 @@ def stepSplitDeviceWithCommitEvents
     let (dev', out) := stepSplitQueue pol ram dev (.kick ring.availIdx)
     (ring, dev', out, [])
   | .popAvail =>
-    let pending := mod16Sub ring.availIdx.toNat dev.nextAvail.toNat
+    let pending := (ring.availIdx - dev.nextAvail).toNat
     let availSlot := if dev.cfg.size == 0 then 0 else dev.nextAvail.toNat % dev.cfg.size
     let availHead := (ring.availRing[availSlot]?).getD 0
     let indDescs := lookupIndTable ring.indTables availHead.toNat
@@ -139,11 +139,11 @@ def stepSplitDeviceCompleteInOrderBatchWithCommitEvents
       none
     else
       let elem : UsedElem := {
-        id  := UInt32.ofNat lastReq.headIdx.toNat
-        len := UInt32.ofNat lastBytesWritten
+        id  := lastReq.headIdx.zeroExtend 32
+        len := BitVec.ofNat 32 lastBytesWritten
       }
       let usedSlot := if dev.cfg.size == 0 then 0 else dev.nextUsed.toNat % dev.cfg.size
-      let nextUsed := dev.nextUsed + UInt16.ofNat batchSize
+      let nextUsed := dev.nextUsed + BitVec.ofNat 16 batchSize
       let usedRing' := (usedSlot, elem) :: dev.usedRing.filter (fun p => p.1 != usedSlot)
       let dev' : SplitDevState := {
         dev with
@@ -206,11 +206,11 @@ def stepPackedDevice
     let (dev', out) := stepPackedQueue pol ram dev (.completeUsed bufferId bytesWritten)
     match out with
     | .completed bid written usedAt =>
-      let writeFlag := if written > 0 then VIRTQ_DESC_F_WRITE else 0
+      let writeFlag := if written > 0 then VIRTQ_DESC_F_WRITE else 0#16
       let usedDesc : PackedDesc := {
-        addr  := 0
-        len   := written
-        id    := bid
+        addr  := 0#64
+        len   := BitVec.ofNat 32 written
+        id    := BitVec.ofNat 16 bid
         flags := packedEncodeUsedFlags writeFlag usedAt.wrapCounter
       }
       let ring' : PackedSharedRing := {
@@ -254,11 +254,11 @@ def stepPackedDeviceCompleteInOrderBatch
       let batchSlots := (batch.map PackedInFlightReq.slotCount).sum
       let nextUsed := usedAt.advance dev.cfg.size batchSlots
       let releasedSlots := packedChainSlots dev.cfg.size usedAt.index batchSlots
-      let writeFlag := if lastBytesWritten > 0 then VIRTQ_DESC_F_WRITE else 0
+      let writeFlag := if lastBytesWritten > 0 then VIRTQ_DESC_F_WRITE else 0#16
       let usedDesc : PackedDesc := {
-        addr  := 0
-        len   := lastBytesWritten
-        id    := lastReq.bufferId
+        addr  := 0#64
+        len   := BitVec.ofNat 32 lastBytesWritten
+        id    := BitVec.ofNat 16 lastReq.bufferId
         flags := packedEncodeUsedFlags writeFlag usedAt.wrapCounter
       }
       let dev' : PackedDevState := {
@@ -280,11 +280,11 @@ def packedBuildMultiBufferUsedList (ringSize : Nat) :
     PackedIndex → List (PackedInFlightReq × Nat) → List (Nat × PackedDesc)
   | _, [] => []
   | cur, (req, written) :: rest =>
-    let writeFlag := if written > 0 then VIRTQ_DESC_F_WRITE else 0
+    let writeFlag := if written > 0 then VIRTQ_DESC_F_WRITE else 0#16
     let usedDesc : PackedDesc := {
-      addr  := 0
-      len   := written
-      id    := req.bufferId
+      addr  := 0#64
+      len   := BitVec.ofNat 32 written
+      id    := BitVec.ofNat 16 req.bufferId
       flags := packedEncodeUsedFlags writeFlag cur.wrapCounter
     }
     (cur.index, usedDesc) ::

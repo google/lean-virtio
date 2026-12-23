@@ -108,7 +108,7 @@ def BridgedQueueOp.isSuspendDrainOp : BridgedQueueOp → Bool
       blocking any new buffer consumption (`.popAvail`, `.kick`, `.updateAvailEvent`).
     - Suspended / resuming / pre-`DRIVER_OK` / `FAILED` / `DEVICE_NEEDS_RESET`: blocks all ops. -/
 def canStepBridgedQueue
-    (status : Nat)
+    (status : BitVec 8)
     (q : QueueSlotConfig)
     (op : BridgedQueueOp)
     (suspendTransition : SuspendTransition := .none) : Bool :=
@@ -123,7 +123,7 @@ def canStepBridgedQueue
     expands status bits, §3.4.2 suspending drain permission, slot availability/activation, and
     raw-reset prohibition without delegating to `canStepBridgedQueue`. -/
 structure CanStepBridgedQueue
-    (status : Nat)
+    (status : BitVec 8)
     (q : QueueSlotConfig)
     (op : BridgedQueueOp)
     (suspendTransition : SuspendTransition := .none) : Prop where
@@ -211,11 +211,10 @@ def splitKickActionFromNotify
     (notifData : Bool)
     (rawVal : Nat)
     (st : SplitDevState)
-    (memAvailIdx : Option UInt16 := none) : SplitQueueAction :=
+    (memAvailIdx : Option (BitVec 16) := none) : SplitQueueAction :=
   if notifData then
-    let p := decodeDriverNotify32 rawVal
-    let availIdx : Nat := p.nextOff + (if p.nextWrap then 32768 else 0)
-    .kick (UInt16.ofNat availIdx)
+    let p := decodeDriverNotify32 (BitVec.ofNat 32 rawVal)
+    .kick (BitVec.ofBool p.nextWrap ++ p.nextOff)
   else
     match memAvailIdx with
     | some idx => .kick idx
@@ -230,8 +229,8 @@ def packedKickActionFromNotify
     (rawVal : Nat)
     (st : PackedDevState) : PackedQueueAction :=
   if notifData then
-    let p := decodeDriverNotify32 rawVal
-    .kick p.nextOff p.nextWrap
+    let p := decodeDriverNotify32 (BitVec.ofNat 32 rawVal)
+    .kick p.nextOff.toNat p.nextWrap
   else
     .kick st.usedCursor.index st.usedCursor.wrapCounter
 
@@ -242,7 +241,7 @@ def resolvePciNotifyQueueIdx (cfg : PciDeviceConfig) (st : PciState) (rawVal : N
   if !notifData && rawVal ≥ U16_MOD then
     none
   else
-    let vqId := if notifData then (decodeDriverNotify32 rawVal).vqId else rawVal
+    let vqId := if notifData then (decodeDriverNotify32 (BitVec.ofNat 32 rawVal)).vqId.toNat else rawVal
     (lookupPciNotifyToken? cfg st vqId).map Prod.fst
 
 /-- True iff `deliverPciQueueIrq` actually delivers an interrupt (INT#x or mapped MSI-X vector ≠ `0xFFFF`, §4.1.5.3.1). -/
@@ -346,7 +345,7 @@ def stepPciBridged
     (pol : QueuePolicy)
     (bs : PciBridgedState)
     (act : PciAction)
-    (memAvailIdx : Option UInt16 := none) :
+    (memAvailIdx : Option (BitVec 16) := none) :
     PciBridgedState × PciStepOutcome × Option BridgeStepOutcome :=
   let tOut := stepPci cfg bs.transport act
   match tOut with
@@ -356,7 +355,7 @@ def stepPciBridged
       if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
         ({ transport := t', activeQueues := [] }, .ok t', none)
       else if offset == PCI_COMMON_Q_ENABLE && width == 2 && val == 1 then
-        let qIdx := bs.transport.queueSelect
+        let qIdx := bs.transport.queueSelect.toNat
         match lookupPciQueue? cfg t' qIdx with
         | some q =>
           let aq := initActiveQueueRuntime q t'.driverFeatures
@@ -398,7 +397,7 @@ def stepPciBridged
 
 /-- Unified action on a bridged PCI device (transport action or steady-state Phase 1a queue op). -/
 inductive PciBridgedAction where
-  | transport (act : PciAction) (memAvailIdx : Option UInt16 := none)
+  | transport (act : PciAction) (memAvailIdx : Option (BitVec 16) := none)
   | queueOp (qIdx : Nat) (op : BridgedQueueOp)
   deriving DecidableEq, Repr
 
@@ -524,7 +523,7 @@ def stepMmioBridged
     (pol : QueuePolicy)
     (bs : MmioBridgedState)
     (act : MmioAction)
-    (memAvailIdx : Option UInt16 := none) :
+    (memAvailIdx : Option (BitVec 16) := none) :
     MmioBridgedState × MmioStepOutcome × Option BridgeStepOutcome :=
   let tOut := stepMmio cfg bs.transport act
   match tOut with
@@ -535,7 +534,7 @@ def stepMmioBridged
       if offset == MMIO_REG_STATUS && width == 4 && word == 0 then
         ({ transport := t', activeQueues := [] }, .ok t', none)
       else if offset == MMIO_REG_QUEUE_READY && width == 4 && word == 1 then
-        let qIdx := bs.transport.queueSelect
+        let qIdx := bs.transport.queueSelect.toNat
         match t'.queues[qIdx]? with
         | some q =>
           let aq :=
@@ -555,10 +554,10 @@ def stepMmioBridged
         -- §4.2.2.2: QueueReady = 0 pauses execution without wiping active cursors
         ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)
       else if isMmioQueueConfigOffset offset && width == 4 then
-        ({ transport := t', activeQueues := eraseActiveQueue bs.activeQueues bs.transport.queueSelect }, .ok t', none)
+        ({ transport := t', activeQueues := eraseActiveQueue bs.activeQueues bs.transport.queueSelect.toNat }, .ok t', none)
       else if offset == MMIO_REG_QUEUE_NOTIFY && width == 4 then
         let notifData := hasFeatureBit t'.driverFeatures VIRTIO_F_NOTIFICATION_DATA
-        let qIdx := if notifData then (decodeDriverNotify32 word).vqId else word
+        let qIdx := if notifData then (decodeDriverNotify32 (BitVec.ofNat 32 word)).vqId.toNat else word
         let bsMid : MmioBridgedState := { transport := t', activeQueues := bs.activeQueues }
         match lookupActiveQueue bsMid.activeQueues qIdx with
         | some (.split st) =>
@@ -588,7 +587,7 @@ def stepMmioBridged
 
 /-- Unified action on a bridged MMIO device (transport action or steady-state Phase 1a queue op). -/
 inductive MmioBridgedAction where
-  | transport (act : MmioAction) (memAvailIdx : Option UInt16 := none)
+  | transport (act : MmioAction) (memAvailIdx : Option (BitVec 16) := none)
   | queueOp (qIdx : Nat) (op : BridgedQueueOp)
   deriving DecidableEq, Repr
 

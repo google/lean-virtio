@@ -226,19 +226,19 @@ private def decodeSplitDescs (ba : ByteArray) : List (Nat × SplitDesc) :=
   let n := ba.size / 16
   (List.range n).map fun i =>
     let off := i * 16
-    (i, { addr  := readU64LE ba off
-          len   := readU32LE ba (off + 8)
-          flags := readU16LE ba (off + 12)
-          next  := readU16LE ba (off + 14) })
+    (i, { addr  := BitVec.ofNat 64 (readU64LE ba off)
+          len   := BitVec.ofNat 32 (readU32LE ba (off + 8))
+          flags := BitVec.ofNat 16 (readU16LE ba (off + 12))
+          next  := BitVec.ofNat 16 (readU16LE ba (off + 14)) })
 
 private def decodePackedDescs (ba : ByteArray) : List (Nat × PackedDesc) :=
   let n := ba.size / 16
   (List.range n).map fun i =>
     let off := i * 16
-    (i, { addr  := readU64LE ba off
-          len   := readU32LE ba (off + 8)
-          id    := readU16LE ba (off + 12)
-          flags := readU16LE ba (off + 14) })
+    (i, { addr  := BitVec.ofNat 64 (readU64LE ba off)
+          len   := BitVec.ofNat 32 (readU32LE ba (off + 8))
+          id    := BitVec.ofNat 16 (readU16LE ba (off + 12))
+          flags := BitVec.ofNat 16 (readU16LE ba (off + 14)) })
 
 private def decodeRingEventMode (rawFlags : Nat) : RingEventMode :=
   match rawFlags &&& 3 with
@@ -370,17 +370,17 @@ private structure DevInitOpts where
   vendorId     : Nat := 0x554D4551
   configSize?  : Option Nat := none
   configBytes  : List UInt8 := []
-  shmRegions?  : Option (List (Nat × Nat)) := none
+  shmRegions?  : Option (List (BitVec 64 × BitVec 64)) := none
   singlePort   : Bool := false
   maxPorts?    : Option Nat := none
   noEmerg      : Bool := false
-  cols         : UInt16 := 80
-  rows         : UInt16 := 25
+  cols         : BitVec 16 := 80
+  rows         : BitVec 16 := 25
   maxChunk?    : Option (Option Nat) := none
 
 private def FEATURE_MASK_LIMIT : Nat := 1 <<< 160
 
-private def parseShmRegions? (s : String) : Option (List (Nat × Nat)) :=
+private def parseShmRegions? (s : String) : Option (List (BitVec 64 × BitVec 64)) :=
   if s == "-" || s == "NONE" then
     some []
   else
@@ -388,8 +388,8 @@ private def parseShmRegions? (s : String) : Option (List (Nat × Nat)) :=
       match item.splitOn ":" with
       | [aS, lS] =>
         let a ← parseBoundedNat? aS U64_MOD
-        let l ← parseBoundedNat? lS (U64_MOD + 1)
-        if a + l ≤ U64_MOD then some (a, l) else none
+        let l ← parseBoundedNat? lS U64_MOD
+        if a + l ≤ U64_MOD then some (BitVec.ofNat 64 a, BitVec.ofNat 64 l) else none
       | _ => none
 
 private def applyInitOpt (opts : DevInitOpts) (tok : String) : Except String DevInitOpts :=
@@ -478,11 +478,11 @@ private def applyInitOpt (opts : DevInitOpts) (tok : String) : Except String Dev
       | none   => .error "invalid_no_emerg"
     | "cols" =>
       match parseBoundedNat? v U16_MOD with
-      | some n => .ok { opts with cols := UInt16.ofNat n }
+      | some n => .ok { opts with cols := BitVec.ofNat 16 n }
       | none   => .error "invalid_cols"
     | "rows" =>
       match parseBoundedNat? v U16_MOD with
-      | some n => .ok { opts with rows := UInt16.ofNat n }
+      | some n => .ok { opts with rows := BitVec.ofNat 16 n }
       | none   => .error "invalid_rows"
     | "max_chunk" =>
       if v == "none" || v == "0" then
@@ -527,12 +527,12 @@ private def initDevSession (args : List String) : Except String InteractiveDevSe
           msixEnabled         := opts.msixEnabled
           msixTableSize       := msixTableSize
           configSpaceSize     := cfgSize
-          notifyCapOffset     := 0
-          notifyCapLength     := 4096
-          notifyOffMultiplier := 4
+          notifyCapOffset     := 0#32
+          notifyCapLength     := 4096#32
+          notifyOffMultiplier := 4#32
           sriovCap            := opts.sriovCap
-          adminQueueIndex     := adminIdx
-          adminQueueNum       := adminNum
+          adminQueueIndex     := BitVec.ofNat 16 adminIdx
+          adminQueueNum       := BitVec.ofNat 16 adminNum
           adminQueueMaxSize   := opts.adminMax }
       let bs0 := initPciBridgedState cfg
       let cs' := { bs0.transport.configSpace with deviceConfig := initBytes }
@@ -565,10 +565,10 @@ private def initDevSession (args : List String) : Except String InteractiveDevSe
       let feats := opts.features?.getD defaultMmioTransportFeatures
       let cfgSize := opts.configSize?.getD (max 64 opts.configBytes.length)
       let initBytes := padConfigBytes opts.configBytes cfgSize
-      let shm := opts.shmRegions?.getD [(0x80000000, 0x100000)]
+      let shm := opts.shmRegions?.getD [(0x80000000#64, 0x100000#64)]
       let cfg : MmioDeviceConfig :=
-        { deviceId        := opts.deviceId
-          vendorId        := opts.vendorId
+        { deviceId        := BitVec.ofNat 32 opts.deviceId
+          vendorId        := BitVec.ofNat 32 opts.vendorId
           offeredFeatures := feats
           featureDeps     := []
           queueMaxSizes   := qSizes
@@ -585,7 +585,7 @@ private def initDevSession (args : List String) : Except String InteractiveDevSe
           maxChunk := opts.maxChunk?.getD (some 256)
           policy   := EntropyPolicy.oasisStrict }
       let extra := opts.features?.getD defaultMmioTransportFeatures
-      let cfg := mkEntropyMmioConfig ram opts.queueMax extra opts.vendorId
+      let cfg := mkEntropyMmioConfig ram opts.queueMax extra (BitVec.ofNat 32 opts.vendorId)
       .ok { inst := .mmioEntropy entCfg cfg (initEntropyMmioState entCfg cfg) }
     | false, "console" =>
       let maxPorts := opts.maxPorts?.getD (if opts.singlePort then 1 else 4)
@@ -599,7 +599,7 @@ private def initDevSession (args : List String) : Except String InteractiveDevSe
         featureBit VIRTIO_CONSOLE_F_SIZE |||
         (if opts.noEmerg then 0 else featureBit VIRTIO_CONSOLE_F_EMERG_WRITE)
       let extra := conFeats ||| opts.features?.getD defaultMmioTransportFeatures
-      let cfg := mkConsoleMmioConfig ram opts.queueMax (!opts.singlePort) maxPorts extra opts.vendorId
+      let cfg := mkConsoleMmioConfig ram opts.queueMax (!opts.singlePort) maxPorts extra (BitVec.ofNat 32 opts.vendorId)
       .ok { inst := .mmioConsole conCfg cfg (initConsoleMmioState conCfg cfg) }
     | _, _ => .error "invalid_device_kind"
   | _ => .error "init_arity_mismatch"
@@ -632,17 +632,19 @@ private def pciReadAction? (reg : RegionCode) (offset width : Nat) : Option PciA
 
 private def pciNotifyResolve (cfg : PciDeviceConfig) (st : PciState)
     (notifyOff width rawVal : Nat) : Option Nat :=
-  let notifData := hasFeatureBit st.driverFeatures VIRTIO_F_NOTIFICATION_DATA
-  let vqToken := if notifData then (decodeDriverNotify32 rawVal).vqId else rawVal % U16_MOD
-  match resolvePciNotifyTargetQueue cfg st (cfg.notifyCapOffset + notifyOff) width vqToken with
-  | some (qIdx, _) => some qIdx
-  | none           => none
+  if rawVal ≥ U32_MOD then none
+  else
+    let notifData := hasFeatureBit st.driverFeatures VIRTIO_F_NOTIFICATION_DATA
+    let vqToken := if notifData then (decodeDriverNotify32 (BitVec.ofNat 32 rawVal)).vqId.toNat else rawVal % U16_MOD
+    match resolvePciNotifyTargetQueue cfg st (cfg.notifyCapOffset.toNat + notifyOff) width vqToken with
+    | some (qIdx, _) => some qIdx
+    | none           => none
 
 private def finishPciPending (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState)
     (offset width val : Nat) : PciBridgedState :=
   let bs1 :=
     if offset == PCI_COMMON_Q_RESET && width == 2 && val == 1 then
-      let qIdx := bs.transport.queueSelect
+      let qIdx := bs.transport.queueSelect.toNat
       (stepPciBridged cfg pol bs (.completeQueueReset qIdx)).1
     else bs
   if bs1.transport.suspendTransition == .suspending then
@@ -655,7 +657,7 @@ private def finishPciEntPending (entCfg : EntropyConfig) (cfg : PciDeviceConfig)
     (ds : EntropyPciState) (offset width val : Nat) : EntropyPciState :=
   let ds1 :=
     if offset == PCI_COMMON_Q_RESET && width == 2 && val == 1 then
-      let qIdx := ds.bridged.transport.queueSelect
+      let qIdx := ds.bridged.transport.queueSelect.toNat
       (stepEntropyPci entCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
     else ds
   if ds1.bridged.transport.suspendTransition == .suspending then
@@ -668,7 +670,7 @@ private def finishPciConPending (conCfg : ConsoleConfig) (cfg : PciDeviceConfig)
     (ds : ConsolePciState) (offset width val : Nat) : ConsolePciState :=
   let ds1 :=
     if offset == PCI_COMMON_Q_RESET && width == 2 && val == 1 then
-      let qIdx := ds.bridged.transport.queueSelect
+      let qIdx := ds.bridged.transport.queueSelect.toNat
       (stepConsolePci conCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
     else ds
   if ds1.bridged.transport.suspendTransition == .suspending then
@@ -681,7 +683,7 @@ private def finishMmioPending (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs :
     (offset width val : Nat) : MmioBridgedState :=
   let bs1 :=
     if offset == MMIO_REG_QUEUE_RESET && width == 4 && val % U32_MOD == 1 then
-      let qIdx := bs.transport.queueSelect
+      let qIdx := bs.transport.queueSelect.toNat
       (stepMmioBridged cfg pol bs (.completeQueueReset qIdx)).1
     else bs
   if bs1.transport.suspendTransition == .suspending then
@@ -694,7 +696,7 @@ private def finishMmioEntPending (entCfg : EntropyConfig) (cfg : MmioDeviceConfi
     (ds : EntropyMmioState) (offset width val : Nat) : EntropyMmioState :=
   let ds1 :=
     if offset == MMIO_REG_QUEUE_RESET && width == 4 && val % U32_MOD == 1 then
-      let qIdx := ds.bridged.transport.queueSelect
+      let qIdx := ds.bridged.transport.queueSelect.toNat
       (stepEntropyMmio entCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
     else ds
   if ds1.bridged.transport.suspendTransition == .suspending then
@@ -707,7 +709,7 @@ private def finishMmioConPending (conCfg : ConsoleConfig) (cfg : MmioDeviceConfi
     (ds : ConsoleMmioState) (offset width val : Nat) : ConsoleMmioState :=
   let ds1 :=
     if offset == MMIO_REG_QUEUE_RESET && width == 4 && val % U32_MOD == 1 then
-      let qIdx := ds.bridged.transport.queueSelect
+      let qIdx := ds.bridged.transport.queueSelect.toNat
       (stepConsoleMmio conCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
     else ds
   if ds1.bridged.transport.suspendTransition == .suspending then
@@ -769,7 +771,7 @@ private def stepDevRead (dev : InteractiveDevSession) (reg : RegionCode) (off w 
       | _                              => .ok ({ dev with inst := .mmioConsole conCfg cfg ds' }, 1, 0)
 
 private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w val : Nat)
-    (hint? : Option UInt16) : Except String (InteractiveDevSession × Nat × Option Nat) :=
+    (hint? : Option (BitVec 16)) : Except String (InteractiveDevSession × Nat × Option Nat) :=
   match dev.inst with
   | .pciTransport cfg bs initBytes =>
     match reg with
@@ -854,7 +856,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
         let nq :=
           if off == MMIO_REG_QUEUE_NOTIFY && w == 4 then
             let notifData := hasFeatureBit t'.driverFeatures VIRTIO_F_NOTIFICATION_DATA
-            some (if notifData then (decodeDriverNotify32 (val % U32_MOD)).vqId else val % U32_MOD)
+            some (if notifData then (decodeDriverNotify32 (BitVec.ofNat 32 (val % U32_MOD))).vqId.toNat else val % U32_MOD)
           else none
         .ok ({ dev with inst := .mmioTransport cfg bs3 initBytes }, 0, nq)
       | .featuresRejected _ => .ok ({ dev with inst := .mmioTransport cfg bs3 initBytes }, 2, none)
@@ -869,7 +871,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
         let nq :=
           if off == MMIO_REG_QUEUE_NOTIFY && w == 4 then
             let notifData := hasFeatureBit t'.driverFeatures VIRTIO_F_NOTIFICATION_DATA
-            some (if notifData then (decodeDriverNotify32 (val % U32_MOD)).vqId else val % U32_MOD)
+            some (if notifData then (decodeDriverNotify32 (BitVec.ofNat 32 (val % U32_MOD))).vqId.toNat else val % U32_MOD)
           else none
         .ok ({ dev with inst := .mmioEntropy entCfg cfg ds2 }, 0, nq)
       | .transportStep (.featuresRejected _) _ => .ok ({ dev with inst := .mmioEntropy entCfg cfg ds2 }, 2, none)
@@ -884,7 +886,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
         let nq :=
           if off == MMIO_REG_QUEUE_NOTIFY && w == 4 then
             let notifData := hasFeatureBit t'.driverFeatures VIRTIO_F_NOTIFICATION_DATA
-            some (if notifData then (decodeDriverNotify32 (val % U32_MOD)).vqId else val % U32_MOD)
+            some (if notifData then (decodeDriverNotify32 (BitVec.ofNat 32 (val % U32_MOD))).vqId.toNat else val % U32_MOD)
           else none
         .ok ({ dev with inst := .mmioConsole conCfg cfg ds2 }, 0, nq)
       | .transportStep (.featuresRejected _) _ => .ok ({ dev with inst := .mmioConsole conCfg cfg ds2 }, 2, none)
@@ -897,11 +899,11 @@ private def b01 (b : Bool) : Nat := if b then 1 else 0
 private def formatQueueInfo
     (status isr msixCnt driverFeatures : Nat)
     (q? : Option QueueSlotConfig) (aq? : Option ActiveQueueRuntime) : String :=
-  let isLive := isDeviceLive status
+  let isLive := isDeviceLive (BitVec.ofNat 8 status)
   let (en, qSize, descA, drvA, devA, msixVec) :=
     match q? with
-    | some q => (q.enabled, q.size, q.descAddr, q.driverAreaAddr, q.deviceAreaAddr, q.msixVector)
-    | none   => (false, 0, 0, 0, 0, VIRTIO_MSI_NO_VECTOR)
+    | some q => (q.enabled, q.size, q.descAddr.toNat, q.driverAreaAddr.toNat, q.deviceAreaAddr.toNat, q.msixVector.toNat)
+    | none   => (false, 0, 0, 0, 0, VIRTIO_MSI_NO_VECTOR.toNat)
   let (isPacked, needsReset, nAvail, aWrap, nUsed, uWrap) :=
     match aq? with
     | some (.split st)  => (false, st.needsReset, st.nextAvail.toNat, false, st.nextUsed.toNat, false)
@@ -922,22 +924,22 @@ private def formatQueueInfo
 private def queryDevQueueInfo (dev : InteractiveDevSession) (q : Nat) : String :=
   match dev.inst with
   | .pciTransport cfg bs _ =>
-    formatQueueInfo bs.transport.status bs.transport.isrStatus bs.transport.msixDelivered.length
+    formatQueueInfo bs.transport.status.toNat bs.transport.isrStatus.toNat bs.transport.msixDelivered.length
       bs.transport.driverFeatures (lookupPciQueue? cfg bs.transport q) (lookupActiveQueue bs.activeQueues q)
   | .pciEntropy _ cfg ds =>
-    formatQueueInfo ds.bridged.transport.status ds.bridged.transport.isrStatus ds.bridged.transport.msixDelivered.length
+    formatQueueInfo ds.bridged.transport.status.toNat ds.bridged.transport.isrStatus.toNat ds.bridged.transport.msixDelivered.length
       ds.bridged.transport.driverFeatures (lookupPciQueue? cfg ds.bridged.transport q) (lookupActiveQueue ds.bridged.activeQueues q)
   | .pciConsole _ cfg ds =>
-    formatQueueInfo ds.bridged.transport.status ds.bridged.transport.isrStatus ds.bridged.transport.msixDelivered.length
+    formatQueueInfo ds.bridged.transport.status.toNat ds.bridged.transport.isrStatus.toNat ds.bridged.transport.msixDelivered.length
       ds.bridged.transport.driverFeatures (lookupPciQueue? cfg ds.bridged.transport q) (lookupActiveQueue ds.bridged.activeQueues q)
   | .mmioTransport _ bs _ =>
-    formatQueueInfo bs.transport.status bs.transport.interruptStatus 0
+    formatQueueInfo bs.transport.status.toNat bs.transport.interruptStatus.toNat 0
       bs.transport.driverFeatures bs.transport.queues[q]? (lookupActiveQueue bs.activeQueues q)
   | .mmioEntropy _ _ ds =>
-    formatQueueInfo ds.bridged.transport.status ds.bridged.transport.interruptStatus 0
+    formatQueueInfo ds.bridged.transport.status.toNat ds.bridged.transport.interruptStatus.toNat 0
       ds.bridged.transport.driverFeatures ds.bridged.transport.queues[q]? (lookupActiveQueue ds.bridged.activeQueues q)
   | .mmioConsole _ _ ds =>
-    formatQueueInfo ds.bridged.transport.status ds.bridged.transport.interruptStatus 0
+    formatQueueInfo ds.bridged.transport.status.toNat ds.bridged.transport.interruptStatus.toNat 0
       ds.bridged.transport.driverFeatures ds.bridged.transport.queues[q]? (lookupActiveQueue ds.bridged.activeQueues q)
 
 private def formatPopResp (idKey status : String) (headOrId : Nat)
@@ -969,7 +971,7 @@ private def formatDevPackedPop : DeviceQueueOutcome → String
   | _                                      => formatPopResp "id" "blocked" 0 [] []
 
 private def stepDevPopSplit (dev : InteractiveDevSession) (q : Nat)
-    (availIdx availHead : UInt16) (directBa indBa : ByteArray) : InteractiveDevSession × String :=
+    (availIdx availHead : BitVec 16) (directBa indBa : ByteArray) : InteractiveDevSession × String :=
   let directDescs := decodeSplitDescs directBa
   let indDescs := decodeSplitDescs indBa
   match dev.inst with
@@ -1057,7 +1059,7 @@ private def formatCompletePacked (status : String) (irq usedWrap : Bool)
   s!"used_len={usedLen} used_slot={usedSlot} resp={encodeHexBytes resp}"
 
 private def stepDevCompleteSplit (dev : InteractiveDevSession) (q : Nat)
-    (headIdx availFlags usedEvent : UInt16) (payloadTok : String) :
+    (headIdx availFlags usedEvent : BitVec 16) (payloadTok : String) :
     Except String (InteractiveDevSession × String) :=
   match dev.inst with
   | .pciTransport cfg bs initBytes =>
@@ -1361,7 +1363,7 @@ private def queryDevMsixCount (dev : InteractiveDevSession) (vec : Nat) : Nat :=
     | .pciEntropy _ _ ds   => ds.bridged.transport.msixDelivered
     | .pciConsole _ _ ds   => ds.bridged.transport.msixDelivered
     | _                    => []
-  lst.count vec
+  if vec < U16_MOD then lst.count (BitVec.ofNat 16 vec) else 0
 
 private def triggerDevConfigChange (dev : InteractiveDevSession) (tail : List String) :
     Except String InteractiveDevSession :=
@@ -1400,7 +1402,7 @@ private def triggerDevConfigChange (dev : InteractiveDevSession) (tail : List St
     | [colsS, rowsS] =>
       match parseBoundedNat? colsS U16_MOD, parseBoundedNat? rowsS U16_MOD with
       | some c, some r =>
-        let (ds', _) := stepConsolePciHost cfg ds (.resizeSinglePort (UInt16.ofNat c) (UInt16.ofNat r))
+        let (ds', _) := stepConsolePciHost cfg ds (.resizeSinglePort (BitVec.ofNat 16 c) (BitVec.ofNat 16 r))
         .ok { dev with inst := .pciConsole conCfg cfg ds' }
       | _, _ => .error "invalid_config_change_args"
     | _ => .error "config_change_arity_mismatch"
@@ -1412,7 +1414,7 @@ private def triggerDevConfigChange (dev : InteractiveDevSession) (tail : List St
     | [colsS, rowsS] =>
       match parseBoundedNat? colsS U16_MOD, parseBoundedNat? rowsS U16_MOD with
       | some c, some r =>
-        let (ds', _) := stepConsoleMmioHost cfg ds (.resizeSinglePort (UInt16.ofNat c) (UInt16.ofNat r))
+        let (ds', _) := stepConsoleMmioHost cfg ds (.resizeSinglePort (BitVec.ofNat 16 c) (BitVec.ofNat 16 r))
         .ok { dev with inst := .mmioConsole conCfg cfg ds' }
       | _, _ => .error "invalid_config_change_args"
     | _ => .error "config_change_arity_mismatch"
@@ -1497,9 +1499,9 @@ def dispatchDevSessionCommand (store : DevSessionStore) (line : String) :
         | _, none, _, _, _ => (store, "ERR invalid_region")
         | _, _, _, _, _    => (store, "ERR invalid_write_args")
       | [didS, regS, offS, wS, valS, hintS] =>
-        let hintRes : Option (Option UInt16) :=
+        let hintRes : Option (Option (BitVec 16)) :=
           if hintS == "-" || hintS == "NONE" then some none
-          else (parseBoundedNat? hintS U16_MOD).map fun h => some (UInt16.ofNat h)
+          else (parseBoundedNat? hintS U16_MOD).map fun h => some (BitVec.ofNat 16 h)
         match parseNatDecOrHex? didS, parseRegionCode? regS, parseBoundedNat? offS U32_MOD,
               parseNatDecOrHex? wS, parseBoundedNat? valS U64_MOD, hintRes with
         | some did, some reg, some off, some w, some val, some hint? =>
@@ -1538,7 +1540,7 @@ def dispatchDevSessionCommand (store : DevSessionStore) (line : String) :
           else match store.find? did with
           | none => (store, "ERR unknown_device")
           | some dev =>
-            let (dev', resp) := stepDevPopSplit dev q (UInt16.ofNat avIdx) (UInt16.ofNat avHead) dirBa ByteArray.empty
+            let (dev', resp) := stepDevPopSplit dev q (BitVec.ofNat 16 avIdx) (BitVec.ofNat 16 avHead) dirBa ByteArray.empty
             (store.insert did dev', resp)
         | none, _, _, _, _ => (store, "ERR invalid_device_id")
         | _, _, _, _, none => (store, "ERR invalid_desc_bytes")
@@ -1552,7 +1554,7 @@ def dispatchDevSessionCommand (store : DevSessionStore) (line : String) :
           else match store.find? did with
           | none => (store, "ERR unknown_device")
           | some dev =>
-            let (dev', resp) := stepDevPopSplit dev q (UInt16.ofNat avIdx) (UInt16.ofNat avHead) dirBa indBa
+            let (dev', resp) := stepDevPopSplit dev q (BitVec.ofNat 16 avIdx) (BitVec.ofNat 16 avHead) dirBa indBa
             (store.insert did dev', resp)
         | none, _, _, _, _, _ => (store, "ERR invalid_device_id")
         | _, _, _, _, none, _ => (store, "ERR invalid_desc_bytes")
@@ -1598,7 +1600,7 @@ def dispatchDevSessionCommand (store : DevSessionStore) (line : String) :
           match store.find? did with
           | none => (store, "ERR unknown_device")
           | some dev =>
-            match stepDevCompleteSplit dev q (UInt16.ofNat head) (UInt16.ofNat avFl) (UInt16.ofNat uEv) payloadTok with
+            match stepDevCompleteSplit dev q (BitVec.ofNat 16 head) (BitVec.ofNat 16 avFl) (BitVec.ofNat 16 uEv) payloadTok with
             | .ok (dev', resp) => (store.insert did dev', resp)
             | .error reason    => (store, s!"ERR {reason}")
         | none, _, _, _, _ => (store, "ERR invalid_device_id")

@@ -152,62 +152,62 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
   | halted {st : SplitDevState} {act : SplitQueueAction}
       (hnotReset : act ≠ .resetQueue) (hhalted : st.needsReset = true) :
       SplitQueueStepRel pol ram st act st .haltedNeedsReset
-  | kick_jumpFault {st : SplitDevState} {availIdx : UInt16}
+  | kick_jumpFault {st : SplitDevState} {availIdx : BitVec 16}
       (hactive : st.needsReset = false)
       (hrej : pol.checkAvailIdxBounds = true)
-      (hjump : mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size) :
+      (hjump : (availIdx - st.nextAvail).toNat > st.cfg.size) :
       SplitQueueStepRel pol ram st (.kick availIdx)
         (applySplitFault st (.availJumpBeyondQueueSize availIdx st.nextAvail st.cfg.size))
         (.faultTriggered (.availJumpBeyondQueueSize availIdx st.nextAvail st.cfg.size))
-  | kick_ok {st : SplitDevState} {availIdx : UInt16}
+  | kick_ok {st : SplitDevState} {availIdx : BitVec 16}
       (hactive : st.needsReset = false)
       (hnoJump : ¬ (pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size)) :
+        (availIdx - st.nextAvail).toNat > st.cfg.size)) :
       SplitQueueStepRel pol ram st (.kick availIdx) st .spuriousKick
-  | popAvail_jumpFault {st : SplitDevState} {availIdx availHead : UInt16}
+  | popAvail_jumpFault {st : SplitDevState} {availIdx availHead : BitVec 16}
       {directDescs indDescs : List (Nat × SplitDesc)}
       (hactive : st.needsReset = false)
       (hrej : pol.checkAvailIdxBounds = true)
-      (hjump : mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size) :
+      (hjump : (availIdx - st.nextAvail).toNat > st.cfg.size) :
       SplitQueueStepRel pol ram st (.popAvail availIdx availHead directDescs indDescs)
         (applySplitFault st (.availJumpBeyondQueueSize availIdx st.nextAvail st.cfg.size))
         (.faultTriggered (.availJumpBeyondQueueSize availIdx st.nextAvail st.cfg.size))
-  | popAvail_spurious {st : SplitDevState} {availIdx availHead : UInt16}
+  | popAvail_spurious {st : SplitDevState} {availIdx availHead : BitVec 16}
       {directDescs indDescs : List (Nat × SplitDesc)}
       (hactive : st.needsReset = false)
       (hnoJump : ¬ (pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size))
-      (hzero : mod16Sub availIdx.toNat st.nextAvail.toNat = 0) :
+        (availIdx - st.nextAvail).toNat > st.cfg.size))
+      (hzero : (availIdx - st.nextAvail).toNat = 0) :
       SplitQueueStepRel pol ram st (.popAvail availIdx availHead directDescs indDescs)
         st .spuriousKick
-  | popAvail_headOob {st : SplitDevState} {availIdx availHead : UInt16}
+  | popAvail_headOob {st : SplitDevState} {availIdx availHead : BitVec 16}
       {directDescs indDescs : List (Nat × SplitDesc)}
       (hactive : st.needsReset = false)
       (hnoJump : ¬ (pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size))
-      (hpend : mod16Sub availIdx.toNat st.nextAvail.toNat ≠ 0)
+        (availIdx - st.nextAvail).toNat > st.cfg.size))
+      (hpend : (availIdx - st.nextAvail).toNat ≠ 0)
       (hoob : availHead.toNat ≥ st.cfg.size) :
       SplitQueueStepRel pol ram st (.popAvail availIdx availHead directDescs indDescs)
         (applySplitFault st (.availHeadOutOfBounds availHead.toNat st.cfg.size))
         (.faultTriggered (.availHeadOutOfBounds availHead.toNat st.cfg.size))
-  | popAvail_capExceeded {st : SplitDevState} {availIdx availHead : UInt16}
+  | popAvail_capExceeded {st : SplitDevState} {availIdx availHead : BitVec 16}
       {directDescs indDescs : List (Nat × SplitDesc)}
       (hactive : st.needsReset = false)
       (hnoJump : ¬ (pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size))
-      (hpend : mod16Sub availIdx.toNat st.nextAvail.toNat ≠ 0)
+        (availIdx - st.nextAvail).toNat > st.cfg.size))
+      (hpend : (availIdx - st.nextAvail).toNat ≠ 0)
       (hbnd : availHead.toNat < st.cfg.size)
       (hforbid : pol.forbidInFlightCollision = true)
       (hcap : st.inFlight.length ≥ st.cfg.size) :
       SplitQueueStepRel pol ram st (.popAvail availIdx availHead directDescs indDescs)
         (applySplitFault st (.inFlightCapacityExceeded st.inFlight.length st.cfg.size))
         (.faultTriggered (.inFlightCapacityExceeded st.inFlight.length st.cfg.size))
-  | popAvail_dupHead {st : SplitDevState} {availIdx availHead : UInt16}
+  | popAvail_dupHead {st : SplitDevState} {availIdx availHead : BitVec 16}
       {directDescs indDescs : List (Nat × SplitDesc)}
       (hactive : st.needsReset = false)
       (hnoJump : ¬ (pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size))
-      (hpend : mod16Sub availIdx.toNat st.nextAvail.toNat ≠ 0)
+        (availIdx - st.nextAvail).toNat > st.cfg.size))
+      (hpend : (availIdx - st.nextAvail).toNat ≠ 0)
       (hbnd : availHead.toNat < st.cfg.size)
       (hnocap : ¬ (pol.forbidInFlightCollision = true ∧ st.inFlight.length ≥ st.cfg.size))
       (hforbid : pol.forbidInFlightCollision = true)
@@ -215,12 +215,12 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
       SplitQueueStepRel pol ram st (.popAvail availIdx availHead directDescs indDescs)
         (applySplitFault st (.duplicateInFlightId availHead.toNat))
         (.faultTriggered (.duplicateInFlightId availHead.toNat))
-  | popAvail_chainErr {st : SplitDevState} {availIdx availHead : UInt16}
+  | popAvail_chainErr {st : SplitDevState} {availIdx availHead : BitVec 16}
       {directDescs indDescs : List (Nat × SplitDesc)} {err : SplitIndirectError}
       (hactive : st.needsReset = false)
       (hnoJump : ¬ (pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size))
-      (hpend : mod16Sub availIdx.toNat st.nextAvail.toNat ≠ 0)
+        (availIdx - st.nextAvail).toNat > st.cfg.size))
+      (hpend : (availIdx - st.nextAvail).toNat ≠ 0)
       (hbnd : availHead.toNat < st.cfg.size)
       (hnocap : ¬ (pol.forbidInFlightCollision = true ∧ st.inFlight.length ≥ st.cfg.size))
       (hnodup : ¬ (pol.forbidInFlightCollision = true ∧
@@ -230,12 +230,12 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
       SplitQueueStepRel pol ram st (.popAvail availIdx availHead directDescs indDescs)
         (applySplitFault st (.splitChainError err))
         (.faultTriggered (.splitChainError err))
-  | popAvail_limitFault {st : SplitDevState} {availIdx availHead : UInt16}
+  | popAvail_limitFault {st : SplitDevState} {availIdx availHead : BitVec 16}
       {directDescs indDescs : List (Nat × SplitDesc)} {vc : ValidatedChain}
       (hactive : st.needsReset = false)
       (hnoJump : ¬ (pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size))
-      (hpend : mod16Sub availIdx.toNat st.nextAvail.toNat ≠ 0)
+        (availIdx - st.nextAvail).toNat > st.cfg.size))
+      (hpend : (availIdx - st.nextAvail).toNat ≠ 0)
       (hbnd : availHead.toNat < st.cfg.size)
       (hnocap : ¬ (pol.forbidInFlightCollision = true ∧ st.inFlight.length ≥ st.cfg.size))
       (hnodup : ¬ (pol.forbidInFlightCollision = true ∧
@@ -248,12 +248,12 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
           (.chainLimitExceeded vc.stepsVisited (pol.maxChainDescriptors.getD st.cfg.size)))
         (.faultTriggered
           (.chainLimitExceeded vc.stepsVisited (pol.maxChainDescriptors.getD st.cfg.size)))
-  | popAvail_ringAliasFault {st : SplitDevState} {availIdx availHead : UInt16}
+  | popAvail_ringAliasFault {st : SplitDevState} {availIdx availHead : BitVec 16}
       {directDescs indDescs : List (Nat × SplitDesc)} {vc : ValidatedChain}
       (hactive : st.needsReset = false)
       (hnoJump : ¬ (pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size))
-      (hpend : mod16Sub availIdx.toNat st.nextAvail.toNat ≠ 0)
+        (availIdx - st.nextAvail).toNat > st.cfg.size))
+      (hpend : (availIdx - st.nextAvail).toNat ≠ 0)
       (hbnd : availHead.toNat < st.cfg.size)
       (hnocap : ¬ (pol.forbidInFlightCollision = true ∧ st.inFlight.length ≥ st.cfg.size))
       (hnodup : ¬ (pol.forbidInFlightCollision = true ∧
@@ -266,12 +266,12 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
         splitIndirectTableRingDisjoint st.cfg vc.indirectTableRange = false) :
       SplitQueueStepRel pol ram st (.popAvail availIdx availHead directDescs indDescs)
         (applySplitFault st .bufferAliasesRing) (.faultTriggered .bufferAliasesRing)
-  | popAvail_selfAliasFault {st : SplitDevState} {availIdx availHead : UInt16}
+  | popAvail_selfAliasFault {st : SplitDevState} {availIdx availHead : BitVec 16}
       {directDescs indDescs : List (Nat × SplitDesc)} {vc : ValidatedChain}
       (hactive : st.needsReset = false)
       (hnoJump : ¬ (pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size))
-      (hpend : mod16Sub availIdx.toNat st.nextAvail.toNat ≠ 0)
+        (availIdx - st.nextAvail).toNat > st.cfg.size))
+      (hpend : (availIdx - st.nextAvail).toNat ≠ 0)
       (hbnd : availHead.toNat < st.cfg.size)
       (hnocap : ¬ (pol.forbidInFlightCollision = true ∧ st.inFlight.length ≥ st.cfg.size))
       (hnodup : ¬ (pol.forbidInFlightCollision = true ∧
@@ -288,12 +288,12 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
         splitCrossReqNoAlias st.inFlight vc = false) :
       SplitQueueStepRel pol ram st (.popAvail availIdx availHead directDescs indDescs)
         (applySplitFault st .bufferSelfAliasing) (.faultTriggered .bufferSelfAliasing)
-  | popAvail_ok {st : SplitDevState} {availIdx availHead : UInt16}
+  | popAvail_ok {st : SplitDevState} {availIdx availHead : BitVec 16}
       {directDescs indDescs : List (Nat × SplitDesc)} {vc : ValidatedChain}
       (hactive : st.needsReset = false)
       (hnoJump : ¬ (pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size))
-      (hpend : mod16Sub availIdx.toNat st.nextAvail.toNat ≠ 0)
+        (availIdx - st.nextAvail).toNat > st.cfg.size))
+      (hpend : (availIdx - st.nextAvail).toNat ≠ 0)
       (hbnd : availHead.toNat < st.cfg.size)
       (hnocap : ¬ (pol.forbidInFlightCollision = true ∧ st.inFlight.length ≥ st.cfg.size))
       (hnodup : ¬ (pol.forbidInFlightCollision = true ∧
@@ -323,13 +323,13 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
           writable     := vc.writable
           writableCap  := (vc.writable.map GuestRange.len).sum
           stepsVisited := vc.stepsVisited })
-  | completeUsed_invalidId {st : SplitDevState} {headIdx : UInt16} {bytesWritten : Nat}
+  | completeUsed_invalidId {st : SplitDevState} {headIdx : BitVec 16} {bytesWritten : Nat}
       (hactive : st.needsReset = false)
       (hnone : st.inFlight.find? (fun r => r.headIdx == headIdx) = none) :
       SplitQueueStepRel pol ram st (.completeUsed headIdx bytesWritten)
         (applySplitFault st (.invalidCompletionId headIdx.toNat))
         (.faultTriggered (.invalidCompletionId headIdx.toNat))
-  | completeUsed_inOrderFault {st : SplitDevState} {headIdx : UInt16} {bytesWritten : Nat}
+  | completeUsed_inOrderFault {st : SplitDevState} {headIdx : BitVec 16} {bytesWritten : Nat}
       {req : SplitInFlightReq}
       (hactive : st.needsReset = false)
       (hfind : st.inFlight.find? (fun r => r.headIdx == headIdx) = some req)
@@ -340,7 +340,7 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
           (.inOrderCompletionViolation ((st.inFlight.head?.map SplitInFlightReq.headIdx).getD 0).toNat headIdx.toNat))
         (.faultTriggered
           (.inOrderCompletionViolation ((st.inFlight.head?.map SplitInFlightReq.headIdx).getD 0).toNat headIdx.toNat))
-  | completeUsed_capFault {st : SplitDevState} {headIdx : UInt16} {bytesWritten : Nat}
+  | completeUsed_capFault {st : SplitDevState} {headIdx : BitVec 16} {bytesWritten : Nat}
       {req : SplitInFlightReq}
       (hactive : st.needsReset = false)
       (hfind : st.inFlight.find? (fun r => r.headIdx == headIdx) = some req)
@@ -349,7 +349,7 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
       SplitQueueStepRel pol ram st (.completeUsed headIdx bytesWritten)
         (applySplitFault st (.writeExceedsWritableCapacity bytesWritten req.writableCap))
         (.faultTriggered (.writeExceedsWritableCapacity bytesWritten req.writableCap))
-  | completeUsed_overflowFault {st : SplitDevState} {headIdx : UInt16} {bytesWritten : Nat}
+  | completeUsed_overflowFault {st : SplitDevState} {headIdx : BitVec 16} {bytesWritten : Nat}
       {req : SplitInFlightReq}
       (hactive : st.needsReset = false)
       (hfind : st.inFlight.find? (fun r => r.headIdx == headIdx) = some req)
@@ -359,7 +359,7 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
       SplitQueueStepRel pol ram st (.completeUsed headIdx bytesWritten)
         (applySplitFault st (.writeLengthOverflow32 bytesWritten))
         (.faultTriggered (.writeLengthOverflow32 bytesWritten))
-  | completeUsed_ok {st : SplitDevState} {headIdx : UInt16} {bytesWritten : Nat}
+  | completeUsed_ok {st : SplitDevState} {headIdx : BitVec 16} {bytesWritten : Nat}
       {req : SplitInFlightReq}
       (hactive : st.needsReset = false)
       (hfind : st.inFlight.find? (fun r => r.headIdx == headIdx) = some req)
@@ -373,24 +373,24 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
           inFlight            := st.inFlight.erase req
           usedRing            :=
             (st.nextUsed.toNat % st.cfg.size,
-              { id := UInt32.ofNat headIdx.toNat, len := UInt32.ofNat bytesWritten }) ::
+              { id := headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten }) ::
               st.usedRing.filter (fun p => p.1 != st.nextUsed.toNat % st.cfg.size) }
-        (.completed { id := UInt32.ofNat headIdx.toNat, len := UInt32.ofNat bytesWritten } true)
-  | checkUsedNotify_availFlagsFault {st : SplitDevState} {availFlags usedEvent : UInt16}
+        (.completed { id := headIdx.zeroExtend 32, len := BitVec.ofNat 32 bytesWritten } true)
+  | checkUsedNotify_availFlagsFault {st : SplitDevState} {availFlags usedEvent : BitVec 16}
       (hactive : st.needsReset = false)
       (henf : pol.checkDriverEventParams = true)
       (hbad : splitDevCheckAvailFlagsOk availFlags = false) :
       SplitQueueStepRel pol ram st (.checkUsedNotify availFlags usedEvent)
         (applySplitFault st (.invalidAvailFlags availFlags))
         (.faultTriggered (.invalidAvailFlags availFlags))
-  | checkUsedNotify {st : SplitDevState} {availFlags usedEvent : UInt16}
+  | checkUsedNotify {st : SplitDevState} {availFlags usedEvent : BitVec 16}
       (hactive : st.needsReset = false)
       (hok : ¬ (pol.checkDriverEventParams = true ∧
         splitDevCheckAvailFlagsOk availFlags = false)) :
       SplitQueueStepRel pol ram st (.checkUsedNotify availFlags usedEvent)
         { st with lastCheckedUsed := st.nextUsed, completedSinceCheck := 0 }
         (.notified (splitStatefulShouldNotify st availFlags usedEvent))
-  | updateAvailEvent_fault {st : SplitDevState} {newUsedFlags newAvailEvent : UInt16}
+  | updateAvailEvent_fault {st : SplitDevState} {newUsedFlags newAvailEvent : BitVec 16}
       (hactive : st.needsReset = false)
       (hbad : splitDeviceUsedFlagsCheck st.cfg.features newUsedFlags = false) :
       SplitQueueStepRel pol ram st (.updateAvailEvent newUsedFlags newAvailEvent)
@@ -404,7 +404,7 @@ inductive SplitQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
              .usedFlagsNonZeroWithEventIdx newUsedFlags
            else
              .invalidUsedFlags newUsedFlags))
-  | updateAvailEvent_ok {st : SplitDevState} {newUsedFlags newAvailEvent : UInt16}
+  | updateAvailEvent_ok {st : SplitDevState} {newUsedFlags newAvailEvent : BitVec 16}
       (hactive : st.needsReset = false)
       (hok : splitDeviceUsedFlagsCheck st.cfg.features newUsedFlags = true) :
       SplitQueueStepRel pol ram st (.updateAvailEvent newUsedFlags newAvailEvent)
@@ -447,8 +447,8 @@ theorem stepSplitQueue_iff_rel (pol : QueuePolicy) (ram : RamLayout)
         | kick availIdx =>
           dsimp only [] at h
           by_cases hj : pol.checkAvailIdxBounds = true ∧
-              mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size
-          · rw [ite_eq_left (by simp [hj.1, hj.2])] at h
+              (availIdx - st.nextAvail).toNat > st.cfg.size
+          · rw [ite_eq_left (by simp only [Bool.and_eq_true, decide_eq_true_eq]; exact hj)] at h
             rcases Prod.mk.inj h with ⟨rfl, rfl⟩
             exact SplitQueueStepRel.kick_jumpFault hnr hj.1 hj.2
           · rw [ite_eq_right (by simp only [Bool.and_eq_true, decide_eq_true_eq]; exact hj)] at h
@@ -457,12 +457,12 @@ theorem stepSplitQueue_iff_rel (pol : QueuePolicy) (ram : RamLayout)
         | popAvail availIdx availHead directDescs indDescs =>
           dsimp only [] at h
           by_cases hj : pol.checkAvailIdxBounds = true ∧
-              mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size
-          · rw [ite_eq_left (by simp [hj.1, hj.2])] at h
+              (availIdx - st.nextAvail).toNat > st.cfg.size
+          · rw [ite_eq_left (by simp only [Bool.and_eq_true, decide_eq_true_eq]; exact hj)] at h
             rcases Prod.mk.inj h with ⟨rfl, rfl⟩
             exact SplitQueueStepRel.popAvail_jumpFault hnr hj.1 hj.2
           · rw [ite_eq_right (by simp only [Bool.and_eq_true, decide_eq_true_eq]; exact hj)] at h
-            by_cases hzero : mod16Sub availIdx.toNat st.nextAvail.toNat = 0
+            by_cases hzero : (availIdx - st.nextAvail).toNat = 0
             · rw [ite_eq_left (beq_iff_eq.mpr hzero)] at h
               rcases Prod.mk.inj h with ⟨rfl, rfl⟩
               exact SplitQueueStepRel.popAvail_spurious hnr hj hzero
@@ -604,7 +604,7 @@ theorem stepSplitQueue_iff_rel (pol : QueuePolicy) (ram : RamLayout)
       unfold stepSplitQueue
       rw [ite_eq_right (by simp [hactive])]
       dsimp only []
-      exact ite_eq_left (by simp [hrej, hjump])
+      exact ite_eq_left (by simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨hrej, hjump⟩)
     | kick_ok hactive hnoJump =>
       unfold stepSplitQueue
       rw [ite_eq_right (by simp [hactive])]
@@ -614,7 +614,7 @@ theorem stepSplitQueue_iff_rel (pol : QueuePolicy) (ram : RamLayout)
       unfold stepSplitQueue
       rw [ite_eq_right (by simp [hactive])]
       dsimp only []
-      exact ite_eq_left (by simp [hrej, hjump])
+      exact ite_eq_left (by simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨hrej, hjump⟩)
     | popAvail_spurious hactive hnoJump hzero =>
       unfold stepSplitQueue
       rw [ite_eq_right (by simp [hactive])]
@@ -976,7 +976,7 @@ inductive PackedQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
         { st with
           availCursor := vc.nextAvail
           inFlight := st.inFlight ++ [{
-            bufferId    := vc.bufferId
+            wireId      := vc.wireId
             headSlot    := st.availCursor.index
             slotCount   := packedRingDistance st.cfg.size st.availCursor vc.nextAvail
             readable    := vc.readable
@@ -986,7 +986,7 @@ inductive PackedQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
             packedChainSlots st.cfg.size st.availCursor.index
               (packedRingDistance st.cfg.size st.availCursor vc.nextAvail) }
         (.popped {
-          bufferId    := vc.bufferId
+          wireId      := vc.wireId
           headSlot    := st.availCursor.index
           slotCount   := packedRingDistance st.cfg.size st.availCursor vc.nextAvail
           readable    := vc.readable
@@ -1048,8 +1048,8 @@ inductive PackedQueueStepRel (pol : QueuePolicy) (ram : RamLayout) :
       (henf : pol.checkDriverEventParams = true)
       (hbad : packedDevCheckEventParamsOk st.cfg.features st.cfg.size mode eventOff = false) :
       PackedQueueStepRel pol ram st (.checkUsedNotify mode eventOff)
-        (applyPackedFault st (.invalidAvailFlags (ringEventModeCode mode)))
-        (.faultTriggered (.invalidAvailFlags (ringEventModeCode mode)))
+        (applyPackedFault st (.invalidAvailFlags ((ringEventModeCode mode).zeroExtend 16)))
+        (.faultTriggered (.invalidAvailFlags ((ringEventModeCode mode).zeroExtend 16)))
   | checkUsedNotify {st : PackedDevState} {mode : RingEventMode} {eventOff : PackedIndex}
       (hactive : st.needsReset = false)
       (hok : ¬ (pol.checkDriverEventParams = true ∧
@@ -1801,7 +1801,7 @@ theorem runPackedQueueTrace_inFlight_nonInterfering
     while notifications were unchecked), `splitStatefulShouldNotify` unconditionally
     returns `true` for EVERY `usedEvent`, preventing wrap-boundary interrupt loss! -/
 theorem splitStatefulShouldNotify_multi_lap_no_loss
-    (st : SplitDevState) (availFlags usedEvent : UInt16)
+    (st : SplitDevState) (availFlags usedEvent : BitVec 16)
     (hei : st.cfg.features.eventIdx = true)
     (hlap : st.completedSinceCheck ≥ U16_MOD) :
     splitStatefulShouldNotify st availFlags usedEvent = true := by
@@ -1813,7 +1813,7 @@ theorem splitStatefulShouldNotify_multi_lap_no_loss
     When `0 < st.completedSinceCheck < U16_MOD` and `st.cfg.features.eventIdx = true`,
     `splitStatefulShouldNotify` coincides identically with `virtqNeedEvent usedEvent st.nextUsed st.lastCheckedUsed`. -/
 theorem splitStatefulShouldNotify_sub_lap_eq_virtqNeedEvent
-    (st : SplitDevState) (availFlags usedEvent : UInt16)
+    (st : SplitDevState) (availFlags usedEvent : BitVec 16)
     (hei : st.cfg.features.eventIdx = true)
     (hpos : 0 < st.completedSinceCheck)
     (hsub : st.completedSinceCheck < U16_MOD) :
@@ -1865,7 +1865,7 @@ theorem packedStatefulShouldNotify_sub_lap_eq_dist
     `nextUsed`. -/
 theorem stepSplitQueue_checkUsedNotify_syncs
     (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
-    (availFlags usedEvent : UInt16) (hactive : st.needsReset = false)
+    (availFlags usedEvent : BitVec 16) (hactive : st.needsReset = false)
     (hok : ¬ (pol.checkDriverEventParams = true ∧
       splitDevCheckAvailFlagsOk availFlags = false)) :
     let (st', out) := stepSplitQueue pol ram st (.checkUsedNotify availFlags usedEvent)
@@ -1924,7 +1924,7 @@ theorem splitIndirectEntriesSeqOk_iff (inOrder : Bool) :
         (∀ d ∈ ds, d.isIndirect = false) ∧
         (inOrder = true →
           ∀ (i : Nat) (hi : i < ds.length),
-            ds[i].hasNext = true → ds[i].next = base + i + 1) := by
+            ds[i].hasNext = true → ds[i].next.toNat = base + i + 1) := by
   intro base ds
   induction ds generalizing base with
   | nil =>
@@ -2008,24 +2008,24 @@ theorem splitIndirectDriverRulesCheck_iff (cfg : VqConfig)
     `splitAvailMonotonicOk` and declarative `SplitAvailMonotonicStep`. -/
 @[oasis "split.avail.monotonic_idx" refinement]
 theorem splitAvailMonotonicOk_iff (size inFlightCount : Nat)
-    (oldAvailIdx newAvailIdx : UInt16) :
+    (oldAvailIdx newAvailIdx : BitVec 16) :
     splitAvailMonotonicOk size inFlightCount oldAvailIdx newAvailIdx = true ↔
       SplitAvailMonotonicStep size inFlightCount oldAvailIdx newAvailIdx := by
   unfold splitAvailMonotonicOk SplitAvailMonotonicStep
   simp [Bool.and_eq_true, decide_eq_true_eq]
 
-/-- §2.7.6.1 (`split.avail.monotonic_idx`): Any backward step `oldAvailIdx - UInt16.ofNat k` with
+/-- §2.7.6.1 (`split.avail.monotonic_idx`): Any backward step `oldAvailIdx - BitVec.ofNat 16 k` with
     `1 ≤ k` and `size - inFlightCount + k < U16_MOD` (including when `inFlightCount = 0` as well as
     `1 ≤ k ≤ inFlightCount` on any queue of `size ≤ MAX_QUEUE_SIZE`, and any out-of-range
     `size > MAX_QUEUE_SIZE`) is strictly rejected (`splitAvailMonotonicOk = false`). -/
 theorem splitAvailMonotonicOk_rejects_unexpose
-    (size inFlightCount k : Nat) (oldAvailIdx : UInt16)
+    (size inFlightCount k : Nat) (oldAvailIdx : BitVec 16)
     (hk_pos : 1 ≤ k) (hinf : inFlightCount ≤ size)
     (hk_bound : size - inFlightCount + k < U16_MOD) :
-    splitAvailMonotonicOk size inFlightCount oldAvailIdx (oldAvailIdx - UInt16.ofNat k) = false := by
-  unfold splitAvailMonotonicOk mod16Sub MAX_QUEUE_SIZE U16_MOD at *
-  have hold : oldAvailIdx.toNat < 65536 := oldAvailIdx.toBitVec.isLt
-  simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, UInt16.toNat_sub, UInt16.toNat_ofNat']
+    splitAvailMonotonicOk size inFlightCount oldAvailIdx (oldAvailIdx - BitVec.ofNat 16 k) = false := by
+  unfold splitAvailMonotonicOk MAX_QUEUE_SIZE U16_MOD at *
+  have hold : oldAvailIdx.toNat < 65536 := oldAvailIdx.isLt
+  simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, BitVec.toNat_sub, BitVec.toNat_ofNat]
   by_cases hs : size ≤ 32768
   · right; omega
   · left; exact hs
@@ -2033,42 +2033,20 @@ theorem splitAvailMonotonicOk_rejects_unexpose
 /-- §2.7.7.1 (`split.notify.drv_handle_spurious`): Bidirectional `iff` equivalence between
     executable `splitDrvHandleNotification` and declarative `SplitDrvNotificationHandled`. -/
 @[oasis "split.notify.drv_handle_spurious" refinement]
-theorem splitDrvHandleNotification_iff (st : SplitDrvState) (devUsedIdx : UInt16)
+theorem splitDrvHandleNotification_iff (st : SplitDrvState) (devUsedIdx : BitVec 16)
     (st' : SplitDrvState) (consumed : Nat) :
     splitDrvHandleNotification st devUsedIdx = (st', consumed) ↔
       SplitDrvNotificationHandled st devUsedIdx st' consumed := by
-  unfold splitDrvHandleNotification
-  have hdev : devUsedIdx.toNat < 65536 := devUsedIdx.toBitVec.isLt
-  have hlast : st.lastConsumedUsed.toNat < 65536 := st.lastConsumedUsed.toBitVec.isLt
-  have hzero_iff : (mod16Sub devUsedIdx.toNat st.lastConsumedUsed.toNat == 0) = true ↔
-      devUsedIdx = st.lastConsumedUsed := by
-    rw [beq_iff_eq, ← UInt16.toNat_inj]
-    unfold mod16Sub U16_MOD
-    omega
-  by_cases heq : devUsedIdx = st.lastConsumedUsed
-  · have hz : (mod16Sub devUsedIdx.toNat st.lastConsumedUsed.toNat == 0) = true :=
-      hzero_iff.mpr heq
-    simp only [hz, ↓reduceIte, Prod.mk.injEq]
-    constructor
-    · rintro ⟨rfl, rfl⟩
-      exact ⟨fun _ => ⟨rfl, rfl⟩, fun hne => False.elim (hne heq)⟩
-    · intro hspec
-      rcases hspec.spurious_noop heq with ⟨rfl, rfl⟩
-      exact ⟨rfl, rfl⟩
-  · have hnz : (mod16Sub devUsedIdx.toNat st.lastConsumedUsed.toNat == 0) = false := by
-      cases hb : (mod16Sub devUsedIdx.toNat st.lastConsumedUsed.toNat == 0)
-      · rfl
-      · exact False.elim (heq (hzero_iff.mp hb))
-    simp only [hnz, Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq]
-    constructor
-    · rintro ⟨rfl, rfl⟩
-      exact ⟨fun h => False.elim (heq h), fun _ => ⟨rfl, rfl⟩⟩
-    · intro hspec
-      rcases hspec.genuine_advance heq with ⟨rfl, rfl⟩
-      exact ⟨rfl, rfl⟩
+  by_cases h : devUsedIdx = st.lastConsumedUsed
+  · simp only [splitDrvHandleNotification, beq_iff_eq, ite_eq_left h, Prod.mk.injEq, eq_comm (a := st),
+      eq_comm (a := (0 : Nat))]
+    exact ⟨fun hs => ⟨fun _ => hs, fun hn => (hn h).elim⟩, fun hs => hs.spurious_noop h⟩
+  · simp only [splitDrvHandleNotification, beq_iff_eq, ite_eq_right h, Prod.mk.injEq]
+    exact ⟨fun hs => ⟨fun he => (h he).elim, fun _ => ⟨hs.1.symm, hs.2.symm⟩⟩,
+      fun hs => ⟨(hs.genuine_advance h).1.symm, (hs.genuine_advance h).2.symm⟩⟩
 
 theorem splitAtFirstIdxWrite_some_iff (evs : List SplitUsedCommitEvent)
-    (pre : List SplitUsedCommitEvent) (idxVal : UInt16) (post : List SplitUsedCommitEvent) :
+    (pre : List SplitUsedCommitEvent) (idxVal : BitVec 16) (post : List SplitUsedCommitEvent) :
     splitAtFirstIdxWrite evs = some (pre, idxVal, post) ↔
       evs = pre ++ (.writeUsedIdx idxVal :: post) ∧
       (∀ e ∈ pre, e.isIdxWrite = false) := by
@@ -2168,7 +2146,7 @@ theorem splitAtFirstIdxWrite_some_iff (evs : List SplitUsedCommitEvent)
 /-- §2.7.8.2 (`split.used.len_prior_to_idx`): Bidirectional `iff` equivalence between executable
     `splitUsedLenPriorToIdxCheck` and declarative `SplitUsedLenPriorToIdx`. -/
 @[oasis "split.used.len_prior_to_idx" refinement]
-theorem splitUsedLenPriorToIdxCheck_iff (slot : Nat) (elem : UsedElem) (newIdx : UInt16)
+theorem splitUsedLenPriorToIdxCheck_iff (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16)
     (evs : List SplitUsedCommitEvent) :
     splitUsedLenPriorToIdxCheck slot elem newIdx evs = true ↔
       SplitUsedLenPriorToIdx slot elem newIdx evs := by
@@ -2197,7 +2175,7 @@ theorem splitUsedLenPriorToIdxCheck_iff (slot : Nat) (elem : UsedElem) (newIdx :
 /-- §2.7.8.2 (`split.used.len_prior_to_idx`): Canonical Used Ring commit `emitSplitUsedCommit`
     always satisfies `SplitUsedLenPriorToIdx` (`lastSlotLenWrite` equals `some elem.len` prior to
     `writeUsedIdx`). -/
-theorem emitSplitUsedCommit_satisfies_lenPriorToIdx (slot : Nat) (elem : UsedElem) (newIdx : UInt16) :
+theorem emitSplitUsedCommit_satisfies_lenPriorToIdx (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16) :
     SplitUsedLenPriorToIdx slot elem newIdx (emitSplitUsedCommit slot elem newIdx) := by
   refine ⟨[.writeUsedId slot elem.id, .writeUsedLen slot elem.len], [], rfl, ?_, ?_, by simp⟩
   · simp [lastSlotLenWrite]
@@ -2211,7 +2189,7 @@ theorem emitSplitUsedCommit_satisfies_lenPriorToIdx (slot : Nat) (elem : UsedEle
 /-- Executing the canonical 3-store sequence `emitSplitUsedCommit slot elem newIdx` via
     `applySplitUsedCommit` yields the exact post-commit ring `{ ring with usedRing := ring.usedRing.set slot elem, usedIdx := newIdx }`. -/
 @[simp] theorem applySplitUsedCommit_emitSplitUsedCommit_eq
-    (ring : SplitSharedRing) (slot : Nat) (elem : UsedElem) (newIdx : UInt16) :
+    (ring : SplitSharedRing) (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16) :
     applySplitUsedCommit ring (emitSplitUsedCommit slot elem newIdx) =
       { ring with usedRing := ring.usedRing.set slot elem, usedIdx := newIdx } := by
   unfold applySplitUsedCommit emitSplitUsedCommit
@@ -2264,30 +2242,18 @@ theorem splitDrvConsumeUsedBytes_suffix_invariant (elem : UsedElem)
     executable `splitDevKickStepCheck` and declarative `SplitDevSpuriousKickHandled`. -/
 @[oasis "split.notify.dev_handle_spurious" refinement]
 theorem splitDevKickStepCheck_iff (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
-    (availIdx : UInt16) (st' : SplitDevState) (out : SplitStepOutcome) :
+    (availIdx : BitVec 16) (st' : SplitDevState) (out : SplitStepOutcome) :
     splitDevKickStepCheck pol ram st availIdx st' out = true ↔
       SplitDevSpuriousKickHandled pol st availIdx st' out := by
   unfold splitDevKickStepCheck SplitDevSpuriousKickHandled
-  cases hnr : st.needsReset
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    by_cases hj : pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size
-    · rcases hj with ⟨hp, hgt⟩
-      simp [hp, hgt, Bool.and_eq_true, decide_eq_true_eq]
-    · have hcond : (pol.checkAvailIdxBounds &&
-          decide (mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size)) = false := by
-        cases hp : pol.checkAvailIdxBounds
-        · simp
-        · simp only [Bool.true_and, decide_eq_false_iff_not]
-          exact fun hgt => hj ⟨hp, hgt⟩
-      simp [hj, hcond, Bool.and_eq_true, decide_eq_true_eq]
-  · simp [Bool.and_eq_true, decide_eq_true_eq]
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  split <;> (try split) <;> simp
 
 /-- §2.7.10.2 (`split.notify.dev_handle_spurious`): Bidirectional `iff` equivalence between
     executable `stepSplitQueue` on `.kick availIdx` and declarative `SplitDevSpuriousKickHandled`. -/
 @[oasis "split.notify.dev_handle_spurious" refinement]
 theorem stepSplitQueue_kick_iff (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
-    (availIdx : UInt16) (st' : SplitDevState) (out : SplitStepOutcome) :
+    (availIdx : BitVec 16) (st' : SplitDevState) (out : SplitStepOutcome) :
     stepSplitQueue pol ram st (.kick availIdx) = (st', out) ↔
       SplitDevSpuriousKickHandled pol st availIdx st' out := by
   unfold stepSplitQueue SplitDevSpuriousKickHandled
@@ -2295,12 +2261,12 @@ theorem stepSplitQueue_kick_iff (pol : QueuePolicy) (ram : RamLayout) (st : Spli
   cases hnr : st.needsReset
   · simp only [hne, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
     by_cases hj : pol.checkAvailIdxBounds = true ∧
-        mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size
+        (availIdx - st.nextAvail).toNat > st.cfg.size
     · rcases hj with ⟨hp, hgt⟩
       simp only [hp, hgt, Bool.true_and, decide_true, and_self, ↓reduceIte, Prod.mk.injEq]
       exact ⟨fun ⟨h1, h2⟩ => ⟨h1.symm, h2.symm⟩, fun ⟨h1, h2⟩ => ⟨h1.symm, h2.symm⟩⟩
     · have hcond : (pol.checkAvailIdxBounds &&
-          decide (mod16Sub availIdx.toNat st.nextAvail.toNat > st.cfg.size)) = false := by
+          decide ((availIdx - st.nextAvail).toNat > st.cfg.size)) = false := by
         cases hp : pol.checkAvailIdxBounds
         · simp
         · simp only [Bool.true_and, decide_eq_false_iff_not]
@@ -2316,16 +2282,13 @@ theorem stepSplitQueue_kick_iff (pol : QueuePolicy) (ram : RamLayout) (st : Spli
 @[oasis "split.notify.dev_handle_spurious" refinement]
 theorem stepSplitQueue_popAvail_spurious_noop
     (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
-    (headIdx : UInt16) (directDescs indDescs : List (Nat × SplitDesc))
+    (headIdx : BitVec 16) (directDescs indDescs : List (Nat × SplitDesc))
     (hreset : st.needsReset = false) :
     stepSplitQueue pol ram st (.popAvail st.nextAvail headIdx directDescs indDescs) =
       (st, .spuriousKick) := by
   unfold stepSplitQueue
   have hne : (SplitQueueAction.popAvail st.nextAvail headIdx directDescs indDescs != .resetQueue) = true := rfl
-  have hmod : mod16Sub st.nextAvail.toNat st.nextAvail.toNat = 0 := by
-    unfold mod16Sub U16_MOD
-    omega
-  simp [hne, hreset, hmod]
+  simp [hne, hreset]
 
 /-! ## Bidirectional `iff` Refinements for Promoted Packed Virtqueue Clauses -/
 
@@ -2360,25 +2323,6 @@ theorem packedQueueInitOk_slots_unavailable_and_zero_bytes
   rw [hzero d hd]
   decide
 
-private theorem clear_bit0_and_two_pow_succ (n k : Nat) :
-    (n - (n &&& 1)) &&& (1 <<< (k + 1)) = n &&& (1 <<< (k + 1)) := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [Nat.testBit_and, Nat.testBit_and]
-  have h1 : n &&& 1 = n % 2 := Nat.and_one_is_mod n
-  rw [h1]
-  cases i with
-  | zero =>
-    have hpow : (1 <<< (k + 1)).testBit 0 = false := by
-      rw [Nat.shiftLeft_eq, Nat.one_mul, Nat.testBit_two_pow]
-      simp
-    simp [hpow]
-  | succ j =>
-    congr 1
-    rw [Nat.testBit_succ, Nat.testBit_succ]
-    have hdiv : (n - n % 2) / 2 = n / 2 := by omega
-    rw [hdiv]
-
 theorem packedDrvIgnoreUsedNextFlag_preserves_status (d : PackedDesc) (usedWrap : Bool) :
     let sanitized : PackedDesc := { d with flags := packedDrvIgnoreUsedNextFlag d }
     sanitized.isWrite = d.isWrite ∧
@@ -2389,15 +2333,15 @@ theorem packedDrvIgnoreUsedNextFlag_preserves_status (d : PackedDesc) (usedWrap 
   have hw : sanitized.isWrite = d.isWrite := by
     dsimp only [PackedDesc.isWrite, sanitized, packedDrvIgnoreUsedNextFlag,
       VIRTQ_DESC_F_NEXT, VIRTQ_DESC_F_WRITE]
-    exact congrArg (· != 0) (clear_bit0_and_two_pow_succ d.flags 0)
+    rw [BitVec.and_assoc]; congr 2
   have ha : sanitized.availBit = d.availBit := by
     dsimp only [PackedDesc.availBit, sanitized, packedDrvIgnoreUsedNextFlag,
       VIRTQ_DESC_F_NEXT, VIRTQ_DESC_F_AVAIL]
-    exact congrArg (· != 0) (clear_bit0_and_two_pow_succ d.flags 6)
+    rw [BitVec.and_assoc]; congr 2
   have hu : sanitized.usedBit = d.usedBit := by
     dsimp only [PackedDesc.usedBit, sanitized, packedDrvIgnoreUsedNextFlag,
       VIRTQ_DESC_F_NEXT, VIRTQ_DESC_F_USED]
-    exact congrArg (· != 0) (clear_bit0_and_two_pow_succ d.flags 14)
+    rw [BitVec.and_assoc]; congr 2
   refine ⟨hw, ha, hu, ?_⟩
   unfold packedDescIsUsed
   rw [ha, hu]
@@ -2660,7 +2604,7 @@ theorem packedStatefulShouldNotify_unnegotiated_desc_notifies
     `elem` satisfies `ValidUsedElem st.cfg headIdx.toNat bytesWritten req.writableCap elem`. -/
 theorem stepSplitQueue_completeUsed_validUsedElem
     {pol : QueuePolicy} {ram : RamLayout} {st st' : SplitDevState}
-    {headIdx : UInt16} {bytesWritten : Nat} {elem : UsedElem}
+    {headIdx : BitVec 16} {bytesWritten : Nat} {elem : UsedElem}
     (hstep : stepSplitQueue pol ram st (.completeUsed headIdx bytesWritten) = (st', .completed elem true)) :
     bytesWritten < U32_MOD ∧
     elem.len.toNat = bytesWritten ∧
@@ -2672,13 +2616,9 @@ theorem stepSplitQueue_completeUsed_validUsedElem
   cases hrel with
   | @completeUsed_ok _ _ req _ hfind _ hcap_ok hu32 =>
     have hbw_lt : bytesWritten < 4294967296 := by unfold U32_MOD at hu32; omega
-    have hid_lt : headIdx.toNat < 4294967296 := by
-      have h16 := headIdx.toNat_lt
-      omega
-    have hlen_eq : (UInt32.ofNat bytesWritten).toNat = bytesWritten := by
-      rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hbw_lt]
-    have hid_eq : (UInt32.ofNat headIdx.toNat).toNat = headIdx.toNat := by
-      rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hid_lt]
+    have hlen_eq : (BitVec.ofNat 32 bytesWritten).toNat = bytesWritten := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbw_lt]
+    have hid_eq : (headIdx.zeroExtend 32).toNat = headIdx.toNat := by simp; omega
     refine ⟨hu32, hlen_eq, req, hfind, hcap_ok, ?_⟩
     intro hhead
     exact ⟨hhead, hid_eq, Nat.le_of_eq hlen_eq, hcap_ok⟩
@@ -2843,7 +2783,7 @@ theorem runPackedQueueTrace_preserves_cursorsWF
 /-- Synchronization invariant between `nextUsed`, `lastCheckedUsed`, and `completedSinceCheck`
     on `SplitDevState`. -/
 def SplitUsedNotifySync (st : SplitDevState) : Prop :=
-  st.nextUsed = st.lastCheckedUsed + UInt16.ofNat st.completedSinceCheck
+  st.nextUsed = st.lastCheckedUsed + BitVec.ofNat 16 st.completedSinceCheck
 
 theorem applySplitFault_preserves_usedNotifySync
     {st : SplitDevState} {reason : QueueFaultReason}
@@ -2882,9 +2822,9 @@ theorem stepSplitQueue_preserves_usedNotifySync
   | completeUsed_ok =>
     unfold SplitUsedNotifySync at hsync ⊢
     dsimp only []
-    rw [hsync, ← UInt16.toNat_inj]
-    have h1 : UInt16.toNat 1 = 1 := rfl
-    simp only [UInt16.toNat_add, UInt16.toNat_ofNat', h1]
+    rw [hsync, ← BitVec.toNat_inj]
+    have h1 : (1 : BitVec 16).toNat = 1 := rfl
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, h1]
     rw [Nat.mod_add_mod, Nat.add_mod_mod, Nat.add_assoc,
         Nat.add_comm (st.completedSinceCheck % 2 ^ 16) 1, ← Nat.add_assoc, Nat.add_mod_mod,
         Nat.add_assoc, Nat.add_comm 1 st.completedSinceCheck]
@@ -2996,7 +2936,7 @@ theorem runPackedQueueTrace_preserves_usedNotifySync
     multi-lap wraparound guard (`≥ U16_MOD`), `virtqNeedEvent` under `eventIdx`, or
     `!VIRTQ_AVAIL_F_NO_INTERRUPT` without `eventIdx`. -/
 theorem splitStatefulShouldNotify_eq_true_iff
-    (st : SplitDevState) (availFlags usedEvent : UInt16) :
+    (st : SplitDevState) (availFlags usedEvent : BitVec 16) :
     splitStatefulShouldNotify st availFlags usedEvent = true ↔
       0 < st.completedSinceCheck ∧
       (if st.cfg.features.eventIdx then
@@ -3176,8 +3116,8 @@ theorem stepPackedQueue_ooo_completion_preserves_inflight_slots :
       descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
     let ram : RamLayout := { ranges := [⟨0, 0x100000⟩] }
     let pol : QueuePolicy := QueuePolicy.oasisStrict
-    let d0 : PackedDesc := { addr := 0x4000, len := 64, id := 0, flags := VIRTQ_DESC_F_AVAIL }
-    let d1 : PackedDesc := { addr := 0x5000, len := 64, id := 1, flags := VIRTQ_DESC_F_AVAIL }
+    let d0 : PackedDesc := { addr := 0x4000#64, len := 64#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL }
+    let d1 : PackedDesc := { addr := 0x5000#64, len := 64#32, id := 1#16, flags := VIRTQ_DESC_F_AVAIL }
     let (st1, _) := stepPackedQueue pol ram (initPackedDevState cfg) (.popAvail [(0, d0)] [])
     let (st2, _) := stepPackedQueue pol ram st1 (.popAvail [(1, d1)] [])
     let (st3, out3) := stepPackedQueue pol ram st2 (.completeUsed 1 0)

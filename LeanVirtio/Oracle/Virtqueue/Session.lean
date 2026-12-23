@@ -285,7 +285,7 @@ structure InspectorSession where
   indTable             : List (Nat × SplitDesc)
   /-- Keyed by the index of the INDIRECT descriptor, which can differ from the chain head. -/
   splitIndTables       : Array (List (Nat × SplitDesc))
-  availRing            : Array (Option UInt16)
+  availRing            : Array (Option (BitVec 16))
   packedDescRing       : Array PackedDesc
   packedIndTables      : List (Option Nat × List (Nat × PackedDesc))
   deriving Repr
@@ -455,9 +455,9 @@ private def parseU16NatSlice? (raw : ByteSlice) : Option Nat := do
   let n ← parseSliceNat? raw
   if n < U16_MOD then some n else none
 
-private def parseU16Slice? (raw : ByteSlice) : Option UInt16 := do
+private def parseU16Slice? (raw : ByteSlice) : Option (BitVec 16) := do
   let n ← parseU16NatSlice? raw
-  some (UInt16.ofNat n)
+  some (BitVec.ofNat 16 n)
 
 private def parseU32NatSlice? (raw : ByteSlice) : Option Nat := do
   let n ← parseSliceNat? raw
@@ -582,7 +582,9 @@ private def parseSessionDescsSlice? (raw : ByteSlice) : Option (List SplitDescUp
     let len ← parseU32NatSlice? lenS
     let flags ← parseU16NatSlice? flS
     let next ← parseU16NatSlice? nxtS
-    let d : SplitDesc := { addr := addr, len := len, flags := flags, next := next }
+    let d : SplitDesc :=
+      { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len,
+        flags := BitVec.ofNat 16 flags, next := BitVec.ofNat 16 next }
     match ← parseDescIndexToken? idxS with
     | (some slot, sub) =>
       if slot >= MAX_QUEUE_SIZE || sub >= MAX_QUEUE_SIZE then none
@@ -599,7 +601,7 @@ private def parsePackedDescsSlice? (raw : ByteSlice) : Option (List PackedDescUp
     let len ← parseU32NatSlice? lenS
     let bid ← parseU16NatSlice? idS
     let flags ← parseU16NatSlice? flS
-    let d : PackedDesc := { addr := addr, len := len, id := bid, flags := flags }
+    let d : PackedDesc := { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len, id := BitVec.ofNat 16 bid, flags := BitVec.ofNat 16 flags }
     match ← parseDescIndexToken? idxS with
     | (some slot, sub) => some (.indirect (some slot) sub d)
     | (none, idx) =>
@@ -609,7 +611,7 @@ private def parsePackedDescsSlice? (raw : ByteSlice) : Option (List PackedDescUp
         some (.direct idx d)
 
 /-- Parse `-` or `slot:head,...`. -/
-private def parseSessionAvailRingSlice? (raw : ByteSlice) : Option (List (Nat × UInt16)) :=
+private def parseSessionAvailRingSlice? (raw : ByteSlice) : Option (List (Nat × BitVec 16)) :=
   mapCommaSlices? raw fun item => do
     let (slS, hdS) ← splitColon2? item
     let slot ← parseU16NatSlice? slS
@@ -667,7 +669,7 @@ private def splitIndirectSlot? (cfg : VqConfig) (tbl : Array (Option SplitDesc))
       else do
         let d ← (tbl[idx]?).join
         if d.isIndirect then some idx
-        else if d.hasNext then go fuel d.next
+        else if d.hasNext then go fuel d.next.toNat
         else none
   go cfg.size head
 
@@ -682,8 +684,8 @@ private def walkHasZeroLenBuffer
     | none => false
     | some d =>
       if d.isIndirect then
-        if cfg.features.indirectDesc && !d.hasNext && d.len > 0 && d.len % 16 == 0 then
-          let tableEntries := d.len / 16
+        if cfg.features.indirectDesc && !d.hasNext && d.len.toNat > 0 && d.len.toNat % 16 == 0 then
+          let tableEntries := d.len.toNat / 16
           let rec walkInd : Nat → Nat → Bool
             | 0, _ => false
             | f + 1, i =>
@@ -693,7 +695,7 @@ private def walkHasZeroLenBuffer
                 | none => false
                 | some idesc =>
                   if idesc.len == 0 then true
-                  else if idesc.hasNext then walkInd f idesc.next
+                  else if idesc.hasNext then walkInd f idesc.next.toNat
                   else false
           walkInd (min (fuel' + 1) tableEntries) 0
         else
@@ -701,7 +703,7 @@ private def walkHasZeroLenBuffer
       else if d.len == 0 then
         true
       else if d.hasNext then
-        walkHasZeroLenBuffer cfg tbl indEntries fuel' d.next
+        walkHasZeroLenBuffer cfg tbl indEntries fuel' d.next.toNat
       else
         false
 
@@ -726,12 +728,12 @@ private def walkSplitChainRelaxRw
             .error (.unnegotiatedIndirect step currIdx)
           else if d.hasNext then
             .error (.indirectWithNext step currIdx)
-          else if d.len == 0 || d.len % 16 != 0 then
-            .error (.invalidIndirectTableLen step currIdx d.len)
+          else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then
+            .error (.invalidIndirectTableLen step currIdx d.len.toNat)
           else if !ram.validRange d.toRange then
             .error (.invalidIndirectTableRange step currIdx d.toRange)
           else
-            let tableEntries := d.len / 16
+            let tableEntries := d.len.toNat / 16
             let indFuel := min (fuel' + 1) tableEntries
             let rec walkInd (f : Nat) (stIdx : Nat) (i : Nat)
                 (rAcc wAcc : List GuestRange) (tot : Nat) :
@@ -747,40 +749,40 @@ private def walkSplitChainRelaxRw
                   | some idesc =>
                     if idesc.isIndirect then
                       .error (.nestedIndirectForbidden stIdx i)
-                    else if cfg.features.inOrder && idesc.hasNext && decide (idesc.next != i + 1) then
-                      .error (.indirectInOrderViolation stIdx i idesc.next)
+                    else if cfg.features.inOrder && idesc.hasNext && decide (idesc.next.toNat != i + 1) then
+                      .error (.indirectInOrderViolation stIdx i idesc.next.toNat)
                     else
-                      let segOk := if idesc.len > 0 then ram.validRange idesc.toRange else true
+                      let segOk := if idesc.len.toNat > 0 then ram.validRange idesc.toRange else true
                       if !segOk then
                         .error (.invalidBufferRange stIdx i idesc.toRange)
                       else
-                        let newTot := tot + idesc.len
+                        let newTot := tot + idesc.len.toNat
                         if newTot > U32_MOD then
                           .error (.totalLengthOverflow stIdx newTot)
                         else
-                          let rAcc' := if !idesc.isWrite && idesc.len > 0 then rAcc ++ [idesc.toRange] else rAcc
-                          let wAcc' := if idesc.isWrite && idesc.len > 0 then wAcc ++ [idesc.toRange] else wAcc
+                          let rAcc' := if !idesc.isWrite && idesc.len.toNat > 0 then rAcc ++ [idesc.toRange] else rAcc
+                          let wAcc' := if idesc.isWrite && idesc.len.toNat > 0 then wAcc ++ [idesc.toRange] else wAcc
                           if idesc.hasNext then
-                            walkInd f' (stIdx + 1) idesc.next rAcc' wAcc' newTot
+                            walkInd f' (stIdx + 1) idesc.next.toNat rAcc' wAcc' newTot
                           else
                             .ok { readable := rAcc', writable := wAcc', totalBytes := newTot,
                                   stepsVisited := stIdx, indirectTableRange := some d.toRange }
             walkInd indFuel (step + 1) 0 readAcc writeAcc totalBytes
         else if cfg.features.inOrder && !splitRingInOrderNextOk cfg.size currIdx d then
-          .error (.directInOrderViolation step currIdx d.next)
+          .error (.directInOrderViolation step currIdx d.next.toNat)
         else
-          let segOk := if d.len > 0 then ram.validRange d.toRange else true
+          let segOk := if d.len.toNat > 0 then ram.validRange d.toRange else true
           if !segOk then
             .error (.invalidBufferRange step currIdx d.toRange)
           else
-            let newTotal := totalBytes + d.len
+            let newTotal := totalBytes + d.len.toNat
             if newTotal > U32_MOD then
               .error (.totalLengthOverflow step newTotal)
             else
-              let readAcc'  := if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc
-              let writeAcc' := if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc
+              let readAcc'  := if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc
+              let writeAcc' := if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc
               if d.hasNext then
-                walkSplitChainRelaxRw cfg ram directRd indRd fuel' (step + 1) d.next readAcc' writeAcc' newTotal
+                walkSplitChainRelaxRw cfg ram directRd indRd fuel' (step + 1) d.next.toNat readAcc' writeAcc' newTotal
               else
                 .ok { readable := readAcc', writable := writeAcc', totalBytes := newTotal, stepsVisited := step + 1 }
 
@@ -830,8 +832,8 @@ def extractPermissiveWritable
         | some d =>
           if d.isIndirect then acc
           else
-            let acc' := if d.isWrite && d.len > 0 && ram.validRange d.toRange then acc ++ [d.toRange] else acc
-            if d.hasNext then goInd f tableEntries d.next acc' else acc'
+            let acc' := if d.isWrite && d.len.toNat > 0 && ram.validRange d.toRange then acc ++ [d.toRange] else acc
+            if d.hasNext then goInd f tableEntries d.next.toNat acc' else acc'
   let rec goDir (fuel : Nat) (idx : Nat) (acc : List GuestRange) : List GuestRange :=
     match fuel with
     | 0 => acc
@@ -842,14 +844,14 @@ def extractPermissiveWritable
         | none => acc
         | some d =>
           if d.isIndirect then
-            if cfg.features.indirectDesc && d.len > 0 && d.len % 16 == 0 && ram.validRange d.toRange then
-              let nEnt := d.len / 16
+            if cfg.features.indirectDesc && d.len.toNat > 0 && d.len.toNat % 16 == 0 && ram.validRange d.toRange then
+              let nEnt := d.len.toNat / 16
               goInd (min (f + 1) nEnt) nEnt 0 acc
             else
               acc
           else
-            let acc' := if d.isWrite && d.len > 0 && ram.validRange d.toRange then acc ++ [d.toRange] else acc
-            if d.hasNext then goDir f d.next acc' else acc'
+            let acc' := if d.isWrite && d.len.toNat > 0 && ram.validRange d.toRange then acc ++ [d.toRange] else acc
+            if d.hasNext then goDir f d.next.toNat acc' else acc'
   let ws := goDir cfg.size head []
   (ws, totalRangeBytes ws)
 
@@ -865,7 +867,7 @@ private def lookupPackedDirectDesc
         some d
       else
         -- Streaming multi-lap mode: normalize non-zero descriptors to `expWrap`.
-        if d.addr == 0 && d.len == 0 && d.flags == 0 then
+        if d.addr == 0#64 && d.len == 0#32 && d.flags == 0#16 then
           some d
         else
           some { d with flags := packedEncodeAvailFlags d.flags expWrap }
@@ -892,8 +894,8 @@ private def walkPackedHasZeroLenBuffer
       | some d =>
         if !d.isAvailable cur.wrapCounter then false
         else if d.isIndirect then
-          if step == 0 && cfg.features.indirectDesc && !d.hasNext && d.len > 0 && d.len % 16 == 0 then
-            let nEnt := d.len / 16
+          if step == 0 && cfg.features.indirectDesc && !d.hasNext && d.len.toNat > 0 && d.len.toNat % 16 == 0 then
+            let nEnt := d.len.toNat / 16
             let rec goInd : Nat → Nat → Bool
               | 0, _ => false
               | f + 1, i =>
@@ -902,11 +904,11 @@ private def walkPackedHasZeroLenBuffer
                   match indRd (i + 1) i with
                   | none => false
                   | some idesc =>
-                    if idesc.len == 0 then true else goInd f (i + 1)
+                    if idesc.len == 0#32 then true else goInd f (i + 1)
             goInd (min (fuel' + 1) nEnt) 0
           else
             false
-        else if d.len == 0 then
+        else if d.len == 0#32 then
           true
         else if d.hasNext then
           walkPackedHasZeroLenBuffer cfg directRd indRd fuel' (step + 1) (cur.stepOne cfg.size)
@@ -933,10 +935,10 @@ private def walkPackedChainRelaxRw
           .error (.unnegotiatedIndirect 0 avail.index)
         else if d.hasNext then
           .error (.indirectInChainedList 0 avail.index)
-        else if d.len == 0 || d.len % 16 != 0 then
-          .error (.invalidIndirectTableLen 0 avail.index d.len)
+        else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then
+          .error (.invalidIndirectTableLen 0 avail.index d.len.toNat)
         else
-          let tableEntries := d.len / 16
+          let tableEntries := d.len.toNat / 16
           if tableEntries > cfg.size then
             .error (.loopOrLimitExceeded tableEntries)
           else if !ram.validRange d.toRange then
@@ -947,7 +949,7 @@ private def walkPackedChainRelaxRw
                 Except PackedIndirectError ValidatedPackedChain :=
               match rem with
               | 0 =>
-                .ok { bufferId := d.id, readable := rAcc, writable := wAcc, totalBytes := tot,
+                .ok { wireId := d.id, readable := rAcc, writable := wAcc, totalBytes := tot,
                       nextAvail := avail.stepOne cfg.size, stepsVisited := tableEntries,
                       indirectTableRange := some d.toRange }
               | rem' + 1 =>
@@ -958,15 +960,15 @@ private def walkPackedChainRelaxRw
                   | none => .error (.oracleFault step indIdx)
                   | some idesc =>
                     if !packedIndirectEntryDeviceFlagsOk idesc then
-                      .error (.invalidIndirectEntryFlags step indIdx idesc.flags)
+                      .error (.invalidIndirectEntryFlags step indIdx idesc.flags.toNat)
                     else
-                      let segOk := if idesc.len > 0 then ram.validRange idesc.toRange else true
+                      let segOk := if idesc.len.toNat > 0 then ram.validRange idesc.toRange else true
                       if !segOk then
                         .error (.invalidBufferRange step indIdx idesc.toRange)
                       else
-                        let rAcc' := if !idesc.isWrite && idesc.len > 0 then rAcc ++ [idesc.toRange] else rAcc
-                        let wAcc' := if idesc.isWrite && idesc.len > 0 then wAcc ++ [idesc.toRange] else wAcc
-                        goInd rem' (step + 1) (indIdx + 1) rAcc' wAcc' (tot + idesc.len)
+                        let rAcc' := if !idesc.isWrite && idesc.len.toNat > 0 then rAcc ++ [idesc.toRange] else rAcc
+                        let wAcc' := if idesc.isWrite && idesc.len.toNat > 0 then wAcc ++ [idesc.toRange] else wAcc
+                        goInd rem' (step + 1) (indIdx + 1) rAcc' wAcc' (tot + idesc.len.toNat)
             match goInd tableEntries 1 0 [] [] 0 with
             | .ok vc => .ok (some vc)
             | .error e => .error e
@@ -989,18 +991,18 @@ private def walkPackedChainRelaxRw
                   if !cfg.features.indirectDesc then .error (.unnegotiatedIndirect step curr.index)
                   else .error (.indirectInChainedList step curr.index)
                 else
-                  let segOk := if cd.len > 0 then ram.validRange cd.toRange else true
+                  let segOk := if cd.len.toNat > 0 then ram.validRange cd.toRange else true
                   if !segOk then
                     .error (.invalidBufferRange step curr.index cd.toRange)
                   else
-                    let rAcc' := if !cd.isWrite && cd.len > 0 then rAcc ++ [cd.toRange] else rAcc
-                    let wAcc' := if cd.isWrite && cd.len > 0 then wAcc ++ [cd.toRange] else wAcc
+                    let rAcc' := if !cd.isWrite && cd.len.toNat > 0 then rAcc ++ [cd.toRange] else rAcc
+                    let wAcc' := if cd.isWrite && cd.len.toNat > 0 then wAcc ++ [cd.toRange] else wAcc
                     let nextIdx := curr.stepOne cfg.size
                     if cd.hasNext then
-                      goDir fuel' (step + 1) nextIdx rAcc' wAcc' (tot + cd.len)
+                      goDir fuel' (step + 1) nextIdx rAcc' wAcc' (tot + cd.len.toNat)
                     else
-                      .ok (some { bufferId := cd.id, readable := rAcc', writable := wAcc',
-                                  totalBytes := tot + cd.len, nextAvail := nextIdx,
+                      .ok (some { wireId := cd.id, readable := rAcc', writable := wAcc',
+                                  totalBytes := tot + cd.len.toNat, nextAvail := nextIdx,
                                   stepsVisited := step + 1 })
         goDir cfg.size 0 avail [] [] 0
 
@@ -1040,7 +1042,7 @@ def validateSessionPackedChain
 def extractPermissivePackedChain
     (cfg : VqConfig) (ram : RamLayout)
     (ring : Array PackedDesc) (indTables : List (Option Nat × List (Nat × PackedDesc)))
-    (ignoreWrap : Bool) (avail : PackedIndex) : Option (Nat × Nat × PackedIndex × List GuestRange × Nat) :=
+    (ignoreWrap : Bool) (avail : PackedIndex) : Option (BitVec 16 × Nat × PackedIndex × List GuestRange × Nat) :=
   let directRd := lookupPackedDirectDesc ring ignoreWrap avail.wrapCounter
   match directRd 0 avail.index with
   | none => none
@@ -1050,7 +1052,7 @@ def extractPermissivePackedChain
     else if d0.isIndirect then
       let indEntries := lookupPackedIndEntries indTables avail.index
       let indRd := oracleOfPackedList indEntries
-      let nEnt := if cfg.features.indirectDesc && d0.len > 0 && d0.len % 16 == 0 then min (d0.len / 16) cfg.size else 0
+      let nEnt := if cfg.features.indirectDesc && d0.len > 0 && d0.len % 16 == 0 then min (d0.len.toNat / 16) cfg.size else 0
       let rec goInd (rem : Nat) (i : Nat) (acc : List GuestRange) : List GuestRange :=
         match rem with
         | 0 => acc
@@ -1066,8 +1068,8 @@ def extractPermissivePackedChain
       let nxt := avail.stepOne cfg.size
       some (d0.id, 1, nxt, ws, totalRangeBytes ws)
     else
-      let rec goDir (fuel : Nat) (slots : Nat) (cur : PackedIndex) (lastId : Nat) (acc : List GuestRange) :
-          Nat × Nat × PackedIndex × List GuestRange :=
+      let rec goDir (fuel : Nat) (slots : Nat) (cur : PackedIndex) (lastId : BitVec 16) (acc : List GuestRange) :
+          BitVec 16 × Nat × PackedIndex × List GuestRange :=
         match fuel with
         | 0 => (lastId, slots, cur, acc)
         | f + 1 =>
@@ -1094,7 +1096,7 @@ def extractPermissivePackedChain
 /-! ## 5. Stateful Split & Packed Step Evaluators -/
 
 private def lookupAvailSlot
-    (ringArr : Array (Option UInt16)) (qSize : Nat) (cursor : UInt16) : Option UInt16 :=
+    (ringArr : Array (Option (BitVec 16))) (qSize : Nat) (cursor : BitVec 16) : Option (BitVec 16) :=
   (ringArr[cursor.toNat % qSize]?).join
 
 private def pushUniqueRanges (acc : List GuestRange) (rs : List GuestRange) : List GuestRange :=
@@ -1103,10 +1105,10 @@ private def pushUniqueRanges (acc : List GuestRange) (rs : List GuestRange) : Li
 private def collectExposedPendingWritable
     (cfg : VqConfig) (ram : RamLayout)
     (tbl : Array (Option SplitDesc)) (indFor : Nat → List (Nat × SplitDesc))
-    (ringArr : Array (Option UInt16))
-    (nextAvail availIdx : UInt16) : List GuestRange :=
-  let pending := min (mod16Sub availIdx.toNat nextAvail.toNat) cfg.size
-  let rec go (fuel : Nat) (cur : UInt16) (acc : List GuestRange) : List GuestRange :=
+    (ringArr : Array (Option (BitVec 16)))
+    (nextAvail availIdx : BitVec 16) : List GuestRange :=
+  let pending := min (availIdx - nextAvail).toNat cfg.size
+  let rec go (fuel : Nat) (cur : BitVec 16) (acc : List GuestRange) : List GuestRange :=
     match fuel with
     | 0 => acc.reverse
     | f + 1 =>
@@ -1138,9 +1140,9 @@ private def collectExposedPackedWritable
 def stepInspectorSession
     (sess : InspectorSession)
     (drvViolArg : Bool)
-    (availFlags availIdx usedEvent : UInt16)
+    (availFlags availIdx usedEvent : BitVec 16)
     (stepDescs : List SplitDescUpdate)
-    (stepAvail : List (Nat × UInt16))
+    (stepAvail : List (Nat × BitVec 16))
     (usedObs : List (Nat × Nat))
     (dirtyRanges : List GuestRange)
     (irqFired obsNeedsReset : Bool) : InspectorSession × SessionStepVerdict :=
@@ -1228,7 +1230,7 @@ def stepInspectorSession
     else
       -- 3. Active Split queue step: reconstruct pops & completions across `usedObs`.
       let st0 := sess.dev
-      let initPending := mod16Sub availIdx.toNat st0.nextAvail.toNat
+      let initPending := (availIdx - st0.nextAvail).toNat
       let streamingMultiLap := usedObs.length > cfg.size
       let initFault : Option (QueueFaultReason × UInt8) :=
         if !streamingMultiLap && pol.queuePolicy.checkAvailIdxBounds && initPending > cfg.size then
@@ -1239,7 +1241,7 @@ def stepInspectorSession
           none
 
       let popOneSlot (curSt : SplitDevState) (curFault : Option (QueueFaultReason × UInt8)) :
-          Option (SplitDevState × Option (QueueFaultReason × UInt8) × UInt16) :=
+          Option (SplitDevState × Option (QueueFaultReason × UInt8) × BitVec 16) :=
         match lookupAvailSlot availRing cfg.size curSt.nextAvail with
         | none => none
         | some availHead =>
@@ -1292,7 +1294,7 @@ def stepInspectorSession
         if latchedViol then min (if initPending == 0 then 0 else cfg.size) (max initPending cfg.size)
         else min initPending cfg.size
 
-      let rec popUntilHead (fuel : Nat) (popsUsed : Nat) (target : UInt16)
+      let rec popUntilHead (fuel : Nat) (popsUsed : Nat) (target : BitVec 16)
           (curSt : SplitDevState) (curFault : Option (QueueFaultReason × UInt8)) :
           SplitDevState × Option (QueueFaultReason × UInt8) × Nat :=
         match fuel with
@@ -1337,7 +1339,7 @@ def stepInspectorSession
               usedId := clampNatToU32 uid, usedLen := clampNatToU32 ulen, writableCap := 0,
               reason := "oob_used_id" }
           else
-            let targetHead := UInt16.ofNat uid
+            let targetHead := BitVec.ofNat 16 uid
             let (stAfterPop, faultAfterPop, popsUsed') :=
               match curSt.inFlight.find? (fun r => r.headIdx == targetHead) with
               | some _ => (curSt, curFault, popsUsed)
@@ -1389,7 +1391,7 @@ def stepInspectorSession
         let sess' := { sessShadow with obsNeedsResetLatched := sess.obsNeedsResetLatched || obsNeedsReset }
         (sess', errVerdict)
       | .ok (stAfterUsed, faultAfterUsed, completedWritable, (lastUid, lastUlen, lastWcap), c0Base, lenErr) =>
-        let postPending := mod16Sub availIdx.toNat stAfterUsed.nextAvail.toNat
+        let postPending := (availIdx - stAfterUsed.nextAvail).toNat
         if streamingMultiLap && postPending > cfg.size then
           let sess' := { sessShadow with obsNeedsResetLatched := sess.obsNeedsResetLatched || obsNeedsReset }
           (sess',
@@ -1569,7 +1571,7 @@ def stepInspectorSession
 def stepPackedInspectorSession
     (sess : InspectorSession)
     (drvViolArg : Bool)
-    (evOffWrap evFlagsRaw : UInt16)
+    (evOffWrap evFlagsRaw : BitVec 16)
     (kickOpt : Option (Nat × Bool))
     (stepDescs : List PackedDescUpdate)
     (usedObs : List (Nat × Nat × Option Nat))
@@ -1679,14 +1681,14 @@ def stepPackedInspectorSession
           | some (bid, slotCnt, nxtAvail, ws, wCap) =>
             let newSlots := packedChainSlots cfg.size curSt.availCursor.index slotCnt
             let req : PackedInFlightReq :=
-              { bufferId := bid, headSlot := curSt.availCursor.index, slotCount := slotCnt,
+              { wireId := bid, headSlot := curSt.availCursor.index, slotCount := slotCnt,
                 readable := [], writable := ws, writableCap := wCap }
-            let filtered := curSt.inFlight.filter (fun r => r.bufferId != bid)
+            let filtered := curSt.inFlight.filter (fun r => r.bufferId != bid.toNat)
             some ({ curSt with
                     availCursor      := nxtAvail
                     inFlight         := filtered ++ [req]
                     deviceOwnedSlots := curSt.deviceOwnedSlots ++ newSlots },
-                  curFault, bid)
+                  curFault, bid.toNat)
         else
           match validateSessionPackedChain cfg ram pol packedRing packedInds streamingMultiLap curSt.availCursor with
           | .ok none => none
@@ -1717,7 +1719,7 @@ def stepPackedInspectorSession
                   else
                     none
             let req : PackedInFlightReq :=
-              { bufferId    := vc.bufferId
+              { wireId      := vc.wireId
                 headSlot    := curSt.availCursor.index
                 slotCount   := slotCount
                 readable    := vc.readable
@@ -1737,14 +1739,14 @@ def stepPackedInspectorSession
             | some (bid, slotCnt, nxtAvail, ws, wCap) =>
               let newSlots := packedChainSlots cfg.size curSt.availCursor.index slotCnt
               let req : PackedInFlightReq :=
-                { bufferId := bid, headSlot := curSt.availCursor.index, slotCount := slotCnt,
+                { wireId := bid, headSlot := curSt.availCursor.index, slotCount := slotCnt,
                   readable := [], writable := ws, writableCap := wCap }
-              let filtered := curSt.inFlight.filter (fun r => r.bufferId != bid)
+              let filtered := curSt.inFlight.filter (fun r => r.bufferId != bid.toNat)
               some ({ curSt with
                       availCursor      := nxtAvail
                       inFlight         := filtered ++ [req]
                       deviceOwnedSlots := curSt.deviceOwnedSlots ++ newSlots },
-                    curFault.orElse (fun () => some (fReason, fSub)), bid)
+                    curFault.orElse (fun () => some (fReason, fSub)), bid.toNat)
 
       let maxTotalPops := if streamingMultiLap then usedObs.length + cfg.size else cfg.size
 
@@ -1799,7 +1801,7 @@ def stepPackedInspectorSession
                 reason := "unpopped_or_dup_used_id" }
             | some reqIdx =>
               let req := (stAfterPop.inFlight[reqIdx]?).getD
-                { bufferId := uid, headSlot := 0, slotCount := 1, readable := [], writable := [], writableCap := 0 }
+                { wireId := BitVec.ofNat 16 uid, headSlot := 0, slotCount := 1, readable := [], writable := [], writableCap := 0 }
               let wCapU32 := clampNatToU32 req.writableCap
               let lenErr' : Option SessionStepVerdict :=
                 if lenErr.isSome || ulen <= req.writableCap then lenErr

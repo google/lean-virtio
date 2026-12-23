@@ -76,12 +76,12 @@ inductive SplitWorkerTraceOutcome where
   | popBroken
   | popFault
   | popEmpty
-  | popped (bufferId : Nat) (seqPos : UInt16)
+  | popped (bufferId : Nat) (seqPos : BitVec 16)
   | compBroken
   | compUnknown
   | compFault
-  | completed (usedIdx : UInt16)
-  | batchDone (usedIdx : UInt16) (broken : Bool)
+  | completed (usedIdx : BitVec 16)
+  | batchDone (usedIdx : BitVec 16) (broken : Bool)
   | migrated
   deriving DecidableEq, Repr
 
@@ -89,18 +89,18 @@ inductive SplitWorkerTraceOutcome where
 @[oasis "split.used.len_and_write_bounds" decision,
   oasis "split.avail.monotonic_idx" decision]
 structure SplitWorkerSimState where
-  availIdx       : UInt16
-  nextAvail      : UInt16
-  usedIdx        : UInt16
-  inFlight       : List (UInt16 × Nat × Nat)
-  readyInOrder   : List (UInt16 × Nat × Nat)
+  availIdx       : BitVec 16
+  nextAvail      : BitVec 16
+  usedIdx        : BitVec 16
+  inFlight       : List (BitVec 16 × Nat × Nat)
+  readyInOrder   : List (BitVec 16 × Nat × Nat)
   poppedCount    : Nat := 0
   committedCount : Nat := 0
   broken         : Bool := false
   deriving DecidableEq, Repr
 
 /-- Initial Split worker trace state with `nextAvail = usedIdx = initUsed`. -/
-def initSplitWorkerSimState (initAvail initUsed : UInt16) : SplitWorkerSimState :=
+def initSplitWorkerSimState (initAvail initUsed : BitVec 16) : SplitWorkerSimState :=
   { availIdx     := initAvail
     nextAvail    := initUsed
     usedIdx      := initUsed
@@ -114,7 +114,7 @@ def splitWorkerActiveSlots (st : SplitWorkerSimState) : Nat :=
 
 /-- Extract the matching `bufferId` entry from `inFlight`, preserving order of remaining entries. -/
 def removeSplitWorkerInFlight (bufId : Nat) :
-    List (UInt16 × Nat × Nat) → Option ((UInt16 × Nat × Nat) × List (UInt16 × Nat × Nat))
+    List (BitVec 16 × Nat × Nat) → Option ((BitVec 16 × Nat × Nat) × List (BitVec 16 × Nat × Nat))
   | [] => none
   | (seqPos, b, sl) :: rest =>
     if b == bufId then
@@ -125,8 +125,8 @@ def removeSplitWorkerInFlight (bufId : Nat) :
       | some (found, tail) => some (found, (seqPos, b, sl) :: tail)
 
 /-- Extract a ready `VIRTIO_F_IN_ORDER` completion matching `seqPos` (`uIdx`). -/
-def removeSplitWorkerReadyAt (seqPos : UInt16) :
-    List (UInt16 × Nat × Nat) → Option ((Nat × Nat) × List (UInt16 × Nat × Nat))
+def removeSplitWorkerReadyAt (seqPos : BitVec 16) :
+    List (BitVec 16 × Nat × Nat) → Option ((Nat × Nat) × List (BitVec 16 × Nat × Nat))
   | [] => none
   | (s, b, sl) :: rest =>
     if s == seqPos then
@@ -138,7 +138,7 @@ def removeSplitWorkerReadyAt (seqPos : UInt16) :
 
 /-- Contiguously flush ready `VIRTIO_F_IN_ORDER` Split completions starting from `uIdx` (§2.7.9). -/
 def flushSplitWorkerInOrder :
-    Nat → UInt16 → Nat → List (UInt16 × Nat × Nat) → UInt16 × Nat × List (UInt16 × Nat × Nat)
+    Nat → BitVec 16 → Nat → List (BitVec 16 × Nat × Nat) → BitVec 16 × Nat × List (BitVec 16 × Nat × Nat)
   | 0, uIdx, comm, rdy => (uIdx, comm, rdy)
   | fuel + 1, uIdx, comm, rdy =>
     match removeSplitWorkerReadyAt uIdx rdy with
@@ -151,7 +151,7 @@ def stepSplitWorkerBatchItem (sz : Nat) (cur : SplitWorkerSimState)
   if cur.broken then
     cur
   else
-    let delta := mod16Sub cur.availIdx.toNat cur.nextAvail.toNat
+    let delta := (cur.availIdx - cur.nextAvail).toNat
     if delta > sz then
       { cur with broken := true }
     else if !splitHasPendingAvail cur.availIdx cur.nextAvail then
@@ -176,13 +176,13 @@ def stepSplitWorkerBatchItem (sz : Nat) (cur : SplitWorkerSimState)
 def stepSplitWorkerTrace (sz : Nat) (inOrd : Bool) (st : SplitWorkerSimState) :
     SplitWorkerTraceStep → SplitWorkerSimState × SplitWorkerTraceOutcome
   | .pending =>
-    let delta := mod16Sub st.availIdx.toNat st.nextAvail.toNat
+    let delta := (st.availIdx - st.nextAvail).toNat
     if st.broken || delta > sz then
       ({ st with broken := true }, .pendFault)
     else
       (st, .pending (splitHasPendingAvail st.availIdx st.nextAvail))
   | .pop bid sl =>
-    let delta := mod16Sub st.availIdx.toNat st.nextAvail.toNat
+    let delta := (st.availIdx - st.nextAvail).toNat
     let dupBid :=
       st.inFlight.any (fun (_, b, _) => b == bid) ||
       st.readyInOrder.any (fun (_, b, _) => b == bid)

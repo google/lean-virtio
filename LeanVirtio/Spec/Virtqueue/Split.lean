@@ -37,10 +37,10 @@ namespace LeanVirtio
 /-- Split Virtqueue descriptor representation (§2.7.5). -/
 @[oasis "split.desc.no_write_readable" definition]
 structure SplitDesc where
-  addr : Nat
-  len : Nat
-  flags : Nat
-  next : Nat
+  addr  : BitVec 64
+  len   : BitVec 32
+  flags : BitVec 16
+  next  : BitVec 16
   deriving DecidableEq, Repr, Inhabited
 
 namespace SplitDesc
@@ -52,7 +52,7 @@ def isWrite (d : SplitDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_WRITE) != 0
 def isIndirect (d : SplitDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_INDIRECT) != 0
 
 def toRange (d : SplitDesc) : GuestRange :=
-  ⟨d.addr, d.len⟩
+  ⟨d.addr.toNat, d.len.toNat⟩
 
 end SplitDesc
 
@@ -135,7 +135,7 @@ end VqConfig
   oasis "split.notify.dev_used_event_idx" decision,
   oasis "split.notify.drv_avail_event_idx" decision,
   oasis "split.notify.dev_avail_flags_event_idx" decision]
-def virtqNeedEvent (eventIdx newIdx oldIdx : UInt16) : Bool :=
+def virtqNeedEvent (eventIdx newIdx oldIdx : BitVec 16) : Bool :=
   (newIdx - eventIdx - 1) < (newIdx - oldIdx)
 
 /-- Semantic cyclic half-open interval predicate:
@@ -143,10 +143,10 @@ def virtqNeedEvent (eventIdx newIdx oldIdx : UInt16) : Bool :=
 @[oasis "split.notify.drv_used_flags_event_idx" definition,
   oasis "split.notify.dev_used_event_idx" definition,
   oasis "split.notify.dev_avail_flags_event_idx" definition]
-def inCyclicHalfOpen16 (eventIdx newIdx oldIdx : UInt16) : Bool :=
+def inCyclicHalfOpen16 (eventIdx newIdx oldIdx : BitVec 16) : Bool :=
   let distTotal := mod16Sub newIdx.toNat oldIdx.toNat
-  let distAfterEvent := mod16Sub newIdx.toNat (eventIdx.toNat + 1)
-  distAfterEvent < distTotal
+  let distToEvent := mod16Sub eventIdx.toNat oldIdx.toNat
+  distToEvent < distTotal
 
 /-- Read oracle interface for Split descriptor table entries. -/
 abbrev SplitDescOracle := StepIdx → Nat → Option SplitDesc
@@ -201,22 +201,22 @@ def walkSplitChain
           .error (.IndirectNotModelled idx)
         else
           let isW := d.isWrite
-          if seenWritable && !isW && (pol.zeroLenReadAfterWriteIsViolation || d.len > 0) then
+          if seenWritable && !isW && (pol.zeroLenReadAfterWriteIsViolation || d.len.toNat > 0) then
             .error (.WriteFollowedByRead idx)
           else
-            let nextSeenWritable := seenWritable || (isW && (pol.zeroLenReadAfterWriteIsViolation || d.len > 0))
-            if totalBytes + d.len > U32_MOD then
-              .error (.TotalLenOverflow totalBytes d.len)
+            let nextSeenWritable := seenWritable || (isW && (pol.zeroLenReadAfterWriteIsViolation || d.len.toNat > 0))
+            if totalBytes + d.len.toNat > U32_MOD then
+              .error (.TotalLenOverflow totalBytes d.len.toNat)
             else
               let seg := d.toRange
-              if d.len > 0 && !ram.validRange seg then
-                .error (.RangeInvalid d.addr d.len)
+              if d.len.toNat > 0 && !ram.validRange seg then
+                .error (.RangeInvalid d.addr.toNat d.len.toNat)
               else
-                let nextRead := if !isW && d.len > 0 then readAcc ++ [seg] else readAcc
-                let nextWrite := if isW && d.len > 0 then writeAcc ++ [seg] else writeAcc
-                let nextTotal := totalBytes + d.len
+                let nextRead := if !isW && d.len.toNat > 0 then readAcc ++ [seg] else readAcc
+                let nextWrite := if isW && d.len.toNat > 0 then writeAcc ++ [seg] else writeAcc
+                let nextTotal := totalBytes + d.len.toNat
                 if d.hasNext then
-                  walkSplitChain pol cfg ram rd fuel' (step + 1) d.next nextSeenWritable nextRead nextWrite nextTotal
+                  walkSplitChain pol cfg ram rd fuel' (step + 1) d.next.toNat nextSeenWritable nextRead nextWrite nextTotal
                 else
                   .ok {
                     readable := nextRead
@@ -241,8 +241,8 @@ def chainSpec
 /-- Used ring entry recorded when a descriptor chain is completed (§2.7.8). -/
 @[oasis "split.used.len_and_write_bounds" definition]
 structure UsedElem where
-  id : UInt32
-  len : UInt32
+  id : BitVec 32
+  len : BitVec 32
   deriving DecidableEq, Repr
 
 /-- Exact used-buffer constructor (§2.7.8, §2.7.8.2): sets `len = bytesWritten` when
@@ -252,7 +252,7 @@ structure UsedElem where
 @[oasis "split.used.len_and_write_bounds" decision]
 def mkUsedElem (headIdx : Nat) (bytesWritten : Nat) (writableCap : Nat) : Option UsedElem :=
   if headIdx < MAX_QUEUE_SIZE && bytesWritten ≤ writableCap && bytesWritten < U32_MOD then
-    some { id := UInt32.ofNat headIdx, len := UInt32.ofNat bytesWritten }
+    some { id := BitVec.ofNat 32 headIdx, len := BitVec.ofNat 32 bytesWritten }
   else
     none
 
@@ -344,15 +344,15 @@ theorem splitWF_iff_layoutOk (cfg : VqConfig) (ram : RamLayout) :
 @[oasis "split.desc.index_bounds_and_ram" definition]
 def SplitDescLocalOk (ram : RamLayout) (d : SplitDesc) : Prop :=
   d.isIndirect = false ∧
-  (d.len > 0 → ram.Covers d.toRange)
+  (d.len.toNat > 0 → ram.Covers d.toRange)
 
 /-- §2.7.4.2 under policy `pol`: placing `later` after a device-writable `earlier` violates
     "The driver MUST place any device-writable descriptor elements after any device-readable
     descriptor elements" (parameterized by `AMB-01` for `earlier.len = 0` or `later.len = 0`). -/
 @[oasis "split.framing.writable_after_readable" definition]
 def ReadAfterWrite (pol : ChainPolicy) (earlier later : SplitDesc) : Prop :=
-  earlier.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ earlier.len > 0) ∧
-    later.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ later.len > 0)
+  earlier.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ earlier.len.toNat > 0) ∧
+    later.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ later.len.toNat > 0)
 
 /-- Declarative trace of a Split descriptor chain starting at `head` (§2.7.5, §2.7.5.3.1). -/
 @[oasis "split.desc.total_len_and_no_loops" definition,
@@ -363,7 +363,7 @@ structure SplitChainTrace (cfg : VqConfig) (rd : SplitDescOracle) (head : Nat)
   head_eq : tr.head?.map Prod.fst = some head
   inBounds : ∀ p ∈ tr, p.1 < cfg.size
   fetched : ∀ (k : Nat) (h : k < tr.length), rd k tr[k].1 = some tr[k].2
-  linked : ∀ (k : Nat) (h : k + 1 < tr.length), tr[k].2.hasNext = true ∧ tr[k].2.next = tr[k+1].1
+  linked : ∀ (k : Nat) (h : k + 1 < tr.length), tr[k].2.hasNext = true ∧ tr[k].2.next.toNat = tr[k+1].1
   last : tr.getLast?.map (fun p => p.2.hasNext) = some false
   length_le : tr.length ≤ cfg.size
 
@@ -373,14 +373,14 @@ structure SplitChainTrace (cfg : VqConfig) (rd : SplitDescOracle) (head : Nat)
 structure SplitChainAccepted (pol : ChainPolicy) (ram : RamLayout) (ds : List SplitDesc) : Prop where
   local_ok : ∀ d ∈ ds, SplitDescLocalOk ram d
   order : ds.Pairwise (fun a b => ¬ ReadAfterWrite pol a b)
-  total : (ds.map SplitDesc.len).sum ≤ U32_MOD
+  total : (ds.map (fun d => d.len.toNat)).sum ≤ U32_MOD
 
 /-- Device view of an accepted Split descriptor chain (§2.7.5, §2.7.5.1). -/
 @[oasis "split.desc.no_write_readable" definition]
 def splitChainView (ds : List SplitDesc) : ValidatedChain where
-  readable := (ds.filter (fun d => !d.isWrite && d.len > 0)).map SplitDesc.toRange
-  writable := (ds.filter (fun d => d.isWrite && d.len > 0)).map SplitDesc.toRange
-  totalBytes := (ds.map SplitDesc.len).sum
+  readable := (ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange
+  writable := (ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange
+  totalBytes := (ds.map (fun d => d.len.toNat)).sum
   stepsVisited := ds.length
 
 /-- `walkSplitChain` returns `.error (.UnnegotiatedFlag fl)` only when `VIRTQ_DESC_F_INDIRECT` is
@@ -389,7 +389,7 @@ def splitChainView (ds : List SplitDesc) : ValidatedChain where
 theorem walkSplitChain_unnegotiatedFlag_iff
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
     (fuel : Nat) (step : StepIdx) (idx : Nat) (seenWritable : Bool)
-    (readAcc writeAcc : List GuestRange) (totalBytes : Nat) (fl : Nat)
+    (readAcc writeAcc : List GuestRange) (totalBytes : Nat) (fl : BitVec 16)
     (h : walkSplitChain pol cfg ram rd fuel step idx seenWritable readAcc writeAcc totalBytes =
       .error (.UnnegotiatedFlag fl)) :
     (fl &&& VIRTQ_DESC_F_INDIRECT) != 0 ∧ cfg.features.indirectDesc = false := by
@@ -408,8 +408,7 @@ theorem walkSplitChain_unnegotiatedFlag_iff
           injection h with h
           injection h with hfl_eq
           subst hfl_eq
-          simp only [SplitDesc.isIndirect, Bool.and_eq_true, Bool.not_eq_true'] at hflag
-          exact hflag
+          simpa only [SplitDesc.isIndirect, Bool.and_eq_true, Bool.not_eq_true'] using hflag
         · split at h
           · cases h
           · split at h
@@ -464,16 +463,16 @@ theorem mkUsedElem_sound_ValidUsedElem
 def decodeSplitDescLE : List UInt8 → Option SplitDesc
   | [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] =>
     some {
-      addr  := decodeU64LE b0 b1 b2 b3 b4 b5 b6 b7
-      len   := decodeU32LE b8 b9 b10 b11
-      flags := decodeU16LE b12 b13
-      next  := decodeU16LE b14 b15
+      addr  := decodeLE64 b0 b1 b2 b3 b4 b5 b6 b7
+      len   := decodeLE32 b8 b9 b10 b11
+      flags := decodeLE16 b12 b13
+      next  := decodeLE16 b14 b15
     }
   | _ => none
 
 /-- Encode a Split Virtqueue descriptor into 16 little-endian bytes (§2.7.5). -/
 def encodeSplitDescLE (d : SplitDesc) : List UInt8 :=
-  encodeU64LE d.addr ++ encodeU32LE d.len ++ encodeU16LE d.flags ++ encodeU16LE d.next
+  encodeLE64 d.addr ++ encodeLE32 d.len ++ encodeLE16 d.flags ++ encodeLE16 d.next
 
 /-- Decode the `idx`-th 16-byte Split descriptor from a table at `tableAddr` in `mem`. -/
 def readSplitDescAt (mem : GuestByteMem) (tableAddr : Addr) (idx : Nat) : Option SplitDesc :=
@@ -483,12 +482,12 @@ def readSplitDescAt (mem : GuestByteMem) (tableAddr : Addr) (idx : Nat) : Option
     slot `idx` that chains to another descriptor must set `next = 0` when `idx = size - 1` and
     `next = idx + 1` otherwise. -/
 def splitRingInOrderNextOk (size : Nat) (idx : Nat) (d : SplitDesc) : Bool :=
-  !d.hasNext || decide (d.next == (if idx + 1 == size then 0 else idx + 1))
+  !d.hasNext || decide (d.next.toNat == (if idx + 1 == size then 0 else idx + 1))
 
 /-- Under `VIRTIO_F_IN_ORDER` (§2.7.5.3.1 `split.indirect.driver_table_rules`), an indirect table
     descriptor at entry `idx` must place descriptors sequentially (`next = idx + 1` whenever `hasNext`). -/
 def splitIndirectInOrderNextOk (idx : Nat) (d : SplitDesc) : Bool :=
-  !d.hasNext || decide (d.next == idx + 1)
+  !d.hasNext || decide (d.next.toNat == idx + 1)
 
 /-! ## 1-Level `VIRTIO_F_INDIRECT_DESC` Split Chain Specification (§2.7.5.3.1, §2.7.5.3.2) -/
 
@@ -520,8 +519,8 @@ abbrev SplitIndirectOracle := StepIdx → Nat → Option SplitDesc
 def SplitIndirectEntryLocalOk (ram : RamLayout) (inOrder : Bool)
     (idx : Nat) (d : SplitDesc) : Prop :=
   d.isIndirect = false ∧
-  (inOrder = true → d.hasNext = true → d.next = idx + 1) ∧
-  (d.len > 0 → ram.Covers d.toRange)
+  (inOrder = true → d.hasNext = true → d.next.toNat = idx + 1) ∧
+  (d.len.toNat > 0 → ram.Covers d.toRange)
 
 /-- Executable walker for a 1-level Split indirect descriptor table of `tableEntries = tableBytes / 16`
     entries (§2.7.5.3.1, §2.7.5.3.2). -/
@@ -549,28 +548,28 @@ def walkSplitIndirectTable
       | some d =>
         if d.isIndirect then
           .error (.nestedIndirectForbidden step indIdx)
-        else if inOrder && d.hasNext && decide (d.next != indIdx + 1) then
-          .error (.indirectInOrderViolation step indIdx d.next)
+        else if inOrder && d.hasNext && decide (d.next.toNat != indIdx + 1) then
+          .error (.indirectInOrderViolation step indIdx d.next.toNat)
         else
-          let segOk := if d.len > 0 then ram.validRange d.toRange else true
+          let segOk := if d.len.toNat > 0 then ram.validRange d.toRange else true
           if !segOk then
             .error (.invalidBufferRange step indIdx d.toRange)
           else
             let isReadAfterWrite :=
-              seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))
+              seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))
             if isReadAfterWrite then
               .error (.writeOrderViolation step indIdx)
             else
-              let newTotal := totalBytes + d.len
+              let newTotal := totalBytes + d.len.toNat
               if newTotal > U32_MOD then
                 .error (.totalLengthOverflow step newTotal)
               else
-                let seenWrite' := seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0)))
-                let readAcc'   := if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc
-                let writeAcc'  := if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc
+                let seenWrite' := seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0)))
+                let readAcc'   := if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc
+                let writeAcc'  := if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc
                 if d.hasNext then
                   walkSplitIndirectTable pol ram inOrder tableEntries indRd
-                    fuel' (step + 1) d.next seenWrite' readAcc' writeAcc' newTotal
+                    fuel' (step + 1) d.next.toNat seenWrite' readAcc' writeAcc' newTotal
                 else
                   .ok {
                     readable     := readAcc'
@@ -585,7 +584,7 @@ def walkSplitIndirectTable
     - Rejects `d.isIndirect && d.hasNext` (§2.7.5.3.1: driver MUST NOT set both `F_INDIRECT` and `F_NEXT`).
     - Ignores `VIRTQ_DESC_F_WRITE` on the indirect pointer descriptor (§2.7.5.3.2: device MUST ignore
       `F_WRITE` on the descriptor referencing the indirect table).
-    - Validates `d.len > 0 ∧ d.len % 16 == 0` and `ram.validRange d.toRange` for the indirect table. -/
+    - Validates `d.len.toNat > 0 ∧ d.len.toNat % 16 == 0` and `ram.validRange d.toRange` for the indirect table. -/
 @[oasis "split.indirect.device_table_handling" decision,
   oasis "split.desc.indirect_negotiated" decision]
 def walkSplitChainWithIndirect
@@ -615,12 +614,12 @@ def walkSplitChainWithIndirect
             .error (.unnegotiatedIndirect step currIdx)
           else if d.hasNext then
             .error (.indirectWithNext step currIdx)
-          else if d.len == 0 || d.len % 16 != 0 then
-            .error (.invalidIndirectTableLen step currIdx d.len)
+          else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then
+            .error (.invalidIndirectTableLen step currIdx d.len.toNat)
           else if !ram.validRange d.toRange then
             .error (.invalidIndirectTableRange step currIdx d.toRange)
           else
-            let tableEntries := d.len / 16
+            let tableEntries := d.len.toNat / 16
             let indFuel := min (fuel' + 1) tableEntries
             -- Note (§2.7.5.3.2): `d.isWrite` on the indirect pointer descriptor is ignored,
             -- the indirect pointer descriptor itself does not consume buffer-descriptor budget
@@ -634,27 +633,27 @@ def walkSplitChainWithIndirect
                     indirectTableRange := some d.toRange }
             | .error e => .error e
         else if cfg.features.inOrder && !splitRingInOrderNextOk cfg.size currIdx d then
-          .error (.directInOrderViolation step currIdx d.next)
+          .error (.directInOrderViolation step currIdx d.next.toNat)
         else
-          let segOk := if d.len > 0 then ram.validRange d.toRange else true
+          let segOk := if d.len.toNat > 0 then ram.validRange d.toRange else true
           if !segOk then
             .error (.invalidBufferRange step currIdx d.toRange)
           else
             let isReadAfterWrite :=
-              seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))
+              seenWrite && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))
             if isReadAfterWrite then
               .error (.writeOrderViolation step currIdx)
             else
-              let newTotal := totalBytes + d.len
+              let newTotal := totalBytes + d.len.toNat
               if newTotal > U32_MOD then
                 .error (.totalLengthOverflow step newTotal)
               else
-                let seenWrite' := seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0)))
-                let readAcc'   := if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc
-                let writeAcc'  := if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc
+                let seenWrite' := seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0)))
+                let readAcc'   := if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc
+                let writeAcc'  := if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc
                 if d.hasNext then
                   walkSplitChainWithIndirect pol cfg ram directRd indRd
-                    fuel' (step + 1) d.next seenWrite' readAcc' writeAcc' newTotal
+                    fuel' (step + 1) d.next.toNat seenWrite' readAcc' writeAcc' newTotal
                 else
                   .ok {
                     readable     := readAcc'
@@ -681,9 +680,9 @@ def SplitIndirectTableAccepted (pol : ChainPolicy) (ram : RamLayout) (inOrder : 
     (seenWrite : Bool) (initBytes : Nat) (tr : List (Nat × SplitDesc)) : Prop :=
   let ds := tr.map Prod.snd
   (∀ p ∈ tr, SplitIndirectEntryLocalOk ram inOrder p.1 p.2) ∧
-  (seenWrite = true → ∀ d ∈ ds, ¬ (d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0))) ∧
+  (seenWrite = true → ∀ d ∈ ds, ¬ (d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0))) ∧
   ds.Pairwise (fun a b => ¬ ReadAfterWrite pol a b) ∧
-  initBytes + (ds.map SplitDesc.len).sum ≤ U32_MOD
+  initBytes + (ds.map (fun d => d.len.toNat)).sum ≤ U32_MOD
 
 /-- Structural link relation for a 1-level Split indirect descriptor table of `tableEntries` slots (§2.7.5.3.2). -/
 def SplitIndirectChainLinks (tableEntries : Nat) (indRd : SplitIndirectOracle) :
@@ -692,15 +691,15 @@ def SplitIndirectChainLinks (tableEntries : Nat) (indRd : SplitIndirectOracle) :
   | step, idx, p :: rest =>
     p.1 = idx ∧ idx < tableEntries ∧ indRd step idx = some p.2 ∧
       ((rest = [] ∧ p.2.hasNext = false) ∨
-        (p.2.hasNext = true ∧ SplitIndirectChainLinks tableEntries indRd (step + 1) p.2.next rest))
+        (p.2.hasNext = true ∧ SplitIndirectChainLinks tableEntries indRd (step + 1) p.2.next.toNat rest))
 
 /-- Canonical `ValidatedChain` accumulator output after appending indirect/direct descriptors `ds`
     starting from `(step, readAcc, writeAcc, initBytes)` (§2.7.5.3.2). -/
 def splitChainAccumView (step : Nat) (readAcc writeAcc : List GuestRange)
     (initBytes : Nat) (ds : List SplitDesc) : ValidatedChain where
-  readable     := readAcc ++ (ds.filter (fun d => !d.isWrite && d.len > 0)).map SplitDesc.toRange
-  writable     := writeAcc ++ (ds.filter (fun d => d.isWrite && d.len > 0)).map SplitDesc.toRange
-  totalBytes   := initBytes + (ds.map SplitDesc.len).sum
+  readable     := readAcc ++ (ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange
+  writable     := writeAcc ++ (ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange
+  totalBytes   := initBytes + (ds.map (fun d => d.len.toNat)).sum
   stepsVisited := step + ds.length
 
 /-- §2.7.5.3.2 (`split.indirect.device_table_handling`): Declarative validity of a Split direct
@@ -711,7 +710,7 @@ structure SplitIndirectPtrValid (cfg : VqConfig) (ram : RamLayout) (ptr : SplitD
   is_indirect : ptr.isIndirect = true
   feature_negotiated : cfg.features.indirectDesc = true
   no_next : ptr.hasNext = false
-  table_len_aligned : ptr.len > 0 ∧ ptr.len % 16 = 0
+  table_len_aligned : ptr.len.toNat > 0 ∧ ptr.len.toNat % 16 = 0
   table_in_ram : ram.Covers ptr.toRange
 
 /-- §2.7.5.3.2 (`split.indirect.device_table_handling`): Declarative step-indexed relation modeling
@@ -728,34 +727,34 @@ inductive SplitChainWithIndirectRel
       (hbnd : currIdx < cfg.size)
       (hrd : directRd step currIdx = some d)
       (hnotInd : d.isIndirect = false)
-      (hseg : d.len > 0 → ram.Covers d.toRange)
+      (hseg : d.len.toNat > 0 → ram.Covers d.toRange)
       (hnraw : ¬ (seenWrite = true ∧ d.isWrite = false ∧
-        (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0)))
-      (htot : totalBytes + d.len ≤ U32_MOD)
+        (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)))
+      (htot : totalBytes + d.len.toNat ≤ U32_MOD)
       (hnoNext : d.hasNext = false) :
       SplitChainWithIndirectRel pol cfg ram directRd indRd
         (fuel' + 1) step currIdx seenWrite readAcc writeAcc totalBytes
-        { readable     := if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc
-          writable     := if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc
-          totalBytes   := totalBytes + d.len
+        { readable     := if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc
+          writable     := if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc
+          totalBytes   := totalBytes + d.len.toNat
           stepsVisited := step + 1 }
   | direct_cons {fuel' step currIdx : Nat} {seenWrite : Bool}
       {readAcc writeAcc : List GuestRange} {totalBytes : Nat} {d : SplitDesc} {vc : ValidatedChain}
       (hbnd : currIdx < cfg.size)
       (hrd : directRd step currIdx = some d)
       (hnotInd : d.isIndirect = false)
-      (hinOrd : cfg.features.inOrder = true → d.next = (if currIdx + 1 = cfg.size then 0 else currIdx + 1))
-      (hseg : d.len > 0 → ram.Covers d.toRange)
+      (hinOrd : cfg.features.inOrder = true → d.next.toNat = (if currIdx + 1 = cfg.size then 0 else currIdx + 1))
+      (hseg : d.len.toNat > 0 → ram.Covers d.toRange)
       (hnraw : ¬ (seenWrite = true ∧ d.isWrite = false ∧
-        (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0)))
-      (htot : totalBytes + d.len ≤ U32_MOD)
+        (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)))
+      (htot : totalBytes + d.len.toNat ≤ U32_MOD)
       (hhasNext : d.hasNext = true)
       (htail : SplitChainWithIndirectRel pol cfg ram directRd indRd
-        fuel' (step + 1) d.next
-        (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))))
-        (if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc)
-        (if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc)
-        (totalBytes + d.len) vc) :
+        fuel' (step + 1) d.next.toNat
+        (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))))
+        (if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc)
+        (if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc)
+        (totalBytes + d.len.toNat) vc) :
       SplitChainWithIndirectRel pol cfg ram directRd indRd
         (fuel' + 1) step currIdx seenWrite readAcc writeAcc totalBytes vc
   | terminal_indirect {fuel' step currIdx : Nat} {seenWrite : Bool}
@@ -764,8 +763,8 @@ inductive SplitChainWithIndirectRel
       (hbnd : currIdx < cfg.size)
       (hrd : directRd step currIdx = some ptr)
       (hptr : SplitIndirectPtrValid cfg ram ptr)
-      (hlen : indTr.length ≤ min (fuel' + 1) (ptr.len / 16))
-      (hlinks : SplitIndirectChainLinks (ptr.len / 16) indRd (step + 1) 0 indTr)
+      (hlen : indTr.length ≤ min (fuel' + 1) (ptr.len.toNat / 16))
+      (hlinks : SplitIndirectChainLinks (ptr.len.toNat / 16) indRd (step + 1) 0 indTr)
       (hacc : SplitIndirectTableAccepted pol ram cfg.features.inOrder seenWrite totalBytes indTr) :
       SplitChainWithIndirectRel pol cfg ram directRd indRd
         (fuel' + 1) step currIdx seenWrite readAcc writeAcc totalBytes
@@ -788,12 +787,12 @@ def SplitDeviceIndirectChainAccepted
 /-- Available-ring flag bit advising the device that used-buffer notifications are not needed
     when `VIRTIO_F_EVENT_IDX` is not negotiated (§2.7.6, §2.7.7.1). -/
 @[oasis "split.notify.drv_used_flags_no_event_idx" definition]
-def VIRTQ_AVAIL_F_NO_INTERRUPT : UInt16 := 1
+def VIRTQ_AVAIL_F_NO_INTERRUPT : BitVec 16 := 1
 
 /-- Used-ring flag bit advising the driver that available-buffer notifications are not needed
     when `VIRTIO_F_EVENT_IDX` is not negotiated (§2.7.8, §2.7.10.2). -/
 @[oasis "split.notify.dev_avail_flags_no_event_idx" definition]
-def VIRTQ_USED_F_NO_NOTIFY : UInt16 := 1
+def VIRTQ_USED_F_NO_NOTIFY : BitVec 16 := 1
 
 /-! ## §2.7.7.1 Driver Requirements: Used Buffer Notification Suppression -/
 
@@ -802,7 +801,7 @@ def VIRTQ_USED_F_NO_NOTIFY : UInt16 := 1
     - If `VIRTIO_F_EVENT_IDX` is negotiated, `flags` MUST be `0`. -/
 @[oasis "split.notify.drv_used_flags_no_event_idx" definition,
   oasis "split.notify.drv_used_flags_event_idx" definition]
-def SplitDriverAvailFlagsOk (features : VqFeatures) (availFlags : UInt16) : Prop :=
+def SplitDriverAvailFlagsOk (features : VqFeatures) (availFlags : BitVec 16) : Prop :=
   if features.eventIdx then
     availFlags = 0
   else
@@ -811,7 +810,7 @@ def SplitDriverAvailFlagsOk (features : VqFeatures) (availFlags : UInt16) : Prop
 /-- Boolean decision validating driver `avail.flags` against `VIRTIO_F_EVENT_IDX` (§2.7.7.1). -/
 @[oasis "split.notify.drv_used_flags_no_event_idx" decision,
   oasis "split.notify.drv_used_flags_event_idx" decision]
-def splitDriverAvailFlagsCheck (features : VqFeatures) (availFlags : UInt16) : Bool :=
+def splitDriverAvailFlagsCheck (features : VqFeatures) (availFlags : BitVec 16) : Bool :=
   if features.eventIdx then
     availFlags == 0
   else
@@ -820,7 +819,7 @@ def splitDriverAvailFlagsCheck (features : VqFeatures) (availFlags : UInt16) : B
 /-- Exact equivalence between `splitDriverAvailFlagsCheck` and `SplitDriverAvailFlagsOk` (§2.7.7.1). -/
 @[oasis "split.notify.drv_used_flags_no_event_idx" refinement,
   oasis "split.notify.drv_used_flags_event_idx" refinement]
-theorem splitDriverAvailFlagsCheck_iff (features : VqFeatures) (availFlags : UInt16) :
+theorem splitDriverAvailFlagsCheck_iff (features : VqFeatures) (availFlags : BitVec 16) :
     splitDriverAvailFlagsCheck features availFlags = true ↔
       SplitDriverAvailFlagsOk features availFlags := by
   unfold splitDriverAvailFlagsCheck SplitDriverAvailFlagsOk
@@ -831,7 +830,7 @@ theorem splitDriverAvailFlagsCheck_iff (features : VqFeatures) (availFlags : UIn
     rejecting only unknown/reserved flag bits (`availFlags > 1`). -/
 @[oasis "split.notify.dev_used_no_event_idx" decision,
   oasis "split.notify.dev_used_event_idx" decision]
-def splitDevCheckAvailFlagsOk (availFlags : UInt16) : Bool :=
+def splitDevCheckAvailFlagsOk (availFlags : BitVec 16) : Bool :=
   availFlags == 0 || availFlags == VIRTQ_AVAIL_F_NO_INTERRUPT
 
 /-! ## §2.7.7.2 Device Requirements: Used Buffer Notification Suppression -/
@@ -844,7 +843,7 @@ def splitDevCheckAvailFlagsOk (availFlags : UInt16) : Bool :=
 @[oasis "split.notify.dev_used_no_event_idx" definition,
   oasis "split.notify.dev_used_event_idx" definition]
 def splitUsedNotifyObligation
-    (features : VqFeatures) (availFlags usedEvent newIdx oldIdx : UInt16) : NotifyObligation :=
+    (features : VqFeatures) (availFlags usedEvent newIdx oldIdx : BitVec 16) : NotifyObligation :=
   if features.eventIdx then
     if virtqNeedEvent usedEvent newIdx oldIdx then .mustNotify else .shouldNotNotify
   else
@@ -854,14 +853,14 @@ def splitUsedNotifyObligation
 @[oasis "split.notify.dev_used_no_event_idx" decision,
   oasis "split.notify.dev_used_event_idx" decision]
 def splitShouldSendUsedNotify
-    (features : VqFeatures) (availFlags usedEvent newIdx oldIdx : UInt16) : Bool :=
+    (features : VqFeatures) (availFlags usedEvent newIdx oldIdx : BitVec 16) : Bool :=
   (splitUsedNotifyObligation features availFlags usedEvent newIdx oldIdx).shouldSend
 
 /-- §2.7.7.2: when `VIRTIO_F_EVENT_IDX` is not negotiated, the device ignores `used_event`. -/
 @[oasis "split.notify.dev_used_no_event_idx" refinement]
 theorem splitUsedNotify_ignores_usedEvent_when_no_eventIdx
     (features : VqFeatures) (hno : features.eventIdx = false)
-    (availFlags e1 e2 newIdx oldIdx : UInt16) :
+    (availFlags e1 e2 newIdx oldIdx : BitVec 16) :
     splitUsedNotifyObligation features availFlags e1 newIdx oldIdx =
       splitUsedNotifyObligation features availFlags e2 newIdx oldIdx := by
   simp [splitUsedNotifyObligation, hno]
@@ -871,7 +870,7 @@ theorem splitUsedNotify_ignores_usedEvent_when_no_eventIdx
 @[oasis "split.notify.dev_used_no_event_idx" refinement]
 theorem splitUsedNotify_no_eventIdx_iff
     (features : VqFeatures) (hno : features.eventIdx = false)
-    (usedEvent newIdx oldIdx : UInt16) :
+    (usedEvent newIdx oldIdx : BitVec 16) :
     splitUsedNotifyObligation features 0 usedEvent newIdx oldIdx = .mustNotify ∧
     splitUsedNotifyObligation features VIRTQ_AVAIL_F_NO_INTERRUPT usedEvent newIdx oldIdx =
       .shouldNotNotify := by
@@ -879,7 +878,7 @@ theorem splitUsedNotify_no_eventIdx_iff
 
 /-- §2.7.7.2: `splitDevCheckAvailFlagsOk` accepts exactly `0` and `VIRTQ_AVAIL_F_NO_INTERRUPT`. -/
 @[oasis "split.notify.dev_used_no_event_idx" refinement]
-theorem splitDevCheckAvailFlagsOk_iff (availFlags : UInt16) :
+theorem splitDevCheckAvailFlagsOk_iff (availFlags : BitVec 16) :
     splitDevCheckAvailFlagsOk availFlags = true ↔
       availFlags = 0 ∨ availFlags = VIRTQ_AVAIL_F_NO_INTERRUPT := by
   simp [splitDevCheckAvailFlagsOk]
@@ -889,7 +888,7 @@ theorem splitDevCheckAvailFlagsOk_iff (availFlags : UInt16) :
 @[oasis "split.notify.dev_used_no_event_idx" refinement]
 theorem splitShouldSendUsedNotify_no_eventIdx_iff
     (features : VqFeatures) (hno : features.eventIdx = false)
-    (availFlags usedEvent newIdx oldIdx : UInt16) :
+    (availFlags usedEvent newIdx oldIdx : BitVec 16) :
     splitShouldSendUsedNotify features availFlags usedEvent newIdx oldIdx =
       ((availFlags &&& VIRTQ_AVAIL_F_NO_INTERRUPT) == 0) := by
   unfold splitShouldSendUsedNotify splitUsedNotifyObligation
@@ -900,7 +899,7 @@ theorem splitShouldSendUsedNotify_no_eventIdx_iff
 @[oasis "split.notify.dev_used_event_idx" refinement]
 theorem splitUsedNotify_ignores_flag_bit0_when_eventIdx
     (features : VqFeatures) (hei : features.eventIdx = true)
-    (f1 f2 usedEvent newIdx oldIdx : UInt16) :
+    (f1 f2 usedEvent newIdx oldIdx : BitVec 16) :
     splitUsedNotifyObligation features f1 usedEvent newIdx oldIdx =
       splitUsedNotifyObligation features f2 usedEvent newIdx oldIdx := by
   simp [splitUsedNotifyObligation, hei]
@@ -910,7 +909,7 @@ theorem splitUsedNotify_ignores_flag_bit0_when_eventIdx
 @[oasis "split.notify.dev_used_event_idx" refinement]
 theorem splitShouldSendUsedNotify_eventIdx_eq_virtqNeedEvent
     (features : VqFeatures) (hei : features.eventIdx = true)
-    (availFlags usedEvent newIdx oldIdx : UInt16) :
+    (availFlags usedEvent newIdx oldIdx : BitVec 16) :
     splitShouldSendUsedNotify features availFlags usedEvent newIdx oldIdx =
       virtqNeedEvent usedEvent newIdx oldIdx := by
   unfold splitShouldSendUsedNotify splitUsedNotifyObligation
@@ -922,17 +921,17 @@ theorem splitShouldSendUsedNotify_eventIdx_eq_virtqNeedEvent
 /-- §2.7.10.1: "The driver MUST initialize `flags` in the used ring to 0 when allocating the
     used ring." -/
 @[oasis "split.notify.drv_used_ring_flags_init" definition]
-def SplitUsedRingFlagsInitOk (usedFlags : UInt16) : Prop :=
+def SplitUsedRingFlagsInitOk (usedFlags : BitVec 16) : Prop :=
   usedFlags = 0
 
 /-- Boolean decision checking initial zero-initialization of `used.flags` (§2.7.10.1). -/
 @[oasis "split.notify.drv_used_ring_flags_init" decision]
-def splitUsedRingFlagsInitCheck (usedFlags : UInt16) : Bool :=
+def splitUsedRingFlagsInitCheck (usedFlags : BitVec 16) : Bool :=
   usedFlags == 0
 
 /-- Exact equivalence between `splitUsedRingFlagsInitCheck` and `SplitUsedRingFlagsInitOk` (§2.7.10.1). -/
 @[oasis "split.notify.drv_used_ring_flags_init" refinement]
-theorem splitUsedRingFlagsInitCheck_iff (usedFlags : UInt16) :
+theorem splitUsedRingFlagsInitCheck_iff (usedFlags : BitVec 16) :
     splitUsedRingFlagsInitCheck usedFlags = true ↔ SplitUsedRingFlagsInitOk usedFlags := by
   simp [splitUsedRingFlagsInitCheck, SplitUsedRingFlagsInitOk]
 
@@ -941,7 +940,7 @@ theorem splitUsedRingFlagsInitCheck_iff (usedFlags : UInt16) :
     - If `VIRTIO_F_EVENT_IDX` is negotiated, `flags` MUST be `0`. -/
 @[oasis "split.notify.dev_avail_flags_no_event_idx" definition,
   oasis "split.notify.dev_avail_flags_event_idx" definition]
-def SplitDeviceUsedFlagsOk (features : VqFeatures) (usedFlags : UInt16) : Prop :=
+def SplitDeviceUsedFlagsOk (features : VqFeatures) (usedFlags : BitVec 16) : Prop :=
   if features.eventIdx then
     usedFlags = 0
   else
@@ -950,7 +949,7 @@ def SplitDeviceUsedFlagsOk (features : VqFeatures) (usedFlags : UInt16) : Prop :
 /-- Boolean decision validating device `used.flags` against `VIRTIO_F_EVENT_IDX` (§2.7.10.2). -/
 @[oasis "split.notify.dev_avail_flags_no_event_idx" decision,
   oasis "split.notify.dev_avail_flags_event_idx" decision]
-def splitDeviceUsedFlagsCheck (features : VqFeatures) (usedFlags : UInt16) : Bool :=
+def splitDeviceUsedFlagsCheck (features : VqFeatures) (usedFlags : BitVec 16) : Bool :=
   if features.eventIdx then
     usedFlags == 0
   else
@@ -959,7 +958,7 @@ def splitDeviceUsedFlagsCheck (features : VqFeatures) (usedFlags : UInt16) : Boo
 /-- Exact equivalence between `splitDeviceUsedFlagsCheck` and `SplitDeviceUsedFlagsOk` (§2.7.10.2). -/
 @[oasis "split.notify.dev_avail_flags_no_event_idx" refinement,
   oasis "split.notify.dev_avail_flags_event_idx" refinement]
-theorem splitDeviceUsedFlagsCheck_iff (features : VqFeatures) (usedFlags : UInt16) :
+theorem splitDeviceUsedFlagsCheck_iff (features : VqFeatures) (usedFlags : BitVec 16) :
     splitDeviceUsedFlagsCheck features usedFlags = true ↔
       SplitDeviceUsedFlagsOk features usedFlags := by
   unfold splitDeviceUsedFlagsCheck SplitDeviceUsedFlagsOk
@@ -969,7 +968,7 @@ theorem splitDeviceUsedFlagsCheck_iff (features : VqFeatures) (usedFlags : UInt1
 @[oasis "split.notify.drv_avail_no_event_idx" definition,
   oasis "split.notify.drv_avail_event_idx" definition]
 def splitAvailNotifyObligation
-    (features : VqFeatures) (usedFlags availEvent newIdx oldIdx : UInt16) : NotifyObligation :=
+    (features : VqFeatures) (usedFlags availEvent newIdx oldIdx : BitVec 16) : NotifyObligation :=
   if features.eventIdx then
     if virtqNeedEvent availEvent newIdx oldIdx then .mustNotify else .shouldNotNotify
   else
@@ -979,14 +978,14 @@ def splitAvailNotifyObligation
 @[oasis "split.notify.drv_avail_no_event_idx" decision,
   oasis "split.notify.drv_avail_event_idx" decision]
 def splitShouldSendAvailNotify
-    (features : VqFeatures) (usedFlags availEvent newIdx oldIdx : UInt16) : Bool :=
+    (features : VqFeatures) (usedFlags availEvent newIdx oldIdx : BitVec 16) : Bool :=
   (splitAvailNotifyObligation features usedFlags availEvent newIdx oldIdx).shouldSend
 
 /-- §2.7.10.1: when `VIRTIO_F_EVENT_IDX` is not negotiated, the driver ignores `avail_event`. -/
 @[oasis "split.notify.drv_avail_no_event_idx" refinement]
 theorem splitAvailNotify_ignores_availEvent_when_no_eventIdx
     (features : VqFeatures) (hno : features.eventIdx = false)
-    (usedFlags e1 e2 newIdx oldIdx : UInt16) :
+    (usedFlags e1 e2 newIdx oldIdx : BitVec 16) :
     splitAvailNotifyObligation features usedFlags e1 newIdx oldIdx =
       splitAvailNotifyObligation features usedFlags e2 newIdx oldIdx := by
   simp [splitAvailNotifyObligation, hno]
@@ -996,7 +995,7 @@ theorem splitAvailNotify_ignores_availEvent_when_no_eventIdx
 @[oasis "split.notify.drv_avail_no_event_idx" refinement]
 theorem splitAvailNotify_no_eventIdx_iff
     (features : VqFeatures) (hno : features.eventIdx = false)
-    (availEvent newIdx oldIdx : UInt16) :
+    (availEvent newIdx oldIdx : BitVec 16) :
     splitAvailNotifyObligation features 0 availEvent newIdx oldIdx = .mustNotify ∧
     splitAvailNotifyObligation features VIRTQ_USED_F_NO_NOTIFY availEvent newIdx oldIdx =
       .shouldNotNotify := by
@@ -1007,7 +1006,7 @@ theorem splitAvailNotify_no_eventIdx_iff
 @[oasis "split.notify.drv_avail_no_event_idx" refinement]
 theorem splitShouldSendAvailNotify_no_eventIdx_iff
     (features : VqFeatures) (hno : features.eventIdx = false)
-    (usedFlags availEvent newIdx oldIdx : UInt16) :
+    (usedFlags availEvent newIdx oldIdx : BitVec 16) :
     splitShouldSendAvailNotify features usedFlags availEvent newIdx oldIdx =
       ((usedFlags &&& VIRTQ_USED_F_NO_NOTIFY) == 0) := by
   unfold splitShouldSendAvailNotify splitAvailNotifyObligation
@@ -1018,7 +1017,7 @@ theorem splitShouldSendAvailNotify_no_eventIdx_iff
 @[oasis "split.notify.drv_avail_event_idx" refinement]
 theorem splitAvailNotify_ignores_flag_bit0_when_eventIdx
     (features : VqFeatures) (hei : features.eventIdx = true)
-    (f1 f2 availEvent newIdx oldIdx : UInt16) :
+    (f1 f2 availEvent newIdx oldIdx : BitVec 16) :
     splitAvailNotifyObligation features f1 availEvent newIdx oldIdx =
       splitAvailNotifyObligation features f2 availEvent newIdx oldIdx := by
   simp [splitAvailNotifyObligation, hei]
@@ -1028,7 +1027,7 @@ theorem splitAvailNotify_ignores_flag_bit0_when_eventIdx
 @[oasis "split.notify.drv_avail_event_idx" refinement]
 theorem splitShouldSendAvailNotify_eventIdx_eq_virtqNeedEvent
     (features : VqFeatures) (hei : features.eventIdx = true)
-    (usedFlags availEvent newIdx oldIdx : UInt16) :
+    (usedFlags availEvent newIdx oldIdx : BitVec 16) :
     splitShouldSendAvailNotify features usedFlags availEvent newIdx oldIdx =
       virtqNeedEvent availEvent newIdx oldIdx := by
   unfold splitShouldSendAvailNotify splitAvailNotifyObligation

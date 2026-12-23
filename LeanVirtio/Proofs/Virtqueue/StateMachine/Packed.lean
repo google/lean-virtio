@@ -111,23 +111,25 @@ theorem packedWF_size_bounds {cfg : VqConfig} {ram : RamLayout}
   exact ⟨hok.size_pos, hok.size_le_max⟩
 
 /-- Bit-level `availBit` and `usedBit` of `packedEncodeAvailFlags`. -/
-theorem packedEncodeAvailFlags_bits (addr len id baseFlags : Nat) (w : Bool) :
+theorem packedEncodeAvailFlags_bits (addr : BitVec 64) (len : BitVec 32) (id : BitVec 16)
+    (baseFlags : BitVec 16) (w : Bool) :
     ({ addr := addr, len := len, id := id, flags := packedEncodeAvailFlags baseFlags w } : PackedDesc).availBit = w ∧
     ({ addr := addr, len := len, id := id, flags := packedEncodeAvailFlags baseFlags w } : PackedDesc).usedBit = !w := by
   rw [packedEncodeAvailFlags_eq_markAvailFlags]
-  rw [PackedIndexAux.availBit_eq, PackedIndexAux.usedBit_eq]
-  dsimp only
-  rw [PackedIndexAux.testBit_markAvailFlags, PackedIndexAux.testBit_markAvailFlags]
+  have h7 := PackedIndexAux.testBit_markAvailFlags baseFlags w 7 (by decide)
+  have h15 := PackedIndexAux.testBit_markAvailFlags baseFlags w 15 (by decide)
+  simp only [PackedIndexAux.availBit_eq, PackedIndexAux.usedBit_eq, h7, h15]
   cases w <;> simp
 
 /-- Bit-level `availBit`, `usedBit`, and `isWrite` of the used descriptor committed by
     `stepPackedDevice` (§2.8.1, §2.8.3, §2.8.4). -/
-theorem packedEncodeUsedFlags_bits_and_write (bid written : Nat) (w : Bool) :
-    let writeFlag := if written > 0 then VIRTQ_DESC_F_WRITE else 0
+theorem packedEncodeUsedFlags_bits_and_write (bid written : Nat) (w : Bool)
+    (hbid : bid < U16_MOD) (hwr : written < U32_MOD) :
+    let writeFlag := if written > 0 then VIRTQ_DESC_F_WRITE else 0#16
     let ud : PackedDesc := {
-      addr  := 0
-      len   := written
-      id    := bid
+      addr  := 0#64
+      len   := BitVec.ofNat 32 written
+      id    := BitVec.ofNat 16 bid
       flags := packedEncodeUsedFlags writeFlag w
     }
     ud.availBit = w ∧
@@ -135,18 +137,18 @@ theorem packedEncodeUsedFlags_bits_and_write (bid written : Nat) (w : Bool) :
     packedDescIsUsed ud w = true ∧
     packedDrvConsumeUsedDesc w ud = some (bid, written) := by
   intro writeFlag ud
+  have h7 := PackedIndexAux.testBit_markUsedFlags writeFlag w 7 (by decide)
+  have h15 := PackedIndexAux.testBit_markUsedFlags writeFlag w 15 (by decide)
   have ha : ud.availBit = w := by
     dsimp only [ud]
     rw [packedEncodeUsedFlags_eq_markUsedFlags, PackedIndexAux.availBit_eq]
     dsimp only
-    rw [PackedIndexAux.testBit_markUsedFlags]
-    simp
+    rw [h7]; simp
   have hu : ud.usedBit = w := by
     dsimp only [ud]
     rw [packedEncodeUsedFlags_eq_markUsedFlags, PackedIndexAux.usedBit_eq]
     dsimp only
-    rw [PackedIndexAux.testBit_markUsedFlags]
-    simp
+    rw [h15]; simp
   have hus : packedDescIsUsed ud w = true := by
     unfold packedDescIsUsed
     rw [ha, hu]; simp
@@ -158,18 +160,24 @@ theorem packedEncodeUsedFlags_bits_and_write (bid written : Nat) (w : Bool) :
   have hisW : ud.isWrite = decide (written > 0) := by
     dsimp only [ud, writeFlag, PackedDesc.isWrite]
     rw [packedEncodeUsedFlags_eq_markUsedFlags]
-    have h2 : VIRTQ_DESC_F_WRITE = 2 ^ 1 := by decide
-    rw [h2, PackedIndexAux.and_two_pow_ne_zero, PackedIndexAux.testBit_markUsedFlags]
+    have h1 := PackedIndexAux.testBit_markUsedFlags (if written > 0 then VIRTQ_DESC_F_WRITE else 0#16) w 1 (by decide)
+    have hbit : (markUsedFlags (if written > 0 then VIRTQ_DESC_F_WRITE else 0#16) w &&&
+        VIRTQ_DESC_F_WRITE != 0#16) =
+        (markUsedFlags (if written > 0 then VIRTQ_DESC_F_WRITE else 0#16) w).getLsbD 1 :=
+      PackedIndexAux.and_shiftLeft_ne_zero _ 1 (by decide)
+    rw [hbit, h1]
     by_cases hpos : written > 0
-    · simp only [hpos, ↓reduceIte, decide_true]
-      cases w <;> decide
-    · simp only [hpos, ↓reduceIte, decide_false]
-      cases w <;> decide
-  rw [hisW]
+    · simp [hpos, VIRTQ_DESC_F_WRITE]
+    · simp [hpos]
+  have hid_eq : ud.id.toNat = bid :=
+    Nat.mod_eq_of_lt hbid
+  have hlen_eq : ud.len.toNat = written :=
+    Nat.mod_eq_of_lt hwr
+  rw [hisW, hid_eq, hlen_eq]
   by_cases hpos : written > 0
-  · simp [ud, hpos]
+  · simp [hpos]
   · have hz : written = 0 := by omega
-    subst hz; simp [ud]
+    subst hz; simp
 
 /-! ## 2. Genuine Driver-to-Device Packed Chain Acceptance Theorems (§2.8.6, §2.8.7, §2.8.19, §2.8.21) -/
 
@@ -226,15 +234,16 @@ theorem packedDrvBuildDirectListAux_entry_props {size bid : Nat} (hs : 0 < size)
       unfold packedDrvBuildDirectListAux at hp
       simp only [List.mem_singleton] at hp
       subst hp
-      have hbits := packedEncodeAvailFlags_bits reg.addr reg.len bid
-        (if isW then VIRTQ_DESC_F_WRITE else 0) (packedPos size k).wrapCounter
+      have hbits := packedEncodeAvailFlags_bits (BitVec.ofNat 64 reg.addr) (BitVec.ofNat 32 reg.len)
+        (BitVec.ofNat 16 bid) (if isW then VIRTQ_DESC_F_WRITE else 0#16)
+        (packedPos size k).wrapCounter
       exact ⟨0, by simp, by simp [packedPos_index hs k], hbits.1, hbits.2⟩
     | cons seg2 tl =>
       intro p hp
       unfold packedDrvBuildDirectListAux at hp
       rcases List.mem_cons.mp hp with rfl | htail
-      · have hbits := packedEncodeAvailFlags_bits reg.addr reg.len 0
-          ((if isW then VIRTQ_DESC_F_WRITE else 0) ||| VIRTQ_DESC_F_NEXT)
+      · have hbits := packedEncodeAvailFlags_bits (BitVec.ofNat 64 reg.addr) (BitVec.ofNat 32 reg.len)
+          0#16 ((if isW then VIRTQ_DESC_F_WRITE else 0#16) ||| VIRTQ_DESC_F_NEXT)
           (packedPos size k).wrapCounter
         exact ⟨0, by simp, by simp [packedPos_index hs k], hbits.1, hbits.2⟩
       · rw [packedPos_stepOne] at htail
@@ -247,12 +256,13 @@ theorem packedDrvBuildDirectListAux_entry_props {size bid : Nat} (hs : 0 < size)
         · have : k + 1 + i = k + (i + 1) := by omega
           rw [← this]; exact hu
 
-theorem packedEncodeAvailFlags_last_props (addr len bid : Nat) (isW w : Bool) :
+theorem packedEncodeAvailFlags_last_props (addr : BitVec 64) (len : BitVec 32) (bid : BitVec 16)
+    (isW w : Bool) :
     let d : PackedDesc := {
       addr  := addr
       len   := len
       id    := bid
-      flags := packedEncodeAvailFlags (if isW then VIRTQ_DESC_F_WRITE else 0) w
+      flags := packedEncodeAvailFlags (if isW then VIRTQ_DESC_F_WRITE else 0#16) w
     }
     d.isAvailable w = true ∧
     d.isIndirect = false ∧
@@ -262,12 +272,13 @@ theorem packedEncodeAvailFlags_last_props (addr len bid : Nat) (isW w : Bool) :
     PackedDesc.isIndirect, PackedDesc.hasNext, PackedDesc.isWrite]
   cases isW <;> cases w <;> decide
 
-theorem packedEncodeAvailFlags_mid_props (addr len : Nat) (isW w : Bool) :
+theorem packedEncodeAvailFlags_mid_props (addr : BitVec 64) (len : BitVec 32) (isW w : Bool) :
     let d : PackedDesc := {
       addr  := addr
       len   := len
-      id    := 0
-      flags := packedEncodeAvailFlags ((if isW then VIRTQ_DESC_F_WRITE else 0) ||| VIRTQ_DESC_F_NEXT) w
+      id    := 0#16
+      flags := packedEncodeAvailFlags
+        ((if isW then VIRTQ_DESC_F_WRITE else 0#16) ||| VIRTQ_DESC_F_NEXT) w
     }
     d.isAvailable w = true ∧
     d.isIndirect = false ∧
@@ -277,12 +288,13 @@ theorem packedEncodeAvailFlags_mid_props (addr len : Nat) (isW w : Bool) :
     PackedDesc.isIndirect, PackedDesc.hasNext, PackedDesc.isWrite]
   cases isW <;> cases w <;> decide
 
-theorem packedEncodeAvailFlags_indirect_props (addr len bid : Nat) (w : Bool) :
+theorem packedEncodeAvailFlags_indirect_props (addr : BitVec 64) (len : BitVec 32) (bid : BitVec 16)
+    (w : Bool) :
     let d : PackedDesc := {
       addr  := addr
       len   := len
       id    := bid
-      flags := packedEncodeAvailFlags VIRTQ_DESC_F_INDIRECT w
+      flags := packedEncodeAvailFlags (VIRTQ_DESC_F_INDIRECT) w
     }
     d.isAvailable w = true ∧
     d.isIndirect = true ∧
@@ -298,17 +310,19 @@ theorem packedDrvBuildDirectListAux_walk_accepted
     (fuel : Nat) (step : StepIdx) (seenWrite : Bool)
     (readAcc writeAcc : List GuestRange) (totalBytes : Nat)
     (hsz : 0 < cfg.size)
+    (hbid : bid < U16_MOD)
     (hne : segs ≠ [])
     (hfuel : segs.length ≤ fuel)
     (hnd_all : (allPairs.map Prod.fst).Nodup)
     (hsub : ∀ p ∈ packedDrvBuildDirectListAux cfg.size bid (packedPos cfg.size k) segs, p ∈ allPairs)
+    (hbounds : ∀ sg ∈ segs, sg.1.addr < U64_MOD ∧ sg.1.len < U32_MOD)
     (hram : ∀ sg ∈ segs, sg.1.len > 0 → ram.validRange sg.1 = true)
     (hsw : seenWrite = true → ∀ sg ∈ segs, sg.2 = true)
     (hord : segs.Pairwise (fun a b => a.2 = true → b.2 = true)) :
     walkPackedDirectChainNoIndirect pol cfg ram (oracleOfPackedList allPairs)
       fuel step (packedPos cfg.size k) seenWrite readAcc writeAcc totalBytes =
       .ok (some {
-        bufferId            := bid
+        wireId              := BitVec.ofNat 16 bid
         readable            := readAcc ++ (segs.filter (fun sg => !sg.2 && decide (sg.1.len > 0))).map Prod.fst
         writable            := writeAcc ++ (segs.filter (fun sg => sg.2 && decide (sg.1.len > 0))).map Prod.fst
         totalBytes          := totalBytes + (segs.map (fun sg => sg.1.len)).sum
@@ -320,6 +334,13 @@ theorem packedDrvBuildDirectListAux_walk_accepted
   | nil => exact absurd rfl hne
   | cons sg restSegs ih =>
     rcases sg with ⟨reg, isW⟩
+    have ⟨haddr_lt, hlen_lt⟩ := hbounds (reg, isW) List.mem_cons_self
+    have hreg_addr : (BitVec.ofNat 64 reg.addr).toNat = reg.addr :=
+      Nat.mod_eq_of_lt haddr_lt
+    have hreg_len : (BitVec.ofNat 32 reg.len).toNat = reg.len :=
+      Nat.mod_eq_of_lt hlen_lt
+    have hbid_nat : (BitVec.ofNat 16 bid).toNat = bid :=
+      Nat.mod_eq_of_lt hbid
     cases fuel with
     | zero => simp at hfuel
     | succ fuel' =>
@@ -328,37 +349,41 @@ theorem packedDrvBuildDirectListAux_walk_accepted
       cases restSegs with
       | nil =>
         let d : PackedDesc := {
-          addr  := reg.addr
-          len   := reg.len
-          id    := bid
-          flags := packedEncodeAvailFlags (if isW then VIRTQ_DESC_F_WRITE else 0)
+          addr  := BitVec.ofNat 64 reg.addr
+          len   := BitVec.ofNat 32 reg.len
+          id    := BitVec.ofNat 16 bid
+          flags := packedEncodeAvailFlags (if isW then VIRTQ_DESC_F_WRITE else 0#16)
                      (packedPos cfg.size k).wrapCounter
         }
         have hd_in : ((packedPos cfg.size k).index, d) ∈ allPairs :=
           hsub ((packedPos cfg.size k).index, d) List.mem_cons_self
         have hrd := oracleOfPackedList_of_nodup_mem hnd_all hd_in step
         obtain ⟨hd_av, hd_ind, hd_next, hd_isW⟩ :=
-          packedEncodeAvailFlags_last_props reg.addr reg.len bid isW (packedPos cfg.size k).wrapCounter
+          packedEncodeAvailFlags_last_props (BitVec.ofNat 64 reg.addr) (BitVec.ofNat 32 reg.len)
+            (BitVec.ofNat 16 bid) isW (packedPos cfg.size k).wrapCounter
         change d.isAvailable _ = true at hd_av
         change d.isIndirect = false at hd_ind
         change d.hasNext = false at hd_next
         change d.isWrite = isW at hd_isW
-        have hreg_eq : d.toRange = reg := by cases reg; rfl
+        have hdl : d.len.toNat = reg.len := hreg_len
+        have hdid : d.id.toNat = bid := hbid_nat
+        have hreg_eq : d.toRange = reg := by
+          cases reg; simp [PackedDesc.toRange, d, hreg_addr, hreg_len]
         unfold walkPackedDirectChainNoIndirect
         rw [ite_eq_right (by omega), hrd]
         dsimp only
         rw [hd_av]
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         rw [hd_ind, ite_eq_right Bool.false_ne_true]
-        have hseg_ok : (if d.len > 0 then ram.validRange d.toRange else true) = true := by
-          dsimp only [d]
+        have hseg_ok : (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true := by
+          rw [hdl]
           by_cases hpos : reg.len > 0
           · rw [ite_eq_left hpos, hreg_eq]; exact hram (reg, isW) List.mem_cons_self hpos
           · exact ite_eq_right hpos
         rw [hseg_ok]
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         have hraw_f : (seenWrite && !d.isWrite &&
-            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false := by
+            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false := by
           rw [hd_isW]
           cases hsw_b : seenWrite
           · simp
@@ -367,42 +392,45 @@ theorem packedDrvBuildDirectListAux_walk_accepted
         rw [hraw_f, ite_eq_right Bool.false_ne_true, packedPos_stepOne]
         simp only [hd_next, Bool.false_eq_true, ↓reduceIte]
         congr 2
-        rw [hd_isW, hreg_eq]
-        cases isW <;> by_cases hp : reg.len > 0 <;> simp [d, hp]
+        rw [hd_isW, hreg_eq, hdl]
+        cases isW <;> by_cases hp : reg.len > 0 <;> simp [hp, d]
       | cons sg2 tlSegs =>
         let d : PackedDesc := {
-          addr  := reg.addr
-          len   := reg.len
-          id    := 0
+          addr  := BitVec.ofNat 64 reg.addr
+          len   := BitVec.ofNat 32 reg.len
+          id    := 0#16
           flags := packedEncodeAvailFlags
-                     ((if isW then VIRTQ_DESC_F_WRITE else 0) ||| VIRTQ_DESC_F_NEXT)
+                     ((if isW then VIRTQ_DESC_F_WRITE else 0#16) ||| VIRTQ_DESC_F_NEXT)
                      (packedPos cfg.size k).wrapCounter
         }
         have hd_in : ((packedPos cfg.size k).index, d) ∈ allPairs :=
           hsub ((packedPos cfg.size k).index, d) List.mem_cons_self
         have hrd := oracleOfPackedList_of_nodup_mem hnd_all hd_in step
         obtain ⟨hd_av, hd_ind, hd_next, hd_isW⟩ :=
-          packedEncodeAvailFlags_mid_props reg.addr reg.len isW (packedPos cfg.size k).wrapCounter
+          packedEncodeAvailFlags_mid_props (BitVec.ofNat 64 reg.addr) (BitVec.ofNat 32 reg.len)
+            isW (packedPos cfg.size k).wrapCounter
         change d.isAvailable _ = true at hd_av
         change d.isIndirect = false at hd_ind
         change d.hasNext = true at hd_next
         change d.isWrite = isW at hd_isW
-        have hreg_eq : d.toRange = reg := by cases reg; rfl
+        have hdl : d.len.toNat = reg.len := hreg_len
+        have hreg_eq : d.toRange = reg := by
+          cases reg; simp [PackedDesc.toRange, d, hreg_addr, hreg_len]
         unfold walkPackedDirectChainNoIndirect
         rw [ite_eq_right (by omega), hrd]
         dsimp only
         rw [hd_av]
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         rw [hd_ind, ite_eq_right Bool.false_ne_true]
-        have hseg_ok : (if d.len > 0 then ram.validRange d.toRange else true) = true := by
-          dsimp only [d]
+        have hseg_ok : (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true := by
+          rw [hdl]
           by_cases hpos : reg.len > 0
           · rw [ite_eq_left hpos, hreg_eq]; exact hram (reg, isW) List.mem_cons_self hpos
           · exact ite_eq_right hpos
         rw [hseg_ok]
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         have hraw_f : (seenWrite && !d.isWrite &&
-            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false := by
+            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false := by
           rw [hd_isW]
           cases hsw_b : seenWrite
           · simp
@@ -411,16 +439,17 @@ theorem packedDrvBuildDirectListAux_walk_accepted
         rw [hraw_f, ite_eq_right Bool.false_ne_true, packedPos_stepOne, hd_next, ite_eq_left rfl]
         rcases List.pairwise_cons.mp hord with ⟨hord_hd, hord_tl⟩
         have hih := ih (k + 1) fuel' (step + 1)
-          (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))))
-          (if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc)
-          (if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc)
-          (totalBytes + d.len)
+          (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))))
+          (if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc)
+          (if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc)
+          (totalBytes + d.len.toNat)
           (by simp)
           (by simp at hfuel; omega)
           (fun p hp => by
             unfold packedDrvBuildDirectListAux at hsub
             rw [packedPos_stepOne] at hsub
             exact hsub p (List.mem_cons_of_mem _ hp))
+          (fun x hx => hbounds x (List.mem_cons_of_mem _ hx))
           (fun x hx => hram x (List.mem_cons_of_mem _ hx))
           (fun hsw' x hx => by
             rcases Bool.or_eq_true_iff.mp hsw' with hsw0 | hw_now
@@ -431,11 +460,10 @@ theorem packedDrvBuildDirectListAux_walk_accepted
           hord_tl
         rw [hih]
         congr 2
-        rw [hd_isW, hreg_eq]
-        have hdl : d.len = reg.len := rfl
+        rw [hd_isW, hreg_eq, hdl]
         have hk_eq : k + 1 + (sg2 :: tlSegs).length = k + ((reg, isW) :: sg2 :: tlSegs).length := by
           simp only [List.length_cons]; omega
-        rw [hdl, hk_eq]
+        rw [hk_eq]
         cases isW <;> by_cases hp : reg.len > 0 <;>
           simp [hp, List.filter_cons, List.map_cons, List.sum_cons, List.length_cons,
                 List.append_assoc, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
@@ -448,8 +476,11 @@ theorem packedDrvDirectChain_accepted
     (pol : QueuePolicy) (cfg : VqConfig) (ram : RamLayout)
     (bufferId k : Nat) (readable writable : List GuestRange)
     (hsz : 0 < cfg.size)
+    (hbid : bufferId < U16_MOD)
     (hne : readable.length + writable.length > 0)
     (hfits : readable.length + writable.length ≤ cfg.size)
+    (hbounds_r : ∀ r ∈ readable, r.addr < U64_MOD ∧ r.len < U32_MOD)
+    (hbounds_w : ∀ w ∈ writable, w.addr < U64_MOD ∧ w.len < U32_MOD)
     (hram_r : ∀ r ∈ readable, r.len > 0 → ram.validRange r = true)
     (hram_w : ∀ w ∈ writable, w.len > 0 → ram.validRange w = true) :
     let segs := readable.map (fun r => (r, false)) ++ writable.map (fun w => (w, true))
@@ -457,7 +488,7 @@ theorem packedDrvDirectChain_accepted
     packedChainSpecWithIndirect pol.chainPolicy cfg ram
       (oracleOfPackedList pairs) (oracleOfPackedList []) (packedPos cfg.size k) =
       .ok (some {
-        bufferId            := bufferId
+        wireId              := BitVec.ofNat 16 bufferId
         readable            := readable.filter (fun r => r.len > 0)
         writable            := writable.filter (fun w => w.len > 0)
         totalBytes          := (readable.map GuestRange.len).sum + (writable.map GuestRange.len).sum
@@ -473,11 +504,15 @@ theorem packedDrvDirectChain_accepted
     exact packedChainSlots_nodup hsz (by rw [hslen]; exact hfits)
   have hwalk := packedDrvBuildDirectListAux_walk_accepted
     pol.chainPolicy cfg ram pairs bufferId k segs cfg.size 0 false [] [] 0
-    hsz
+    hsz hbid
     (by intro hnil; rw [hnil] at hslen; simp at hslen; omega)
     (by rw [hslen]; exact hfits)
     hpairs_nd
     (fun _ hp => hp)
+    (fun sg hsg => by
+      rcases List.mem_append.mp hsg with hr | hw
+      · rcases List.mem_map.mp hr with ⟨r, hr_m, rfl⟩; exact hbounds_r r hr_m
+      · rcases List.mem_map.mp hw with ⟨w, hw_m, rfl⟩; exact hbounds_w w hw_m)
     (fun sg hsg hpos => by
       rcases List.mem_append.mp hsg with hr | hw
       · rcases List.mem_map.mp hr with ⟨r, hr_m, rfl⟩; exact hram_r r hr_m hpos
@@ -497,17 +532,18 @@ theorem packedDrvDirectChain_accepted
     cases restSegs with
     | nil =>
       let d0 : PackedDesc := {
-        addr  := reg0.addr
-        len   := reg0.len
-        id    := bufferId
-        flags := packedEncodeAvailFlags (if isW0 then VIRTQ_DESC_F_WRITE else 0)
+        addr  := BitVec.ofNat 64 reg0.addr
+        len   := BitVec.ofNat 32 reg0.len
+        id    := BitVec.ofNat 16 bufferId
+        flags := packedEncodeAvailFlags (if isW0 then VIRTQ_DESC_F_WRITE else 0#16)
                    (packedPos cfg.size k).wrapCounter
       }
       have hd0_in : ((packedPos cfg.size k).index, d0) ∈ pairs := by
         dsimp only [pairs]; rw [hsgs]; exact List.mem_cons_self
       have hrd0 := oracleOfPackedList_of_nodup_mem hpairs_nd hd0_in 0
       obtain ⟨hd0_av, hd0_ind, _, _⟩ :=
-        packedEncodeAvailFlags_last_props reg0.addr reg0.len bufferId isW0 (packedPos cfg.size k).wrapCounter
+        packedEncodeAvailFlags_last_props (BitVec.ofNat 64 reg0.addr) (BitVec.ofNat 32 reg0.len)
+          (BitVec.ofNat 16 bufferId) isW0 (packedPos cfg.size k).wrapCounter
       change d0.isAvailable _ = true at hd0_av
       change d0.isIndirect = false at hd0_ind
       rw [hrd0]
@@ -519,18 +555,19 @@ theorem packedDrvDirectChain_accepted
       simp
     | cons sg1 tl =>
       let d0 : PackedDesc := {
-        addr  := reg0.addr
-        len   := reg0.len
-        id    := 0
+        addr  := BitVec.ofNat 64 reg0.addr
+        len   := BitVec.ofNat 32 reg0.len
+        id    := 0#16
         flags := packedEncodeAvailFlags
-                   ((if isW0 then VIRTQ_DESC_F_WRITE else 0) ||| VIRTQ_DESC_F_NEXT)
+                   ((if isW0 then VIRTQ_DESC_F_WRITE else 0#16) ||| VIRTQ_DESC_F_NEXT)
                    (packedPos cfg.size k).wrapCounter
       }
       have hd0_in : ((packedPos cfg.size k).index, d0) ∈ pairs := by
         dsimp only [pairs]; rw [hsgs]; exact List.mem_cons_self
       have hrd0 := oracleOfPackedList_of_nodup_mem hpairs_nd hd0_in 0
       obtain ⟨hd0_av, hd0_ind, _, _⟩ :=
-        packedEncodeAvailFlags_mid_props reg0.addr reg0.len isW0 (packedPos cfg.size k).wrapCounter
+        packedEncodeAvailFlags_mid_props (BitVec.ofNat 64 reg0.addr) (BitVec.ofNat 32 reg0.len)
+          isW0 (packedPos cfg.size k).wrapCounter
       change d0.isAvailable _ = true at hd0_av
       change d0.isIndirect = false at hd0_ind
       rw [hrd0]
@@ -542,15 +579,15 @@ theorem packedDrvDirectChain_accepted
       simp
 
 def mkPackedIndEntry (sg : GuestRange × Bool) : PackedDesc :=
-  { addr  := sg.1.addr
-    len   := sg.1.len
-    id    := 0
-    flags := if sg.2 then VIRTQ_DESC_F_WRITE else 0 }
+  { addr  := BitVec.ofNat 64 sg.1.addr
+    len   := BitVec.ofNat 32 sg.1.len
+    id    := 0#16
+    flags := if sg.2 then VIRTQ_DESC_F_WRITE else 0#16 }
 
 private theorem mkPackedIndEntry_flags_aux (isW : Bool) :
-    ((if isW then VIRTQ_DESC_F_WRITE else 0) &&& VIRTQ_DESC_F_WRITE != 0) = isW ∧
-    (!((if isW then VIRTQ_DESC_F_WRITE else 0) &&& VIRTQ_DESC_F_NEXT != 0) &&
-     !((if isW then VIRTQ_DESC_F_WRITE else 0) &&& VIRTQ_DESC_F_INDIRECT != 0)) = true := by
+    ((if isW then VIRTQ_DESC_F_WRITE else 0#16) &&& VIRTQ_DESC_F_WRITE != 0#16) = isW ∧
+    (!((if isW then VIRTQ_DESC_F_WRITE else 0#16) &&& VIRTQ_DESC_F_NEXT != 0#16) &&
+     !((if isW then VIRTQ_DESC_F_WRITE else 0#16) &&& VIRTQ_DESC_F_INDIRECT != 0#16)) = true := by
   cases isW <;> decide
 
 theorem packedDrvBuildIndirectEntries_eq_map (readable writable : List GuestRange) :
@@ -563,9 +600,10 @@ theorem packedDrvBuildIndirectEntries_eq_map (readable writable : List GuestRang
 theorem packedDrvIndirectTable_walk_accepted
     (pol : ChainPolicy) (ram : RamLayout)
     (pre : List PackedDesc) (segs : List (GuestRange × Bool))
-    (headBid : Nat) (nextAvail : PackedIndex) (ptrReg : GuestRange)
+    (headBid : BitVec 16) (nextAvail : PackedIndex) (ptrReg : GuestRange)
     (step : StepIdx) (seenWrite : Bool)
     (readAcc writeAcc : List GuestRange) (totalBytes : Nat)
+    (hbounds : ∀ sg ∈ segs, sg.1.addr < U64_MOD ∧ sg.1.len < U32_MOD)
     (hram : ∀ sg ∈ segs, sg.1.len > 0 → ram.validRange sg.1 = true)
     (hsw : seenWrite = true → ∀ sg ∈ segs, sg.2 = true)
     (hord : segs.Pairwise (fun a b => a.2 = true → b.2 = true)) :
@@ -574,7 +612,7 @@ theorem packedDrvIndirectTable_walk_accepted
       (oracleOfPackedList (indexedDescs allEntries)) headBid nextAvail ptrReg
       step pre.length segs.length seenWrite readAcc writeAcc totalBytes =
       .ok {
-        bufferId            := headBid
+        wireId              := headBid
         readable            := readAcc ++ (segs.filter (fun sg => !sg.2 && decide (sg.1.len > 0))).map Prod.fst
         writable            := writeAcc ++ (segs.filter (fun sg => sg.2 && decide (sg.1.len > 0))).map Prod.fst
         totalBytes          := totalBytes + (segs.map (fun sg => sg.1.len)).sum
@@ -588,6 +626,11 @@ theorem packedDrvIndirectTable_walk_accepted
     simp
   | cons sg restSegs ih =>
     rcases sg with ⟨reg, isW⟩
+    have ⟨haddr_lt, hlen_lt⟩ := hbounds (reg, isW) List.mem_cons_self
+    have hreg_addr : (BitVec.ofNat 64 reg.addr).toNat = reg.addr :=
+      Nat.mod_eq_of_lt haddr_lt
+    have hreg_len : (BitVec.ofNat 32 reg.len).toNat = reg.len :=
+      Nat.mod_eq_of_lt hlen_lt
     intro allEntries
     have hall_len : allEntries.length = pre.length + (restSegs.length + 1) := by
       dsimp only [allEntries]; simp
@@ -601,15 +644,16 @@ theorem packedDrvIndirectTable_walk_accepted
       (mkPackedIndEntry_flags_aux isW).2
     have hd_isW : d.isWrite = isW :=
       (mkPackedIndEntry_flags_aux isW).1
-    have hdl : d.len = reg.len := rfl
-    have hreg_eq : d.toRange = reg := by cases reg; rfl
+    have hdl : d.len.toNat = reg.len := hreg_len
+    have hreg_eq : d.toRange = reg := by
+      cases reg; simp [PackedDesc.toRange, d, mkPackedIndEntry, hreg_addr, hreg_len]
     unfold walkPackedIndirectTable
     simp only [List.length_cons]
     rw [ite_eq_right (by omega), oracleOfPackedList_indexedDescs, hget]
     dsimp only
     rw [hflags_ok]
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    have hseg_ok : (if d.len > 0 then ram.validRange d.toRange else true) = true := by
+    have hseg_ok : (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true := by
       rw [hdl]
       by_cases hpos : reg.len > 0
       · rw [ite_eq_left hpos, hreg_eq]; exact hram (reg, isW) List.mem_cons_self hpos
@@ -617,7 +661,7 @@ theorem packedDrvIndirectTable_walk_accepted
     rw [hseg_ok]
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     have hraw_f : (seenWrite && !d.isWrite &&
-        (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false := by
+        (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false := by
       rw [hd_isW]
       cases hsw_b : seenWrite
       · simp
@@ -629,10 +673,11 @@ theorem packedDrvIndirectTable_walk_accepted
       dsimp only [allEntries, d]; simp [List.append_assoc]
     have hpre_len : (pre ++ [d]).length = pre.length + 1 := by simp
     have hih := ih (pre ++ [d]) (step + 1)
-      (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))))
-      (if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc)
-      (if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc)
-      (totalBytes + d.len)
+      (seenWrite || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))))
+      (if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc)
+      (if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc)
+      (totalBytes + d.len.toNat)
+      (fun x hx => hbounds x (List.mem_cons_of_mem _ hx))
       (fun x hx => hram x (List.mem_cons_of_mem _ hx))
       (fun hsw' x hx => by
         rcases Bool.or_eq_true_iff.mp hsw' with hsw0 | hw_now
@@ -659,24 +704,29 @@ theorem packedDrvIndirectChain_accepted
     (bufferId k : Nat) (indTableAddr : Addr) (readable writable : List GuestRange)
     (hfeat : cfg.features.indirectDesc = true)
     (hsz : 0 < cfg.size)
+    (hsz_le : cfg.size ≤ MAX_QUEUE_SIZE)
+    (hbid : bufferId < U16_MOD)
+    (hind_addr : indTableAddr < U64_MOD)
     (hcnt_pos : readable.length + writable.length > 0)
     (hcnt_le : readable.length + writable.length ≤ cfg.size)
     (hind_ram : ram.validRange ⟨indTableAddr, 16 * (readable.length + writable.length)⟩ = true)
+    (hbounds_r : ∀ r ∈ readable, r.addr < U64_MOD ∧ r.len < U32_MOD)
+    (hbounds_w : ∀ w ∈ writable, w.addr < U64_MOD ∧ w.len < U32_MOD)
     (hram_r : ∀ r ∈ readable, r.len > 0 → ram.validRange r = true)
     (hram_w : ∀ w ∈ writable, w.len > 0 → ram.validRange w = true) :
     let indEntries := packedDrvBuildIndirectEntries readable writable
     let ptrDesc : PackedDesc := {
-      addr  := indTableAddr
-      len   := 16 * indEntries.length
-      id    := bufferId
-      flags := packedEncodeAvailFlags VIRTQ_DESC_F_INDIRECT (packedPos cfg.size k).wrapCounter
+      addr  := BitVec.ofNat 64 indTableAddr
+      len   := BitVec.ofNat 32 (16 * indEntries.length)
+      id    := BitVec.ofNat 16 bufferId
+      flags := packedEncodeAvailFlags (VIRTQ_DESC_F_INDIRECT) (packedPos cfg.size k).wrapCounter
     }
     packedChainSpecWithIndirect pol.chainPolicy cfg ram
       (oracleOfPackedList [((packedPos cfg.size k).index, ptrDesc)])
       (oracleOfPackedList (indexedDescs indEntries))
       (packedPos cfg.size k) =
       .ok (some {
-        bufferId            := bufferId
+        wireId              := BitVec.ofNat 16 bufferId
         readable            := readable.filter (fun r => r.len > 0)
         writable            := writable.filter (fun w => w.len > 0)
         totalBytes          := (readable.map GuestRange.len).sum + (writable.map GuestRange.len).sum
@@ -692,6 +742,12 @@ theorem packedDrvIndirectChain_accepted
     packedDrvBuildIndirectEntries_eq_map readable writable
   have hind_len : indEntries.length = readable.length + writable.length := by
     rw [hind_eq, List.length_map, hslen]
+  have hp_addr : ptrDesc.addr.toNat = indTableAddr :=
+    Nat.mod_eq_of_lt hind_addr
+  have hp_len : ptrDesc.len.toNat = 16 * indEntries.length := by
+    dsimp only [ptrDesc]; simp [BitVec.toNat_ofNat]; unfold MAX_QUEUE_SIZE at hsz_le; omega
+  have hp_id : ptrDesc.id.toNat = bufferId :=
+    Nat.mod_eq_of_lt hbid
   unfold packedChainSpecWithIndirect
   have hsz0 : (cfg.size == 0) = false := by simp; omega
   have hav_lt : ¬ ((packedPos cfg.size k).index ≥ cfg.size) := by
@@ -703,7 +759,8 @@ theorem packedDrvIndirectChain_accepted
   rw [hrd0]
   dsimp only
   obtain ⟨hp_av, hp_ind, hp_next⟩ :=
-    packedEncodeAvailFlags_indirect_props indTableAddr (16 * indEntries.length) bufferId
+    packedEncodeAvailFlags_indirect_props (BitVec.ofNat 64 indTableAddr)
+      (BitVec.ofNat 32 (16 * indEntries.length)) (BitVec.ofNat 16 bufferId)
       (packedPos cfg.size k).wrapCounter
   change ptrDesc.isAvailable _ = true at hp_av
   change ptrDesc.isIndirect = true at hp_ind
@@ -713,18 +770,22 @@ theorem packedDrvIndirectChain_accepted
   rw [hp_ind, ite_eq_left rfl, hfeat]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [hp_next, ite_eq_right Bool.false_ne_true]
-  have hlen_bad : (ptrDesc.len == 0 || ptrDesc.len % 16 != 0) = false := by
-    dsimp only [ptrDesc]; rw [hind_len]; simp; omega
+  have hlen_bad : (ptrDesc.len.toNat == 0 || ptrDesc.len.toNat % 16 != 0) = false := by
+    rw [hp_len, hind_len]; simp; omega
   rw [hlen_bad, ite_eq_right Bool.false_ne_true]
-  have hdiv : ptrDesc.len / 16 = indEntries.length := by dsimp only [ptrDesc]; omega
+  have hdiv : ptrDesc.len.toNat / 16 = indEntries.length := by rw [hp_len]; omega
   rw [hdiv, ite_eq_right (by rw [hind_len]; omega)]
   have hptr_reg : ptrDesc.toRange = ⟨indTableAddr, 16 * (readable.length + writable.length)⟩ := by
-    dsimp only [ptrDesc, PackedDesc.toRange]; rw [hind_len]
+    simp [PackedDesc.toRange, hp_addr, hp_len, hind_len]
   rw [hptr_reg, hind_ram]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   have hwalk := packedDrvIndirectTable_walk_accepted
-    pol.chainPolicy ram [] segs bufferId (packedPos cfg.size (k + 1))
+    pol.chainPolicy ram [] segs (BitVec.ofNat 16 bufferId) (packedPos cfg.size (k + 1))
     ⟨indTableAddr, 16 * (readable.length + writable.length)⟩ 1 false [] [] 0
+    (fun sg hsg => by
+      rcases List.mem_append.mp hsg with hr | hw
+      · rcases List.mem_map.mp hr with ⟨r, hr_m, rfl⟩; exact hbounds_r r hr_m
+      · rcases List.mem_map.mp hw with ⟨w, hw_m, rfl⟩; exact hbounds_w w hw_m)
     (fun sg hsg hpos => by
       rcases List.mem_append.mp hsg with hr | hw
       · rcases List.mem_map.mp hr with ⟨r, hr_m, rfl⟩; exact hram_r r hr_m hpos
@@ -734,11 +795,20 @@ theorem packedDrvIndirectChain_accepted
   dsimp only [List.nil_append, List.length_nil] at hwalk
   have hrem_eq : segs.length = indEntries.length := hslen.trans hind_len.symm
   rw [← hind_eq, hrem_eq] at hwalk
-  have hpid : ptrDesc.id = bufferId := rfl
-  rw [hpid, packedPos_stepOne, hwalk]
+  rw [packedPos_stepOne, hwalk]
   dsimp only
   rw [hflt_r, hflt_w, hsum, hind_len]
   simp
+
+private theorem mem_sum_len_le {rs : List GuestRange} {r : GuestRange} (hr : r ∈ rs) :
+    r.len ≤ (rs.map GuestRange.len).sum := by
+  induction rs with
+  | nil => cases hr
+  | cons hd tl ih =>
+    simp only [List.map_cons, List.sum_cons]
+    rcases List.mem_cons.mp hr with rfl | htl
+    · omega
+    · have := ih htl; omega
 
 theorem packedDrvBufferPolicyOk_unpack
     {pol : QueuePolicy} {ram : RamLayout} {cfg : VqConfig}
@@ -750,6 +820,8 @@ theorem packedDrvBufferPolicyOk_unpack
     let writableCap := (effWrite.map GuestRange.len).sum
     (∀ r ∈ readable, r.len > 0 → ram.validRange r = true) ∧
     (∀ w ∈ writable, w.len > 0 → ram.validRange w = true) ∧
+    (∀ r ∈ readable, r.addr < U64_MOD ∧ r.len < U32_MOD) ∧
+    (∀ w ∈ writable, w.addr < U64_MOD ∧ w.len < U32_MOD) ∧
     writableCap < U32_MOD ∧
     deviceChainLimitOk pol.maxChainDescriptors descCount = true ∧
     (pol.forbidBufferRingAliasing = true →
@@ -763,12 +835,24 @@ theorem packedDrvBufferPolicyOk_unpack
       packedDrvCrossActiveNoAlias active effRead effWrite indRegOpt = true) := by
   unfold packedDrvBufferPolicyOk at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  rcases h with ⟨⟨⟨⟨⟨hr_all, hw_all⟩, hcap⟩, hlim⟩, hring⟩, hself⟩
-  refine ⟨?_, ?_, hcap, hlim, ?_, ?_⟩
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨hr_all, hw_all⟩, hr_b⟩, hw_b⟩, hcap⟩, hlim⟩, hring⟩, hself⟩
+  refine ⟨?_, ?_, ?_, ?_, hcap, hlim, ?_, ?_⟩
   · intro r hr hpos
     exact List.all_eq_true.mp hr_all r (List.mem_filter.mpr ⟨hr, decide_eq_true hpos⟩)
   · intro w hw hpos
     exact List.all_eq_true.mp hw_all w (List.mem_filter.mpr ⟨hw, decide_eq_true hpos⟩)
+  · intro r hr
+    simpa [Bool.and_eq_true, decide_eq_true_eq] using List.all_eq_true.mp hr_b r hr
+  · intro w hw
+    have ha : w.addr < U64_MOD := by
+      simpa [decide_eq_true_eq] using List.all_eq_true.mp hw_b w hw
+    refine ⟨ha, ?_⟩
+    by_cases hpos : w.len > 0
+    · have hw_flt : w ∈ writable.filter (fun w => decide (w.len > 0)) :=
+        List.mem_filter.mpr ⟨hw, decide_eq_true hpos⟩
+      have hle := mem_sum_len_le hw_flt
+      omega
+    · unfold U32_MOD; omega
   · intro hrb
     rw [hrb] at hring
     simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at hring
@@ -965,10 +1049,10 @@ def PackedCompletedListOk (size : Nat) (ring : List PackedDesc) :
     0 < c.req.slotCount ∧
     c.writtenBytes ≤ c.req.writableCap ∧
     ring[cur % size]? = some {
-      addr  := 0
-      len   := c.writtenBytes
-      id    := c.req.bufferId
-      flags := packedEncodeUsedFlags (if c.writtenBytes > 0 then VIRTQ_DESC_F_WRITE else 0)
+      addr  := 0#64
+      len   := BitVec.ofNat 32 c.writtenBytes
+      id    := BitVec.ofNat 16 c.req.bufferId
+      flags := packedEncodeUsedFlags (if c.writtenBytes > 0 then VIRTQ_DESC_F_WRITE else 0#16)
                  (packedPos size cur).wrapCounter
     } ∧
     PackedCompletedListOk size ring (cur + c.req.slotCount) rest
@@ -1001,10 +1085,10 @@ theorem PackedCompletedListOk_snoc {size : Nat} {ring : List PackedDesc}
     (hwin : packedCompletedSpan cs + cNew.req.slotCount ≤ size) :
     PackedCompletedListOk size
       (ring.set ((cur + packedCompletedSpan cs) % size)
-        { addr  := 0
-          len   := cNew.writtenBytes
-          id    := cNew.req.bufferId
-          flags := packedEncodeUsedFlags (if cNew.writtenBytes > 0 then VIRTQ_DESC_F_WRITE else 0)
+        { addr  := 0#64
+          len   := BitVec.ofNat 32 cNew.writtenBytes
+          id    := BitVec.ofNat 16 cNew.req.bufferId
+          flags := packedEncodeUsedFlags (if cNew.writtenBytes > 0 then VIRTQ_DESC_F_WRITE else 0#16)
                      (packedPos size (cur + packedCompletedSpan cs)).wrapCounter })
       cur (cs ++ [cNew]) := by
   induction cs generalizing cur with
@@ -1340,6 +1424,8 @@ theorem packedCoupled_consumeUsed_isSome_iff
         have hfind := find?_key_eq_some_of_mem (fun r => r.bufferId) wit.active_nodup hc0_act
         have ⟨_, _, _, hcons_desc⟩ := packedEncodeUsedFlags_bits_and_write
           c0.req.bufferId c0.writtenBytes (packedPos w.dev.cfg.size w.consumedSlots).wrapCounter
+          (wit.reqs_valid c0.req hc0_act).2.1
+          (by have := (wit.reqs_valid c0.req hc0_act).2.2; omega)
         unfold packedDrvConsumeUsed
         have hsz0 : (w.drv.cfg.size == 0) = false := by rw [hinv.cfg_eq]; simp; omega
         rw [ite_eq_right (by simp [hsz0]), hinv.drv_used_eq, packedPos_index hsz w.consumedSlots, hc0_ring]
@@ -1873,7 +1959,7 @@ private theorem packedPublishDirect_preserves_inv
             rw [← hslen]
             revert hg4
             cases packedDrvBufferPolicyOk pol ram w.drv.cfg w.drv.activeReqs slotCount readable writable none <;> simp
-          obtain ⟨hram_r, hram_w, hcap_u32, hlim, hring_pol, hself_pol⟩ :=
+          obtain ⟨hram_r, hram_w, hbounds_r, hbounds_w, hcap_u32, hlim, hring_pol, hself_pol⟩ :=
             packedDrvBufferPolicyOk_unpack hbuf
           let pairs := packedDrvBuildDirectListAux w.dev.cfg.size bufferId
             (packedPos w.dev.cfg.size w.publishedSlots) segs
@@ -1884,11 +1970,11 @@ private theorem packedPublishDirect_preserves_inv
             rw [hpairs_slots]
             exact packedChainSlots_nodup hsz (by omega)
           have hacc := packedDrvDirectChain_accepted pol w.dev.cfg ram bufferId w.publishedSlots
-            readable writable hsz (by rw [← hslen]; exact hsp_ok.2) (by rw [← hslen]; omega)
-            hram_r hram_w
+            readable writable hsz hbid_u16 (by rw [← hslen]; exact hsp_ok.2) (by rw [← hslen]; omega)
+            hbounds_r hbounds_w hram_r hram_w
           dsimp only at hacc
           let vc : ValidatedPackedChain := {
-            bufferId            := bufferId
+            wireId              := BitVec.ofNat 16 bufferId
             readable            := readable.filter (fun r => r.len > 0)
             writable            := writable.filter (fun w => w.len > 0)
             totalBytes          := (readable.map GuestRange.len).sum + (writable.map GuestRange.len).sum
@@ -1927,7 +2013,7 @@ private theorem packedPublishDirect_preserves_inv
               rw [← hsc_req]
               exact packedDrvBuildDirectListAux_entry_props hsz w.publishedSlots segs p hp)
             hacc
-            (by rw [← hreq'])
+            (by rw [← hreq']; dsimp only [vc, ValidatedPackedChain.bufferId]; simp [BitVec.toNat_ofNat]; unfold U16_MOD at hbid_u16; omega)
             (by dsimp only [vc]; rw [← hslen, hsc_req])
             (by rw [← hreq'])
             (by rw [← hreq'])
@@ -2023,20 +2109,25 @@ private theorem packedPublishIndirect_preserves_inv
                   readable writable (some indReg)
               · exfalso; apply hg5; rw [Bool.or_eq_true]; right; rw [hb]; rfl
               · rfl
-            obtain ⟨hram_r, hram_w, hcap_u32, hlim, hring_pol, hself_pol⟩ :=
+            obtain ⟨hram_r, hram_w, hbounds_r, hbounds_w, hcap_u32, hlim, hring_pol, hself_pol⟩ :=
               packedDrvBufferPolicyOk_unpack hbuf
+            have hind_addr : indTableAddr < U64_MOD := by
+              have hwf_ind := covers_wf_of_pos ((RamLayout.validRange_iff _ _).mp hind_ram) (by dsimp; omega)
+              exact Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.mul_pos (by decide) hcnt_pos)) hwf_ind
+            have hsz_le := (packedWF_size_bounds hinv.wf).2
             have hacc := packedDrvIndirectChain_accepted pol w.dev.cfg ram bufferId w.publishedSlots
-              indTableAddr readable writable hfeat hsz hcnt_pos hcnt_le hind_ram hram_r hram_w
+              indTableAddr readable writable hfeat hsz hsz_le hbid_u16 hind_addr
+              hcnt_pos hcnt_le hind_ram hbounds_r hbounds_w hram_r hram_w
             dsimp only at hacc
             let ptrDesc : PackedDesc := {
-              addr  := indTableAddr
-              len   := 16 * indEntries.length
-              id    := bufferId
-              flags := packedEncodeAvailFlags VIRTQ_DESC_F_INDIRECT
+              addr  := BitVec.ofNat 64 indTableAddr
+              len   := BitVec.ofNat 32 (16 * indEntries.length)
+              id    := BitVec.ofNat 16 bufferId
+              flags := packedEncodeAvailFlags (VIRTQ_DESC_F_INDIRECT)
                          (packedPos w.dev.cfg.size w.publishedSlots).wrapCounter
             }
             let vc : ValidatedPackedChain := {
-              bufferId            := bufferId
+              wireId              := BitVec.ofNat 16 bufferId
               readable            := readable.filter (fun r => r.len > 0)
               writable            := writable.filter (fun w => w.len > 0)
               totalBytes          := (readable.map GuestRange.len).sum + (writable.map GuestRange.len).sum
@@ -2065,8 +2156,9 @@ private theorem packedPublishIndirect_preserves_inv
               dsimp only
               rw [hinv.cfg_eq, hinv.drv_avail_eq, packedPos_stepOne]
             rw [hring_eq, hdrv_eq]
-            have hptr_bits := packedEncodeAvailFlags_bits indTableAddr (16 * indEntries.length) bufferId
-              VIRTQ_DESC_F_INDIRECT (packedPos w.dev.cfg.size w.publishedSlots).wrapCounter
+            have hptr_bits := packedEncodeAvailFlags_bits (BitVec.ofNat 64 indTableAddr)
+              (BitVec.ofNat 32 (16 * indEntries.length)) (BitVec.ofNat 16 bufferId)
+              (VIRTQ_DESC_F_INDIRECT) (packedPos w.dev.cfg.size w.publishedSlots).wrapCounter
             exact packedPublishCore_preserves_inv hinv
               (pairs := [((packedPos w.dev.cfg.size w.publishedSlots).index, ptrDesc)])
               (indDescs := indexedDescs indEntries)
@@ -2087,7 +2179,7 @@ private theorem packedPublishIndirect_preserves_inv
                 refine ⟨0, by decide, ?_, hptr_bits.1, hptr_bits.2⟩
                 simp [packedPos_index hsz])
               hacc
-              (by rw [← hreq'])
+              (by rw [← hreq']; dsimp only [vc, ValidatedPackedChain.bufferId]; simp [BitVec.toNat_ofNat]; unfold U16_MOD at hbid_u16; omega)
               (by rw [← hsc_req])
               (by rw [← hreq'])
               (by rw [← hreq'])
@@ -2182,11 +2274,11 @@ private theorem packedComplete_preserves_inv
     inFlight            := w.dev.inFlight.erase pair.2
     deviceOwnedSlots    := w.dev.deviceOwnedSlots.filter (fun s => !releasedSlots.contains s)
   }
-  let writeFlag := if bytesWritten > 0 then VIRTQ_DESC_F_WRITE else 0
+  let writeFlag := if bytesWritten > 0 then VIRTQ_DESC_F_WRITE else 0#16
   let usedDesc : PackedDesc := {
-    addr  := 0
-    len   := bytesWritten
-    id    := pair.2.bufferId
+    addr  := 0#64
+    len   := BitVec.ofNat 32 bytesWritten
+    id    := BitVec.ofNat 16 pair.2.bufferId
     flags := packedEncodeUsedFlags writeFlag usedAt.wrapCounter
   }
   let ring' : PackedSharedRing := {
@@ -2219,6 +2311,7 @@ private theorem packedComplete_preserves_inv
     writtenBytes := bytesWritten
   }
   have hus_bits := packedEncodeUsedFlags_bits_and_write pair.2.bufferId bytesWritten usedAt.wrapCounter
+    (by rw [← hp_match.1]; exact (wit.reqs_valid pair.1 hp1_act).2.1) hbw_u32
   refine {
     cfg_eq := hinv.cfg_eq
     wf := hinv.wf
@@ -2571,7 +2664,7 @@ private theorem packedPopAvail_preserves_inv
             (by have := hinv.c_le_u; have := hinv.p_le_cap; omega)
             hmod.symm
       let ireq0 : PackedInFlightReq := {
-        bufferId    := e0.vc.bufferId
+        wireId      := e0.vc.wireId
         headSlot    := w.dev.availCursor.index
         slotCount   := e0.req.slotCount
         readable    := e0.vc.readable
@@ -2843,6 +2936,8 @@ theorem stepPackedCoupled_preserves_inv_and_never_faults
         have hfind := find?_key_eq_some_of_mem (fun r => r.bufferId) wit.active_nodup hc0_act
         have ⟨_, _, _, hcons_desc⟩ := packedEncodeUsedFlags_bits_and_write
           c0.req.bufferId c0.writtenBytes (packedPos w.dev.cfg.size w.consumedSlots).wrapCounter
+          (wit.reqs_valid c0.req hc0_act).2.1
+          (by have := (wit.reqs_valid c0.req hc0_act).2.2; omega)
         have hcons_eq : packedDrvConsumeUsed w.ring w.drv =
             some ({ w.drv with
                     usedCursor := w.drv.usedCursor.advance w.drv.cfg.size c0.req.slotCount
@@ -3278,10 +3373,10 @@ theorem packedCoupled_complete_then_consume_roundtrip
     have hinv2 := (hstep2_gen _ hinv1).1
     -- Inspect exact `ring1` write at `w.consumedSlots % size`
     have hw1_ring : ring1.descRing[w.consumedSlots % w.dev.cfg.size]? =
-        some { addr := 0
-               len := payload.length
-               id := ireq.bufferId
-               flags := packedEncodeUsedFlags (if payload.length > 0 then VIRTQ_DESC_F_WRITE else 0)
+        some { addr := 0#64
+               len := BitVec.ofNat 32 payload.length
+               id := BitVec.ofNat 16 ireq.bufferId
+               flags := packedEncodeUsedFlags (if payload.length > 0 then VIRTQ_DESC_F_WRITE else 0#16)
                           (packedPos w.dev.cfg.size w.consumedSlots).wrapCounter } := by
       dsimp only [stepPackedDevice] at hdev1
       cases hsq : stepPackedQueue pol ram w.dev (.completeUsed first.2.bufferId payload.length) with
@@ -3301,9 +3396,10 @@ theorem packedCoupled_complete_then_consume_roundtrip
           rcases Prod.mk.inj hdev1 with ⟨_, hrest1⟩
           rcases Prod.mk.inj hrest1 with ⟨_, hout⟩
           cases hout
+    have hbid1 : first.1.bufferId = ireq.bufferId := by rw [hmatch.1, hfirst2_sym]
     have ⟨_, _, _, hcons_desc⟩ := packedEncodeUsedFlags_bits_and_write
       ireq.bufferId payload.length (packedPos w.dev.cfg.size w.consumedSlots).wrapCounter
-    have hbid1 : first.1.bufferId = ireq.bufferId := by rw [hmatch.1, hfirst2_sym]
+      (by rw [← hbid1]; exact (wit.reqs_valid first.1 hfirst_act).2.1) hlen_u32
     have hsc1 : first.1.slotCount = ireq.slotCount := by rw [hmatch.2.1, hfirst2_sym]
     have hfind := find?_key_eq_some_of_mem (fun r => r.bufferId) wit.active_nodup hfirst_act
     rw [hbid1] at hfind

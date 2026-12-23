@@ -439,7 +439,7 @@ sentence_id = "content.tex:drv-device-initialization#8031faff"
 oasis_span = "follow this sequence to initialize a device"
 lean_target = "LeanVirtio.Transport.STATUS_INIT_ACK"
 in_decl = "LeanVirtio.Transport.validateStatusWrite"
-line_text = "else if curStatus == 0 && newStatus == STATUS_INIT_ACK then"
+line_text = "else if curStatus == 0#8 && newB == STATUS_INIT_ACK then"
 end_line_text = ".advanced STATUS_INIT_DRIVER_OK"
 polarity = "direct"
 
@@ -1397,7 +1397,7 @@ sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#93a2d
 oasis_span = "continue to present 1 in queue_reset as long as the queue reset is ongoing"
 lean_target = "LeanVirtio.Transport.PCI_COMMON_Q_RESET"
 in_decl = "LeanVirtio.Transport.PciCommonWriteValid"
-end_line_text = "∃ q, lookupPciQueue? cfg st st.queueSelect = some q ∧ 0 < q.maxSize)"
+end_line_text = "∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧ 0 < q.maxSize)"
 polarity = "direct"
 
 [[requirements.alignments]]
@@ -2692,7 +2692,7 @@ sentence_id = "transport-pci.tex:virtqueue-configuration#249d48cf"
 oasis_span = "write it to queue_size"
 lean_target = "LeanVirtio.Transport.QueueSlotConfig.sizeValueValid"
 in_decl = "LeanVirtio.Transport.stepPciWriteCommon"
-end_line_text = ".ok (updatePciQueue cfg st st.queueSelect (fun slot => { slot with size := val }))"
+end_line_text = ".ok (updatePciQueue cfg st sel (fun slot => { slot with size := val }))"
 perspective = "driver-step"
 
 [[flows.alignments]]
@@ -2889,7 +2889,7 @@ sentence_id = "transport-mmio.tex:virtqueue-configuration#b2af2682"
 oasis_span = "writing the size to QueueSize"
 lean_target = "LeanVirtio.Transport.QueueSlotConfig.sizeValueValid"
 in_decl = "LeanVirtio.Transport.stepMmioWrite"
-end_line_text = ".ok { st with queues := updateListAt st.queues st.queueSelect (fun slot => { slot with size := word }) }"
+end_line_text = ".ok { st with queues := updateListAt st.queues sel (fun slot => { slot with size := word.toNat }) }"
 perspective = "driver-step"
 
 [[flows.alignments]]

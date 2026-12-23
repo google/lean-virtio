@@ -99,8 +99,8 @@ open NotificationAux
 theorem packedEventModeCheck_iff_ringEventModeCode
     (features : VqFeatures) (mode : RingEventMode) :
     packedEventModeCheck features mode = true ↔
-      (ringEventModeCode mode = 0 ∨ ringEventModeCode mode = 1 ∨
-        (ringEventModeCode mode = 2 ∧ features.eventIdx = true)) := by
+      (ringEventModeCode mode = 0#2 ∨ ringEventModeCode mode = 1#2 ∨
+        (ringEventModeCode mode = 2#2 ∧ features.eventIdx = true)) := by
   cases mode <;> simp [packedEventModeCheck, ringEventModeCode]
 
 /-- With mode `Desc`, after the device uses the `n ≤ size` steps starting at cursor `old`,

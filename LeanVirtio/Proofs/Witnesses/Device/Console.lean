@@ -65,13 +65,13 @@ open LeanVirtio.Device
 /-- PCI init sequence bringing the specified queue indices (Split, size 8) to `DRIVER_OK`. -/
 @[expose] def consolePciInitActs (featLo featHi : Nat) (qIdxs : List Nat := [0, 1]) : List PciDeviceAction :=
   let pre : List PciDeviceAction :=
-    [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK)
-    , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER)
+    [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
+    , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
     , .transport (.writeCommon PCI_COMMON_GFSELECT 4 0)
     , .transport (.writeCommon PCI_COMMON_GF 4 featLo)
     , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
     , .transport (.writeCommon PCI_COMMON_GF 4 featHi)
-    , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK) ]
+    , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) ]
   let qSetup (q : Nat) : List PciDeviceAction :=
     let base := 0x1000 + q * 0x4000
     [ .transport (.writeCommon PCI_COMMON_Q_SELECT 2 q)
@@ -84,18 +84,18 @@ open LeanVirtio.Device
     , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 0x00000001)
     , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1) ]
   pre ++ (qIdxs.flatMap qSetup) ++
-    [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK) ]
+    [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat) ]
 
 /-- MMIO init sequence bringing the specified queue indices (Split, size 8) to `DRIVER_OK`. -/
 @[expose] def consoleMmioInitActs (featLo featHi : Nat) (qIdxs : List Nat := [0, 1]) : List MmioDeviceAction :=
   let pre : List MmioDeviceAction :=
-    [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK)
-    , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER)
+    [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat)
+    , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat)
     , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 0)
     , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 featLo)
     , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)
     , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 featHi)
-    , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK) ]
+    , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat) ]
   let qSetup (q : Nat) : List MmioDeviceAction :=
     let base := 0x1000 + q * 0x4000
     [ .transport (.writeReg MMIO_REG_QUEUE_SEL 4 q)
@@ -108,7 +108,7 @@ open LeanVirtio.Device
     , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 0x00000001)
     , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1) ]
   pre ++ (qIdxs.flatMap qSetup) ++
-    [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK) ]
+    [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat) ]
 
 /-! ## Positive Witnesses (`pos_console_*`) -/
 
@@ -145,7 +145,6 @@ theorem pos_console_pci_single_port_rx_tx_and_reset :
   decide +kernel
 
 set_option maxRecDepth 2000 in
-set_option maxHeartbeats 800000 in
 /-- **Positive Witness 2**: Full MMIO multiport Console lifecycle (`maxNrPorts = 2`, 6 queues)
     following strict OASIS §5.3.5 item 3 / §5.3.6.2 handshake order:
     `DEVICE_READY(1)` on `control_tx (3)` → `DEVICE_ADD(1)` delivered over `control_rx (2)` →
@@ -199,7 +198,7 @@ theorem pos_console_mmio_multiport_control_lifecycle_and_port1_io :
     (match txOut with
      | .completed stT _ 0 => stT.txBytesConsumed == stPo.txBytesConsumed + 1
      | _ => false) = true := by
-  decide
+  repeat' first | apply And.intro | rfl
 
 /-- **Positive Witness 3 (`AMB-CON-02`)**: Emergency write works on unconfigured (`status = 0`)
     PCI and MMIO Console devices when `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered, logging the lower byte. -/
@@ -481,7 +480,6 @@ theorem pos_console_single_port_driver_fallback_and_integrated_emerg_wr :
   decide
 
 set_option maxRecDepth 2000 in
-set_option maxHeartbeats 800000 in
 /-- **Negative Witness 12 (§5.3.2, §5.3.3, §5.3.4)**:
     1. A single-port driver (omitting `VIRTIO_CONSOLE_F_MULTIPORT`) on a multiport-capable PCI
        AND MMIO Console device falls back to `multiport = false`, marks queue `2` (`control_rx`)
@@ -523,7 +521,7 @@ theorem neg_console_unneg_multiport_queue_and_pci_ro_config_rejected :
     mLive.devState.multiport = false ∧
     rMmioQ2Max = .transportStep (.readOk 0 mSel2.bridged.transport) none ∧
     rMmioQ2 = .queueStep .blockedQueueDisabled := by
-  decide
+  repeat' first | apply And.intro | rfl
 
 /-- **Negative Witness 13 (§4.2.2.2, §5.3.4, §5.3.5.1)**:
     1. Writing read-only `max_nr_ports` (`offset = 0x104`) via `stepConsoleMmio` is rejected

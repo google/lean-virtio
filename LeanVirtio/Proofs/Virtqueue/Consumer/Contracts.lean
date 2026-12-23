@@ -254,18 +254,15 @@ theorem T_consumer_used_len_sound
   subst h_eq
   dsimp only []
   refine ⟨(consumerUsedLenCheck_iff req.writable payload payload.length).mpr h_sound, ?_⟩
-  let elem : UsedElem := { id := UInt32.ofNat req.headIdx.toNat, len := UInt32.ofNat payload.length }
-  have h_id_lt : req.headIdx.toNat < 4294967296 := by
-    have : req.headIdx.toNat < 65536 := req.headIdx.toNat_lt
-    omega
+  let elem : UsedElem := { id := req.headIdx.zeroExtend 32, len := BitVec.ofNat 32 payload.length }
   have h_len_lt : payload.length < 4294967296 := by
     unfold U32_MOD at h_lt_u32
     exact h_lt_u32
   have h_elem_id : elem.id.toNat = req.headIdx.toNat := by
-    simp only [elem, UInt32.toNat_ofNat']
-    exact Nat.mod_eq_of_lt h_id_lt
+    simp [elem]
+    omega
   have h_elem_len : elem.len.toNat = payload.length := by
-    simp only [elem, UInt32.toNat_ofNat']
+    simp only [elem, BitVec.toNat_ofNat]
     exact Nat.mod_eq_of_lt h_len_lt
   have h_not_gt : ¬ (payload.length > req.writableCap) := by omega
   have h_not_ge : ¬ (payload.length ≥ U32_MOD) := by omega
@@ -338,8 +335,8 @@ theorem T_packed_consumer_used_len_sound
       stepRes.2.2 = .completed req.bufferId payload.length dev.usedCursor ∧
       stepRes.2.1.inFlight = [] ∧
       stepRes.1.descRing[dev.usedCursor.index]? = some usedDesc ∧
-      usedDesc.id = req.bufferId ∧
-      usedDesc.len = payload.length ∧
+      usedDesc.id.toNat = req.bufferId ∧
+      usedDesc.len.toNat = payload.length ∧
       usedDesc.isWrite = decide (payload.length > 0) ∧
       packedDrvConsumeUsedDesc dev.usedCursor.wrapCounter usedDesc =
         some (req.bufferId, payload.length) ∧
@@ -362,11 +359,11 @@ theorem T_packed_consumer_used_len_sound
     inFlight            := []
     deviceOwnedSlots    := dev.deviceOwnedSlots.filter (fun s => !releasedSlots.contains s)
   }
-  let writeFlag := if payload.length > 0 then VIRTQ_DESC_F_WRITE else 0
+  let writeFlag := if payload.length > 0 then VIRTQ_DESC_F_WRITE else 0#16
   let usedDesc : PackedDesc := {
-    addr  := 0
-    len   := payload.length
-    id    := req.bufferId
+    addr  := 0#64
+    len   := BitVec.ofNat 32 payload.length
+    id    := BitVec.ofNat 16 req.bufferId
     flags := packedEncodeUsedFlags writeFlag usedAt.wrapCounter
   }
   let ring_expected : PackedSharedRing := {
@@ -382,7 +379,12 @@ theorem T_packed_consumer_used_len_sound
   rw [h_step]
   have h_get : (ring.descRing.set usedAt.index usedDesc)[dev.usedCursor.index]? = some usedDesc :=
     List.getElem?_set_self h_slot
-  have h_bits := Strong.packedEncodeUsedFlags_bits_and_write req.bufferId payload.length usedAt.wrapCounter
+  have h_bid : req.bufferId < U16_MOD := req.wireId.isLt
+  have h_bits := Strong.packedEncodeUsedFlags_bits_and_write req.bufferId payload.length usedAt.wrapCounter h_bid h_lt_u32
+  have h_id_eq : usedDesc.id.toNat = req.bufferId := by
+    dsimp only [usedDesc]; simp [BitVec.toNat_ofNat]; unfold U16_MOD at h_bid; omega
+  have h_len_eq : usedDesc.len.toNat = payload.length := by
+    dsimp only [usedDesc]; simp [BitVec.toNat_ofNat]; unfold U32_MOD at h_lt_u32; omega
   have h_isWrite : usedDesc.isWrite = decide (payload.length > 0) := by
     dsimp only [usedDesc, writeFlag, usedAt, PackedDesc.isWrite]
     by_cases hpos : payload.length > 0 <;>
@@ -392,7 +394,7 @@ theorem T_packed_consumer_used_len_sound
   have h_flat_len : payload.length ≤ (flatRanges req.writable).length := by
     rw [flatRanges_length]
     exact h_le_cap
-  refine ⟨rfl, rfl, h_get, rfl, rfl, h_isWrite, h_bits.2.2.2, ?_, ?_, ?_⟩
+  refine ⟨rfl, rfl, h_get, h_id_eq, h_len_eq, h_isWrite, h_bits.2.2.2, ?_, ?_, ?_⟩
   · unfold readByteStream writeConsumerStream
     rw [writeConsumerBytes_eq_writeBytes]
     exact Strong.writeBytes_read_prefix_of_nodup m (flatRanges req.writable) payload h_nodup h_flat_len
@@ -459,27 +461,21 @@ theorem T_consumer_device_framing_independent {σ : Type} (c : DeviceConsumer σ
 
 /-- Bidirectional equivalence between `splitHasPendingAvail` and `SplitHasPendingAvailSpec` (§2.7.6.1). -/
 @[oasis "split.avail.monotonic_idx" refinement]
-theorem splitHasPendingAvail_iff (availIdx nextAvail : UInt16) :
+theorem splitHasPendingAvail_iff (availIdx nextAvail : BitVec 16) :
     splitHasPendingAvail availIdx nextAvail = true ↔ SplitHasPendingAvailSpec availIdx nextAvail := by
-  unfold splitHasPendingAvail SplitHasPendingAvailSpec mod16Sub U16_MOD
-  have ha : availIdx.toNat < 65536 := availIdx.toNat_lt
-  have hn : nextAvail.toNat < 65536 := nextAvail.toNat_lt
-  rw [bne_iff_ne, ne_eq, ← UInt16.toNat_inj]
+  rw [splitHasPendingAvail, bne_iff_ne, ne_eq, ← BitVec.toNat_inj]
+  simp [SplitHasPendingAvailSpec]
   omega
 
 /-- Across any 16-bit wraparound boundary (`nextAvail` arbitrary in `0 .. 65535`), adding
     `1 ≤ k ≤ MAX_QUEUE_SIZE` (`32768`) pending descriptors makes `splitHasPendingAvail` evaluate
     to `true` (never stalling on `65535 → 0` wrap). -/
-theorem splitHasPendingAvail_wrap_complete (nextAvail : UInt16) (k : Nat)
+theorem splitHasPendingAvail_wrap_complete (nextAvail : BitVec 16) (k : Nat)
     (hk_lo : 1 ≤ k) (hk_hi : k ≤ MAX_QUEUE_SIZE) :
-    splitHasPendingAvail (nextAvail + UInt16.ofNat k) nextAvail = true := by
+    splitHasPendingAvail (nextAvail + BitVec.ofNat 16 k) nextAvail = true := by
   rw [splitHasPendingAvail_iff]
-  unfold SplitHasPendingAvailSpec mod16Sub MAX_QUEUE_SIZE U16_MOD at *
-  have hn : nextAvail.toNat < 65536 := nextAvail.toNat_lt
-  have h_add : (nextAvail + UInt16.ofNat k).toNat = (nextAvail.toNat + k) % 65536 := by
-    rw [UInt16.toNat_add, UInt16.toNat_ofNat']
-    simp [Nat.add_mod]
-  rw [h_add]
+  rw [SplitHasPendingAvailSpec, BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat]
+  unfold MAX_QUEUE_SIZE at hk_hi
   omega
 
 /-- `execDeviceConsumer` always bounds `allocBytes ≤ c.maxAllocBudget`, `usedLen ≤ totalRangeBytes writable`,
@@ -511,7 +507,7 @@ theorem execDeviceConsumer_bounds_and_frame {σ : Type}
 
 theorem stepSplitQueue_popAvail_from_empty
     (pol : QueuePolicy) (ram : RamLayout) (dev : SplitDevState)
-    (availIdx availHead : UInt16)
+    (availIdx availHead : BitVec 16)
     (directDescs indDescs : List (Nat × SplitDesc))
     (h_empty : dev.inFlight = []) :
     let res := stepSplitQueue pol ram dev (.popAvail availIdx availHead directDescs indDescs)
@@ -625,7 +621,7 @@ theorem stepSplitConsumerWorker_preserves_safe {σ : Type}
         have ⟨h_alloc, h_ulen_cap, h_ulen_u32, _⟩ := h_exec
         have h_not_gt : ¬ (usedLen > req.writableCap) := by omega
         have h_not_ge : ¬ (usedLen ≥ U32_MOD) := by omega
-        let elem : UsedElem := { id := UInt32.ofNat req.headIdx.toNat, len := UInt32.ofNat usedLen }
+        let elem : UsedElem := { id := req.headIdx.zeroExtend 32, len := BitVec.ofNat 32 usedLen }
         let usedSlot := if dev1.cfg.size == 0 then 0 else dev1.nextUsed.toNat % dev1.cfg.size
         let dev2_expected : SplitDevState := {
           dev1 with
@@ -682,11 +678,11 @@ theorem T_consumer_adversarial_bounded_and_live {σ : Type}
     (advSchedule : List (SplitSharedRing → SplitSharedRing)) :
     let (wFinal, _) := runSplitConsumerAdversarialSchedule pol ram c w0 advSchedule
     SplitConsumerWorkerSafe c.maxAllocBudget wFinal ∧
-    (∀ (availIdx nextAvail : UInt16),
+    (∀ (availIdx nextAvail : BitVec 16),
       splitHasPendingAvail availIdx nextAvail = true ↔ SplitHasPendingAvailSpec availIdx nextAvail) ∧
-    (∀ (nextAvail : UInt16) (k : Nat),
+    (∀ (nextAvail : BitVec 16) (k : Nat),
       1 ≤ k → k ≤ MAX_QUEUE_SIZE →
-      splitHasPendingAvail (nextAvail + UInt16.ofNat k) nextAvail = true) ∧
+      splitHasPendingAvail (nextAvail + BitVec.ofNat 16 k) nextAvail = true) ∧
     (w0.dev.needsReset = true →
       wFinal.mem = w0.mem ∧ wFinal.dev.needsReset = true ∧ wFinal.dev.inFlight = []) := by
   have h_sched : ∀ (w : SplitConsumerWorkerState σ),
@@ -816,11 +812,11 @@ theorem stepPackedConsumerWorker_preserves_safe {σ : Type}
         inFlight            := []
         deviceOwnedSlots    := dev1.deviceOwnedSlots.filter (fun s => !releasedSlots.contains s)
       }
-      let writeFlag := if usedLen > 0 then VIRTQ_DESC_F_WRITE else 0
+      let writeFlag := if usedLen > 0 then VIRTQ_DESC_F_WRITE else 0#16
       let usedDesc : PackedDesc := {
-        addr  := 0
-        len   := usedLen
-        id    := req.bufferId
+        addr  := 0#64
+        len   := BitVec.ofNat 32 usedLen
+        id    := BitVec.ofNat 16 req.bufferId
         flags := packedEncodeUsedFlags writeFlag usedAt.wrapCounter
       }
       let ring2_expected : PackedSharedRing := {
@@ -954,8 +950,8 @@ theorem pos_consumer_exact_used_len_roundtrip :
     write (`(7, 3)`) and a 0-byte completion (`(7, 0)`). -/
 @[oasis "packed.chaining.used_next_ignored" witness]
 theorem pos_packed_consumer_exact_used_len_roundtrip :
-    let ud3 : PackedDesc := { addr := 0, len := 3, id := 7, flags := packedEncodeUsedFlags VIRTQ_DESC_F_WRITE true }
-    let ud0 : PackedDesc := { addr := 0, len := 0, id := 7, flags := packedEncodeUsedFlags 0 true }
+    let ud3 : PackedDesc := { addr := 0#64, len := 3#32, id := 7#16, flags := packedEncodeUsedFlags (VIRTQ_DESC_F_WRITE) true }
+    let ud0 : PackedDesc := { addr := 0#64, len := 0#32, id := 7#16, flags := packedEncodeUsedFlags 0#16 true }
     ud3.isWrite = true ∧
     ud0.isWrite = false ∧
     packedDrvConsumeUsedDesc true ud3 = some (7, 3) ∧
@@ -1019,8 +1015,8 @@ theorem neg_consumer_boundary_dependent_handler_diverges :
     requests `8192` bytes over an in-budget readable chain. -/
 @[oasis "split.avail.monotonic_idx" witness]
 theorem pos_consumer_wraparound_pending_and_bounded_alloc :
-    let nextAvail : UInt16 := 65530
-    let availIdx : UInt16 := nextAvail + 8
+    let nextAvail : BitVec 16 := 65530
+    let availIdx : BitVec 16 := nextAvail + 8
     let cPre := mkCanonicalEchoConsumer 64 64 4096
     let outPre := (execDeviceConsumer cPre () (fun _ => 0) [⟨0x100000, 0x1000000⟩] [⟨0x200000, 64⟩]).tuple
     let cPost := mkCanonicalEchoConsumer 64 8192 4096
@@ -1037,11 +1033,11 @@ theorem pos_consumer_wraparound_pending_and_bounded_alloc :
     queue stalls. -/
 @[oasis "split.avail.monotonic_idx" witness]
 theorem neg_consumer_nonwrapping_avail_stalls_on_wrap :
-    let nextAvail : UInt16 := 65530
-    let availIdx : UInt16 := 2
+    let nextAvail : BitVec 16 := 65530
+    let availIdx : BitVec 16 := 2
     decide (nextAvail < availIdx) = false ∧
     decide (nextAvail < availIdx) ≠ splitHasPendingAvail availIdx nextAvail ∧
-    mod16Sub availIdx.toNat nextAvail.toNat = 8 := by
+    (availIdx - nextAvail).toNat = 8 := by
   decide
 
 end LeanVirtio

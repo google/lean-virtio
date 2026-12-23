@@ -85,7 +85,8 @@ theorem AMB_01_oasis_permissive_is_permissiveChainCheck (seenWritable isWrite : 
 
 /-- Oracle placing a 0B writable descriptor at slot 0 followed by a 16B readable descriptor at slot 1. -/
 def sampleZeroLenWriteThenReadOracle : SplitDescOracle
-  | 0, 0 => some { addr := 0x10000, len := 0,  flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_NEXT, next := 1 }
+  | 0, 0 => some { addr := 0x10000, len := 0,
+                   flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_NEXT, next := 1 }
   | 1, 1 => some { addr := 0x20000, len := 16, flags := 0, next := 0 }
   | _, _ => none
 

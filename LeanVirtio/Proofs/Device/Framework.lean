@@ -320,7 +320,7 @@ theorem DeviceProfile.config_consequences
     omega
   refine ⟨by unfold pciModernDeviceId PCI_MODERN_DEVICE_ID_BASE; omega,
           rfl,
-          by rw [hMmio.device_id_match]; exact hMmio.valid_device_id,
+          by intro h; have := hMmio.device_id_match; simp [h, MMIO_DEVICE_ID_PLACEHOLDER] at this; exact hMmio.valid_device_id this.symm,
           DeviceProfile.offeredFeaturesValid_implies_transport hPci.offered_features,
           DeviceProfile.offeredFeaturesValid_implies_transport hMmio.offered_features,
           ?_⟩

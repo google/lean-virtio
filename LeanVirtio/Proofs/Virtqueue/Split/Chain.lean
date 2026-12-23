@@ -86,7 +86,7 @@ theorem walkSplitChain_sound
                 split at h_ok
                 · simp at h_ok
                 · rename_i h_seg
-                  have h_read_next : ∀ r ∈ (if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc),
+                  have h_read_next : ∀ r ∈ (if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc),
                       r.len > 0 ∧ ram.validRange r = true := by
                     split
                     · rename_i hcond
@@ -96,14 +96,14 @@ theorem walkSplitChain_sound
                       rcases hr with hr_old | rfl
                       · exact h_read_valid r hr_old
                       · refine ⟨hcond.2, ?_⟩
-                        have h_not : ¬(d.len > 0 && !ram.validRange d.toRange) = true := h_seg
+                        have h_not : ¬(d.len.toNat > 0 && !ram.validRange d.toRange) = true := h_seg
                         cases hv : ram.validRange d.toRange
                         · exfalso
                           apply h_not
                           simp [hcond.2, hv]
                         · rfl
                     · exact h_read_valid
-                  have h_write_next : ∀ w ∈ (if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc),
+                  have h_write_next : ∀ w ∈ (if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc),
                       w.len > 0 ∧ ram.validRange w = true := by
                     split
                     · rename_i hcond
@@ -113,7 +113,7 @@ theorem walkSplitChain_sound
                       rcases hw with hw_old | rfl
                       · exact h_write_valid w hw_old
                       · refine ⟨hcond.2, ?_⟩
-                        have h_not : ¬(d.len > 0 && !ram.validRange d.toRange) = true := h_seg
+                        have h_not : ¬(d.len.toNat > 0 && !ram.validRange d.toRange) = true := h_seg
                         cases hv : ram.validRange d.toRange
                         · exfalso
                           apply h_not
@@ -121,19 +121,19 @@ theorem walkSplitChain_sound
                         · rfl
                     · exact h_write_valid
                   split at h_ok
-                  · have h_sub := ih (step + 1) d.next
-                      (seenWritable || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))))
-                      (if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc)
-                      (if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc)
-                      (totalBytes + d.len) h_read_next h_write_next h_ok
+                  · have h_sub := ih (step + 1) d.next.toNat
+                      (seenWritable || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))))
+                      (if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc)
+                      (if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc)
+                      (totalBytes + d.len.toNat) h_read_next h_write_next h_ok
                     rcases h_sub with ⟨htot_lt, hr_v, hw_v, h_sw, h_step_lt, h_step_le⟩
                     dsimp [StepIdx] at *
                     refine ⟨htot_lt, hr_v, hw_v, ?_, by omega, by omega⟩
                     intro hsw_true
                     have h_read_unchanged :
-                        (if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc) = readAcc := by
+                        (if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc) = readAcc := by
                       cases hdw : d.isWrite
-                      · have hz : ¬ d.len > 0 := fun hp => h_rw (by simp [hsw_true, hdw, hp])
+                      · have hz : ¬ d.len.toNat > 0 := fun hp => h_rw (by simp [hsw_true, hdw, hp])
                         simp [hz]
                       · simp
                     rw [h_sw (by simp [hsw_true]), h_read_unchanged]
@@ -142,7 +142,7 @@ theorem walkSplitChain_sound
                     refine ⟨by omega, h_read_next, h_write_next, ?_, by omega, by omega⟩
                     intro hsw_true
                     cases hdw : d.isWrite
-                    · have hz : ¬ d.len > 0 := fun hp => h_rw (by simp [hsw_true, hdw, hp])
+                    · have hz : ¬ d.len.toNat > 0 := fun hp => h_rw (by simp [hsw_true, hdw, hp])
                       simp [hz]
                     · simp
 
@@ -206,13 +206,13 @@ theorem T1_split_chainSpec_complete_single
     (h_head : head < cfg.size)
     (h_rd : rd 0 head = some d)
     (h_ind : d.isIndirect = false)
-    (_h_len_pos : d.len > 0)
-    (h_len_cap : d.len ≤ U32_MOD)
+    (_h_len_pos : d.len.toNat > 0)
+    (h_len_cap : d.len.toNat ≤ U32_MOD)
     (h_seg : ram.validRange d.toRange = true)
     (h_last : d.hasNext = false) :
     ∃ chain : ValidatedChain,
       chainSpec pol cfg ram rd head = .ok chain ∧
-      chain.totalBytes = d.len ∧
+      chain.totalBytes = d.len.toNat ∧
       chain.stepsVisited = 1 := by
   cases h_fuel : cfg.size with
   | zero => omega
@@ -222,13 +222,13 @@ theorem T1_split_chainSpec_complete_single
     unfold walkSplitChain
     dsimp only []
     have h_idx_ok : ¬(cfg.size ≤ head) := by omega
-    have h_len_ok : ¬(U32_MOD < d.len) := by omega
-    have h_seg_ok : ¬((decide (d.len > 0) && !ram.validRange d.toRange) = true) := by
+    have h_len_ok : ¬(U32_MOD < d.len.toNat) := by omega
+    have h_seg_ok : ¬((decide (d.len.toNat > 0) && !ram.validRange d.toRange) = true) := by
       simp [h_seg]
     refine ⟨{
-      readable := if !d.isWrite && d.len > 0 then [d.toRange] else []
-      writable := if d.isWrite && d.len > 0 then [d.toRange] else []
-      totalBytes := d.len
+      readable := if !d.isWrite && d.len.toNat > 0 then [d.toRange] else []
+      writable := if d.isWrite && d.len.toNat > 0 then [d.toRange] else []
+      totalBytes := d.len.toNat
       stepsVisited := 1
     }, ?_, rfl, rfl⟩
     simp [h_idx_ok, h_len_ok, h_rd, h_ind, h_seg_ok, h_last]
@@ -263,20 +263,20 @@ theorem walkSplitChain_stricter_aux
           by_cases hind : d.isIndirect = true
           · simp [hind] at h_ok
           · simp only [hind, Bool.false_eq_true, ite_false] at h_ok ⊢
-            by_cases hprw : (seenW_p && !d.isWrite && (p.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = true
+            by_cases hprw : (seenW_p && !d.isWrite && (p.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = true
             · simp [hprw] at h_ok
             · have hrw : ¬ (seenW_q && !d.isWrite &&
-                  (q.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = true := by
+                  (q.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = true := by
                 intro hc
                 apply hprw
                 simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hc ⊢
                 obtain ⟨⟨h1, h2⟩, h3⟩ := hc
                 exact ⟨⟨hsw h1, h2⟩, h3.elim (fun h => Or.inl (hz h)) Or.inr⟩
               simp only [hprw, hrw] at h_ok ⊢
-              by_cases htot : totalBytes + d.len > U32_MOD
+              by_cases htot : totalBytes + d.len.toNat > U32_MOD
               · simp [htot] at h_ok
               · simp only [htot, ite_false] at h_ok ⊢
-                by_cases hseg : (decide (d.len > 0) && !ram.validRange d.toRange) = true
+                by_cases hseg : (decide (d.len.toNat > 0) && !ram.validRange d.toRange) = true
                 · simp [hseg] at h_ok
                 · simp only [hseg] at h_ok ⊢
                   by_cases hn : d.hasNext = true
@@ -351,10 +351,10 @@ namespace SplitChainAux
 
 /-- A descriptor that triggers the "writable seen" state under policy `pol` (§2.7.4.2, AMB-01). -/
 def EarlierWrite (pol : ChainPolicy) (d : SplitDesc) : Prop :=
-  d.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0)
+  d.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)
 
 def earlierWriteBool (pol : ChainPolicy) (d : SplitDesc) : Bool :=
-  d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))
+  d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))
 
 theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : SplitDesc) :
     earlierWriteBool pol d = true ↔ EarlierWrite pol d := by
@@ -363,7 +363,7 @@ theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : SplitDesc) :
 
 /-- A descriptor that §2.7.4.2 (under policy `pol`) forbids after a device-writable one. -/
 def LaterRead (pol : ChainPolicy) (d : SplitDesc) : Prop :=
-  d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0)
+  d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)
 
 /-- `ReadAfterWrite` in terms of `EarlierWrite` and `LaterRead`. -/
 theorem not_readAfterWrite_iff {pol : ChainPolicy} {a b : SplitDesc} :
@@ -381,7 +381,7 @@ def Links (cfg : VqConfig) (rd : SplitDescOracle) : Nat → Nat → List (Nat ×
   | _, _, [] => False
   | step, idx, p :: rest => p.1 = idx ∧ idx < cfg.size ∧ rd step idx = some p.2 ∧
       ((rest = [] ∧ p.2.hasNext = false) ∨
-        (p.2.hasNext = true ∧ Links cfg rd (step + 1) p.2.next rest))
+        (p.2.hasNext = true ∧ Links cfg rd (step + 1) p.2.next.toNat rest))
 
 /-- Acceptance conditions on the remaining descriptors `ds` of a chain, given the walker's
     context: whether a device-writable descriptor was already seen (`sw`) and the number of bytes
@@ -391,14 +391,14 @@ def AccFrom (pol : ChainPolicy) (ram : RamLayout) (sw : Bool) (total : Nat)
   (∀ d ∈ ds, SplitDescLocalOk ram d) ∧
   (sw = true → ∀ d ∈ ds, ¬ LaterRead pol d) ∧
   ds.Pairwise (fun a b => ¬ ReadAfterWrite pol a b) ∧
-  total + (ds.map SplitDesc.len).sum ≤ U32_MOD
+  total + (ds.map (fun d => d.len.toNat)).sum ≤ U32_MOD
 
 /-- The walker's result for the remaining descriptors `ds`, given its accumulators. -/
 def resultFrom (step : Nat) (readAcc writeAcc : List GuestRange) (total : Nat)
     (ds : List SplitDesc) : ValidatedChain where
-  readable := readAcc ++ (ds.filter (fun d => !d.isWrite && d.len > 0)).map SplitDesc.toRange
-  writable := writeAcc ++ (ds.filter (fun d => d.isWrite && d.len > 0)).map SplitDesc.toRange
-  totalBytes := total + (ds.map SplitDesc.len).sum
+  readable := readAcc ++ (ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange
+  writable := writeAcc ++ (ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange
+  totalBytes := total + (ds.map (fun d => d.len.toNat)).sum
   stepsVisited := step + ds.length
 
 theorem accFrom_nil {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {total : Nat} :
@@ -410,7 +410,7 @@ theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {total : 
     {d : SplitDesc} {ds : List SplitDesc} :
     AccFrom pol ram sw total (d :: ds) ↔
       SplitDescLocalOk ram d ∧ ¬ (sw = true ∧ LaterRead pol d) ∧
-      AccFrom pol ram (sw || earlierWriteBool pol d) (total + d.len) ds := by
+      AccFrom pol ram (sw || earlierWriteBool pol d) (total + d.len.toNat) ds := by
   unfold AccFrom
   simp only [List.mem_cons, forall_eq_or_imp, List.pairwise_cons, List.map_cons, List.sum_cons]
   constructor
@@ -446,11 +446,11 @@ theorem resultFrom_cons (step : Nat) (readAcc writeAcc : List GuestRange) (total
     (d : SplitDesc) (ds : List SplitDesc) :
     resultFrom step readAcc writeAcc total (d :: ds) =
       resultFrom (step + 1)
-        (if (!d.isWrite && decide (d.len > 0)) = true then readAcc ++ [d.toRange] else readAcc)
-        (if (d.isWrite && decide (d.len > 0)) = true then writeAcc ++ [d.toRange] else writeAcc)
-        (total + d.len) ds := by
+        (if (!d.isWrite && decide (d.len.toNat > 0)) = true then readAcc ++ [d.toRange] else readAcc)
+        (if (d.isWrite && decide (d.len.toNat > 0)) = true then writeAcc ++ [d.toRange] else writeAcc)
+        (total + d.len.toNat) ds := by
   unfold resultFrom
-  cases h1 : (!d.isWrite && decide (d.len > 0)) <;> cases h2 : (d.isWrite && decide (d.len > 0)) <;>
+  cases h1 : (!d.isWrite && decide (d.len.toNat > 0)) <;> cases h2 : (d.isWrite && decide (d.len.toNat > 0)) <;>
     simp [h1, h2, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
 
 /-- From the initial walker accumulators, `resultFrom` is `splitChainView`. -/
@@ -468,17 +468,17 @@ theorem walk_succ_ok_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (chain : ValidatedChain) :
     walkSplitChain pol cfg ram rd (n + 1) step idx sw ra wa tot = .ok chain ↔
     idx < cfg.size ∧ ∃ d, rd step idx = some d ∧ SplitDescLocalOk ram d ∧
-      ¬ (sw = true ∧ LaterRead pol d) ∧ tot + d.len ≤ U32_MOD ∧
+      ¬ (sw = true ∧ LaterRead pol d) ∧ tot + d.len.toNat ≤ U32_MOD ∧
       (if d.hasNext = true then
-        walkSplitChain pol cfg ram rd n (step + 1) d.next (sw || earlierWriteBool pol d)
-          (if (!d.isWrite && decide (d.len > 0)) = true then ra ++ [d.toRange] else ra)
-          (if (d.isWrite && decide (d.len > 0)) = true then wa ++ [d.toRange] else wa)
-          (tot + d.len) = .ok chain
+        walkSplitChain pol cfg ram rd n (step + 1) d.next.toNat (sw || earlierWriteBool pol d)
+          (if (!d.isWrite && decide (d.len.toNat > 0)) = true then ra ++ [d.toRange] else ra)
+          (if (d.isWrite && decide (d.len.toNat > 0)) = true then wa ++ [d.toRange] else wa)
+          (tot + d.len.toNat) = .ok chain
       else
         chain = resultFrom (step + 1)
-          (if (!d.isWrite && decide (d.len > 0)) = true then ra ++ [d.toRange] else ra)
-          (if (d.isWrite && decide (d.len > 0)) = true then wa ++ [d.toRange] else wa)
-          (tot + d.len) []) := by
+          (if (!d.isWrite && decide (d.len.toNat > 0)) = true then ra ++ [d.toRange] else ra)
+          (if (d.isWrite && decide (d.len.toNat > 0)) = true then wa ++ [d.toRange] else wa)
+          (tot + d.len.toNat) []) := by
   rw [walkSplitChain.eq_2]
   by_cases hidx : idx < cfg.size
   · have hge : ¬ (idx ≥ cfg.size) := by omega
@@ -491,12 +491,12 @@ theorem walk_succ_ok_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
           d.isIndirect = false := by
         cases d.isIndirect <;> cases cfg.features.indirectDesc <;> simp
       have hrw : ¬ (sw && !d.isWrite &&
-            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = true ↔
+            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = true ↔
           ¬ (sw = true ∧ LaterRead pol d) := by
         unfold LaterRead
         cases sw <;> cases d.isWrite <;> cases pol.zeroLenReadAfterWriteIsViolation <;> simp
-      have hseg : ¬ (decide (d.len > 0) && !ram.validRange d.toRange) = true ↔
-          (d.len > 0 → ram.Covers d.toRange) := by
+      have hseg : ¬ (decide (d.len.toNat > 0) && !ram.validRange d.toRange) = true ↔
+          (d.len.toNat > 0 → ram.Covers d.toRange) := by
         rw [← RamLayout.validRange_iff]
         cases ram.validRange d.toRange <;> simp
       unfold SplitDescLocalOk
@@ -603,7 +603,7 @@ theorem links_to_index (cfg : VqConfig) (rd : SplitDescOracle) :
     ∀ (tr : List (Nat × SplitDesc)) (step idx : Nat), Links cfg rd step idx tr →
       tr.head?.map Prod.fst = some idx ∧ (∀ p ∈ tr, p.1 < cfg.size) ∧
       (∀ (k : Nat) (h : k < tr.length), rd (step + k) tr[k].1 = some tr[k].2) ∧
-      (∀ (k : Nat) (h : k + 1 < tr.length), tr[k].2.hasNext = true ∧ tr[k].2.next = tr[k+1].1) ∧
+      (∀ (k : Nat) (h : k + 1 < tr.length), tr[k].2.hasNext = true ∧ tr[k].2.next.toNat = tr[k+1].1) ∧
       tr.getLast?.map (fun p => p.2.hasNext) = some false := by
   intro tr
   induction tr with
@@ -621,7 +621,7 @@ theorem links_to_index (cfg : VqConfig) (rd : SplitDescOracle) :
         simpa [hp] using hrd
       · intro k hk
         simp at hk
-    · obtain ⟨hhead, hin, hfetch, hlink, hlast⟩ := ih (step + 1) p.2.next hl
+    · obtain ⟨hhead, hin, hfetch, hlink, hlast⟩ := ih (step + 1) p.2.next.toNat hl
       cases rest with
       | nil => exact hl.elim
       | cons q rest' =>
@@ -656,7 +656,7 @@ theorem index_to_links (cfg : VqConfig) (rd : SplitDescOracle) :
     ∀ (tr : List (Nat × SplitDesc)) (step idx : Nat),
       tr.head?.map Prod.fst = some idx → (∀ p ∈ tr, p.1 < cfg.size) →
       (∀ (k : Nat) (h : k < tr.length), rd (step + k) tr[k].1 = some tr[k].2) →
-      (∀ (k : Nat) (h : k + 1 < tr.length), tr[k].2.hasNext = true ∧ tr[k].2.next = tr[k+1].1) →
+      (∀ (k : Nat) (h : k + 1 < tr.length), tr[k].2.hasNext = true ∧ tr[k].2.next.toNat = tr[k+1].1) →
       tr.getLast?.map (fun p => p.2.hasNext) = some false → Links cfg rd step idx tr := by
   intro tr
   induction tr with
@@ -679,7 +679,7 @@ theorem index_to_links (cfg : VqConfig) (rd : SplitDescOracle) :
       right
       have h0 := hlink 0 (by simp)
       simp only [List.getElem_cons_zero, List.getElem_cons_succ] at h0
-      refine ⟨h0.1, ih (step + 1) p.2.next ?_ ?_ ?_ ?_ ?_⟩
+      refine ⟨h0.1, ih (step + 1) p.2.next.toNat ?_ ?_ ?_ ?_ ?_⟩
       · simp [h0.2]
       · intro r hr
         exact hin r (List.mem_cons_of_mem _ hr)
@@ -732,7 +732,7 @@ theorem links_unique {cfg : VqConfig} {rd : SplitDescOracle} :
         cases ht'
       · rw [hf'] at ht
         cases ht
-      · rw [ih r₂ (step + 1) p.2.next hl₁ hl₂]
+      · rw [ih r₂ (step + 1) p.2.next.toNat hl₁ hl₂]
 
 end SplitChainAux
 
@@ -795,13 +795,13 @@ theorem totalRangeBytes_cons (r : GuestRange) (rs : List GuestRange) :
 
 /-- The total length splits into the bytes of the non-empty readable and writable buffers. -/
 theorem sum_len_eq (ds : List SplitDesc) :
-    (ds.map SplitDesc.len).sum =
-      totalRangeBytes ((ds.filter (fun d => !d.isWrite && d.len > 0)).map SplitDesc.toRange) +
-      totalRangeBytes ((ds.filter (fun d => d.isWrite && d.len > 0)).map SplitDesc.toRange) := by
+    (ds.map (fun d => d.len.toNat)).sum =
+      totalRangeBytes ((ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange) +
+      totalRangeBytes ((ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange) := by
   induction ds with
   | nil => rfl
   | cons d ds ih =>
-    cases hw : d.isWrite <;> by_cases hl : d.len > 0 <;>
+    cases hw : d.isWrite <;> by_cases hl : d.len.toNat > 0 <;>
       simp [hw, hl, totalRangeBytes_cons, SplitDesc.toRange, ih] <;> omega
 
 /-- §2.7.4.2 ordering as a list shape: cut the chain before its first effective device-writable
@@ -809,8 +809,8 @@ theorem sum_len_eq (ds : List SplitDesc) :
 theorem reads_then_writes_aux (pol : ChainPolicy) :
     ∀ (ds : List SplitDesc), ds.Pairwise (fun a b => ¬ ReadAfterWrite pol a b) →
       ∃ rs ws, ds = rs ++ ws ∧
-        (∀ d ∈ rs, d.isWrite = false ∨ (d.len = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) ∧
-        (∀ d ∈ ws, d.isWrite = true ∨ (d.len = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false))
+        (∀ d ∈ rs, d.isWrite = false ∨ (d.len.toNat = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) ∧
+        (∀ d ∈ ws, d.isWrite = true ∨ (d.len.toNat = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false))
   | [], _ => ⟨[], [], rfl, by simp, by simp⟩
   | d :: ds, h => by
     rw [List.pairwise_cons] at h
@@ -825,7 +825,7 @@ theorem reads_then_writes_aux (pol : ChainPolicy) :
         · right
           cases hz : pol.zeroLenReadAfterWriteIsViolation
           · refine ⟨?_, rfl⟩
-            by_cases hl : e.len > 0
+            by_cases hl : e.len.toNat > 0
             · exact absurd ⟨hw, Or.inr hl⟩ hne
             · omega
           · exact absurd ⟨hw, Or.inl hz⟩ hne
@@ -840,7 +840,7 @@ theorem reads_then_writes_aux (pol : ChainPolicy) :
         · right
           cases hz : pol.zeroLenReadAfterWriteIsViolation
           · refine ⟨?_, rfl⟩
-            by_cases hl : e.len > 0
+            by_cases hl : e.len.toNat > 0
             · exact absurd ⟨hw, Or.inr hl⟩ hew
             · omega
           · exact absurd ⟨hw, Or.inl hz⟩ hew
@@ -870,7 +870,7 @@ theorem length_le_of_nodup : ∀ (n : Nat) (l : List Nat), l.Nodup → (∀ x �
 theorem no_repeat {tr : List (Nat × SplitDesc)} {tbl : Nat → Option SplitDesc}
     (hfetch : ∀ (k : Nat) (h : k < tr.length), tbl tr[k].1 = some tr[k].2)
     (hlink : ∀ (k : Nat) (h : k + 1 < tr.length),
-      tr[k].2.hasNext = true ∧ tr[k].2.next = tr[k+1].1)
+      tr[k].2.hasNext = true ∧ tr[k].2.next.toNat = tr[k+1].1)
     (hlast : tr.getLast?.map (fun p => p.2.hasNext) = some false) :
     ∀ (m i j : Nat) (hij : i < j) (hj : j < tr.length), tr.length = j + 1 + m →
       tr[i].1 ≠ tr[j].1 := by
@@ -906,7 +906,7 @@ theorem no_repeat {tr : List (Nat × SplitDesc)} {tbl : Nat → Option SplitDesc
 theorem nodup_of_static {tr : List (Nat × SplitDesc)} {tbl : Nat → Option SplitDesc}
     (hfetch : ∀ (k : Nat) (h : k < tr.length), tbl tr[k].1 = some tr[k].2)
     (hlink : ∀ (k : Nat) (h : k + 1 < tr.length),
-      tr[k].2.hasNext = true ∧ tr[k].2.next = tr[k+1].1)
+      tr[k].2.hasNext = true ∧ tr[k].2.next.toNat = tr[k+1].1)
     (hlast : tr.getLast?.map (fun p => p.2.hasNext) = some false) :
     (tr.map Prod.fst).Nodup := by
   rw [List.nodup_iff_pairwise_ne, List.pairwise_iff_getElem]
@@ -945,9 +945,9 @@ theorem chainSpec_ok_reads_then_writes {pol : ChainPolicy} {cfg : VqConfig} {ram
     ∃ tr, SplitChainTrace cfg rd head tr ∧
       ∃ rs ws, tr.map Prod.snd = rs ++ ws ∧
         (∀ d ∈ rs, d.isWrite = false ∨
-          (d.len = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) ∧
+          (d.len.toNat = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) ∧
         (∀ d ∈ ws, d.isWrite = true ∨
-          (d.len = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) := by
+          (d.len.toNat = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) := by
   obtain ⟨tr, htr, hacc, -⟩ := (chainSpec_ok_iff ..).mp h
   exact ⟨tr, htr, SplitChainAux.reads_then_writes_aux pol _ hacc.order⟩
 
@@ -975,7 +975,7 @@ theorem chainSpec_ok_iff_static (pol : ChainPolicy) (cfg : VqConfig) (ram : RamL
         tr.head?.map Prod.fst = some head ∧
         (∀ p ∈ tr, p.1 < cfg.size ∧ tbl p.1 = some p.2) ∧
         (∀ (k : Nat) (h : k + 1 < tr.length),
-          tr[k].2.hasNext = true ∧ tr[k].2.next = tr[k+1].1) ∧
+          tr[k].2.hasNext = true ∧ tr[k].2.next.toNat = tr[k+1].1) ∧
         tr.getLast?.map (fun p => p.2.hasNext) = some false ∧
         SplitChainAccepted pol ram (tr.map Prod.snd) ∧
         chain = splitChainView (tr.map Prod.snd) := by
@@ -1075,8 +1075,8 @@ namespace SplitChainAux
 def fullWriteOracle : SplitDescOracle
   | 0, 0 => some { addr := 0x1_0000_0000, len := 0x8000_0000,
                    flags := VIRTQ_DESC_F_NEXT ||| VIRTQ_DESC_F_WRITE, next := 1 }
-  | 1, 1 => some { addr := 0x1_8000_0000, len := 0x8000_0000, flags := VIRTQ_DESC_F_WRITE,
-                   next := 0 }
+  | 1, 1 => some { addr := 0x1_8000_0000, len := 0x8000_0000,
+                   flags := VIRTQ_DESC_F_WRITE, next := 0 }
   | _, _ => none
 
 /-- 8 GiB of guest RAM in two back-to-back ranges, covering both buffers of `fullWriteOracle`. -/
@@ -1161,7 +1161,7 @@ theorem chainSpec_of_walk
 theorem T1_split_trace_regions_in_order
     {pol : ChainPolicy} {ram : RamLayout} {ds : List SplitDesc}
     (hacc : SplitChainAccepted pol ram ds) :
-    (ds.filter (fun d => decide (d.len > 0))).map SplitDesc.toRange =
+    (ds.filter (fun d => decide (d.len.toNat > 0))).map SplitDesc.toRange =
       (splitChainView ds).readable ++ (splitChainView ds).writable := by
   unfold splitChainView
   dsimp
@@ -1175,21 +1175,21 @@ theorem T1_split_trace_regions_in_order
     rw [List.pairwise_cons] at hord
     obtain ⟨hall, hrest_pw⟩ := hord
     have ih' := ih hrest_pw
-    by_cases hlen : d.len > 0
+    by_cases hlen : d.len.toNat > 0
     · cases hw : d.isWrite
       · simp only [List.filter_cons, hlen, hw, decide_true, Bool.not_false, Bool.true_and,
           Bool.false_and, Bool.false_eq_true, ite_true, ite_false, List.cons_append]
         exact congrArg (d :: ·) ih'
       · have hrest_read_empty :
-            rest.filter (fun x => !x.isWrite && decide (x.len > 0)) = [] := by
+            rest.filter (fun x => !x.isWrite && decide (x.len.toNat > 0)) = [] := by
           rw [List.filter_eq_nil_iff]
           intro x hx
           simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, not_and]
           intro hxw hxlen
           exact hall x hx ⟨hw, Or.inr hlen, hxw, Or.inr hxlen⟩
         have hrest_eq :
-            rest.filter (fun x => decide (x.len > 0)) =
-            rest.filter (fun x => x.isWrite && decide (x.len > 0)) := by
+            rest.filter (fun x => decide (x.len.toNat > 0)) =
+            rest.filter (fun x => x.isWrite && decide (x.len.toNat > 0)) := by
           rw [ih', hrest_read_empty, List.nil_append]
         simp only [List.filter_cons, hlen, hw, decide_true, Bool.not_true, Bool.false_and,
           Bool.true_and, Bool.false_eq_true, ite_false, ite_true, hrest_read_empty,
@@ -1241,7 +1241,7 @@ theorem T1_split_chainSpec_sound_strong
     have hord_eq := congrArg List.length (T1_split_trace_regions_in_order hacc)
     simp only [List.length_map, List.length_append] at hord_eq
     simp only [splitChainView, List.length_map] at hord_eq ⊢
-    have hfilt := List.length_filter_le (fun d : SplitDesc => decide (d.len > 0)) (tr.map Prod.snd)
+    have hfilt := List.length_filter_le (fun d : SplitDesc => decide (d.len.toNat > 0)) (tr.map Prod.snd)
     simp only [List.length_map] at hfilt
     omega
   exact ⟨hhead, htot, hbase.1, hbase.2.2.2.1, hbase.2.2.2.2, hlen_sum,
@@ -1254,7 +1254,7 @@ theorem T1_split_chainSpec_sound_strong
 @[oasis "split.framing.writable_after_readable" ambiguity]
 theorem AMB_01_check_differs_iff (earlier later : SplitDesc) :
     (ReadAfterWrite (.oasis true) earlier later ↔ ¬ ReadAfterWrite (.oasis false) earlier later) ↔
-      (earlier.isWrite = true ∧ later.isWrite = false ∧ (earlier.len = 0 ∨ later.len = 0)) := by
+      (earlier.isWrite = true ∧ later.isWrite = false ∧ (earlier.len.toNat = 0 ∨ later.len.toNat = 0)) := by
   unfold ReadAfterWrite ChainPolicy.oasis
   dsimp
   cases earlier.isWrite <;> cases later.isWrite <;> simp <;> omega
@@ -1264,7 +1264,7 @@ theorem AMB_01_check_differs_iff (earlier later : SplitDesc) :
     ambiguity is observable only through zero-length descriptors. -/
 theorem AMB_01_irrelevant_without_zero_length (cfg : VqConfig) (ram : RamLayout)
     (rd : SplitDescOracle)
-    (hrd : ∀ (s : StepIdx) (i : Nat) (d : SplitDesc), rd s i = some d → d.len > 0)
+    (hrd : ∀ (s : StepIdx) (i : Nat) (d : SplitDesc), rd s i = some d → d.len.toNat > 0)
     (head : Nat) (chain : ValidatedChain) :
     chainSpec (.oasis true) cfg ram rd head = .ok chain ↔
       chainSpec (.oasis false) cfg ram rd head = .ok chain := by
@@ -1275,7 +1275,7 @@ theorem AMB_01_irrelevant_without_zero_length (cfg : VqConfig) (ram : RamLayout)
     refine ⟨h, ?_⟩
     obtain ⟨tr, htr, hacc, -⟩ := (chainSpec_ok_iff (.oasis false) cfg ram rd head chain).mp h
     refine ⟨tr, htr, ?_⟩
-    have hmem_pos : ∀ d ∈ tr.map Prod.snd, d.len > 0 := by
+    have hmem_pos : ∀ d ∈ tr.map Prod.snd, d.len.toNat > 0 := by
       intro d hd
       obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hd
       obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hp
@@ -1325,17 +1325,17 @@ theorem AMB_01_split_walker_dichotomy
           · simp [hind] at h
           · simp only [hind, Bool.false_eq_true, ite_false] at h ⊢
             by_cases hrw_f : (sw_f && !d.isWrite &&
-                ((ChainPolicy.oasis false).zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = true
+                ((ChainPolicy.oasis false).zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = true
             · simp [hrw_f] at h
             · simp only [hrw_f, Bool.false_eq_true, ite_false] at h
               by_cases hrw_t : (sw_t && !d.isWrite &&
-                  ((ChainPolicy.oasis true).zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = true
+                  ((ChainPolicy.oasis true).zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = true
               · simp [hrw_t]
               · simp only [hrw_t, Bool.false_eq_true, ite_false]
-                by_cases htot : tot + d.len > U32_MOD
+                by_cases htot : tot + d.len.toNat > U32_MOD
                 · simp [htot] at h
                 · simp only [htot, ite_false] at h ⊢
-                  by_cases hseg : (decide (d.len > 0) && !ram.validRange d.toRange) = true
+                  by_cases hseg : (decide (d.len.toNat > 0) && !ram.validRange d.toRange) = true
                   · simp [hseg] at h
                   · simp only [hseg, Bool.false_eq_true, ite_false] at h ⊢
                     by_cases hn : d.hasNext = true

@@ -82,18 +82,18 @@ theorem T_mmio_reset_complete (cfg : MmioDeviceConfig) (st : MmioState)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER) :
     let out := stepMmio cfg st (.writeReg MMIO_REG_STATUS 4 0)
     out = .ok (resetMmioState cfg st.configSpace) ∧
-    out.state.status = 0 ∧
+    out.state.status = 0#8 ∧
     out.state.driverFeatures = 0 ∧
     out.state.featuresLocked = false ∧
     out.state.deviceFeaturesSelWritten = false ∧
     out.state.driverFeaturesSelWritten = false ∧
-    out.state.shmSel = 0 ∧
-    out.state.interruptStatus = 0 ∧
-    out.state.queueSelect = 0 ∧
+    out.state.shmSel = 0#32 ∧
+    out.state.interruptStatus = 0#32 ∧
+    out.state.queueSelect = 0#32 ∧
     out.state.activated = false ∧
     (∀ (i : Nat) (q : QueueSlotConfig), out.state.queues[i]? = some q →
       q.enabled = false ∧ q.resetting = false ∧ q.size = 0 ∧
-      q.descAddr = 0 ∧ q.driverAreaAddr = 0 ∧ q.deviceAreaAddr = 0) := by
+      q.descAddr = 0#64 ∧ q.driverAreaAddr = 0#64 ∧ q.deviceAreaAddr = 0#64) := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   have hStep : stepMmio cfg st (.writeReg MMIO_REG_STATUS 4 0) =
       .ok (resetMmioState cfg st.configSpace) := by
@@ -135,17 +135,19 @@ theorem T_mmio_reset_complete (cfg : MmioDeviceConfig) (st : MmioState)
 theorem T_mmio_no_32bit_truncation_queue_size
     (cfg : MmioDeviceConfig) (st : MmioState) {q : QueueSlotConfig} {val : Nat}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
-    (hq : st.queues[st.queueSelect]? = some q)
+    (hq : st.queues[st.queueSelect.toNat]? = some q)
     (hMut : q.canMutateConfig st.status st.driverFeatures = true)
     (hHi : MAX_QUEUE_SIZE < val) (hU32 : val < U32_MOD) :
     stepMmio cfg st (.writeReg MMIO_REG_QUEUE_SIZE 4 val) =
-      .rejected (.invalidQueueSize st.queueSelect val) st := by
+      .rejected (.invalidQueueSize st.queueSelect.toNat val) st := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   have hNotEn : q.enabled = false := by
     unfold QueueSlotConfig.canMutateConfig at hMut
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hMut
     exact hMut.1.1.1.1.1.1.2
-  have hMod : val % U32_MOD = val := Nat.mod_eq_of_lt hU32
+  have hWord : (BitVec.ofNat 32 val).toNat = val := by
+    rw [BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt hU32
   have hBad : q.sizeValueValid st.driverFeatures val = false := by
     unfold QueueSlotConfig.sizeValueValid
     by_cases hMax : q.maxSize ≤ MAX_QUEUE_SIZE
@@ -153,7 +155,7 @@ theorem T_mmio_no_32bit_truncation_queue_size
       simp [hGt]
     · simp [hMax]
   simp [stepMmio, stepMmioWrite, MMIO_REG_QUEUE_SIZE, MMIO_REG_CONFIG_BASE,
-    hDevF, hq, hNotEn, hMut, hMod, hBad]
+    hDevF, hq, hNotEn, hMut, hWord, hBad]
 
 /-- **32-Bit Truncation Protection on `Status` (§4.2.2)**:
     Writing any non-zero 32-bit value `val` with `256 ≤ val < 2^32` (for instance `0x100`)
@@ -165,14 +167,12 @@ theorem T_mmio_no_32bit_truncation_status
     stepMmio cfg st (.writeReg MMIO_REG_STATUS 4 val) =
       .rejected (.statusError (.undefinedBits val)) st := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
-  have hMod : val % U32_MOD = val := Nat.mod_eq_of_lt hU32
+  have hWord : (BitVec.ofNat 32 val).toNat = val := by
+    rw [BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt hU32
   have hNe0 : (val == 0) = false := beq_false_of_ne (by omega)
-  have hInvalid : statusValidBits val = false := by
-    unfold statusValidBits
-    have : ¬ (val < 256) := by omega
-    simp [this]
   simp [stepMmio, stepMmioWrite, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, validateStatusWrite,
-    hDevF, hMod, hNe0, hInvalid]
+    hDevF, hWord, hNe0, hGe]
 
 /-- **32-Bit Truncation Protection on `QueueSel` (§4.2.2)**:
     Writing a 32-bit queue selector `sel ≥ st.queues.length` (such as `0x10000`) is stored
@@ -184,50 +184,54 @@ theorem T_mmio_no_32bit_truncation_queue_sel
     (hOob : st.queues.length ≤ sel) (hU32 : sel < U32_MOD) :
     let r := runMmioTrace cfg st
       [.writeReg MMIO_REG_QUEUE_SEL 4 sel, .readReg MMIO_REG_QUEUE_SIZE_MAX 4]
-    r.1.queueSelect = sel ∧ r.2.getLast? = some (.readOk 0 r.1) := by
+    r.1.queueSelect.toNat = sel ∧ r.2.getLast? = some (.readOk 0 r.1) := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
-  have hMod : sel % U32_MOD = sel := Nat.mod_eq_of_lt hU32
+  have hWord : (BitVec.ofNat 32 sel).toNat = sel := by
+    rw [BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt hU32
   have hNone : st.queues[sel]? = none := List.getElem?_eq_none hOob
   dsimp only [runMmioTrace, List.foldl]
   simp [stepMmio, stepMmioWrite, stepMmioRead, MMIO_REG_QUEUE_SEL, MMIO_REG_QUEUE_SIZE_MAX,
-    MMIO_REG_CONFIG_BASE, MmioStepOutcome.state, hDevF, hNotSusp, hMod, hNone]
+    MMIO_REG_CONFIG_BASE, MmioStepOutcome.state, hDevF, hNotSusp, hWord, hNone]
 
 /-! ## 3. Target Theorem 2: Split-Write Order Independence & Activation Soundness -/
 
 /-- **Target Theorem 2a (MMIO Split-Write Order Independence, §4.2.2)**:
     Writing `QueueDescLow` and `QueueDescHigh` in either order succeeds without premature
-    validation and yields the exact same 64-bit physical address `assembleAddr64 lo hi`. -/
+    validation and yields the exact same 64-bit physical address
+    `assembleAddr64 (BitVec.ofNat 32 lo) (BitVec.ofNat 32 hi)`. -/
 theorem T_mmio_split_write_order_independent
     (cfg : MmioDeviceConfig) (st : MmioState) {q : QueueSlotConfig} (lo hi : Nat)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
-    (hq : st.queues[st.queueSelect]? = some q)
+    (hq : st.queues[st.queueSelect.toNat]? = some q)
     (hMut : q.canMutateConfig st.status st.driverFeatures = true) :
     let r1 := runMmioTrace cfg st
       [.writeReg MMIO_REG_QUEUE_DESC_LOW 4 lo, .writeReg MMIO_REG_QUEUE_DESC_HIGH 4 hi]
     let r2 := runMmioTrace cfg st
       [.writeReg MMIO_REG_QUEUE_DESC_HIGH 4 hi, .writeReg MMIO_REG_QUEUE_DESC_LOW 4 lo]
     r1.1 = r2.1 ∧
-    ∃ q', r1.1.queues[st.queueSelect]? = some q' ∧ q'.descAddr = assembleAddr64 lo hi := by
+    ∃ q', r1.1.queues[st.queueSelect.toNat]? = some q' ∧
+      q'.descAddr = assembleAddr64 (BitVec.ofNat 32 lo) (BitVec.ofNat 32 hi) := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   have hNotEn : q.enabled = false := by
     unfold QueueSlotConfig.canMutateConfig at hMut
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hMut
     exact hMut.1.1.1.1.1.1.2
-  have hMutLo : ({ q with descLo := lo % U32_MOD, enabled := false }).canMutateConfig st.status st.driverFeatures = true := by
+  have hMutLo : ({ q with descLo := BitVec.ofNat 32 lo, enabled := false }).canMutateConfig st.status st.driverFeatures = true := by
     simpa [QueueSlotConfig.canMutateConfig, hNotEn] using hMut
-  have hMutHi : ({ q with descHi := hi % U32_MOD, enabled := false }).canMutateConfig st.status st.driverFeatures = true := by
+  have hMutHi : ({ q with descHi := BitVec.ofNat 32 hi, enabled := false }).canMutateConfig st.status st.driverFeatures = true := by
     simpa [QueueSlotConfig.canMutateConfig, hNotEn] using hMut
-  have hGet1 : (updateListAt st.queues st.queueSelect (fun slot => { slot with descLo := lo % U32_MOD }))[st.queueSelect]? =
-      some { q with descLo := lo % U32_MOD } := by
+  have hGet1 : (updateListAt st.queues st.queueSelect.toNat (fun slot => { slot with descLo := BitVec.ofNat 32 lo }))[st.queueSelect.toNat]? =
+      some { q with descLo := BitVec.ofNat 32 lo } := by
     rw [updateListAt_getElem?_eq, hq]; rfl
-  have hGet2 : (updateListAt st.queues st.queueSelect (fun slot => { slot with descHi := hi % U32_MOD }))[st.queueSelect]? =
-      some { q with descHi := hi % U32_MOD } := by
+  have hGet2 : (updateListAt st.queues st.queueSelect.toNat (fun slot => { slot with descHi := BitVec.ofNat 32 hi }))[st.queueSelect.toNat]? =
+      some { q with descHi := BitVec.ofNat 32 hi } := by
     rw [updateListAt_getElem?_eq, hq]; rfl
   have hListComm : ∀ (xs : List QueueSlotConfig) (idx : Nat),
-      updateListAt (updateListAt xs idx (fun s => { s with descLo := lo % U32_MOD })) idx
-        (fun s => { s with descHi := hi % U32_MOD }) =
-      updateListAt (updateListAt xs idx (fun s => { s with descHi := hi % U32_MOD })) idx
-        (fun s => { s with descLo := lo % U32_MOD }) := by
+      updateListAt (updateListAt xs idx (fun s => { s with descLo := BitVec.ofNat 32 lo })) idx
+        (fun s => { s with descHi := BitVec.ofNat 32 hi }) =
+      updateListAt (updateListAt xs idx (fun s => { s with descHi := BitVec.ofNat 32 hi })) idx
+        (fun s => { s with descLo := BitVec.ofNat 32 lo }) := by
     intro xs idx
     induction xs generalizing idx with
     | nil => simp [updateListAt]
@@ -242,11 +246,10 @@ theorem T_mmio_split_write_order_independent
     show (4 != 4 || 128 % 4 != 0) = false by decide,
     hq, hNotEn, hMut, hMutLo, hMutHi, hGet1, hGet2,
     Bool.false_eq_true, Bool.not_true, ↓reduceIte]
-  refine ⟨?_, { q with descLo := lo % U32_MOD, descHi := hi % U32_MOD }, ?_, ?_⟩
+  refine ⟨?_, { q with descLo := BitVec.ofNat 32 lo, descHi := BitVec.ofNat 32 hi }, ?_, rfl⟩
   · congr 1
-    exact hListComm st.queues st.queueSelect
+    exact hListComm st.queues st.queueSelect.toNat
   · rw [updateListAt_getElem?_eq, hGet1]; rfl
-  · simp [QueueSlotConfig.descAddr, assembleAddr64]
 
 /-- **Target Theorem 2b (MMIO Activation Soundness → Phase 1a `layoutWF`, `splitWF`, `packedWF`)**:
     Any successful `QueueReady = 1` write guarantees that the enabled queue satisfies Phase 1a
@@ -255,7 +258,7 @@ theorem T_mmio_enable_implies_phase1a_layoutWF
     (cfg : MmioDeviceConfig) (st st' : MmioState)
     (hOk : stepMmio cfg st (.writeReg MMIO_REG_QUEUE_READY 4 1) = .ok st') :
     ∃ q,
-      st'.queues[st.queueSelect]? = some q ∧
+      st'.queues[st.queueSelect.toNat]? = some q ∧
       q.enabled = true ∧
       0 < q.size ∧ q.size ≤ q.maxSize ∧ q.maxSize ≤ MAX_QUEUE_SIZE ∧
       (q.toVqConfig st'.driverFeatures).layoutWF cfg.ram = true ∧
@@ -263,12 +266,11 @@ theorem T_mmio_enable_implies_phase1a_layoutWF
         (q.toVqConfig st'.driverFeatures).packedWF cfg.ram = true
       else
         (q.toVqConfig st'.driverFeatures).splitWF cfg.ram = true) := by
-  simp only [stepMmio, stepMmioWrite, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE,
-    show (1 : Nat) % U32_MOD = 1 by decide] at hOk
+  simp only [stepMmio, stepMmioWrite, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE] at hOk
   by_cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = true
   · simp [hPh] at hOk
   · simp only [hPh, Bool.false_eq_true, ↓reduceIte] at hOk
-    cases hq : st.queues[st.queueSelect]? with
+    cases hq : st.queues[st.queueSelect.toNat]? with
     | none => simp [hq] at hOk
     | some q0 =>
       simp only [hq] at hOk
@@ -308,7 +310,7 @@ theorem T_mmio_enable_implies_declarative_layout
     (cfg : MmioDeviceConfig) (st st' : MmioState)
     (hOk : stepMmio cfg st (.writeReg MMIO_REG_QUEUE_READY 4 1) = .ok st') :
     ∃ q,
-      st'.queues[st.queueSelect]? = some q ∧
+      st'.queues[st.queueSelect.toNat]? = some q ∧
       q.enabled = true ∧
       if hasFeatureBit st'.driverFeatures VIRTIO_F_RING_PACKED then
         PackedQueueLayoutOk (q.toVqConfig st'.driverFeatures) cfg.ram
@@ -343,11 +345,11 @@ def isMmioQueueLayoutReg (offset : Nat) : Prop :=
 theorem T_mmio_post_enable_immutable
     (cfg : MmioDeviceConfig) (st : MmioState) {q : QueueSlotConfig}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
-    (hq : st.queues[st.queueSelect]? = some q)
+    (hq : st.queues[st.queueSelect.toNat]? = some q)
     (hEn : q.enabled = true)
     {offset val : Nat} (hReg : isMmioQueueLayoutReg offset) :
     stepMmio cfg st (.writeReg offset 4 val) =
-      .rejected (.queueAlreadyReady st.queueSelect) st := by
+      .rejected (.queueAlreadyReady st.queueSelect.toNat) st := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   rcases hReg with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp [stepMmio, stepMmioWrite, writeMmioQueueAddrHalf, hDevF,
@@ -364,7 +366,8 @@ private theorem writeMmioQueueAddrHalf_preserves_inv
     MmioInv cfg (writeMmioQueueAddrHalf st upd).state := by
   rcases hInv with ⟨hLen, hFL, hFV, hQ⟩
   unfold writeMmioQueueAddrHalf
-  cases hq0 : st.queues[st.queueSelect]? with
+  dsimp only
+  cases hq0 : st.queues[st.queueSelect.toNat]? with
   | none => exact ⟨hLen, hFL, hFV, hQ⟩
   | some q0 =>
     by_cases hEn0 : q0.enabled = true
@@ -374,7 +377,7 @@ private theorem writeMmioQueueAddrHalf_preserves_inv
       · simp only [hEn0, hMut, Bool.false_eq_true, Bool.not_true, ↓reduceIte, MmioStepOutcome.state]
         refine ⟨by rw [updateListAt_length]; exact hLen, hFL, hFV, ?_⟩
         intro i q hqi hEn
-        rcases updateListAt_getElem?_cases st.queues st.queueSelect i upd hqi with
+        rcases updateListAt_getElem?_cases st.queues st.queueSelect.toNat i upd hqi with
           ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨hne, hOld⟩
         · rw [hq0] at hPrev; cases hPrev
           rw [hPresEn] at hEn
@@ -418,18 +421,19 @@ private theorem stepMmioWrite_preserves_inv
             · intro i q hqi hEn
               exact absurd (hQ i q hqi hEn).1 (by simp [hNotLock])
         -- 0x038 QueueSize
-        · cases hq0 : st.queues[st.queueSelect]? with
+        · dsimp only
+          cases hq0 : st.queues[st.queueSelect.toNat]? with
           | none => exact hInv0
           | some q0 =>
             by_cases hEn0 : q0.enabled = true
             · simp only [hEn0, ↓reduceIte, MmioStepOutcome.state]; exact hInv0
             · by_cases hMut : q0.canMutateConfig st.status st.driverFeatures = true
-              · by_cases hSz : q0.sizeValueValid st.driverFeatures (val % U32_MOD) = true
+              · by_cases hSz : q0.sizeValueValid st.driverFeatures (BitVec.ofNat 32 val).toNat = true
                 · simp only [hEn0, hMut, hSz, Bool.false_eq_true, Bool.not_true, ↓reduceIte, MmioStepOutcome.state]
                   refine ⟨by rw [updateListAt_length]; exact hLen, hFL, hFV, ?_⟩
                   intro i q hqi hEn
-                  rcases updateListAt_getElem?_cases st.queues st.queueSelect i
-                      (fun slot => { slot with size := val % U32_MOD }) hqi with
+                  rcases updateListAt_getElem?_cases st.queues st.queueSelect.toNat i
+                      (fun slot => { slot with size := (BitVec.ofNat 32 val).toNat }) hqi with
                     ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨hne, hOld⟩
                   · rw [hq0] at hPrev; cases hPrev
                     exact absurd hEn hEn0
@@ -439,23 +443,24 @@ private theorem stepMmioWrite_preserves_inv
               · simp only [hEn0, hMut, Bool.false_eq_true, Bool.not_false, ↓reduceIte, MmioStepOutcome.state]
                 exact hInv0
         -- 0x044 QueueReady
-        · cases hq0 : st.queues[st.queueSelect]? with
+        · dsimp only
+          cases hq0 : st.queues[st.queueSelect.toNat]? with
           | none => exact hInv0
           | some q0 =>
-            by_cases hw0 : ((val % U32_MOD) == 0) = true
+            by_cases hw0 : (BitVec.ofNat 32 val == 0#32) = true
             · simp only [hw0, ↓reduceIte]
               split
               · exact hInv0
               · simp only [MmioStepOutcome.state]
                 refine ⟨by rw [updateListAt_length]; exact hLen, hFL, hFV, ?_⟩
                 intro i q hqi hEn
-                rcases updateListAt_getElem?_cases st.queues st.queueSelect i
+                rcases updateListAt_getElem?_cases st.queues st.queueSelect.toNat i
                     (fun slot => { slot with enabled := false }) hqi with
                   ⟨rfl, _, _, rfl⟩ | ⟨_, hOld⟩
                 · simp at hEn
                 · exact hQ i q hOld hEn
             · simp only [hw0, Bool.false_eq_true, ↓reduceIte]
-              by_cases hw1 : ((val % U32_MOD) == 1) = true
+              by_cases hw1 : (BitVec.ofNat 32 val == 1#32) = true
               · simp only [hw1, ↓reduceIte]
                 by_cases hEn0 : q0.enabled = true
                 · simp only [hEn0, ↓reduceIte, MmioStepOutcome.state]; exact hInv0
@@ -471,7 +476,7 @@ private theorem stepMmioWrite_preserves_inv
                       simp only [Bool.and_eq_true] at hCan
                       refine ⟨by rw [updateListAt_length]; exact hLen, hFL, hFV, ?_⟩
                       intro i q hqi hEn
-                      rcases updateListAt_getElem?_cases st.queues st.queueSelect i
+                      rcases updateListAt_getElem?_cases st.queues st.queueSelect.toNat i
                           (fun slot => { slot with enabled := true, resetting := false }) hqi with
                         ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨hne, hOld⟩
                       · rw [hq0] at hPrev; cases hPrev
@@ -498,7 +503,7 @@ private theorem stepMmioWrite_preserves_inv
           · exact ⟨hLen, hFL, hFV, hQ⟩
         -- 0x070 Status
         · dsimp only
-          cases hVal : validateStatusWrite st.status (val % U32_MOD)
+          cases hVal : validateStatusWrite st.status (BitVec.ofNat 32 val).toNat
               (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
                driverAcceptedFeaturesValid .mmio cfg.offeredFeatures st.driverFeatures cfg.featureDeps)
               (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) with
@@ -543,7 +548,7 @@ private theorem stepMmioWrite_preserves_inv
             intro hF
             rw [hEq] at hF
             have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
-              simpa [statusHasBit, VIRTIO_STATUS_FAILED, VIRTIO_STATUS_FEATURES_OK, nat_or_128_and_8] using hF
+              simpa [statusHasBit, VIRTIO_STATUS_FAILED, VIRTIO_STATUS_FEATURES_OK, bv8_or_128_and_8] using hF
             exact hFL hOldF
           | featuresOkRejected nextStatus =>
             dsimp only [MmioStepOutcome.state]
@@ -553,12 +558,12 @@ private theorem stepMmioWrite_preserves_inv
         -- 0x0C0 QueueReset
         · by_cases hNoRst : (!hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET || !st.featuresLocked) = true
           · simp only [hNoRst, ↓reduceIte, MmioStepOutcome.state]; exact hInv0
-          · by_cases hv1 : ((val % U32_MOD) != 1) = true
+          · by_cases hv1 : (BitVec.ofNat 32 val != 1#32) = true
             · simp only [hNoRst, hv1, Bool.false_eq_true, ↓reduceIte, MmioStepOutcome.state]; exact hInv0
             · by_cases hNoRstSt : (!canResetQueueStatus st.status) = true
               · simp only [hNoRst, hv1, hNoRstSt, Bool.false_eq_true, ↓reduceIte, MmioStepOutcome.state]; exact hInv0
               · simp only [hNoRst, hv1, hNoRstSt, Bool.false_eq_true, ↓reduceIte]
-                cases hq0 : st.queues[st.queueSelect]? with
+                cases hq0 : st.queues[st.queueSelect.toNat]? with
                 | none => exact hInv0
                 | some q0 =>
                   by_cases hZero : (q0.maxSize == 0) = true
@@ -566,10 +571,10 @@ private theorem stepMmioWrite_preserves_inv
                   · simp only [hZero, Bool.false_eq_true, ↓reduceIte, MmioStepOutcome.state]
                     refine ⟨by rw [updateListAt_length]; exact hLen, hFL, hFV, ?_⟩
                     intro i q hqi hEn
-                    rcases updateListAt_getElem?_cases st.queues st.queueSelect i
+                    rcases updateListAt_getElem?_cases st.queues st.queueSelect.toNat i
                         (fun slot => { slot with resetting := true }) hqi with
                       ⟨rfl, qPrev, hPrev, rfl⟩ | ⟨hne, hOld⟩
-                    · have ⟨hL0, hSz0, hLay0⟩ := hQ st.queueSelect qPrev hPrev hEn
+                    · have ⟨hL0, hSz0, hLay0⟩ := hQ st.queueSelect.toNat qPrev hPrev hEn
                       exact ⟨hL0, hSz0, hLay0⟩
                     · exact hQ i q hOld hEn
 
@@ -597,7 +602,7 @@ theorem stepMmio_preserves_inv (cfg : MmioDeviceConfig) {st : MmioState}
         st.featuresLocked = true := by
       intro hF
       have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
-        simpa [statusHasBit, VIRTIO_STATUS_DEVICE_NEEDS_RESET, VIRTIO_STATUS_FEATURES_OK, nat_or_64_and_8] using hF
+        simpa [statusHasBit, VIRTIO_STATUS_DEVICE_NEEDS_RESET, VIRTIO_STATUS_FEATURES_OK, bv8_or_64_and_8] using hF
       exact hFL hOldF
     exact ⟨hLen, hFL', hFV, hQ⟩
   | completeQueueReset queueIdx =>
@@ -625,7 +630,7 @@ theorem stepMmio_preserves_inv (cfg : MmioDeviceConfig) {st : MmioState}
         refine ⟨hLen, ?_, hFV, hQ⟩
         intro hF
         have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
-          simpa [statusHasBit, VIRTIO_STATUS_DEVICE_NEEDS_RESET, VIRTIO_STATUS_FEATURES_OK, nat_or_64_and_8] using hF
+          simpa [statusHasBit, VIRTIO_STATUS_DEVICE_NEEDS_RESET, VIRTIO_STATUS_FEATURES_OK, bv8_or_64_and_8] using hF
         exact hFL hOldF
       · simp only [↓reduceIte, MmioStepOutcome.state]
         have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
@@ -642,7 +647,7 @@ theorem stepMmio_preserves_inv (cfg : MmioDeviceConfig) {st : MmioState}
         refine ⟨hLen, ?_, hFV, hQ⟩
         intro hF
         have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
-          simpa [statusHasBit, VIRTIO_STATUS_DEVICE_NEEDS_RESET, VIRTIO_STATUS_FEATURES_OK, nat_or_64_and_8] using hF
+          simpa [statusHasBit, VIRTIO_STATUS_DEVICE_NEEDS_RESET, VIRTIO_STATUS_FEATURES_OK, bv8_or_64_and_8] using hF
         exact hFL hOldF
       · simp only [↓reduceIte, MmioStepOutcome.state]
         have hOldF : statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true := by
@@ -686,7 +691,7 @@ theorem T_mmio_resize_safety_bounds
 /-! ## 6. Bidirectional `exec ↔ decl` Equivalences & OASIS §4.2 Corner-Case Proofs -/
 
 /-- Exact `exec ↔ decl` equivalence for MMIO discovery probing (`MagicValue`, `Version`, `DeviceID`, §4.2.2.2, §4.2.3.1). -/
-theorem mmioProbeDevice_iff_spec (magic version deviceId : Nat) (out : MmioProbeOutcome) :
+theorem mmioProbeDevice_iff_spec (magic version deviceId : BitVec 32) (out : MmioProbeOutcome) :
     mmioProbeDevice magic version deviceId = out ↔ MmioProbeSpec magic version deviceId out := by
   unfold mmioProbeDevice
   constructor
@@ -753,7 +758,7 @@ theorem mmioQueueEnableCheck_iff (cfg : MmioDeviceConfig) (st : MmioState) :
     mmioQueueEnableCheck cfg st = true ↔ MmioQueueEnableOk cfg st := by
   unfold mmioQueueEnableCheck MmioQueueEnableOk
   simp only [Bool.and_eq_true, bne_iff_ne]
-  cases hq : st.queues[st.queueSelect]? with
+  cases hq : st.queues[st.queueSelect.toNat]? with
   | none => simp
   | some q =>
     simp only [Option.some.injEq, exists_eq_left', QueueSlotConfig.canMutateConfig,
@@ -772,14 +777,13 @@ theorem stepMmio_queueReady_ok_iff (cfg : MmioDeviceConfig) (st : MmioState) :
   rw [← mmioQueueEnableCheck_iff]
   unfold stepMmio stepMmioWrite mmioQueueEnableCheck MMIO_REG_QUEUE_READY MMIO_REG_CONFIG_BASE
   dsimp only
-  have hMod1 : (1 : Nat) % U32_MOD = 1 := by decide
   by_cases hPh : cfg.deviceId = MMIO_DEVICE_ID_PLACEHOLDER
   · simp [hPh]
   · have hPhF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hPh
     have hPhNe : (cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER) = true := bne_iff_ne.mpr hPh
-    simp only [hPhF, hPhNe, hMod1, Bool.false_eq_true, Bool.true_and, ↓reduceIte,
+    simp only [hPhF, hPhNe, Bool.false_eq_true, Bool.true_and, ↓reduceIte,
       show ¬(68 ≥ 256) by decide, show (4 != 4 || 68 % 4 != 0) = false by decide]
-    cases hq : st.queues[st.queueSelect]? with
+    cases hq : st.queues[st.queueSelect.toNat]? with
     | none => simp
     | some q =>
       simp only
@@ -818,13 +822,13 @@ theorem mmioDriverAccessCheck_iff
        all writes, and queue enabling on placeholder devices. -/
 theorem mmioProbe_and_placeholder_consequences
     (cfg : MmioDeviceConfig) (st : MmioState) :
-    (MmioProbeSpec 0 2 1 .invalidMagic ∧
-     MmioProbeSpec MMIO_MAGIC_VALUE_CONST 1 1 .unsupportedVersion ∧
-     MmioProbeSpec MMIO_MAGIC_VALUE_CONST MMIO_VERSION_MODERN 0 .placeholderAbortNoError ∧
-     MmioProbeSpec MMIO_MAGIC_VALUE_CONST MMIO_VERSION_MODERN 2 (.validDevice 2)) ∧
+    (MmioProbeSpec 0#32 2#32 1#32 .invalidMagic ∧
+     MmioProbeSpec MMIO_MAGIC_VALUE_CONST 1#32 1#32 .unsupportedVersion ∧
+     MmioProbeSpec MMIO_MAGIC_VALUE_CONST MMIO_VERSION_MODERN 0#32 .placeholderAbortNoError ∧
+     MmioProbeSpec MMIO_MAGIC_VALUE_CONST MMIO_VERSION_MODERN 2#32 (.validDevice 2#32)) ∧
     (cfg.deviceId = MMIO_DEVICE_ID_PLACEHOLDER →
-      stepMmio cfg st (.readReg MMIO_REG_MAGIC_VALUE 4) = .readOk MMIO_MAGIC_VALUE_CONST st ∧
-      stepMmio cfg st (.readReg MMIO_REG_VERSION 4) = .readOk MMIO_VERSION_MODERN st ∧
+      stepMmio cfg st (.readReg MMIO_REG_MAGIC_VALUE 4) = .readOk MMIO_MAGIC_VALUE_CONST.toNat st ∧
+      stepMmio cfg st (.readReg MMIO_REG_VERSION 4) = .readOk MMIO_VERSION_MODERN.toNat st ∧
       stepMmio cfg st (.readReg MMIO_REG_DEVICE_ID 4) = .readOk 0 st ∧
       (∀ off w, off ≠ MMIO_REG_MAGIC_VALUE → off ≠ MMIO_REG_VERSION → off ≠ MMIO_REG_DEVICE_ID →
         stepMmio cfg st (.readReg off w) = .rejected .placeholderDevice st) ∧
@@ -862,29 +866,37 @@ theorem mmio_shm_discovery_and_sentinel_sound
     (cfg : MmioDeviceConfig) (st : MmioState)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hNotSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = false) :
-    (∀ id, stepMmio cfg st (.writeReg MMIO_REG_SHM_SEL 4 id) = .ok { st with shmSel := id % U32_MOD }) ∧
+    (∀ id, stepMmio cfg st (.writeReg MMIO_REG_SHM_SEL 4 id) = .ok { st with shmSel := BitVec.ofNat 32 id }) ∧
     stepMmio cfg st (.readReg MMIO_REG_SHM_SEL 4) = .rejected (.readFromWriteOnlyRegister MMIO_REG_SHM_SEL) st ∧
     (∀ val,
       stepMmio cfg st (.writeReg MMIO_REG_SHM_LEN_LOW 4 val) = .rejected (.writeToReadOnlyRegister MMIO_REG_SHM_LEN_LOW) st ∧
       stepMmio cfg st (.writeReg MMIO_REG_SHM_LEN_HIGH 4 val) = .rejected (.writeToReadOnlyRegister MMIO_REG_SHM_LEN_HIGH) st ∧
       stepMmio cfg st (.writeReg MMIO_REG_SHM_BASE_LOW 4 val) = .rejected (.writeToReadOnlyRegister MMIO_REG_SHM_BASE_LOW) st ∧
       stepMmio cfg st (.writeReg MMIO_REG_SHM_BASE_HIGH 4 val) = .rejected (.writeToReadOnlyRegister MMIO_REG_SHM_BASE_HIGH) st) ∧
-    (∀ base len,
-      cfg.shmRegions[st.shmSel]? = some (base, len) →
-      base < U64_MOD → len < U64_MOD →
-      ∃ bLo bHi lLo lHi,
-        stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_LOW 4) = .readOk bLo st ∧
-        stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk bHi st ∧
-        stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk lLo st ∧
-        stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_HIGH 4) = .readOk lHi st ∧
+    (∀ (base len : BitVec 64),
+      cfg.shmRegions[st.shmSel.toNat]? = some (base, len) →
+      ∃ (bLo bHi lLo lHi : BitVec 32),
+        stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_LOW 4) = .readOk bLo.toNat st ∧
+        stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk bHi.toNat st ∧
+        stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk lLo.toNat st ∧
+        stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_HIGH 4) = .readOk lHi.toNat st ∧
         assembleAddr64 bLo bHi = base ∧
         assembleAddr64 lLo lHi = len) ∧
-    (cfg.shmRegions[st.shmSel]? = none →
-      stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD st ∧
-      stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_HIGH 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD st ∧
-      stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_LOW 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD st ∧
-      stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD st) := by
+    (cfg.shmRegions[st.shmSel.toNat]? = none →
+      stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st ∧
+      stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_HIGH 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st ∧
+      stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_LOW 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st ∧
+      stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st) := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
+  have hReassemble : ∀ (x : BitVec 64),
+      assembleAddr64 (x.extractLsb' 0 32) (x.extractLsb' 32 32) = x := by
+    intro x
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [assembleAddr64, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
+    by_cases hlt : i < 32
+    · simp [hlt]
+    · simp [hlt, show i - 32 < 32 by omega, show 32 + (i - 32) = i by omega]
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro id
     simp [stepMmio, stepMmioWrite, hDevF, hNotSusp, MMIO_REG_SHM_SEL, MMIO_REG_CONFIG_BASE]
@@ -892,15 +904,14 @@ theorem mmio_shm_discovery_and_sentinel_sound
   · intro val
     simp [stepMmio, stepMmioWrite, hDevF, MMIO_REG_SHM_LEN_LOW, MMIO_REG_SHM_LEN_HIGH,
       MMIO_REG_SHM_BASE_LOW, MMIO_REG_SHM_BASE_HIGH, MMIO_REG_CONFIG_BASE]
-  · intro base len hSome hB64 hL64
-    refine ⟨base % U32_MOD, (base / U32_MOD) % U32_MOD, len % U32_MOD, (len / U32_MOD) % U32_MOD,
-      ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro base len hSome
+    refine ⟨base.extractLsb' 0 32, base.extractLsb' 32 32,
+      len.extractLsb' 0 32, len.extractLsb' 32 32,
+      ?_, ?_, ?_, ?_, hReassemble base, hReassemble len⟩
     · simp [stepMmio, stepMmioRead, hDevF, hSome, MMIO_REG_SHM_BASE_LOW, MMIO_REG_CONFIG_BASE]
     · simp [stepMmio, stepMmioRead, hDevF, hSome, MMIO_REG_SHM_BASE_HIGH, MMIO_REG_CONFIG_BASE]
     · simp [stepMmio, stepMmioRead, hDevF, hSome, MMIO_REG_SHM_LEN_LOW, MMIO_REG_CONFIG_BASE]
     · simp [stepMmio, stepMmioRead, hDevF, hSome, MMIO_REG_SHM_LEN_HIGH, MMIO_REG_CONFIG_BASE]
-    · unfold assembleAddr64 U32_MOD U64_MOD at *; omega
-    · unfold assembleAddr64 U32_MOD U64_MOD at *; omega
   · intro hNone
     simp [stepMmio, stepMmioRead, hDevF, hNone, MMIO_REG_SHM_LEN_LOW, MMIO_REG_SHM_LEN_HIGH,
       MMIO_REG_SHM_BASE_LOW, MMIO_REG_SHM_BASE_HIGH, MMIO_REG_CONFIG_BASE]
@@ -938,23 +949,23 @@ theorem T_mmio_selector_direction_and_selective_w1c
     (hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = false →
       ¬ MmioDriverAccessOk cfg st false MMIO_REG_QUEUE_RESET 4 ∧
       ¬ MmioDriverAccessOk cfg st true MMIO_REG_QUEUE_RESET 4) ∧
-    (stepMmio cfg st (.readReg MMIO_REG_INTERRUPT_STATUS 4) = .readOk st.interruptStatus st) ∧
+    (stepMmio cfg st (.readReg MMIO_REG_INTERRUPT_STATUS 4) = .readOk st.interruptStatus.toNat st) ∧
     (st.interruptStatus = (MMIO_INT_USED_BUFFER ||| MMIO_INT_CONFIG_CHANGE) →
-      stepMmio cfg st (.writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_USED_BUFFER) =
+      stepMmio cfg st (.writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_USED_BUFFER.toNat) =
         .ok { st with interruptStatus := MMIO_INT_CONFIG_CHANGE } ∧
-      stepMmio cfg st (.writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_CONFIG_CHANGE) =
+      stepMmio cfg st (.writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_CONFIG_CHANGE.toNat) =
         .ok { st with interruptStatus := MMIO_INT_USED_BUFFER }) := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro hF hOk; have := hOk.2.2.1.1 rfl rfl; simp [hF] at this
   · intro hF hOk; have := hOk.2.2.1.2 rfl rfl; simp [hF] at this
   · intro sel
-    refine ⟨{ st with deviceFeatureSelect := sel % U32_MOD, deviceFeaturesSelWritten := true }, ?_, rfl, ?_⟩
+    refine ⟨{ st with deviceFeatureSelect := BitVec.ofNat 32 sel, deviceFeaturesSelWritten := true }, ?_, rfl, ?_⟩
     · simp [stepMmio, stepMmioWrite, hDevF, hNotSusp, MMIO_REG_DEVICE_FEATURES_SEL, MMIO_REG_CONFIG_BASE]
     · unfold MmioDriverAccessOk MmioDriverSelectorWritten
       simp [hDev, MMIO_REG_DEVICE_FEATURES]
   · intro sel
-    refine ⟨{ st with driverFeatureSelect := sel % U32_MOD, driverFeaturesSelWritten := true }, ?_, rfl, ?_⟩
+    refine ⟨{ st with driverFeatureSelect := BitVec.ofNat 32 sel, driverFeaturesSelWritten := true }, ?_, rfl, ?_⟩
     · simp [stepMmio, stepMmioWrite, hDevF, hNotSusp, MMIO_REG_DRIVER_FEATURES_SEL, MMIO_REG_CONFIG_BASE]
     · unfold MmioDriverAccessOk MmioDriverSelectorWritten
       simp [hDev, hNotSusp, MMIO_REG_DRIVER_FEATURES]
@@ -1004,9 +1015,9 @@ theorem T_mmio_selector_direction_and_selective_w1c
   · intro hBoth
     constructor
     · simp [stepMmio, stepMmioWrite, hDevF, hBoth, MMIO_REG_INTERRUPT_ACK, MMIO_REG_CONFIG_BASE,
-        MMIO_INT_USED_BUFFER, MMIO_INT_CONFIG_CHANGE, MMIO_INT_KNOWN_MASK, U32_MOD]
+        MMIO_INT_USED_BUFFER, MMIO_INT_CONFIG_CHANGE, MMIO_INT_KNOWN_MASK]
     · simp [stepMmio, stepMmioWrite, hDevF, hBoth, MMIO_REG_INTERRUPT_ACK, MMIO_REG_CONFIG_BASE,
-        MMIO_INT_USED_BUFFER, MMIO_INT_CONFIG_CHANGE, MMIO_INT_KNOWN_MASK, U32_MOD]
+        MMIO_INT_USED_BUFFER, MMIO_INT_CONFIG_CHANGE, MMIO_INT_KNOWN_MASK]
 
 
 /-! ## 7. OASIS VIRTIO 1.4 MMIO Device Suspend & Resume Consequence Theorems (§3.4, §4.2) -/
@@ -1066,7 +1077,7 @@ theorem T_mmio_suspend_defers_config_irq_until_resume
     (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = true)
     (hUpd : (st.pendingConfigSpace.getD st.configSpace).deviceUpdate? offset newBytes = some cs') :
     let o1 := stepMmio cfg st (.deviceUpdateConfig offset newBytes)
-    let o2 := stepMmio cfg o1.state (.writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING)
+    let o2 := stepMmio cfg o1.state (.writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat)
     let o3 := stepMmio cfg o2.state (.deviceCompleteResume true)
     o1.state.configSpace = st.configSpace ∧
     o1.state.pendingConfigSpace = some cs' ∧
@@ -1080,11 +1091,15 @@ theorem T_mmio_suspend_defers_config_irq_until_resume
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   have hDef : ∀ tr, isDeviceConfigChangeDeferred STATUS_SUSPENDED tr = true := by
     intro tr; cases tr <;> decide
-  have hMod : STATUS_SUSPENDING % U32_MOD = STATUS_SUSPENDING := by decide
-  have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING b true =
+  have hWord : (BitVec.ofNat 32 STATUS_SUSPENDING.toNat).toNat = STATUS_SUSPENDING.toNat := by decide
+  have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING.toNat b true =
       .resumeRequested STATUS_SUSPENDING := fun b => by cases b <;> decide
-  simp [stepMmio, stepMmioWrite, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, MmioStepOutcome.state,
-    hDevF, hSusp, hDef, hUpd, hMod, hLocked, hFeat, hValRes]
+  simp only [stepMmio, stepMmioWrite, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, MmioStepOutcome.state,
+    hDevF, hSusp, hDef, hUpd, hWord, hLocked, hFeat, hValRes,
+    show ¬(112 ≥ 256) by decide, show (4 != 4 || 112 % 4 != 0) = false by decide,
+    Bool.and_true, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
+    Option.getD_some]
+  simp
 
 /-- §3.4.2: On MMIO, a `deviceUpdateConfig` during the `.suspending` drain phase
     (`STATUS_SUSPENDING`, `suspendTransition = .suspending`) keeps driver-visible `configSpace`
@@ -1101,7 +1116,7 @@ theorem T_mmio_suspending_defers_config_irq_until_resume
     (hUpd : (st.pendingConfigSpace.getD st.configSpace).deviceUpdate? offset newBytes = some cs') :
     let o1 := stepMmio cfg st (.deviceUpdateConfig offset newBytes)
     let o2 := stepMmio cfg o1.state (.deviceCompleteSuspend true)
-    let o3 := stepMmio cfg o2.state (.writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING)
+    let o3 := stepMmio cfg o2.state (.writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat)
     let o4 := stepMmio cfg o3.state (.deviceCompleteResume true)
     o1.state.configSpace = st.configSpace ∧
     o1.state.pendingConfigSpace = some cs' ∧
@@ -1117,11 +1132,15 @@ theorem T_mmio_suspending_defers_config_irq_until_resume
     o4.state.pendingConfigSpace = none := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   have hDef : isDeviceConfigChangeDeferred STATUS_SUSPENDING .suspending = true := by decide
-  have hMod : STATUS_SUSPENDING % U32_MOD = STATUS_SUSPENDING := by decide
-  have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING b true =
+  have hWord : (BitVec.ofNat 32 STATUS_SUSPENDING.toNat).toNat = STATUS_SUSPENDING.toNat := by decide
+  have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING.toNat b true =
       .resumeRequested STATUS_SUSPENDING := fun b => by cases b <;> decide
-  simp [stepMmio, stepMmioWrite, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, MmioStepOutcome.state,
-    hDevF, hStatus, hTrans, hDef, hUpd, hMod, hLocked, hFeat, hValRes]
+  simp only [stepMmio, stepMmioWrite, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, MmioStepOutcome.state,
+    hDevF, hStatus, hTrans, hDef, hUpd, hWord, hLocked, hFeat, hValRes,
+    show ¬(112 ≥ 256) by decide, show (4 != 4 || 112 % 4 != 0) = false by decide,
+    Bool.and_true, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
+    Option.getD_some]
+  simp
 
 /-- §3.4.2: MMIO suspend/resume completion either transitions cleanly (`STATUS_SUSPENDED` /
     `STATUS_INIT_DRIVER_OK`) or sets `DEVICE_NEEDS_RESET` (clearing `suspendTransition`,
@@ -1182,26 +1201,33 @@ theorem T_mmio_suspend_resume_completion_or_needs_reset
 theorem T_stepMmio_suspend_rejected_unnegotiated_or_preinit
     (cfg : MmioDeviceConfig) (st : MmioState)
     (hCase : (st.status = STATUS_INIT_DRIVER_OK ∧ hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = false) ∨
-      (st.status = 0 ∨ st.status = STATUS_INIT_ACK ∨ st.status = STATUS_INIT_DRIVER ∨
+      (st.status = 0#8 ∨ st.status = STATUS_INIT_ACK ∨ st.status = STATUS_INIT_DRIVER ∨
         st.status = STATUS_INIT_FEATURES_OK)) :
-    ∃ err, stepMmio cfg st (.writeReg MMIO_REG_STATUS 4 (st.status ||| VIRTIO_STATUS_SUSPEND)) =
+    ∃ err, stepMmio cfg st (.writeReg MMIO_REG_STATUS 4 (st.status ||| VIRTIO_STATUS_SUSPEND).toNat) =
       .rejected err st := by
   unfold stepMmio stepMmioWrite
   dsimp only [MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE]
   rcases hCase with ⟨hDok, hNoF⟩ | hPre
-  · have hVal : ∀ b, validateStatusWrite STATUS_INIT_DRIVER_OK
-        ((STATUS_INIT_DRIVER_OK ||| VIRTIO_STATUS_SUSPEND) % U32_MOD) b false =
+  · have hWord : (BitVec.ofNat 32 (STATUS_INIT_DRIVER_OK ||| VIRTIO_STATUS_SUSPEND).toNat).toNat =
+        (STATUS_INIT_DRIVER_OK ||| VIRTIO_STATUS_SUSPEND).toNat := by decide
+    have hVal : ∀ b, validateStatusWrite STATUS_INIT_DRIVER_OK
+        (STATUS_INIT_DRIVER_OK ||| VIRTIO_STATUS_SUSPEND).toNat b false =
         .rejected (.suspendNotNegotiated STATUS_INIT_DRIVER_OK STATUS_SUSPENDING) := fun b => by
       cases b <;> decide
-    simp [hDok, hNoF, hVal]
+    simp only [hDok, hNoF, hWord, hVal, Bool.and_false,
+      show ¬(112 ≥ 256) by decide, show (4 != 4 || 112 % 4 != 0) = false by decide,
+      Bool.false_eq_true, ↓reduceIte]
     split <;> exact ⟨_, rfl⟩
-  · have hMod : (st.status ||| VIRTIO_STATUS_SUSPEND) % U32_MOD = st.status ||| VIRTIO_STATUS_SUSPEND := by
+  · have hWord : (BitVec.ofNat 32 (st.status ||| VIRTIO_STATUS_SUSPEND).toNat).toNat =
+        (st.status ||| VIRTIO_STATUS_SUSPEND).toNat := by
       rcases hPre with h | h | h | h <;> rw [h] <;> decide
     obtain ⟨err, hErr⟩ := T_lifecycle_suspend_ignored_before_driver_ok
       (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
         driverAcceptedFeaturesValid .mmio cfg.offeredFeatures st.driverFeatures cfg.featureDeps)
       (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) hPre
-    simp [hMod, hErr]
+    simp only [hWord, hErr,
+      show ¬(112 ≥ 256) by decide, show (4 != 4 || 112 % 4 != 0) = false by decide,
+      Bool.false_eq_true, ↓reduceIte]
     split <;> exact ⟨_, rfl⟩
 
 /-! ## OASIS Traceability Bindings -/

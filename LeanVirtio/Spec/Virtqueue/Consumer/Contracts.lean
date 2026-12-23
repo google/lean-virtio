@@ -262,13 +262,13 @@ def execDeviceConsumer {σ : Type}
     detects pending available buffers across all 16-bit wraparound boundaries (`65535 → 0`),
     avoiding the deadlock of non-wrapping `nextAvail < availIdx` comparisons. -/
 @[oasis "split.avail.monotonic_idx" decision]
-def splitHasPendingAvail (availIdx nextAvail : UInt16) : Bool :=
+def splitHasPendingAvail (availIdx nextAvail : BitVec 16) : Bool :=
   availIdx != nextAvail
 
 /-- Declarative specification for `splitHasPendingAvail`: non-zero 16-bit modular delta (§2.7.6.1). -/
 @[oasis "split.avail.monotonic_idx" definition]
-def SplitHasPendingAvailSpec (availIdx nextAvail : UInt16) : Prop :=
-  mod16Sub availIdx.toNat nextAvail.toNat > 0
+def SplitHasPendingAvailSpec (availIdx nextAvail : BitVec 16) : Prop :=
+  (availIdx - nextAvail).toNat > 0
 
 /-- Complete state of a Split Virtqueue consumer worker coupling shared ring state, device queue
     state, guest byte memory, device state `σ`, and per-step host allocation. -/

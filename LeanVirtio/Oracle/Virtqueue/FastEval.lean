@@ -168,7 +168,7 @@ end SplitNotifyObligation3
     - `may` (`0`): `st.completedSinceCheck > 0` and `splitStatefulShouldNotify st availFlags usedEvent = false`
       (OASIS §2.7.7.2 `SHOULD NOT` suppression window, where RFC 2119 permits conservative delivery). -/
 def splitStatefulNotifyObligation
-    (st : SplitDevState) (availFlags usedEvent : UInt16) : SplitNotifyObligation3 :=
+    (st : SplitDevState) (availFlags usedEvent : BitVec 16) : SplitNotifyObligation3 :=
   if st.completedSinceCheck == 0 then
     .mustNot
   else if splitStatefulShouldNotify st availFlags usedEvent then

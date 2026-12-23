@@ -167,7 +167,7 @@ def parseTransportRamRangesM (raw : String) : ParseM RamLayout := do
     .ok { ranges := ranges }
 
 /-- Parse semicolon-separated `base,len` MMIO SHM region pairs. -/
-def parseShmRegionsM (raw : String) : ParseM (List (Nat × Nat)) := do
+def parseShmRegionsM (raw : String) : ParseM (List (BitVec 64 × BitVec 64)) := do
   let clean := trimToken raw
   if clean.isEmpty || clean == "-" || clean == "NONE" then
     .ok []
@@ -177,22 +177,22 @@ def parseShmRegionsM (raw : String) : ParseM (List (Nat × Nat)) := do
       | [bS, lS] =>
         let b ← parseU64OrHexM bS
         let l ← parseU64OrHexM lS
-        .ok (b, l)
+        .ok (BitVec.ofNat 64 b, BitVec.ofNat 64 l)
       | _ => .error .parse
 
 /-- Parse optional PCI extended config: `sriovCap:adminIdx:adminNum:notifyMult`. -/
-def parsePciExtCfgM (raw : String) : ParseM (Bool × Nat × Nat × Nat) := do
+def parsePciExtCfgM (raw : String) : ParseM (Bool × BitVec 16 × BitVec 16 × BitVec 32) := do
   match (trimToken raw).splitOn ":" with
   | [srS, aIdxS, aNumS, nMultS] =>
     let sr ← parseBool01M srS
     let aIdx ← parseU16OrHexM aIdxS
     let aNum ← parseU16OrHexM aNumS
     let nMult ← parseU32OrHexM nMultS
-    .ok (sr, aIdx, aNum, nMult)
+    .ok (sr, BitVec.ofNat 16 aIdx, BitVec.ofNat 16 aNum, BitVec.ofNat 32 nMult)
   | _ => .error .parse
 
 /-- Parse optional MMIO extended config: `<deviceId>` or `<deviceId>@<base,len;...>`. -/
-def parseMmioExtCfgM (raw : String) : ParseM (Nat × List (Nat × Nat)) := do
+def parseMmioExtCfgM (raw : String) : ParseM (Nat × List (BitVec 64 × BitVec 64)) := do
   let clean := trimToken raw
   match clean.splitOn "@" with
   | [devS] =>
@@ -312,7 +312,7 @@ private def parseBridgedOpM (sp : List String) : ParseM (Nat × BridgedQueueOp) 
   | ["BS", qStr, "K", avStr] =>
     let q ← parseNatOrHexM qStr
     let av ← parseU16OrHexM avStr
-    .ok (q, .split (.kick (UInt16.ofNat av)))
+    .ok (q, .split (.kick (BitVec.ofNat 16 av)))
   | ["BS", qStr, "P", avStr, headStr, addrStr, lenStr, flStr] =>
     let q ← parseNatOrHexM qStr
     let av ← parseU16OrHexM avStr
@@ -321,18 +321,18 @@ private def parseBridgedOpM (sp : List String) : ParseM (Nat × BridgedQueueOp) 
     let len ← parseU32OrHexM lenStr
     let fl ← parseU16OrHexM flStr
     let d : SplitDesc :=
-      { addr := addr, len := len, flags := fl, next := 0 }
-    .ok (q, .split (.popAvail (UInt16.ofNat av) (UInt16.ofNat head) [(head, d)] []))
+      { addr := BitVec.ofNat 64 addr, len := BitVec.ofNat 32 len, flags := BitVec.ofNat 16 fl, next := 0 }
+    .ok (q, .split (.popAvail (BitVec.ofNat 16 av) (BitVec.ofNat 16 head) [(head, d)] []))
   | ["BS", qStr, "C", headStr, wrStr] =>
     let q ← parseNatOrHexM qStr
     let head ← parseU16OrHexM headStr
     let wr ← parseU32OrHexM wrStr
-    .ok (q, .split (.completeUsed (UInt16.ofNat head) wr))
+    .ok (q, .split (.completeUsed (BitVec.ofNat 16 head) wr))
   | ["BS", qStr, "N", flStr, ueStr] =>
     let q ← parseNatOrHexM qStr
     let fl ← parseU16OrHexM flStr
     let ue ← parseU16OrHexM ueStr
-    .ok (q, .split (.checkUsedNotify (UInt16.ofNat fl) (UInt16.ofNat ue)))
+    .ok (q, .split (.checkUsedNotify (BitVec.ofNat 16 fl) (BitVec.ofNat 16 ue)))
   | ["BP", qStr, "R"] =>
     let q ← parseNatOrHexM qStr
     .ok (q, .packed .resetQueue)
@@ -573,18 +573,18 @@ private def fmtMmioOutcome : MmioStepOutcome → String
   | .rejected err _     => s!"E:{mmioErrTag err}"
 
 private def fmtMmioProbeOutcome : MmioProbeOutcome → String
-  | .validDevice devId       => s!"PROBE_OK:{devId}"
+  | .validDevice devId       => s!"PROBE_OK:{devId.toNat}"
   | .placeholderAbortNoError => "PROBE_PLACEHOLDER"
   | .invalidMagic            => "PROBE_BAD_MAGIC"
   | .unsupportedVersion      => "PROBE_BAD_VERSION"
 
 private def fmtNotifyDecodeResult : Except NotifyDecodeErr DecodedNotifyData → String
   | .ok (.vqOnly tok) =>
-    s!"RES|OK|VQ_ONLY|{tok}"
+    s!"RES|OK|VQ_ONLY|{tok.toNat}"
   | .ok (.splitWithData tok availIdx) =>
-    s!"RES|OK|SPLIT_DATA|{tok}|{availIdx}"
+    s!"RES|OK|SPLIT_DATA|{tok.toNat}|{availIdx.toNat}"
   | .ok (.packedWithData tok nextOff nextWrap) =>
-    s!"RES|OK|PACKED_DATA|{tok}|{nextOff}|{b2s nextWrap}"
+    s!"RES|OK|PACKED_DATA|{tok.toNat}|{nextOff.toNat}|{b2s nextWrap}"
   | .error .notifConfigDataUnsupportedOnMmio =>
     "RES|ERR|NOTIF_CFG_DATA_UNSUPPORTED_ON_MMIO"
   | .error (.invalidAccessWidth w) =>
@@ -592,16 +592,16 @@ private def fmtNotifyDecodeResult : Except NotifyDecodeErr DecodedNotifyData →
   | .error (.highBitsNonZeroWithoutNotifData _) =>
     "RES|ERR|HIGH_BITS_NONZERO"
   | .error (.tokenMismatch exp act) =>
-    s!"RES|ERR|TOKEN_MISMATCH:{exp}:{act}"
+    s!"RES|ERR|TOKEN_MISMATCH:{exp.toNat}:{act.toNat}"
 
 private def joinOrDash (xs : List String) : String :=
   if xs.isEmpty then "-" else String.intercalate "," xs
 
 private def fmtPciQueueSlot (q : QueueSlotConfig) : String :=
-  s!"{q.size}:{b2s q.enabled}:{b2s q.resetting}:{fmtHexNat q.descAddr}:{fmtHexNat q.driverAreaAddr}:{fmtHexNat q.deviceAreaAddr}:{q.msixVector}"
+  s!"{q.size}:{b2s q.enabled}:{b2s q.resetting}:{fmtHexNat q.descAddr.toNat}:{fmtHexNat q.driverAreaAddr.toNat}:{fmtHexNat q.deviceAreaAddr.toNat}:{q.msixVector.toNat}"
 
 private def fmtMmioQueueSlot (q : QueueSlotConfig) : String :=
-  s!"{q.size}:{b2s q.enabled}:{b2s q.resetting}:{fmtHexNat q.descAddr}:{fmtHexNat q.driverAreaAddr}:{fmtHexNat q.deviceAreaAddr}"
+  s!"{q.size}:{b2s q.enabled}:{b2s q.resetting}:{fmtHexNat q.descAddr.toNat}:{fmtHexNat q.driverAreaAddr.toNat}:{fmtHexNat q.deviceAreaAddr.toNat}"
 
 private def fmtSplitOutcomeTag : SplitStepOutcome → String
   | .haltedNeedsReset => "HALTED"
@@ -641,7 +641,7 @@ private def fmtTransportKickOutcome? (baseTag : String) : Option BridgeStepOutco
 
 private def evalPciTraceHelper
     (offeredStr maxSzStr ramStr msixEnStr msixCntStr stepsStr : String)
-    (extCfg : Bool × Nat × Nat × Nat) : ParseM String := do
+    (extCfg : Bool × BitVec 16 × BitVec 16 × BitVec 32) : ParseM String := do
   let offered ← parseFeatureMaskM offeredStr
   let maxSizes ← parseQueueMaxSizesM maxSzStr
   let ram ← parseTransportRamRangesM ramStr
@@ -696,20 +696,20 @@ private def evalPciTraceHelper
             (cur, tag :: acc)
           | .bridgedOp _ _ => (cur, "B_INVALID" :: acc)) (initPciState cfg, [])
     let qStr := joinOrDash (st.queues.map fmtPciQueueSlot)
-    let msixStr := joinOrDash (st.msixDelivered.map toString)
+    let msixStr := joinOrDash (st.msixDelivered.map (fun v => toString v.toNat))
     let outStr := joinOrDash revOuts.reverse
-    .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus}|{st.configSpace.exposedGeneration}|{st.configMsixVector}|{qStr}|{msixStr}|{outStr}"
+    .ok s!"RES|{st.status.toNat}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.isrStatus.toNat}|{st.configSpace.exposedGeneration}|{st.configMsixVector.toNat}|{qStr}|{msixStr}|{outStr}"
 
 private def evalMmioTraceHelper
     (offeredStr maxSzStr ramStr stepsStr : String)
-    (extCfg : Nat × List (Nat × Nat)) : ParseM String := do
+    (extCfg : Nat × List (BitVec 64 × BitVec 64)) : ParseM String := do
   let offered ← parseFeatureMaskM offeredStr
   let maxSizes ← parseQueueMaxSizesM maxSzStr
   let ram ← parseTransportRamRangesM ramStr
   let steps ← parseMmioTraceStepsM stepsStr
   let (devId, shmRegs) := extCfg
   let cfg : MmioDeviceConfig :=
-    { deviceId        := devId
+    { deviceId        := BitVec.ofNat 32 devId
       offeredFeatures := offered
       queueMaxSizes   := maxSizes
       ram             := ram
@@ -725,7 +725,7 @@ private def evalMmioTraceHelper
           let (bs', out, kOut) := stepMmioBridged cfg QueuePolicy.oasisStrict bs act
           (bs', fmtTransportKickOutcome? (fmtMmioOutcome out) kOut :: acc)
         | .probe mag ver dId =>
-          (bs, fmtMmioProbeOutcome (mmioProbeDevice mag ver dId) :: acc)
+          (bs, fmtMmioProbeOutcome (mmioProbeDevice (BitVec.ofNat 32 mag) (BitVec.ofNat 32 ver) (BitVec.ofNat 32 dId)) :: acc)
         | .checkDriverAccess isW off w =>
           let ok := mmioDriverAccessCheck cfg bs.transport isW off w
           (bs, s!"DCHK:{b2s ok}" :: acc)
@@ -740,14 +740,14 @@ private def evalMmioTraceHelper
           let out := stepMmio cfg cur act
           (out.state, fmtMmioOutcome out :: acc)
         | .probe mag ver dId =>
-          (cur, fmtMmioProbeOutcome (mmioProbeDevice mag ver dId) :: acc)
+          (cur, fmtMmioProbeOutcome (mmioProbeDevice (BitVec.ofNat 32 mag) (BitVec.ofNat 32 ver) (BitVec.ofNat 32 dId)) :: acc)
         | .checkDriverAccess isW off w =>
           let ok := mmioDriverAccessCheck cfg cur isW off w
           (cur, s!"DCHK:{b2s ok}" :: acc)
         | .bridgedOp _ _ => (cur, "B_INVALID" :: acc)) (initMmioState cfg, [])
   let qStr := joinOrDash (st.queues.map fmtMmioQueueSlot)
   let outStr := joinOrDash revOuts.reverse
-  .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus}|{st.configSpace.exposedGeneration}|{st.queueSelect}|{qStr}|{outStr}"
+  .ok s!"RES|{st.status.toNat}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.activated}|{st.interruptStatus.toNat}|{st.configSpace.exposedGeneration}|{st.queueSelect.toNat}|{qStr}|{outStr}"
 
 /-- Evaluate one parsed transport oracle command. -/
 def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : ParseM String := do
@@ -759,7 +759,7 @@ def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : P
     let cfg : LifecycleConfig := { kind := tk, offeredFeatures := offered }
     let (st, outs) := runLifecycleTrace cfg initLifecycleState acts
     let outTags := joinOrDash (outs.map fmtLifecycleOutcome)
-    .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.configChangePending}|{outTags}"
+    .ok s!"RES|{st.status.toNat}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.configChangePending}|{outTags}"
 
   | .TransportLifecycle, [kindStr, offeredStr, stepsStr, sriovStr] =>
     let tk ← parseTransportKindM kindStr
@@ -769,7 +769,7 @@ def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : P
     let cfg : LifecycleConfig := { kind := tk, offeredFeatures := offered, sriovCap := sriov }
     let (st, outs) := runLifecycleTrace cfg initLifecycleState acts
     let outTags := joinOrDash (outs.map fmtLifecycleOutcome)
-    .ok s!"RES|{st.status}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.configChangePending}|{outTags}"
+    .ok s!"RES|{st.status.toNat}|{fmtHexNat st.driverFeatures}|{b2s st.featuresLocked}|{b2s st.configChangePending}|{outTags}"
 
   | .TransportPciTrace, [offeredStr, maxSzStr, ramStr, msixEnStr, msixCntStr, stepsStr] =>
     evalPciTraceHelper offeredStr maxSzStr ramStr msixEnStr msixCntStr stepsStr (true, 0, 0, 4)
@@ -813,7 +813,7 @@ def evalTransportCommandM (kind : TransportCommandKind) (args : List String) : P
       .error .range
     else
       let raw ← parseU32OrHexM rawStr
-      .ok (fmtNotifyDecodeResult (decodeDriverNotify tk nd ncd pk vqIdx qCfg widthBytes raw))
+      .ok (fmtNotifyDecodeResult (decodeDriverNotify tk nd ncd pk (BitVec.ofNat 16 vqIdx) (BitVec.ofNat 16 qCfg) widthBytes (BitVec.ofNat 32 raw)))
 
   | .TransportConfigTrace, [kindStr, initHexStr, stepsStr] =>
     let tk ← parseTransportKindM kindStr

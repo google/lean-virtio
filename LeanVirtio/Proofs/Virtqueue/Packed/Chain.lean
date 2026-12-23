@@ -83,7 +83,7 @@ theorem walkPackedChain_terminal_id
       rd termStep termIdx = some d_last ∧
       d_last.isAvailable termWrap = true ∧
       d_last.hasNext = false ∧
-      chain.bufferId = d_last.id := by
+      chain.bufferId = d_last.id.toNat := by
   induction fuel generalizing step cur seenWritable readAcc writeAcc totalBytes with
   | zero =>
     simp [walkPackedChain] at h_ok
@@ -120,10 +120,10 @@ theorem walkPackedChain_terminal_id
                   · rename_i h_next
                     obtain ⟨ts, ti, tw, dl, hle, hlt, hti, hrd_l, hav_l, hnx_l, hid_l⟩ :=
                       ih (step + 1) (cur.stepOne cfg.size)
-                        (seenWritable || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))))
-                        (if !d.isWrite && d.len > 0 then readAcc ++ [d.toRange] else readAcc)
-                        (if d.isWrite && d.len > 0 then writeAcc ++ [d.toRange] else writeAcc)
-                        (totalBytes + d.len) h_ok
+                        (seenWritable || (d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))))
+                        (if !d.isWrite && d.len.toNat > 0 then readAcc ++ [d.toRange] else readAcc)
+                        (if d.isWrite && d.len.toNat > 0 then writeAcc ++ [d.toRange] else writeAcc)
+                        (totalBytes + d.len.toNat) h_ok
                     dsimp [StepIdx] at *
                     exact ⟨ts, ti, tw, dl, by omega, by omega, hti, hrd_l, hav_l, hnx_l, hid_l⟩
                   · rename_i h_next
@@ -152,7 +152,7 @@ theorem T1_packed_accepted_has_valid_id
       rd step idx = some d_last ∧
       d_last.isAvailable wrap = true ∧
       d_last.hasNext = false ∧
-      chain.bufferId = d_last.id := by
+      chain.bufferId = d_last.id.toNat := by
   unfold packedChainSpec at h_ok
   obtain ⟨ts, ti, tw, dl, _, hlt, hti, hrd_l, hav_l, hnx_l, hid_l⟩ :=
     walkPackedChain_terminal_id pol cfg ram rd cfg.size 0 avail false [] [] 0 chain h_ok
@@ -191,30 +191,30 @@ theorem stepOne_advance (x : PackedIndex) (s k : Nat) :
 
 /-- Whether `d` triggers the "writable seen" state under `pol` (§2.8.17, AMB-01). -/
 def earlierWriteBool (pol : ChainPolicy) (d : PackedDesc) : Bool :=
-  d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))
+  d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))
 
 theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : PackedDesc) :
     earlierWriteBool pol d = true ↔
-      (d.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0)) := by
+      (d.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)) := by
   unfold earlierWriteBool
   simp [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
 
 /-- The walker's read-after-write check for `d` when `sw` records whether a device-writable
     descriptor was seen earlier. -/
 def RawCtx (pol : ChainPolicy) (sw : Bool) (d : PackedDesc) : Prop :=
-  sw = true ∧ d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0)
+  sw = true ∧ d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)
 
 /-- The read-after-write check passes. -/
 theorem raw_bool_false_iff (pol : ChainPolicy) (sw : Bool) (d : PackedDesc) :
-    (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0))) = false ↔
+    (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false ↔
       ¬ RawCtx pol sw d := by
   unfold RawCtx
   cases sw <;> cases d.isWrite <;> cases pol.zeroLenReadAfterWriteIsViolation <;> simp
 
 /-- The guest-RAM check passes. -/
 theorem seg_bool_false_iff (ram : RamLayout) (d : PackedDesc) :
-    (decide (d.len > 0) && !ram.validRange d.toRange) = false ↔
-      (d.len > 0 → ram.Covers d.toRange) := by
+    (decide (d.len.toNat > 0) && !ram.validRange d.toRange) = false ↔
+      (d.len.toNat > 0 → ram.Covers d.toRange) := by
   rw [← RamLayout.validRange_iff]
   cases ram.validRange d.toRange <;> simp
 
@@ -228,17 +228,17 @@ theorem walk_succ_eq {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout} {rd 
     (havail : d.isAvailable cur.wrapCounter = true)
     (hind : d.isIndirect = false)
     (hraw : ¬ RawCtx pol sw d)
-    (hseg : d.len > 0 → ram.Covers d.toRange) :
+    (hseg : d.len.toNat > 0 → ram.Covers d.toRange) :
     walkPackedChain pol cfg ram rd (fuel + 1) step cur sw ra wa tb =
       if d.hasNext then
         walkPackedChain pol cfg ram rd fuel (step + 1) (cur.stepOne cfg.size) (sw || earlierWriteBool pol d)
-          (if !d.isWrite && d.len > 0 then ra ++ [d.toRange] else ra)
-          (if d.isWrite && d.len > 0 then wa ++ [d.toRange] else wa) (tb + d.len)
+          (if !d.isWrite && d.len.toNat > 0 then ra ++ [d.toRange] else ra)
+          (if d.isWrite && d.len.toNat > 0 then wa ++ [d.toRange] else wa) (tb + d.len.toNat)
       else
-        .ok (some { bufferId := d.id
-                    readable := if !d.isWrite && d.len > 0 then ra ++ [d.toRange] else ra
-                    writable := if d.isWrite && d.len > 0 then wa ++ [d.toRange] else wa
-                    totalBytes := tb + d.len
+        .ok (some { wireId := d.id
+                    readable := if !d.isWrite && d.len.toNat > 0 then ra ++ [d.toRange] else ra
+                    writable := if d.isWrite && d.len.toNat > 0 then wa ++ [d.toRange] else wa
+                    totalBytes := tb + d.len.toNat
                     nextAvail := cur.stepOne cfg.size
                     stepsVisited := step + 1 }) := by
   have h1 : ¬ (cur.index ≥ cfg.size) := by omega
@@ -257,7 +257,7 @@ theorem walk_succ_ok_dest {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
       ((d.isAvailable cur.wrapCounter = false ∧ step = 0 ∧ r = none) ∨
        (d.isAvailable cur.wrapCounter = true ∧
         d.isIndirect = false ∧ ¬ RawCtx pol sw d ∧
-        (d.len > 0 → ram.Covers d.toRange))) := by
+        (d.len.toNat > 0 → ram.Covers d.toRange))) := by
   by_cases hidx : cur.index ≥ cfg.size
   · simp [walkPackedChain, hidx] at h
   refine ⟨by omega, ?_⟩
@@ -281,10 +281,10 @@ theorem walk_succ_ok_dest {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
       · simp only [hind, Bool.false_and, Bool.false_eq_true, ite_false] at h
         refine ⟨rfl, ?_⟩
         cases hraw : (sw && !d.isWrite &&
-            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len > 0)))
+            (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0)))
         · simp only [hraw, Bool.false_eq_true, ite_false] at h
           refine ⟨(raw_bool_false_iff pol sw d).1 hraw, ?_⟩
-          cases hseg : (decide (d.len > 0) && !ram.validRange d.toRange)
+          cases hseg : (decide (d.len.toNat > 0) && !ram.validRange d.toRange)
           · exact (seg_bool_false_iff ram d).1 hseg
           · simp [hseg] at h
         · simp [hraw] at h
@@ -299,7 +299,7 @@ theorem walk_succ_some_dest {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayou
     cur.index < cfg.size ∧ ∃ d, rd step cur.index = some d ∧
       d.isAvailable cur.wrapCounter = true ∧
       d.isIndirect = false ∧ ¬ RawCtx pol sw d ∧
-      (d.len > 0 → ram.Covers d.toRange) := by
+      (d.len.toNat > 0 → ram.Covers d.toRange) := by
   obtain ⟨hidx, d, hrd, ⟨-, -, hr⟩ | hok⟩ := walk_succ_ok_dest h
   · cases hr
   · exact ⟨hidx, d, hrd, hok⟩
@@ -466,7 +466,7 @@ theorem Acc.nil {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} :
 theorem Acc.cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDesc}
     {ds : List PackedDesc}
     (hind : d.isIndirect = false)
-    (hseg : d.len > 0 → ram.Covers d.toRange) (hraw : ¬ RawCtx pol sw d)
+    (hseg : d.len.toNat > 0 → ram.Covers d.toRange) (hraw : ¬ RawCtx pol sw d)
     (h : Acc pol ram (sw || earlierWriteBool pol d) ds) : Acc pol ram sw (d :: ds) where
   local_ok := by
     intro x hx
@@ -489,7 +489,7 @@ theorem Acc.cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDe
 /-- The first descriptor of an accepted list passes the walker's checks. -/
 theorem Acc.head {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDesc}
     {ds : List PackedDesc} (h : Acc pol ram sw (d :: ds)) :
-    d.isIndirect = false ∧ (d.len > 0 → ram.Covers d.toRange) ∧ ¬ RawCtx pol sw d := by
+    d.isIndirect = false ∧ (d.len.toNat > 0 → ram.Covers d.toRange) ∧ ¬ RawCtx pol sw d := by
   have hmem : d ∈ d :: ds := by simp
   have hloc := h.local_ok d hmem
   exact ⟨hloc.1, hloc.2, h.ctx d hmem⟩
@@ -508,37 +508,37 @@ theorem Acc.tail {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDe
     · exact h.ctx x (List.mem_cons_of_mem _ hx) ⟨hs, hxw, hz⟩
 
 /-- The walker's result for the descriptors `ds` on top of the accumulators `step`, `ra`, `wa`, `tb`. -/
-def viewAcc (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : List GuestRange) (tb bid : Nat)
+def viewAcc (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : List GuestRange) (tb : Nat) (bid : BitVec 16)
     (ds : List PackedDesc) : ValidatedPackedChain where
-  bufferId := bid
-  readable := ra ++ (ds.filter (fun d => !d.isWrite && d.len > 0)).map PackedDesc.toRange
-  writable := wa ++ (ds.filter (fun d => d.isWrite && d.len > 0)).map PackedDesc.toRange
-  totalBytes := tb + (ds.map PackedDesc.len).sum
+  wireId := bid
+  readable := ra ++ (ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange
+  writable := wa ++ (ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange
+  totalBytes := tb + (ds.map (fun d => d.len.toNat)).sum
   nextAvail := cur.advance cfg.size ds.length
   stepsVisited := step + ds.length
 
 /-- No more descriptors: the accumulators are the result. -/
-theorem viewAcc_nil (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : List GuestRange) (tb bid : Nat) :
+theorem viewAcc_nil (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : List GuestRange) (tb : Nat) (bid : BitVec 16) :
     viewAcc cfg step cur ra wa tb bid [] =
-      { bufferId := bid, readable := ra, writable := wa, totalBytes := tb,
+      { wireId := bid, readable := ra, writable := wa, totalBytes := tb,
         nextAvail := cur, stepsVisited := step } := by
   simp [viewAcc]
   rfl
 
 /-- Consuming one descriptor moves it into the accumulators and the cursor one slot on. -/
-theorem viewAcc_cons (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : List GuestRange) (tb bid : Nat)
+theorem viewAcc_cons (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : List GuestRange) (tb : Nat) (bid : BitVec 16)
     (d : PackedDesc) (ds : List PackedDesc) :
     viewAcc cfg step cur ra wa tb bid (d :: ds) =
       viewAcc cfg (step + 1) (cur.stepOne cfg.size)
-        (if !d.isWrite && d.len > 0 then ra ++ [d.toRange] else ra)
-        (if d.isWrite && d.len > 0 then wa ++ [d.toRange] else wa) (tb + d.len) bid ds := by
+        (if !d.isWrite && d.len.toNat > 0 then ra ++ [d.toRange] else ra)
+        (if d.isWrite && d.len.toNat > 0 then wa ++ [d.toRange] else wa) (tb + d.len.toNat) bid ds := by
   unfold viewAcc
   simp only [List.length_cons, stepOne_advance, List.map_cons, List.sum_cons, Nat.add_assoc,
     List.filter_cons]
-  cases d.isWrite <;> by_cases hl : d.len > 0 <;> simp [hl] <;> omega
+  cases d.isWrite <;> by_cases hl : d.len.toNat > 0 <;> simp [hl] <;> omega
 
 /-- From the initial accumulators the result is `packedChainView`. -/
-theorem viewAcc_init (cfg : VqConfig) (cur : PackedIndex) (bid : Nat) (ds : List PackedDesc) :
+theorem viewAcc_init (cfg : VqConfig) (cur : PackedIndex) (bid : BitVec 16) (ds : List PackedDesc) :
     viewAcc cfg 0 cur [] [] 0 bid ds = packedChainView cfg cur bid ds := by
   simp [viewAcc, packedChainView]
 
@@ -553,8 +553,8 @@ theorem walk_some_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
       (chain : ValidatedPackedChain),
       walkPackedChain pol cfg ram rd fuel step cur sw ra wa tb = .ok (some chain) ↔
         ∃ ds, Tr cfg rd step cur ds ∧ ds.length ≤ fuel ∧ Acc pol ram sw ds ∧
-          ds.getLast?.map PackedDesc.id = some chain.bufferId ∧
-          chain = viewAcc cfg step cur ra wa tb chain.bufferId ds := by
+          ds.getLast?.map (fun d => d.id.toNat) = some chain.bufferId ∧
+          chain = viewAcc cfg step cur ra wa tb chain.wireId ds := by
   intro fuel
   induction fuel with
   | zero =>
@@ -584,7 +584,7 @@ theorem walk_some_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
         have hc := Option.some.inj (Except.ok.inj h)
         subst hc
         refine ⟨[d], Tr.single hidx hrd havail hn', by simp,
-          Acc.cons hind hseg hraw Acc.nil, by simp, ?_⟩
+          Acc.cons hind hseg hraw Acc.nil, by simp [ValidatedPackedChain.bufferId], ?_⟩
         rw [viewAcc_cons, viewAcc_nil]
     · rintro ⟨ds, htr, hlen, hacc, hlast, hview⟩
       cases ds with
@@ -597,7 +597,9 @@ theorem walk_some_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
         · subst hne
           have hn := htr.hasNext_of_nil
           rw [ite_eq_right (by simp [hn])]
-          have hbid : d.id = chain.bufferId := by simpa using hlast
+          have hbid : d.id = chain.wireId := by
+            apply BitVec.eq_of_toNat_eq
+            simpa [ValidatedPackedChain.bufferId] using hlast
           rw [hview, viewAcc_cons, viewAcc_nil, hbid]
         · have hn := htr.hasNext_of_ne hne
           rw [ite_eq_left hn]
@@ -615,26 +617,26 @@ theorem totalRangeBytes_cons (r : GuestRange) (rs : List GuestRange) :
 
 /-- The lengths of a descriptor list split into readable, writable and zero-length parts. -/
 theorem sum_len_eq (ds : List PackedDesc) :
-    (ds.map PackedDesc.len).sum =
-      totalRangeBytes ((ds.filter (fun d => !d.isWrite && d.len > 0)).map PackedDesc.toRange) +
-      totalRangeBytes ((ds.filter (fun d => d.isWrite && d.len > 0)).map PackedDesc.toRange) := by
+    (ds.map (fun d => d.len.toNat)).sum =
+      totalRangeBytes ((ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange) +
+      totalRangeBytes ((ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange) := by
   induction ds with
   | nil => rfl
   | cons d ds ih =>
     simp only [List.map_cons, List.sum_cons, List.filter_cons]
-    cases d.isWrite <;> by_cases hl : d.len > 0 <;>
+    cases d.isWrite <;> by_cases hl : d.len.toNat > 0 <;>
       simp [hl, totalRangeBytes_cons, PackedDesc.toRange] at ih ⊢ <;> omega
 
 /-- Partition lemma for `PackedReadAfterWrite` (cut at the first effective device-writable descriptor). -/
 theorem reads_then_writes_aux (pol : ChainPolicy) :
     ∀ (ds : List PackedDesc), ds.Pairwise (fun a b => ¬ PackedReadAfterWrite pol a b) →
       ∃ rs ws, ds = rs ++ ws ∧
-        (∀ d ∈ rs, d.isWrite = false ∨ (d.len = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) ∧
-        (∀ d ∈ ws, d.isWrite = true ∨ (d.len = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false))
+        (∀ d ∈ rs, d.isWrite = false ∨ (d.len.toNat = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) ∧
+        (∀ d ∈ ws, d.isWrite = true ∨ (d.len.toNat = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false))
   | [], _ => ⟨[], [], rfl, by simp, by simp⟩
   | d :: ds, h => by
     rw [List.pairwise_cons] at h
-    by_cases hew : d.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len > 0)
+    by_cases hew : d.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)
     · refine ⟨[], d :: ds, rfl, by simp, ?_⟩
       intro e he
       rcases List.mem_cons.mp he with rfl | he
@@ -644,7 +646,7 @@ theorem reads_then_writes_aux (pol : ChainPolicy) :
         · right
           cases hz : pol.zeroLenReadAfterWriteIsViolation
           · refine ⟨?_, rfl⟩
-            by_cases hl : e.len > 0
+            by_cases hl : e.len.toNat > 0
             · exact absurd ⟨hew.1, hew.2, hw, Or.inr hl⟩ hne
             · omega
           · exact absurd ⟨hew.1, hew.2, hw, Or.inl hz⟩ hne
@@ -658,7 +660,7 @@ theorem reads_then_writes_aux (pol : ChainPolicy) :
         · right
           cases hz : pol.zeroLenReadAfterWriteIsViolation
           · refine ⟨?_, rfl⟩
-            by_cases hl : e.len > 0
+            by_cases hl : e.len.toNat > 0
             · exact absurd ⟨hw, Or.inr hl⟩ hew
             · omega
           · exact absurd ⟨hw, Or.inl hz⟩ hew
@@ -683,8 +685,8 @@ theorem packedChainSpec_ok_some_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : 
     (rd : PackedDescOracle) (cur : PackedIndex) (chain : ValidatedPackedChain) :
     packedChainSpec pol cfg ram rd cur = .ok (some chain) ↔
       ∃ ds, PackedChainTrace cfg rd cur ds ∧ PackedChainAccepted pol ram ds ∧
-        ds.getLast?.map PackedDesc.id = some chain.bufferId ∧
-        chain = packedChainView cfg cur chain.bufferId ds := by
+        ds.getLast?.map (fun d => d.id.toNat) = some chain.bufferId ∧
+        chain = packedChainView cfg cur chain.wireId ds := by
   unfold packedChainSpec
   rw [walk_some_iff]
   constructor
@@ -754,21 +756,21 @@ theorem packedChainSpec_ok_confined {pol : ChainPolicy} {cfg : VqConfig} {ram : 
     ∀ seg ∈ chain.readable ++ chain.writable, seg.len > 0 ∧ ram.Covers seg := by
   obtain ⟨ds, _, hacc, _, hview⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd cur chain).1 h
   have hr : chain.readable =
-      (ds.filter (fun d => !d.isWrite && d.len > 0)).map PackedDesc.toRange :=
+      (ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange :=
     congrArg ValidatedPackedChain.readable hview
   have hw : chain.writable =
-      (ds.filter (fun d => d.isWrite && d.len > 0)).map PackedDesc.toRange :=
+      (ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange :=
     congrArg ValidatedPackedChain.writable hview
   intro seg hseg
   rw [hr, hw, List.mem_append, List.mem_map, List.mem_map] at hseg
   rcases hseg with ⟨d, hd, rfl⟩ | ⟨d, hd, rfl⟩
   · rw [List.mem_filter] at hd
-    have hl : d.len > 0 := by
+    have hl : d.len.toNat > 0 := by
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hd
       exact hd.2.2
     exact ⟨hl, (hacc.local_ok d hd.1).2 hl⟩
   · rw [List.mem_filter] at hd
-    have hl : d.len > 0 := by
+    have hl : d.len.toNat > 0 := by
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hd
       exact hd.2.2
     exact ⟨hl, (hacc.local_ok d hd.1).2 hl⟩
@@ -815,9 +817,9 @@ theorem packedChainSpec_ok_reads_then_writes {pol : ChainPolicy} {cfg : VqConfig
       ds.Pairwise (fun a b => ¬ PackedReadAfterWrite pol a b) ∧
       ∃ rs ws, ds = rs ++ ws ∧
         (∀ d ∈ rs, d.isWrite = false ∨
-          (d.len = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) ∧
+          (d.len.toNat = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) ∧
         (∀ d ∈ ws, d.isWrite = true ∨
-          (d.len = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) := by
+          (d.len.toNat = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) := by
   obtain ⟨ds, htr, hacc, -, -⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd cur chain).1 h
   exact ⟨ds, htr, hacc.order, PackedChainAux.reads_then_writes_aux pol ds hacc.order⟩
 
@@ -882,10 +884,10 @@ theorem T2_packed_spatial_confinement
 @[oasis "packed.sg.writable_after_readable" refinement,
   oasis "packed.sg.use_in_chained_order" refinement]
 theorem T1_packed_trace_regions_in_order
-    {cfg : VqConfig} {cur : PackedIndex} {bid : Nat}
+    {cfg : VqConfig} {cur : PackedIndex} {bid : BitVec 16}
     {pol : ChainPolicy} {ram : RamLayout} {ds : List PackedDesc}
     (hacc : PackedChainAccepted pol ram ds) :
-    (ds.filter (fun d => decide (d.len > 0))).map PackedDesc.toRange =
+    (ds.filter (fun d => decide (d.len.toNat > 0))).map PackedDesc.toRange =
       (packedChainView cfg cur bid ds).readable ++ (packedChainView cfg cur bid ds).writable := by
   unfold packedChainView
   dsimp
@@ -899,21 +901,21 @@ theorem T1_packed_trace_regions_in_order
     rw [List.pairwise_cons] at hord
     obtain ⟨hall, hrest_pw⟩ := hord
     have ih' := ih hrest_pw
-    by_cases hlen : d.len > 0
+    by_cases hlen : d.len.toNat > 0
     · cases hw : d.isWrite
       · simp only [List.filter_cons, hlen, hw, decide_true, Bool.not_false, Bool.true_and,
           Bool.false_and, Bool.false_eq_true, ite_true, ite_false, List.cons_append]
         exact congrArg (d :: ·) ih'
       · have hrest_read_empty :
-            rest.filter (fun x => !x.isWrite && decide (x.len > 0)) = [] := by
+            rest.filter (fun x => !x.isWrite && decide (x.len.toNat > 0)) = [] := by
           rw [List.filter_eq_nil_iff]
           intro x hx
           simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, not_and]
           intro hxw hxlen
           exact hall x hx ⟨hw, Or.inr hlen, hxw, Or.inr hxlen⟩
         have hrest_eq :
-            rest.filter (fun x => decide (x.len > 0)) =
-            rest.filter (fun x => x.isWrite && decide (x.len > 0)) := by
+            rest.filter (fun x => decide (x.len.toNat > 0)) =
+            rest.filter (fun x => x.isWrite && decide (x.len.toNat > 0)) := by
           rw [ih', hrest_read_empty, List.nil_append]
         simp only [List.filter_cons, hlen, hw, decide_true, Bool.not_true, Bool.false_and,
           Bool.true_and, Bool.false_eq_true, ite_false, ite_true, hrest_read_empty,
@@ -940,7 +942,7 @@ theorem T1_packed_chainSpec_sound_strong
       ∃ d_last, rd (steps - 1) (avail.advance cfg.size (steps - 1)).index = some d_last ∧
         d_last.isAvailable (avail.advance cfg.size (steps - 1)).wrapCounter = true ∧
         d_last.hasNext = false ∧
-        chain.bufferId = d_last.id) := by
+        chain.bufferId = d_last.id.toNat) := by
   obtain ⟨ds, htr, hacc, hlast_id, hview⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd avail chain).1 h_ok
   have htot := packedChainSpec_ok_totalBytes_eq h_ok
   have hconf := packedChainSpec_ok_confined h_ok
@@ -962,10 +964,10 @@ theorem T1_packed_chainSpec_sound_strong
           congrArg ValidatedPackedChain.writable hview]
       simp only [packedChainView, List.length_map]
       have hlen_eq :
-          (ds.filter (fun d => !d.isWrite && decide (d.len > 0))).length +
-          (ds.filter (fun d => d.isWrite && decide (d.len > 0))).length =
-          (ds.filter (fun d => decide (d.len > 0))).length := by
-        have hmap := congrArg List.length (T1_packed_trace_regions_in_order (cfg := cfg) (cur := avail) (bid := chain.bufferId) hacc)
+          (ds.filter (fun d => !d.isWrite && decide (d.len.toNat > 0))).length +
+          (ds.filter (fun d => d.isWrite && decide (d.len.toNat > 0))).length =
+          (ds.filter (fun d => decide (d.len.toNat > 0))).length := by
+        have hmap := congrArg List.length (T1_packed_trace_regions_in_order (cfg := cfg) (cur := avail) (bid := chain.wireId) hacc)
         simp only [packedChainView, List.length_append, List.length_map] at hmap
         exact hmap.symm
       rw [hlen_eq]
