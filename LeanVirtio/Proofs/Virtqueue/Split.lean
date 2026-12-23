@@ -27,6 +27,8 @@ public import LeanVirtio.Proofs.Virtqueue.Split.Indirect
 import all LeanVirtio.Proofs.Virtqueue.Split.Indirect
 public import LeanVirtio.Proofs.Virtqueue.Split.Notification
 import all LeanVirtio.Proofs.Virtqueue.Split.Notification
+public import LeanVirtio.Proofs.Virtqueue.Split.NotificationConformance
+import all LeanVirtio.Proofs.Virtqueue.Split.NotificationConformance
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 import all LeanVirtio.Spec.Basic

@@ -28,6 +28,7 @@ import all LeanVirtio.Trace.Attr
 import all LeanVirtio.Spec.Basic
 import all LeanVirtio.Spec.Features
 import all LeanVirtio.Spec.Virtqueue.Common
+meta import LeanVirtio.Spec.Virtqueue.Common
 
 @[expose] public section
 
@@ -246,5 +247,61 @@ theorem splitDeviceUsedFlagsOk_no_eventIdx_iff_le_one (usedFlags : BitVec 16) :
   simp only [Bool.false_eq_true, ↓reduceIte, ← BitVec.toNat_inj]
   simp
   omega
+
+/-! ## Local `NotifyObligation` MUST / SHOULD Separation (§2.7.7.2, §2.7.10.1) -/
+
+/-- Exact equivalence between `NotifyObligation.mustCheck` and `NotifyObligation.mustHold`. -/
+theorem notifyObligation_mustCheck_iff (o : NotifyObligation) (sent : Bool) :
+    o.mustCheck sent = true ↔ o.mustHold sent := by
+  cases o <;> cases sent <;> simp [NotifyObligation.mustCheck, NotifyObligation.mustHold]
+
+/-- Exact equivalence between `NotifyObligation.shouldCheck` and `NotifyObligation.shouldHold`. -/
+theorem notifyObligation_shouldCheck_iff (o : NotifyObligation) (sent : Bool) :
+    o.shouldCheck sent = true ↔ o.shouldHold sent := by
+  cases o <;> cases sent <;> simp [NotifyObligation.shouldCheck, NotifyObligation.shouldHold]
+
+#guard NotifyObligation.mustCheck .shouldNotNotify true
+#guard !NotifyObligation.shouldCheck .shouldNotNotify true
+#guard !NotifyObligation.mustCheck .mustNotify false
+#guard NotifyObligation.shouldCheck .mustNotify false
+
+/-- All six local `(obligation, sent)` combinations separating mandatory and recommended checks. -/
+theorem notifyObligation_six_cases :
+    (¬ NotifyObligation.mustHold .mustNotify false ∧
+      NotifyObligation.shouldHold .mustNotify false) ∧
+    (NotifyObligation.mustHold .mustNotify true ∧
+      NotifyObligation.shouldHold .mustNotify true) ∧
+    (NotifyObligation.mustHold .shouldNotNotify true ∧
+      ¬ NotifyObligation.shouldHold .shouldNotNotify true) ∧
+    (NotifyObligation.mustHold .shouldNotNotify false ∧
+      NotifyObligation.shouldHold .shouldNotNotify false) ∧
+    (NotifyObligation.mustHold .mayNotify false ∧
+      NotifyObligation.shouldHold .mayNotify false) ∧
+    (NotifyObligation.mustHold .mayNotify true ∧
+      NotifyObligation.shouldHold .mayNotify true) := by
+  simp [NotifyObligation.mustHold, NotifyObligation.shouldHold]
+
+/-- The default `NotifyObligation.shouldSend` policy satisfies both `mustHold` and `shouldHold`. -/
+theorem notifyObligation_shouldSend_strict (o : NotifyObligation) :
+    o.mustHold o.shouldSend ∧ o.shouldHold o.shouldSend := by
+  cases o <;> simp [NotifyObligation.shouldSend, NotifyObligation.mustHold, NotifyObligation.shouldHold]
+
+/-- `splitShouldSendUsedNotify` satisfies `NotifyObligation.mustHold` across all inputs. -/
+@[oasis "split.notify.dev_used_no_event_idx" refinement,
+  oasis "split.notify.dev_used_event_idx" refinement]
+theorem splitShouldSendUsedNotify_mustHold
+    (features : VqFeatures) (availFlags usedEvent newIdx oldIdx : BitVec 16) :
+    (splitUsedNotifyObligation features availFlags usedEvent newIdx oldIdx).mustHold
+      (splitShouldSendUsedNotify features availFlags usedEvent newIdx oldIdx) :=
+  (notifyObligation_shouldSend_strict _).1
+
+/-- Under `.mayNotify`, both `sent = false` (default) and `sent = true` satisfy `mustHold` and
+    `shouldHold`, so strict satisfaction does not force `NotifyObligation.shouldSend`. -/
+theorem notifyObligation_mayNotify_unconstrained :
+    NotifyObligation.mayNotify.shouldSend = false ∧
+    (∀ sent : Bool,
+      NotifyObligation.mayNotify.mustHold sent ∧
+      NotifyObligation.mayNotify.shouldHold sent) := by
+  simp [NotifyObligation.shouldSend, NotifyObligation.mustHold, NotifyObligation.shouldHold]
 
 end LeanVirtio.Strong

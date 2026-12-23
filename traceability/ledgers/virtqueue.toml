@@ -965,12 +965,11 @@ disposition = "formalized"
 feature_gate = "!VIRTIO_F_EVENT_IDX"
 sentence_ids = [
   "split-ring.tex:dev-used-buffer-notification-suppression#d3da30dc",
-  "split-ring.tex:dev-used-buffer-notification-suppression#668d05dc",
   "split-ring.tex:dev-used-buffer-notification-suppression#01d1d171",
 ]
-summary = "When `features.eventIdx = false`, `splitUsedNotifyObligation` ignores `used_event`, returning `.shouldNotNotify` if `availFlags = 1` and `.mustNotify` if `availFlags = 0`."
+summary = "When `features.eventIdx = false`, `splitUsedNotifyObligation` ignores `used_event` and requires `.mustNotify` when `availFlags = 0`; `SplitUsedNotify.MustConformance` enforces `NotifyObligation.mustHold` across admissible runs from initialization (`splitUsedNotify_ref_mandatory`)."
 positive_witnesses = ["LeanVirtio.nonvacuity_split_used_notify_modes"]
-negative_witnesses = ["LeanVirtio.neg_split_dev_used_no_event_idx_suppression_forbidden"]
+negative_witnesses = ["LeanVirtio.neg_split_dev_used_no_event_idx_suppression_forbidden", "LeanVirtio.Strong.neg_split_used_no_event_idx_must_dropped"]
 
 [[requirements.alignments]]
 sentence_id = "split-ring.tex:dev-used-buffer-notification-suppression#01d1d171"
@@ -979,15 +978,29 @@ lean_target = "LeanVirtio.NotifyObligation.mustNotify"
 polarity = "direct"
 
 [[requirements.alignments]]
-sentence_id = "split-ring.tex:dev-used-buffer-notification-suppression#668d05dc"
-oasis_span = "SHOULD NOT send a notification"
-lean_target = "LeanVirtio.NotifyObligation.shouldNotNotify"
-polarity = "direct"
-
-[[requirements.alignments]]
 sentence_id = "split-ring.tex:dev-used-buffer-notification-suppression#d3da30dc"
 oasis_span = "ignore the used_event value"
 lean_target = "LeanVirtio.splitUsedNotifyObligation"
+polarity = "direct"
+
+[[requirements]]
+id = "split.notify.dev_used_no_event_idx.should_not"
+title = "Split Device Suppress Used-Buffer Notification Without `VIRTIO_F_EVENT_IDX`"
+actor = "device"
+modality = "should_not"
+disposition = "formalized"
+feature_gate = "!VIRTIO_F_EVENT_IDX"
+sentence_ids = [
+  "split-ring.tex:dev-used-buffer-notification-suppression#668d05dc",
+]
+summary = "When `features.eventIdx = false` and `availFlags = 1` after a completed used entry, `SplitUsedNotify.ShouldConformance` enforces `NotifyObligation.shouldHold` (without making suppressed sends a mandatory failure)."
+positive_witnesses = ["LeanVirtio.Strong.pos_split_used_no_event_idx_should_not"]
+negative_witnesses = ["LeanVirtio.Strong.neg_split_used_no_event_idx_should_not"]
+
+[[requirements.alignments]]
+sentence_id = "split-ring.tex:dev-used-buffer-notification-suppression#668d05dc"
+oasis_span = "SHOULD NOT send a notification"
+lean_target = "LeanVirtio.NotifyObligation.shouldHold"
 polarity = "direct"
 
 [[requirements]]
@@ -1000,12 +1013,11 @@ feature_gate = "VIRTIO_F_EVENT_IDX"
 sentence_ids = [
   "split-ring.tex:dev-used-buffer-notification-suppression#4d683051",
   "split-ring.tex:dev-used-buffer-notification-suppression#d179c897",
-  "split-ring.tex:dev-used-buffer-notification-suppression#754160da",
   "virtio-queue.h:virtio-queue-h#0ae73410",
 ]
-summary = "When `features.eventIdx = true`, `splitUsedNotifyObligation` ignores `availFlags` and evaluates `virtqNeedEvent usedEvent newUsed oldUsed` (`.mustNotify` on crossing, `.shouldNotNotify` otherwise)."
+summary = "When `features.eventIdx = true`, `splitUsedNotifyObligation` ignores `availFlags` and requires `.mustNotify` on `virtqNeedEvent` crossings (or a full `2^16` lap in `SplitUsedNotify.obligation`); `SplitUsedNotify.MustConformance` enforces `NotifyObligation.mustHold` across admissible runs (`splitUsedNotify_ref_mandatory`)."
 positive_witnesses = ["LeanVirtio.nonvacuity_split_used_notify_modes"]
-negative_witnesses = ["LeanVirtio.neg_split_dev_used_event_idx_window_bounds"]
+negative_witnesses = ["LeanVirtio.neg_split_dev_used_event_idx_window_bounds", "LeanVirtio.Strong.neg_split_used_event_idx_must_dropped", "LeanVirtio.Strong.witness_split_used_full_lap_must_notify"]
 
 [[requirements.alignments]]
 sentence_id = "virtio-queue.h:virtio-queue-h#0ae73410"
@@ -1018,15 +1030,29 @@ lean_target = "LeanVirtio.NotifyObligation.mustNotify"
 polarity = "direct"
 
 [[requirements.alignments]]
-sentence_id = "split-ring.tex:dev-used-buffer-notification-suppression#754160da"
-oasis_span = "SHOULD NOT send a notification"
-lean_target = "LeanVirtio.NotifyObligation.shouldNotNotify"
-polarity = "direct"
-
-[[requirements.alignments]]
 sentence_id = "split-ring.tex:dev-used-buffer-notification-suppression#4d683051"
 oasis_span = "ignore the lower bit of flags"
 lean_target = "LeanVirtio.splitUsedNotifyObligation"
+polarity = "direct"
+
+[[requirements]]
+id = "split.notify.dev_used_event_idx.should_not"
+title = "Split Device Suppress Used-Buffer Notification With `VIRTIO_F_EVENT_IDX`"
+actor = "device"
+modality = "should_not"
+disposition = "formalized"
+feature_gate = "VIRTIO_F_EVENT_IDX"
+sentence_ids = [
+  "split-ring.tex:dev-used-buffer-notification-suppression#754160da",
+]
+summary = "When `features.eventIdx = true` and no `used_event` crossing (nor full `2^16` lap) occurred after a completed used entry, `SplitUsedNotify.ShouldConformance` enforces `NotifyObligation.shouldHold` (without making suppressed sends a mandatory failure)."
+positive_witnesses = ["LeanVirtio.Strong.pos_split_used_event_idx_should_not"]
+negative_witnesses = ["LeanVirtio.Strong.neg_split_used_event_idx_should_not"]
+
+[[requirements.alignments]]
+sentence_id = "split-ring.tex:dev-used-buffer-notification-suppression#754160da"
+oasis_span = "SHOULD NOT send a notification"
+lean_target = "LeanVirtio.NotifyObligation.shouldHold"
 polarity = "direct"
 
 [[requirements]]

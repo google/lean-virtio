@@ -47,6 +47,8 @@ public import LeanVirtio.Spec.Virtqueue.StateMachine.Device
 import all LeanVirtio.Spec.Virtqueue.StateMachine.Device
 public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
 import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
+public import LeanVirtio.Spec.Virtqueue.StateMachine.SplitNotify
+import all LeanVirtio.Spec.Virtqueue.StateMachine.SplitNotify
 public import LeanVirtio.Spec.Virtqueue.Consumer.Contracts
 import all LeanVirtio.Spec.Virtqueue.Consumer.Contracts
 public import LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
