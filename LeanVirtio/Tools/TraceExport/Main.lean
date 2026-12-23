@@ -51,6 +51,58 @@ private def parseOutPath : List String → Except String System.FilePath
   | ["--out", p] => .ok (System.FilePath.mk p)
   | args => .error s!"usage: trace_export [--out <path>], got {args}"
 
+private def peelHeadMeta (env : Environment) (fuel : Nat) (e : Expr) :
+    MetaM (Option String × Array String × Bool × Nat) := do
+  let e := e.consumeMData
+  match fuel with
+  | 0 =>
+    let fn := e.getAppFn.consumeMData
+    let hc? := match fn with | .const c _ => some c.toString | _ => none
+    let mut hArgs : Array String := #[]
+    for arg in e.getAppArgs do
+      match arg.consumeMData.getAppFn.consumeMData with
+      | .const c _ => hArgs := hArgs.push c.toString
+      | _ => pure ()
+    return (hc?, hArgs, false, 0)
+  | fuel' + 1 =>
+    match e with
+    | .letE _ _ v b _ =>
+      peelHeadMeta env fuel' (b.instantiate1 v)
+    | _ =>
+      Meta.forallTelescope e fun fvars body => do
+        let mut anyProp := false
+        for fv in fvars do
+          let fvTy ← Meta.inferType fv
+          if ← Meta.withTransparency .reducible (Meta.isProp fvTy) then
+            anyProp := true
+        let body := body.consumeMData
+        if let .letE _ _ v b _ := body then
+          let (hc?, hArgs, subProp, subBinders) ← peelHeadMeta env fuel' (b.instantiate1 v)
+          return (hc?, hArgs, anyProp || subProp, fvars.size + subBinders)
+        if let .const c _ := body.getAppFn.consumeMData then
+          if let some (.defnInfo _) := env.find? c then
+            let unfolded? ←
+              if let some u ← Meta.withTransparency .reducible (Meta.unfoldDefinition? body) then
+                pure (some u)
+              else if body.isConstOf c && fvars.isEmpty then
+                Meta.unfoldDefinition? body
+              else
+                pure none
+            if let some u := unfolded? then
+              let (hc?, hArgs, subProp, subBinders) ← peelHeadMeta env fuel' u
+              return (hc?, hArgs, anyProp || subProp, fvars.size + subBinders)
+        let fn := body.getAppFn.consumeMData
+        let hc? : Option String :=
+          match fn with
+          | .const c _ => some c.toString
+          | _ => none
+        let mut hArgs : Array String := #[]
+        for arg in body.getAppArgs do
+          match arg.consumeMData.getAppFn.consumeMData with
+          | .const c _ => hArgs := hArgs.push c.toString
+          | _ => pure ()
+        return (hc?, hArgs, anyProp, fvars.size)
+
 def runExport (outPath : System.FilePath) : IO UInt32 := do
   if !(← verifySha256SelfTest) then
     return 2
@@ -117,7 +169,7 @@ def runExport (outPath : System.FilePath) : IO UInt32 := do
   let mut declJsons : Array Json := Array.mkEmpty trackedDecls.size
   let mut trackedModules : Std.HashSet String := {}
 
-  let baseCoreCtx : Core.Context := { fileName := "<trace_export>", fileMap := default }
+  let baseCoreCtx : Core.Context := { fileName := "<trace_export>", fileMap := default, maxRecDepth := 4096 }
   let shortCoreCtxFor (nm : Name) : Core.Context :=
     let baseOpen := [OpenDecl.simple `LeanVirtio []]
     let (currNs, openDecls) :=
@@ -134,6 +186,7 @@ def runExport (outPath : System.FilePath) : IO UInt32 := do
       else
         (`LeanVirtio, baseOpen)
     { fileName := "<trace_export>", fileMap := default,
+      maxRecDepth := 4096,
       currNamespace := currNs,
       openDecls := openDecls }
   let mut baseCoreState : Core.State := { env := env }
@@ -176,25 +229,28 @@ def runExport (outPath : System.FilePath) : IO UInt32 := do
     let oTags := oasisByDecl.getD nm #[]
     let cTags := (condByDecl.getD nm #[]).qsort (· < ·)
 
-    -- Extract source ranges, docstrings, and pretty-printed signatures for user-facing declarations
-    -- (skipping compiler-synthesized recursors/casesOn/inj lemmas while preserving persistent MetaM caches).
+    -- Extract source ranges, docstrings, pretty-printed signatures, and kernel-exact
+    -- return-head / hypothesis metadata for user-facing declarations (skipping
+    -- compiler-synthesized recursors/casesOn/inj lemmas while preserving persistent MetaM caches).
     let needsPresentation := (!internal && !autoGen) || !oTags.isEmpty || !cTags.isEmpty
-    let (lineStartJson, lineEndJson, docJson, ppTypeJson) ←
+    let (lineStartJson, lineEndJson, docJson, ppTypeJson, retHeadConstJson, retHeadArgsJson, hasPropHypJson, binderCountJson) ←
       if needsPresentation then
-        let (((range?, ppTy), nextMeta), nextCore) ←
+        let (((range?, ppTy, headConst?, headArgs, hasPropHyp, binderCnt), nextMeta), nextCore) ←
           ((do
             let r ← Lean.findDeclarationRanges? nm
             let fmt ← Meta.ppExpr cinfo.type
-            return (r, fmt.pretty 100) : MetaM _).run {} baseMetaState).toIO baseCoreCtx baseCoreState
+            let (hc?, hArgs, hProp, bCnt) ← peelHeadMeta env 8 cinfo.type
+            return (r, fmt.pretty 100, hc?, hArgs, hProp, bCnt) : MetaM _).run {} baseMetaState).toIO baseCoreCtx baseCoreState
         baseMetaState := nextMeta
         baseCoreState := nextCore
         let doc? ← Lean.findDocString? env nm (includeBuiltin := false)
         let ls := match range? with | some dr => Json.num dr.range.pos.line | none => Json.null
         let le := match range? with | some dr => Json.num dr.range.endPos.line | none => Json.null
         let dj := match doc? with | some d => Json.str d | none => Json.null
-        pure (ls, le, dj, Json.str ppTy)
+        let hcJson := match headConst? with | some s => Json.str s | none => Json.null
+        pure (ls, le, dj, Json.str ppTy, hcJson, Json.arr (headArgs.map Json.str), Json.bool hasPropHyp, Json.num binderCnt)
       else
-        pure (Json.null, Json.null, Json.null, Json.null)
+        pure (Json.null, Json.null, Json.null, Json.null, Json.null, Json.arr #[], Json.bool false, Json.num 0)
     -- Viewer enrichment (additive; never part of the semantic lock surface):
     -- computed for all user-facing declarations (`LeanVirtio`) so both `@[oasis]`
     -- requirement cards and unlocked protocol/algorithm walkthroughs receive
@@ -222,6 +278,10 @@ def runExport (outPath : System.FilePath) : IO UInt32 := do
       ("lineEnd", lineEndJson),
       ("docString", docJson),
       ("ppType", ppTypeJson),
+      ("returnHeadConst", retHeadConstJson),
+      ("returnHeadArgs", retHeadArgsJson),
+      ("hasPropHypotheses", hasPropHypJson),
+      ("binderCount", binderCountJson),
       ("typeHash", Json.str typeHash),
       ("valueHash", valueHashJson),
       ("typeDeps", Json.arr (typeDeps.map Json.str)),
