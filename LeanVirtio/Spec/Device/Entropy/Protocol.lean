@@ -17,14 +17,15 @@ limitations under the License.
 /-
 # OASIS VIRTIO 1.4 §5.4 Entropy Device Specification
 
-Formalizes the complete transport-independent specification of the VirtIO Entropy Device
+Models the transport-independent behavior of the VirtIO Entropy Device
 (Device ID 4, §5.4):
 - §5.4.1 Device ID (`4`), PCI modern Device ID (`0x1044`) & transitional ID (`0x1005`) (§4.1.2)
 - §5.4.2 Virtqueues: single `requestq` at index `0`
 - §5.4.3 Feature bits: none currently defined (forbids all §2.2 device-specific bits `0..23`, `50..127`)
 - §5.4.4 Device configuration layout: none currently defined (`0` bytes, §2.5, §4.1.4.6)
 - §5.4.6.1 Driver normative requirements: MUST NOT place device-readable buffers into `requestq`,
-  and MUST examine the length written by the device to determine how many random bytes were received
+  and MUST examine the length written by the device. The reference reader uses the supplied
+  length; it does not model how a driver reads that length from the ring.
 - §5.4.6.2 Device normative requirements: MUST place one or more random bytes (`1 ≤ used.len ≤ writableCap`,
   `used.len < 2^32`) into the buffer, and MAY use less than the entire buffer length (partial fill)
 - Explicit policy parameterization of OASIS §5.4 ambiguities:
@@ -220,20 +221,6 @@ def entropyDeviceResponseCheck
 def entropyDriverConsumeBytes (writableBytes : List UInt8) (reportedUsedLen : Nat) : List UInt8 :=
   writableBytes.take reportedUsedLen
 
-/-- Independent declarative specification of §5.4.6.1 driver consumption of completed entropy bytes:
-    `reportedUsedLen` lies within the writable buffer capacity and `received` equals the exact
-    prefix of `reportedUsedLen` bytes. -/
-structure EntropyDriverConsumeValid
-    (writableBytes : List UInt8) (reportedUsedLen : Nat) (received : List UInt8) : Prop where
-  len_within_buf : reportedUsedLen ≤ writableBytes.length
-  eq_prefix      : received = writableBytes.take reportedUsedLen
-
-/-- Executable decision procedure for `EntropyDriverConsumeValid` (§5.4.6.1, §2.7.8.3). -/
-def entropyDriverConsumeCheck
-    (writableBytes : List UInt8) (reportedUsedLen : Nat) (received : List UInt8) : Bool :=
-  decide (reportedUsedLen ≤ writableBytes.length) &&
-  decide (received = writableBytes.take reportedUsedLen)
-
 /-- Independent declarative specification for `VIRTIO_F_IN_ORDER` batch-skipping legality on an
     Entropy request (`AMB-ENT-05`, §2.7.9, §2.8.8, §5.4.6.2): skipped buffers have no explicit
     `used.len` entry and are assumed completely written, so ONLY complete fills
@@ -428,8 +415,7 @@ attribute [oasis "entropy.op.no_readable_buffers" definition] EntropyPolicy
 attribute [oasis "entropy.op.no_readable_buffers" decision] entropyDriverRequestCheck
 attribute [oasis "entropy.op.no_readable_buffers" decision] classifyEntropyRequestError
 
-attribute [oasis "entropy.op.driver_examine_written_len" definition] EntropyDriverConsumeValid
-attribute [oasis "entropy.op.driver_examine_written_len" decision] entropyDriverConsumeCheck
+attribute [oasis "entropy.op.driver_examine_written_len" definition] entropyDriverConsumeBytes
 
 attribute [oasis "entropy.op.place_random_bytes_and_partial_fill" definition] EntropyDeviceResponseValid
 attribute [oasis "entropy.op.place_random_bytes_and_partial_fill" definition] EntropyInOrderBatchSkipOk

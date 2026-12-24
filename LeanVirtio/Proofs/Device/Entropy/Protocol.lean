@@ -18,10 +18,10 @@ limitations under the License.
 # OASIS VIRTIO 1.4 §5.4 Entropy Device Proofs
 
 Proves:
-1. All 6 bidirectional `*_iff` equivalences + `classifyEntropyRequestError_eq_none_iff`
+1. All 5 bidirectional `*_iff` equivalences + `classifyEntropyRequestError_eq_none_iff`
    (`entropyOfferedFeaturesCheck_iff`, `entropyAcceptedFeaturesCheck_iff`,
     `entropyDriverRequestCheck_iff`, `entropyDeviceResponseCheck_iff`,
-    `entropyDriverConsumeCheck_iff`, `entropyInOrderBatchSkipAllowed_iff`).
+    `entropyInOrderBatchSkipAllowed_iff`).
 2. Downstream §5.4 conformance & security consequence theorems:
    - `T_entropy_pci_device_ids` (§4.1.2, §4.1.2.1, §5.4.1)
    - `T_entropy_no_device_specific_features` (§2.2, §5.4.3, §6): ∀ bit in `0..23` or `50..127` rejected
@@ -148,17 +148,6 @@ theorem entropyDeviceResponseCheck_iff
   constructor
   · rintro ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩; exact ⟨h1, h2, h3, h4⟩
   · rintro ⟨h1, h2, h3, h4⟩; exact ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
-
-/-- `exec ↔ decl` equivalence for `entropyDriverConsumeCheck` (§5.4.6.1, §2.7.8.3). -/
-theorem entropyDriverConsumeCheck_iff
-    (writableBytes : List UInt8) (reportedUsedLen : Nat) (received : List UInt8) :
-    entropyDriverConsumeCheck writableBytes reportedUsedLen received = true ↔
-      EntropyDriverConsumeValid writableBytes reportedUsedLen received := by
-  unfold entropyDriverConsumeCheck
-  simp only [Bool.and_eq_true, decide_eq_true_eq]
-  constructor
-  · rintro ⟨h1, h2⟩; exact ⟨h1, h2⟩
-  · rintro ⟨h1, h2⟩; exact ⟨h1, h2⟩
 
 /-- `exec ↔ decl` equivalence for `entropyInOrderBatchSkipAllowed` (`AMB-ENT-05`, §2.7.9, §2.8.8). -/
 theorem entropyInOrderBatchSkipAllowed_iff (bytesWritten writableCap : Nat) :
@@ -465,7 +454,8 @@ theorem T_entropy_step_compliant
     `writeConsumerStream`:
     1. `entropyDriverConsumeBytes (readByteStream mem' writable) usedLen` recovers `payload`
        byte-for-byte (both for full fills and partial fills `1 ≤ usedLen < writableCap`),
-    2. `EntropyDriverConsumeValid` holds, and
+    2. `usedLen ≤ (readByteStream mem' writable).length` and `received` equals the exact
+       `usedLen`-byte prefix `(readByteStream mem' writable).take usedLen`, and
     3. Every unwritten trailing byte in `(flatRanges writable).drop usedLen` stays identical to `mem`. -/
 theorem T_entropy_driver_roundtrip_under_nodup
     (mem : ByteMem) (writable : List GuestRange) (payload : List UInt8) (usedLen : Nat)
@@ -474,7 +464,8 @@ theorem T_entropy_driver_roundtrip_under_nodup
     let mem' := writeConsumerStream mem writable payload
     let received := entropyDriverConsumeBytes (readByteStream mem' writable) usedLen
     received = payload ∧
-    EntropyDriverConsumeValid (readByteStream mem' writable) usedLen received ∧
+    usedLen ≤ (readByteStream mem' writable).length ∧
+    received = (readByteStream mem' writable).take usedLen ∧
     (∀ a ∈ (flatRanges writable).drop usedLen, mem' a = mem a) := by
   have hFlatLen : payload.length ≤ (flatRanges writable).length := by
     rw [flatRanges_length]; exact hResp.within_writable
@@ -483,7 +474,7 @@ theorem T_entropy_driver_roundtrip_under_nodup
     unfold entropyDriverConsumeBytes readByteStream writeConsumerStream
     rw [hResp.exact_used_len, writeConsumerBytes_eq_writeBytes]
     exact Strong.writeBytes_read_prefix_of_nodup mem (flatRanges writable) payload hNodup hFlatLen
-  refine ⟨hRec, ⟨?_, rfl⟩, ?_⟩
+  refine ⟨hRec, ?_, rfl, ?_⟩
   · simp [readByteStream, flatRanges_length, hResp.exact_used_len, hResp.within_writable]
   · intro a ha
     unfold writeConsumerStream
@@ -643,7 +634,6 @@ attribute [oasis "entropy.op.no_readable_buffers" refinement] entropyDriverReque
 attribute [oasis "entropy.op.no_readable_buffers" refinement] classifyEntropyRequestError_eq_none_iff
 attribute [oasis "entropy.op.no_readable_buffers" refinement] T_entropy_AMB_ENT_01_readable_divergence
 
-attribute [oasis "entropy.op.driver_examine_written_len" refinement] entropyDriverConsumeCheck_iff
 attribute [oasis "entropy.op.driver_examine_written_len" refinement] T_entropy_driver_roundtrip_under_nodup
 
 attribute [oasis "entropy.op.place_random_bytes_and_partial_fill" refinement] entropyDeviceResponseCheck_iff

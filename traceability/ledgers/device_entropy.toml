@@ -77,7 +77,7 @@ sections = ["§2.7.8.3", "§5.4.6", "§5.4.6.1", "§5.4.6.2"]
 summary = "Descriptive prose in §5.4.6 claims the device will completely fill the buffer with random data, contradicting §5.4.6.2's normative rule allowing the device to write fewer bytes than the buffer length."
 spec_gap = "The introductory prose of §5.4.6 ('Device Operation') states that the buffer 'will be completely filled by random data by the device'. Immediately below, §5.4.6.2 normatively allows the device to 'use less than the entire buffer length' (as long as it writes at least 1 byte), §5.4.6.1 requires the driver to examine the length written by the device, and §2.7.8.3 forbids making assumptions about bytes beyond `used.len`."
 impact = "A driver author relying on the §5.4.6 prose who ignores `used.len` and consumes the entire buffer will mix uninitialized or stale guest memory into the kernel entropy pool, silently weakening cryptographic randomness."
-resolution = "Normative §5.4.6.2 overrides the descriptive prose: the response predicate (`EntropyDeviceResponseValid`) permits any partial fill of at least 1 byte up to the writable buffer length (and `< 2^32`), while driver consumption (`EntropyDriverConsumeValid`, `entropyDriverConsumeBytes`) enforces consuming strictly the first `used.len` bytes and ignoring trailing unwritten bytes."
+resolution = "Normative §5.4.6.2 overrides the descriptive prose: the response predicate (`EntropyDeviceResponseValid`) permits any partial fill of at least 1 byte up to the writable buffer length (and `< 2^32`), while driver prefix extraction (`entropyDriverConsumeBytes`) consumes strictly the first `used.len` bytes and ignores trailing unwritten bytes."
 linked_requirements = [
   "entropy.op.driver_examine_written_len",
   "entropy.op.driver_examines_written_len_exec",
@@ -85,7 +85,6 @@ linked_requirements = [
 ]
 declarations = [
   "LeanVirtio.Device.EntropyDeviceResponseValid",
-  "LeanVirtio.Device.EntropyDriverConsumeValid",
   "LeanVirtio.Device.entropyDriverConsumeBytes",
   "LeanVirtio.Device.T_entropy_driver_roundtrip_under_nodup",
   "LeanVirtio.Device.Witnesses.pos_entropy_pci_split_full_lifecycle_and_scatter_gather",
@@ -263,15 +262,15 @@ disposition = "formalized"
 feature_gate = ""
 ambiguity_ids = ["AMB-ENT-03"]
 positive_witnesses = [
-  "LeanVirtio.Device.Witnesses.pos_entropy_driver_consume_prefix_valid",
+  "LeanVirtio.Device.Witnesses.pos_entropy_pci_split_full_lifecycle_and_scatter_gather",
 ]
 negative_witnesses = [
-  "LeanVirtio.Device.Witnesses.neg_entropy_driver_consume_overread_or_mismatch_rejected",
+  "LeanVirtio.Device.Witnesses.neg_entropy_driver_consume_trailing_byte",
 ]
 sentence_ids = [
   "device-types/entropy/description.tex:drv-device-operation#2a82f45f",
 ]
-summary = "Reference prefix extraction: `EntropyDriverConsumeValid`, `entropyDriverConsumeCheck`, and `entropyDriverConsumeBytes` check or extract the exact `reportedUsedLen`-byte prefix (`writableBytes.take reportedUsedLen`), ignoring trailing unwritten bytes (`T_entropy_driver_roundtrip_under_nodup`, `AMB-ENT-03`; driver examination during execution is tracked in `entropy.op.driver_examines_written_len_exec`)."
+summary = "Reference prefix extraction: `entropyDriverConsumeBytes` extracts the exact `reportedUsedLen`-byte prefix (`writableBytes.take reportedUsedLen`) with length bound `usedLen <= (readByteStream mem' writable).length`, ignoring trailing unwritten bytes (`T_entropy_driver_roundtrip_under_nodup`, `AMB-ENT-03`; driver examination during execution is tracked in `entropy.op.driver_examines_written_len_exec`)."
 
 [[requirements]]
 id = "entropy.op.driver_examines_written_len_exec"
@@ -284,7 +283,7 @@ ambiguity_ids = ["AMB-ENT-03"]
 sentence_ids = [
   "device-types/entropy/description.tex:drv-device-operation#2a82f45f",
 ]
-rationale = "`EntropyDriverConsumeValid` and `entropyDriverConsumeBytes` specify reference prefix slicing (`writableBytes.take reportedUsedLen`) for a supplied length, but no driver model demonstrates reading and examining `used.len` when consuming completed buffers."
+rationale = "`entropyDriverConsumeBytes` specifies reference prefix slicing (`writableBytes.take reportedUsedLen`) for a supplied length, but no driver model demonstrates reading and examining `used.len` when consuming completed buffers."
 
 [[requirements]]
 id = "entropy.op.place_random_bytes_and_partial_fill"
@@ -335,7 +334,7 @@ sentence_ids = [
   "device-types/entropy/device-conformance.tex:entropy-device-conformance#705ac86d",
   "device-types/entropy/device-conformance.tex:entropy-device-conformance#a3fa4f74",
 ]
-summary = "Aggregates §7.3.7 Entropy Device Conformance via `entropyProtocol`, PCI/MMIO step/trace runners, invariant preservation, Split/Packed completion soundness, and guest RAM confinement; §7.2.7 request checks run in `handleEntropyChain`, while prefix slicing sits in `execEntropyExplicitFill` and standalone `EntropyDriverConsumeValid`/`entropyDriverConsumeCheck` (driver execution is tracked in `entropy.conformance.driver_clauses`)."
+summary = "Aggregates §7.3.7 Entropy Device Conformance via `entropyProtocol`, PCI/MMIO step/trace runners, invariant preservation, Split/Packed completion soundness, and guest RAM confinement; §7.2.7 request checks run in `handleEntropyChain`, while prefix slicing sits in `execEntropyExplicitFill` and `entropyDriverConsumeBytes` (driver execution is tracked in `entropy.conformance.driver_clauses`)."
 
 [[requirements.alignments]]
 sentence_id = "device-types/entropy/device-conformance.tex:entropy-device-conformance#705ac86d"
@@ -382,7 +381,7 @@ note = "Prohibited in `requestq` by §5.4.6.1 (`AMB-ENT-01`)."
 
 [[glossary]]
 term = "length written"
-lean = "LeanVirtio.Device.EntropyDriverConsumeValid"
+lean = "LeanVirtio.Device.entropyDriverConsumeBytes"
 note = "Device-reported `used.len` examined by the driver to slice received entropy bytes (§5.4.6.1, §2.7.8.3)."
 
 [[glossary]]
@@ -505,7 +504,6 @@ summary = "Data-plane request/response protocol on `requestq`: driver supplies d
 declarations = [
   "LeanVirtio.Device.EntropyDriverRequestValid",
   "LeanVirtio.Device.EntropyDeviceResponseValid",
-  "LeanVirtio.Device.EntropyDriverConsumeValid",
   "LeanVirtio.Device.EntropyInOrderBatchSkipOk",
   "LeanVirtio.Device.entropyTargetFillLen",
   "LeanVirtio.Device.drawCyclicBytes",
