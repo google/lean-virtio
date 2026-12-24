@@ -712,14 +712,6 @@ def splitDevKickStepCheck (pol : QueuePolicy) (_ram : RamLayout) (st : SplitDevS
 
 /-! ## Stateful Packed Virtqueue Transition Machine (§2.8) -/
 
-/-- Explicit ownership state of a Packed Virtqueue descriptor slot (§2.8.15, §2.8.16
-    `packed.desc.ownership_transitions`). -/
-@[oasis "packed.desc.ownership_transitions" definition]
-inductive PackedSlotOwner where
-  | driverOwned
-  | deviceOwned
-  deriving DecidableEq, Repr, Inhabited
-
 /-- An in-flight Packed Virtqueue request popped from the Descriptor Ring and awaiting completion. -/
 structure PackedInFlightReq where
   wireId      : BitVec 16
@@ -746,8 +738,11 @@ def packedCrossReqNoAlias (inFlight : List PackedInFlightReq) (vc : ValidatedPac
       indirectTableWritableDisjoint [w] vc.indirectTableRange))
 
 /-- Stateful Packed Virtqueue device state (§2.8).
-    `lastCheckedUsed` records `usedCursor` at the most recent `.checkUsedNotify` evaluation, and
-    `completedSinceCheck` counts descriptor slots marked used since that check. -/
+    `lastCheckedUsed` records `usedCursor` at the most recent `.checkUsedNotify` evaluation,
+    `completedSinceCheck` counts descriptor slots marked used since that check, and
+    `deviceOwnedSlots` tracks descriptor slots owned by the device (§2.8.15
+    `packed.desc.ownership_transitions`). -/
+@[oasis "packed.desc.ownership_transitions" definition]
 structure PackedDevState where
   cfg                 : VqConfig
   availCursor         : PackedIndex
@@ -1022,7 +1017,7 @@ def runPackedQueueTrace
     let (stFinal, outs) := runPackedQueueTrace pol ram st' rest
     (stFinal, out :: outs)
 
-/-! ## Declarative & Executable Packed Virtqueue Clause Specifications (§2.8.1, §2.8.6, §2.8.13, §2.8.15, §2.8.16, §2.8.17, §2.8.18, §2.8.19) -/
+/-! ## Declarative & Executable Packed Virtqueue Clause Specifications (§2.8.1, §2.8.6, §2.8.13, §2.8.16, §2.8.17, §2.8.18, §2.8.19) -/
 
 /-- §2.8.1, §2.8.13 (`packed.init.wrap_counter_and_zero_ring`): Declarative initial-state invariant
     for a Packed Virtqueue:
@@ -1079,56 +1074,6 @@ def PackedDrvUsedNextIgnoredSpec (usedWrap : Bool) (d : PackedDesc)
 def packedDrvUsedNextIgnoredCheck (usedWrap : Bool) (d : PackedDesc)
     (res : Option (Nat × Nat)) : Bool :=
   decide (packedDrvConsumeUsedDesc usedWrap d = res)
-
-/-- Atomic operations on a single Packed Virtqueue descriptor slot (§2.8.15, §2.8.16
-    `packed.desc.ownership_transitions`). -/
-inductive PackedSlotEvent where
-  | driverWriteFields
-  | driverFlipAvail
-  | deviceWriteFields
-  | deviceFlipUsed
-  deriving DecidableEq, Repr
-
-/-- §2.8.15, §2.8.16 (`packed.desc.ownership_transitions`): Declarative ownership transition system
-    for a single Packed descriptor slot:
-    - `driver_write_when_driver_owned`: driver may modify a descriptor only while `driverOwned`
-      (initially or after observing `VIRTQ_DESC_F_USED` change, §2.8.16).
-    - `driver_flip_avail_hands_to_device`: flipping `VIRTQ_DESC_F_AVAIL` transfers slot ownership to
-      `deviceOwned`, forbidding any further driver change until `deviceFlipUsed` (§2.8.16).
-    - `device_write_when_device_owned`: device may modify a descriptor only while `deviceOwned`.
-    - `device_flip_used_hands_to_driver`: flipping `VIRTQ_DESC_F_USED` returns slot ownership to
-      `driverOwned`, forbidding any further device change afterward (§2.8.15) and allowing the driver
-      to modify the descriptor again upon observing `VIRTQ_DESC_F_USED` change (§2.8.16). -/
-@[oasis "packed.desc.ownership_transitions" definition]
-inductive PackedSlotOwnershipTraceOk : PackedSlotOwner → List PackedSlotEvent → Prop where
-  | nil (own : PackedSlotOwner) :
-      PackedSlotOwnershipTraceOk own []
-  | driver_write_when_driver_owned {rest : List PackedSlotEvent}
-      (htail : PackedSlotOwnershipTraceOk .driverOwned rest) :
-      PackedSlotOwnershipTraceOk .driverOwned (.driverWriteFields :: rest)
-  | driver_flip_avail_hands_to_device {rest : List PackedSlotEvent}
-      (htail : PackedSlotOwnershipTraceOk .deviceOwned rest) :
-      PackedSlotOwnershipTraceOk .driverOwned (.driverFlipAvail :: rest)
-  | device_write_when_device_owned {rest : List PackedSlotEvent}
-      (htail : PackedSlotOwnershipTraceOk .deviceOwned rest) :
-      PackedSlotOwnershipTraceOk .deviceOwned (.deviceWriteFields :: rest)
-  | device_flip_used_hands_to_driver {rest : List PackedSlotEvent}
-      (htail : PackedSlotOwnershipTraceOk .driverOwned rest) :
-      PackedSlotOwnershipTraceOk .deviceOwned (.deviceFlipUsed :: rest)
-
-/-- §2.8.15, §2.8.16 (`packed.desc.ownership_transitions`): Executable checker for Packed descriptor
-    slot ownership transitions. -/
-@[oasis "packed.desc.ownership_transitions" decision]
-def packedSlotOwnershipTraceCheck : PackedSlotOwner → List PackedSlotEvent → Bool
-  | _, [] => true
-  | .driverOwned, .driverWriteFields :: rest => packedSlotOwnershipTraceCheck .driverOwned rest
-  | .driverOwned, .driverFlipAvail :: rest   => packedSlotOwnershipTraceCheck .deviceOwned rest
-  | .driverOwned, .deviceWriteFields :: _    => false
-  | .driverOwned, .deviceFlipUsed :: _       => false
-  | .deviceOwned, .driverWriteFields :: _    => false
-  | .deviceOwned, .driverFlipAvail :: _      => false
-  | .deviceOwned, .deviceWriteFields :: rest => packedSlotOwnershipTraceCheck .deviceOwned rest
-  | .deviceOwned, .deviceFlipUsed :: rest    => packedSlotOwnershipTraceCheck .driverOwned rest
 
 /-- Events in a Packed driver available-buffer publication and notification stream (§2.8.16
     `packed.notify.drv_notification_payload_and_repeats`). -/

@@ -431,19 +431,6 @@ theorem witness_packed_used_next_flag_ignored :
     packedDrvConsumeUsedDesc true usedClean = packedDrvConsumeUsedDesc true usedWithNext := by
   decide
 
-/-- Witness (§2.8.15, §2.8.16 `packed.desc.ownership_transitions`): Accepts a full
-    `driver -> AVAIL -> device -> USED -> driver` slot cycle, and rejects both device mutation
-    after `deviceFlipUsed` and driver mutation after `driverFlipAvail` prior to `deviceFlipUsed`. -/
-@[oasis "packed.desc.ownership_transitions" witness]
-theorem witness_packed_slot_ownership_transitions :
-    packedSlotOwnershipTraceCheck .driverOwned
-      [.driverWriteFields, .driverFlipAvail, .deviceWriteFields, .deviceFlipUsed, .driverWriteFields] = true ∧
-    packedSlotOwnershipTraceCheck .driverOwned
-      [.driverFlipAvail, .deviceFlipUsed, .deviceWriteFields] = false ∧
-    packedSlotOwnershipTraceCheck .driverOwned
-      [.driverFlipAvail, .driverWriteFields] = false := by
-  decide
-
 /-- Witness (§2.8.16 `packed.notify.drv_notification_payload_and_repeats`): Accepts repeated driver
     notifications without new descriptors as well as wraparound `(next_off, next_wrap)` payloads,
     while rejecting stale `next_off` or `next_wrap` values. -/

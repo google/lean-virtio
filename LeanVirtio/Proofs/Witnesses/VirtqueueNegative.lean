@@ -585,14 +585,28 @@ theorem neg_packed_unavailable_head_not_popped :
   dsimp only []
   exact ⟨by decide, by decide, rfl⟩
 
-/-- Minimal single-violation witnesses (`packed.desc.ownership_transitions`):
-    All four illegal single-step slot-ownership transitions fail `packedSlotOwnershipTraceCheck`:
-    device write/flip while `driverOwned` and driver write/flip while `deviceOwned`. -/
-theorem neg_packed_slot_ownership_four_violations :
-    packedSlotOwnershipTraceCheck .driverOwned [.deviceWriteFields] = false ∧
-    packedSlotOwnershipTraceCheck .driverOwned [.deviceFlipUsed] = false ∧
-    packedSlotOwnershipTraceCheck .deviceOwned [.driverWriteFields] = false ∧
-    packedSlotOwnershipTraceCheck .deviceOwned [.driverFlipAvail] = false := by
+/-- Minimal single-violation witness (`packed.desc.ownership_transitions`):
+    On a 3-slot Packed ring under `QueuePolicy.oasisStrict`, after popping slots `0` (`id = 1`)
+    and `1` (`id = 2`) and completing `id = 2` out of order (releasing slot `0` while keeping
+    slot `1` device-owned), attempting to pop a wraparound 3-slot chain overlapping slot `1`
+    faults with `QueueFaultReason.slotAlreadyDeviceOwned 1`. -/
+theorem neg_packed_slot_ownership_collision :
+    let cfg : VqConfig := {
+      size := 3, features := { ringPacked := true },
+      descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
+    let ram : RamLayout := { ranges := [⟨0, 0x100000⟩] }
+    let pol : QueuePolicy := QueuePolicy.oasisStrict
+    let d0 : PackedDesc := { addr := 0x4000#64, len := 64#32, id := 1#16, flags := VIRTQ_DESC_F_AVAIL }
+    let d1 : PackedDesc := { addr := 0x5000#64, len := 64#32, id := 2#16, flags := VIRTQ_DESC_F_AVAIL }
+    let c0 : PackedDesc := { addr := 0x6000#64, len := 64#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
+    let c1 : PackedDesc := { addr := 0x7000#64, len := 64#32, id := 0#16, flags := VIRTQ_DESC_F_USED ||| VIRTQ_DESC_F_NEXT }
+    let c2 : PackedDesc := { addr := 0x8000#64, len := 64#32, id := 3#16, flags := VIRTQ_DESC_F_USED }
+    let (st1, _) := stepPackedQueue pol ram (initPackedDevState cfg) (.popAvail [(0, d0)] [])
+    let (st2, _) := stepPackedQueue pol ram st1 (.popAvail [(1, d1)] [])
+    let (st3, _) := stepPackedQueue pol ram st2 (.completeUsed 2 0)
+    st3.deviceOwnedSlots = [1] ∧
+    (stepPackedQueue pol ram st3 (.popAvail [(2, c0), (0, c1), (1, c2)] [])).2 =
+      .faultTriggered (.slotAlreadyDeviceOwned 1) := by
   decide
 
 /-- Minimal single-violation witnesses (`packed.notify.drv_notification_payload_and_repeats`):
@@ -1022,12 +1036,36 @@ theorem pos_packed_size_300_wf :
   decide
 
 /-- Pure positive witness (`packed.desc.ownership_transitions`):
-    A full `driver -> AVAIL -> device -> USED -> driver` slot cycle passes
-    `packedSlotOwnershipTraceCheck = true`. -/
+    On a 3-slot Packed ring under `QueuePolicy.oasisStrict`, popping slots `0` and `1` tracks
+    `deviceOwnedSlots = [0, 1]`, out-of-order completion releases slot `0` before slot `1`,
+    and completing both frees slot `0` for a subsequent wraparound 2-slot `.popAvail` across
+    slots `2` and `0`. -/
 @[oasis "packed.desc.ownership_transitions" witness]
-theorem pos_packed_slot_ownership_transitions :
-    packedSlotOwnershipTraceCheck .driverOwned
-      [.driverWriteFields, .driverFlipAvail, .deviceWriteFields, .deviceFlipUsed, .driverWriteFields] = true := by
+theorem pos_packed_slot_ownership_release :
+    let cfg : VqConfig := {
+      size := 3, features := { ringPacked := true },
+      descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
+    let ram : RamLayout := { ranges := [⟨0, 0x100000⟩] }
+    let pol : QueuePolicy := QueuePolicy.oasisStrict
+    let d0 : PackedDesc := { addr := 0x4000#64, len := 64#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL }
+    let d1 : PackedDesc := { addr := 0x5000#64, len := 64#32, id := 1#16, flags := VIRTQ_DESC_F_AVAIL }
+    let d2a : PackedDesc := { addr := 0x6000#64, len := 64#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
+    let d2b : PackedDesc := { addr := 0x7000#64, len := 64#32, id := 2#16, flags := VIRTQ_DESC_F_USED }
+    let (st1, _) := stepPackedQueue pol ram (initPackedDevState cfg) (.popAvail [(0, d0)] [])
+    let (st2, _) := stepPackedQueue pol ram st1 (.popAvail [(1, d1)] [])
+    let (st3, out3) := stepPackedQueue pol ram st2 (.completeUsed 1 0)
+    let (st4, out4) := stepPackedQueue pol ram st3 (.completeUsed 0 0)
+    let (st5, out5) := stepPackedQueue pol ram st4 (.popAvail [(2, d2a), (0, d2b)] [])
+    st1.deviceOwnedSlots = [0] ∧
+    st2.deviceOwnedSlots = [0, 1] ∧
+    out3 = .completed 1 0 { index := 0, wrapCounter := true } ∧
+    st3.deviceOwnedSlots = [1] ∧
+    out4 = .completed 0 0 { index := 1, wrapCounter := true } ∧
+    st4.deviceOwnedSlots = [] ∧
+    out5 = .popped {
+      wireId := 2#16, headSlot := 2, slotCount := 2,
+      readable := [⟨0x6000, 64⟩, ⟨0x7000, 64⟩], writable := [], writableCap := 0 } ∧
+    st5.deviceOwnedSlots = [2, 0] := by
   decide
 
 /-- Pure positive witness (`packed.notify.drv_notification_payload_and_repeats`):

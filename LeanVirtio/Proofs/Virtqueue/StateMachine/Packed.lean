@@ -3970,10 +3970,11 @@ theorem stepPackedDevice_popAvail_preserves_order
   exact ⟨hpos, hcur, hinf_eq⟩
 
 /-- §2.8.15, §2.8.16 (`packed.desc.ownership_transitions`): Across a coupled Packed Driver
-    publish → Device pop → Device completion sequence (`stepPackedCoupled`), the head
-    descriptor slot transitions from driver-owned (`isAvailable = false`) to device-owned
-    (`isAvailable = true`) upon publish, and to driver-reclaimable (`packedDescIsUsed = true`)
-    upon completion, realizing `PackedSlotOwnershipTraceOk .driverOwned`. -/
+    publish → Device pop → Device completion sequence (`stepPackedCoupled`), publishing a
+    non-empty chain (`sc > 0`) transitions `w.drv.availCursor` from unavailable
+    (`isAvailable = false`) to available (`isAvailable = true`), and completing the head in-flight
+    request marks `usedAt` used (`packedDescIsUsed = true`). `w.drv.availCursor` and `usedAt` need
+    not be the same slot. -/
 @[oasis "packed.desc.ownership_transitions" refinement]
 theorem stepPackedCoupled_slot_ownership_cycle
     {pol : QueuePolicy} {ram : RamLayout} {w w1 w2 w3 : PackedCoupledWorld}
@@ -3989,9 +3990,7 @@ theorem stepPackedCoupled_slot_ownership_cycle
     sc > 0 ∧
     (w.ring.descRing[w.drv.availCursor.index]?).map (·.isAvailable w.drv.availCursor.wrapCounter) = some false ∧
     (w1.ring.descRing[w.drv.availCursor.index]?).map (·.isAvailable w.drv.availCursor.wrapCounter) = some true ∧
-    (w3.ring.descRing[usedAt.index]?).map (packedDescIsUsed · usedAt.wrapCounter) = some true ∧
-    PackedSlotOwnershipTraceOk .driverOwned
-      [.driverWriteFields, .driverFlipAvail, .deviceWriteFields, .deviceFlipUsed] := by
+    (w3.ring.descRing[usedAt.index]?).map (packedDescIsUsed · usedAt.wrapCounter) = some true := by
   have ⟨hsz, _⟩ := packedWF_size_bounds hinv.wf
   have hpub_extract : ∃ ring1 drv1 req,
       packedDrvPublishDirect pol ram w.ring w.drv bufferId readable writable = some (ring1, drv1, req) ∧
@@ -4121,11 +4120,7 @@ theorem stepPackedCoupled_slot_ownership_cycle
       by_cases hw : written > 0 <;> cases usedAt.wrapCounter <;>
         simp [packedDescIsUsed, packedEncodeUsedFlags, packedClearAvailUsedFlags,
           PackedDesc.availBit, PackedDesc.usedBit, hw] <;> decide
-  exact ⟨hsc_pos, hpre_unav, hpost_av, hcomp_used,
-    .driver_write_when_driver_owned
-      (.driver_flip_avail_hands_to_device
-        (.device_write_when_device_owned
-          (.device_flip_used_hands_to_driver (.nil .driverOwned))))⟩
+  exact ⟨hsc_pos, hpre_unav, hpost_av, hcomp_used⟩
 
 /-- Negative witness (`packed.flow.lifecycle`, §2.8): `stepPackedCoupled` with
     `PackedCoupledAction.devCompleteById` rejects completing an unknown/not-yet-popped buffer ID

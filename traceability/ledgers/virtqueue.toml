@@ -1709,9 +1709,9 @@ disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:dev-the-virtqueue-descriptor-table#74b72fa8",
 ]
-summary = "`stepPackedQueue` tracks `deviceOwnedSlots`, releases completed slots on `.completeUsed`, and gates re-popping owned slots on `forbidInFlightCollision` (`stepPackedQueue_ooo_completion_preserves_inflight_slots` is one concrete 4-slot witness); `stepPackedCoupled_slot_ownership_cycle` proves a single publish-pop-complete cycle marks `w.drv.availCursor` unavailable then available and marks `usedAt` used on completion. `PackedSlotOwner`, `PackedSlotOwnershipTraceOk`, and `packedSlotOwnershipTraceCheck` (`packedSlotOwnershipTraceCheck_iff`) check supplied `PackedSlotEvent` lists; non-mutation after `VIRTQ_DESC_F_USED` flips is deferred (`packed.desc.dev_no_change_after_used`)."
-positive_witnesses = ["LeanVirtio.pos_packed_slot_ownership_transitions"]
-negative_witnesses = ["LeanVirtio.neg_packed_slot_ownership_four_violations"]
+summary = "`stepPackedQueue` tracks `deviceOwnedSlots`, releases completed slots on `.completeUsed`, and gates re-popping owned slots on `forbidInFlightCollision` (`stepPackedQueue_ooo_completion_preserves_inflight_slots` is one concrete 4-slot witness); `stepPackedCoupled_slot_ownership_cycle` proves a single publish-pop-complete cycle marks `w.drv.availCursor` unavailable then available and marks `usedAt` used on completion, and `runPackedCoupledTrace_no_spurious_needsReset_and_cursor_sync` proves `deviceOwnedSlots` equals the uncompleted popped range. Non-mutation after `VIRTQ_DESC_F_USED` flips is deferred (`packed.desc.dev_no_change_after_used`)."
+positive_witnesses = ["LeanVirtio.pos_packed_slot_ownership_release"]
+negative_witnesses = ["LeanVirtio.neg_packed_slot_ownership_collision"]
 
 [[requirements]]
 id = "packed.desc.dev_no_change_after_used"
@@ -1722,7 +1722,7 @@ disposition = "gap"
 sentence_ids = [
   "packed-ring.tex:dev-the-virtqueue-descriptor-table#74b72fa8",
 ]
-rationale = "Device `.completeUsed` writes `usedDesc` atomically at `usedCursor` without checking `deviceOwnedSlots` or emitting separate field-write and `VIRTQ_DESC_F_USED` flip events. `PackedSlotOwnershipTraceOk` checks supplied `PackedSlotEvent` lists rather than actual device descriptor writes."
+rationale = "Device `.completeUsed` writes `usedDesc` atomically at `usedCursor` without checking `deviceOwnedSlots` or emitting separate field-write and `VIRTQ_DESC_F_USED` flip events."
 
 [[requirements]]
 id = "packed.desc.drv_observe_used_before_reuse"
@@ -1733,7 +1733,7 @@ disposition = "gap"
 sentence_ids = [
   "packed-ring.tex:drv-the-virtqueue-descriptor-table#7da8a681",
 ]
-rationale = "Driver publication (`packedDrvPublishDirect`) gates slot reuse on its private `usedSlotsInRing` counter (decremented by `packedDrvConsumeUsed` at `usedCursor`), not by observing `VIRTQ_DESC_F_USED` change on the overwritten slot. `PackedSlotOwnershipTraceOk` checks supplied `PackedSlotEvent` lists, and `stepPackedCoupled_slot_ownership_cycle` stops before reuse."
+rationale = "Driver publication (`packedDrvPublishDirect`) gates slot reuse on its private `usedSlotsInRing` counter (decremented by `packedDrvConsumeUsed` at `usedCursor`), not by observing `VIRTQ_DESC_F_USED` change on the overwritten slot, and `stepPackedCoupled_slot_ownership_cycle` stops before reuse."
 
 [[requirements]]
 id = "packed.desc.drv_no_change_after_avail"
@@ -1744,7 +1744,7 @@ disposition = "gap"
 sentence_ids = [
   "packed-ring.tex:drv-the-virtqueue-descriptor-table#9d6e4bec",
 ]
-rationale = "Driver publication writes whole `PackedDesc` entries atomically (`packedDrvWriteTailThenHead`) without emitting separate field-write and `VIRTQ_DESC_F_AVAIL` flip events or checking `AVAIL` ownership on subsequent updates. `PackedSlotOwnershipTraceOk` checks supplied `PackedSlotEvent` lists, and `stepPackedCoupled_slot_ownership_cycle` embeds a literal four-event trace."
+rationale = "Driver publication writes whole `PackedDesc` entries atomically (`packedDrvWriteTailThenHead`) without emitting separate field-write and `VIRTQ_DESC_F_AVAIL` flip events or checking `AVAIL` ownership on subsequent updates."
 
 [[requirements]]
 id = "packed.notify.drv_notification_payload_and_repeats"
@@ -4197,7 +4197,7 @@ sentence_ids = [
   "packed-ring.tex:implementation-example#682f1d6e",
   "packed-ring.tex:implementation-example#cbe62bf2",
 ]
-summary = "`packedDrvBuildDirectListAux`, `packedDrvWriteTailThenHead`, `packedDrvPublishDirect`, and `packedDrvCheckAvailNotify` execute the Packed driver buffer-supply walkthrough (§2.8.21.1–§2.8.21.3) while formally refuting three OASIS walkthrough defects: `oasis_defect_13a` (step 11 toggles wrap without resetting `d := 0`), `oasis_defect_13b` (reusing an in-flight `Buffer ID` desynchronizes `sgs[id]` under out-of-order completion), and `oasis_defect_14` (§2.8.21.3 C listing writes `vq->desc[last].id = id` after setting `AVAIL` on tail slot `last`, violating §2.8.16)."
+summary = "`packedDrvBuildDirectListAux`, `packedDrvWriteTailThenHead`, `packedDrvPublishDirect`, and `packedDrvCheckAvailNotify` execute the Packed driver buffer-supply walkthrough (§2.8.21.1–§2.8.21.3) while formally refuting two OASIS walkthrough defects: `oasis_defect_13a` (step 11 toggles wrap without resetting `d := 0`) and `oasis_defect_13b` (reusing an in-flight `Buffer ID` desynchronizes `sgs[id]` under out-of-order completion)."
 declarations = [
   "LeanVirtio.PackedDesc",
   "LeanVirtio.PackedDriverState",
@@ -4217,7 +4217,6 @@ theorems = [
 defects = [
   "LeanVirtio.Strong.oasis_defect_13a_packed_sec_2_8_21_1_wrap_cursor_stuck",
   "LeanVirtio.Strong.oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync",
-  "LeanVirtio.Strong.oasis_defect_14_packed_sec_2_8_21_3_last_slot_violates_ownership",
 ]
 related_requirements = [
   "packed.wrap.counter_and_avail_used_bits",
@@ -4324,13 +4323,6 @@ in_decl = "LeanVirtio.packedDrvCheckAvailNotify"
 perspective = "driver-step"
 
 [[flows.alignments]]
-sentence_id = "packed-ring.tex:implementation-example#cbe62bf2"
-oasis_span = "vq->desc[last].id = id;"
-lean_target = "LeanVirtio.Strong.oasis_defect_14_packed_sec_2_8_21_3_last_slot_violates_ownership"
-perspective = "driver-step"
-note = "For any multi-element list (`sgs >= 2`), the C loop writes `vq->desc[last].flags = f` (with `VIRTQ_DESC_F_AVAIL` flipped) before mutating `vq->desc[last].id = id`, violating §2.8.16 (`packed.desc.ownership_transitions`)."
-
-[[flows.alignments]]
 sentence_id = "packed-ring.tex:supplying-buffers-to-the-device#fb56e2b7"
 oasis_span = "places the buffer into free descriptor(s) in the Descriptor Ring"
 lean_target = "LeanVirtio.PackedSharedRing.descRing"
@@ -4407,6 +4399,11 @@ note = "Introduces the C listing."
 sentence_id = "packed-ring.tex:implementation-example#682f1d6e"
 status = "narrative"
 note = "Describes the scope of the C listing; `packedDrvStatefulShouldNotify` additionally evaluates `.Desc` mode when `features.eventIdx` is set."
+
+[[flows.unaligned]]
+sentence_id = "packed-ring.tex:implementation-example#cbe62bf2"
+status = "not-modelled"
+note = "Illustrative C listing; not modelled directly. For multi-element lists (`sgs >= 2`), the listing writes `vq->desc[last].flags = f` before `vq->desc[last].id = id`, whereas `packedDrvBuildDirectListAux` constructs each entry with `id` already set alongside `flags`."
 
 [[flows.state_map]]
 oasis_term = "Driver Ring Wrap Counter"

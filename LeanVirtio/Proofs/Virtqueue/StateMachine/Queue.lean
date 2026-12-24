@@ -2365,37 +2365,6 @@ theorem packedDrvUsedNextIgnoredCheck_iff (usedWrap : Bool) (d : PackedDesc)
   · simp only [↓reduceIte, true_and, Bool.true_eq_false, false_and, or_false]
     exact ⟨Eq.symm, Eq.symm⟩
 
-/-- §2.8.15, §2.8.16 (`packed.desc.ownership_transitions`): Bidirectional `iff` equivalence between
-    executable `packedSlotOwnershipTraceCheck` and declarative `PackedSlotOwnershipTraceOk`. -/
-@[oasis "packed.desc.ownership_transitions" refinement]
-theorem packedSlotOwnershipTraceCheck_iff :
-    ∀ (own : PackedSlotOwner) (evs : List PackedSlotEvent),
-      packedSlotOwnershipTraceCheck own evs = true ↔
-        PackedSlotOwnershipTraceOk own evs := by
-  intro own evs
-  induction evs generalizing own with
-  | nil =>
-    simp only [packedSlotOwnershipTraceCheck, true_iff]
-    exact PackedSlotOwnershipTraceOk.nil own
-  | cons ev rest ih =>
-    cases own <;> cases ev <;> simp only [packedSlotOwnershipTraceCheck, Bool.false_eq_true, false_iff]
-    · rw [ih]
-      exact ⟨PackedSlotOwnershipTraceOk.driver_write_when_driver_owned,
-        fun h => by cases h with | driver_write_when_driver_owned ht => exact ht⟩
-    · rw [ih]
-      exact ⟨PackedSlotOwnershipTraceOk.driver_flip_avail_hands_to_device,
-        fun h => by cases h with | driver_flip_avail_hands_to_device ht => exact ht⟩
-    · intro h; cases h
-    · intro h; cases h
-    · intro h; cases h
-    · intro h; cases h
-    · rw [ih]
-      exact ⟨PackedSlotOwnershipTraceOk.device_write_when_device_owned,
-        fun h => by cases h with | device_write_when_device_owned ht => exact ht⟩
-    · rw [ih]
-      exact ⟨PackedSlotOwnershipTraceOk.device_flip_used_hands_to_driver,
-        fun h => by cases h with | device_flip_used_hands_to_driver ht => exact ht⟩
-
 /-- §2.8.16 (`packed.notify.drv_notification_payload_and_repeats`): Bidirectional `iff` equivalence
     between executable `packedDrvNotifyTraceCheck` and declarative `PackedDrvNotifyTraceOk`. -/
 @[oasis "packed.notify.drv_notification_payload_and_repeats" refinement]
