@@ -354,19 +354,6 @@ theorem neg_split_drv_avail_flags_nonzero_with_event_idx :
   unfold SplitDriverAvailFlagsOk VIRTQ_AVAIL_F_NO_INTERRUPT
   decide
 
-/-- Minimal single-violation witness (`split.notify.drv_handle_spurious`):
-    Claiming non-zero consumed entries (`consumed = 1`) or altering `lastConsumedUsed` upon a
-    spurious device notification (`devUsedIdx = st.lastConsumedUsed`) violates `SplitDrvNotificationHandled`. -/
-theorem neg_split_drv_spurious_nonzero_consumed :
-    let st0 := initSplitDrvState sampleSplitCfg
-    splitDrvHandleNotification st0 0 ≠ (st0, 1) ∧
-    ¬ SplitDrvNotificationHandled st0 0 st0 1 := by
-  dsimp only []
-  refine ⟨by decide, ?_⟩
-  intro h
-  have ⟨_, hc⟩ := h.spurious_noop rfl
-  omega
-
 /-- Minimal single-violation witness (`split.notify.dev_used_no_event_idx`):
     Without `VIRTIO_F_EVENT_IDX` and with `avail.flags = 0`, suppressing notification (`shouldNotNotify`)
     violates `splitUsedNotifyObligation` (`mustNotify`, `splitShouldSendUsedNotify = true`). -/
@@ -414,15 +401,6 @@ theorem neg_split_drv_reads_beyond_used_len :
   intro h
   have hb := h.len_bounded
   simp at hb
-
-/-- Minimal single-violation witness (`split.notify.drv_used_ring_flags_init`):
-    Initializing `used.flags = 1` (`≠ 0`) fails `splitUsedRingFlagsInitCheck` and `SplitUsedRingFlagsInitOk`. -/
-theorem neg_split_used_ring_flags_init_nonzero :
-    splitUsedRingFlagsInitCheck 1 = false ∧
-    ¬ SplitUsedRingFlagsInitOk 1 := by
-  refine ⟨by decide, ?_⟩
-  unfold SplitUsedRingFlagsInitOk
-  decide
 
 /-- Minimal single-violation witness (`split.notify.drv_avail_no_event_idx`):
     Without `VIRTIO_F_EVENT_IDX` and with `used.flags = 0`, suppressing kick (`shouldNotNotify`)
@@ -987,14 +965,6 @@ theorem pos_split_drv_ignore_beyond_len :
       splitDrvConsumeUsedBytes elem [10, 20, 30, 0, 1] := by
   dsimp only []
   decide
-
-/-- Pure positive witness (`split.notify.drv_used_ring_flags_init`):
-    Initializing `used.flags = 0` passes `splitUsedRingFlagsInitCheck = true` and `SplitUsedRingFlagsInitOk`. -/
-@[oasis "split.notify.drv_used_ring_flags_init" witness]
-theorem pos_split_used_ring_flags_init :
-    splitUsedRingFlagsInitCheck 0 = true ∧
-    SplitUsedRingFlagsInitOk 0 :=
-  ⟨by decide, rfl⟩
 
 /-- Pure positive witness (`split.notify.dev_avail_flags_no_event_idx` & `split.notify.dev_avail_flags_event_idx`):
     Valid device `used.flags` values pass `splitDeviceUsedFlagsCheck` in both feature modes. -/

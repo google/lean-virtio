@@ -187,13 +187,6 @@ theorem nonvacuity_split_used_notify_modes :
     splitUsedNotifyObligation { eventIdx := true } 0 5 2 0 = .shouldNotNotify := by
   decide
 
-/-- Non-vacuity witness (§2.7.10.1): driver initializes `used.flags = 0`. -/
-@[oasis "split.notify.drv_used_ring_flags_init" witness]
-theorem nonvacuity_split_used_ring_flags_init :
-    splitUsedRingFlagsInitCheck 0 = true ∧
-    splitUsedRingFlagsInitCheck 1 = false := by
-  decide
-
 /-- Non-vacuity witness (§2.7.10.1): driver available-buffer notification obligations in both modes. -/
 @[oasis "split.notify.drv_avail_no_event_idx" witness,
   oasis "split.notify.drv_avail_event_idx" witness]

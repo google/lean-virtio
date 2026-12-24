@@ -887,15 +887,6 @@ structure DriverWorld where
 def DriverWorld.allActive (w : DriverWorld) : List ActiveChain :=
   w.unpopped ++ w.inFlight ++ w.completed
 
-/-- Project `DriverWorld`'s `(ring, drv)` pair to the summary `SplitDrvState`. -/
-def DriverWorld.toSplitDrvState (w : DriverWorld) : SplitDrvState :=
-  { cfg              := w.drv.cfg
-    availIdx         := w.drv.availIdxShadow
-    lastConsumedUsed := w.drv.lastSeenUsed
-    availFlags       := w.ring.availFlags
-    usedEvent        := w.ring.usedEvent
-    activeHeads      := w.drv.activeReqs.map (·.headIdx) }
-
 /-- Clean initial `DriverWorld` for a freshly activated split queue with `nextAvail = 0`,
     initialized via `initSplitSharedRing` and `initSplitDriverState`. -/
 def DriverWorld.init (mem : GuestByteMem) (cfg : VqConfig) : DriverWorld :=

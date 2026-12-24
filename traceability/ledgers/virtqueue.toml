@@ -947,19 +947,6 @@ polarity = "direct"
 
 [[requirements]]
 id = "split.notify.drv_handle_spurious"
-title = "Zero-Delta No-Op Helper for Split Used-Ring Notification State"
-actor = "invariant"
-modality = "must"
-disposition = "formalized"
-sentence_ids = [
-  "split-ring.tex:drv-used-buffer-notification-suppression#014ec26c",
-]
-summary = "Standalone `SplitDrvState` helper `SplitDrvNotificationHandled` / `splitDrvHandleNotification` (`splitDrvHandleNotification_iff`) treats `devUsedIdx = lastConsumedUsed` as an idempotent no-op returning `consumed = 0` (no runtime callers)."
-positive_witnesses = ["LeanVirtio.witness_split_drv_spurious_notification"]
-negative_witnesses = ["LeanVirtio.neg_split_drv_spurious_nonzero_consumed"]
-
-[[requirements]]
-id = "split.notify.drv_receive_spurious"
 title = "Split Driver Receives and Handles Spurious Used-Buffer Notifications"
 actor = "driver"
 modality = "must"
@@ -967,7 +954,7 @@ disposition = "gap"
 sentence_ids = [
   "split-ring.tex:drv-used-buffer-notification-suppression#014ec26c",
 ]
-rationale = "No driver notification-receive step exists in `SplitCoupledAction`, `DriverStep`, or `Transport/Runtime.lean`, and `splitDrvHandleNotification` has no runtime callers. Spurious device notifications are not delivered to or handled by a driver transition."
+rationale = "No driver notification-receive step exists in `SplitCoupledAction`, `DriverStep`, or `Transport/Runtime.lean`. Spurious device notifications are not delivered to or handled by a driver transition (`DriverStar.consumeUsed_complete` only shows that draining an empty `completed` list leaves `DriverWorld` unchanged)."
 
 [[requirements]]
 id = "split.notify.dev_used_no_event_idx"
@@ -1141,19 +1128,6 @@ rationale = "The model slices with `List.take` (`splitDrvConsumeUsedBytes`), whi
 
 [[requirements]]
 id = "split.notify.drv_used_ring_flags_init"
-title = "Zero-Value Check and Reference Initializer for Split `used.flags`"
-actor = "invariant"
-modality = "must"
-disposition = "formalized"
-sentence_ids = [
-  "split-ring.tex:drv-available-buffer-notification-suppression#8a340b11",
-]
-summary = "Standalone `SplitUsedRingFlagsInitOk` / `splitUsedRingFlagsInitCheck` check `usedFlags = 0` (no runtime callers), and `initSplitSharedRing` hardcodes `usedFlags := 0` (`initSplitSharedRing_usedFlags_valid`)."
-positive_witnesses = ["LeanVirtio.pos_split_used_ring_flags_init"]
-negative_witnesses = ["LeanVirtio.neg_split_used_ring_flags_init_nonzero"]
-
-[[requirements]]
-id = "split.notify.drv_alloc_zero_used_flags"
 title = "Split Driver Zero-Initializes `used.flags` When Allocating the Used Ring"
 actor = "driver"
 modality = "must"
@@ -1161,7 +1135,7 @@ disposition = "gap"
 sentence_ids = [
   "split-ring.tex:drv-available-buffer-notification-suppression#8a340b11",
 ]
-rationale = "Neither `splitWF`, `QueueSlotConfig.canEnable`, nor `DriverStep` models used-ring allocation or checks `used.flags` in guest memory. `DriverWorld.init_inv` leaves `mem` at `cfg.usedRingAddr` unconstrained, and `splitUsedRingFlagsInitCheck` has no runtime callers."
+rationale = "Neither `splitWF`, `QueueSlotConfig.canEnable`, nor `DriverStep` models used-ring allocation or checks `used.flags` in guest memory. `DriverWorld.init_inv` leaves `mem` at `cfg.usedRingAddr` unconstrained; only the reference initializer `initSplitSharedRing` sets `usedFlags := 0` (`initSplitSharedRing_usedFlags_valid`)."
 
 [[requirements]]
 id = "split.notify.drv_avail_no_event_idx"

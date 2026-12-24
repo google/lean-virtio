@@ -136,31 +136,6 @@ proj = "LeanVirtio.SplitDevState.availEvent"
 category = "ring_register_shadow"
 justification = "Shadow of the Split used ring `avail_event` field written by `.updateEventIdx`."
 
-[[allow]]
-proj = "LeanVirtio.SplitDrvState.activeHeads"
-category = "legacy_superseded"
-justification = "Locked legacy helper struct superseded by `SplitDriverState` in `Spec/Virtqueue/StateMachine/Driver.lean`."
-
-[[allow]]
-proj = "LeanVirtio.SplitDrvState.availFlags"
-category = "legacy_superseded"
-justification = "Locked legacy helper struct superseded by `SplitDriverState` in `Spec/Virtqueue/StateMachine/Driver.lean`."
-
-[[allow]]
-proj = "LeanVirtio.SplitDrvState.availIdx"
-category = "legacy_superseded"
-justification = "Locked legacy helper struct superseded by `SplitDriverState` in `Spec/Virtqueue/StateMachine/Driver.lean`."
-
-[[allow]]
-proj = "LeanVirtio.SplitDrvState.cfg"
-category = "legacy_superseded"
-justification = "Locked legacy helper struct superseded by `SplitDriverState` in `Spec/Virtqueue/StateMachine/Driver.lean`."
-
-[[allow]]
-proj = "LeanVirtio.SplitDrvState.usedEvent"
-category = "legacy_superseded"
-justification = "Locked legacy helper struct superseded by `SplitDriverState` in `Spec/Virtqueue/StateMachine/Driver.lean`."
-
 # --- Transport observable event logs ---
 
 [[allow]]

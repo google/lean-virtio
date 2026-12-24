@@ -225,25 +225,6 @@ def initSplitDevState (cfg : VqConfig) : SplitDevState :=
     needsReset          := false
     faultReason         := none }
 
-/-- Stateful Split Virtqueue driver state (§2.7). -/
-structure SplitDrvState where
-  cfg              : VqConfig
-  availIdx         : BitVec 16
-  lastConsumedUsed : BitVec 16
-  availFlags       : BitVec 16
-  usedEvent        : BitVec 16
-  activeHeads      : List (BitVec 16)
-  deriving DecidableEq, Repr
-
-/-- Initial Split Virtqueue driver state (§2.7). -/
-def initSplitDrvState (cfg : VqConfig) : SplitDrvState :=
-  { cfg              := cfg
-    availIdx         := 0
-    lastConsumedUsed := 0
-    availFlags       := 0
-    usedEvent        := 0
-    activeHeads      := [] }
-
 /-- §2.7.6.1 (`split.avail.monotonic_idx`): A driver `avail.idx` update from `oldAvailIdx` to
     `newAvailIdx` is valid iff `size ≤ MAX_QUEUE_SIZE` and the modular delta
     `(newAvailIdx - oldAvailIdx).toNat` does not exceed remaining queue capacity
@@ -252,16 +233,6 @@ def initSplitDrvState (cfg : VqConfig) : SplitDrvState :=
 def splitAvailMonotonicOk (size : Nat) (inFlightCount : Nat) (oldAvailIdx newAvailIdx : BitVec 16) : Bool :=
   let delta := (newAvailIdx - oldAvailIdx).toNat
   decide (size ≤ MAX_QUEUE_SIZE) && decide (inFlightCount + delta ≤ size)
-
-/-- §2.7.7.1 (`split.notify.drv_handle_spurious`): When the driver receives a device notification
-    and `devUsedIdx == st.lastConsumedUsed`, the driver handles the spurious notification as an
-    idempotent no-op. -/
-@[oasis "split.notify.drv_handle_spurious" decision]
-def splitDrvHandleNotification (st : SplitDrvState) (devUsedIdx : BitVec 16) : SplitDrvState × Nat :=
-  if devUsedIdx == st.lastConsumedUsed then
-    (st, 0)
-  else
-    ({ st with lastConsumedUsed := devUsedIdx }, (devUsedIdx - st.lastConsumedUsed).toNat)
 
 /-- §2.7.8.3 (`split.used.drv_ignore_beyond_len`): When consuming a Used Ring element `elem` for a
     request with writable buffer byte stream `writableBytes : List UInt8`, the driver MUST only trust
@@ -470,7 +441,7 @@ def runSplitQueueTrace
     let (stFinal, outs) := runSplitQueueTrace pol ram st' rest
     (stFinal, out :: outs)
 
-/-! ## Declarative & Executable Split Virtqueue Clause Specifications (§2.7.4.1, §2.7.5.2, §2.7.5.3.1, §2.7.6.1, §2.7.7.1, §2.7.8.2, §2.7.8.3, §2.7.10.2) -/
+/-! ## Declarative & Executable Split Virtqueue Clause Specifications (§2.7.4.1, §2.7.5.2, §2.7.5.3.1, §2.7.6.1, §2.7.8.2, §2.7.8.3, §2.7.10.2) -/
 
 /-- §2.7.4.1 (`split.framing.device_chain_limit`): Declarative specification for the optional
     per-chain descriptor limit enforced by a Split Virtqueue device (`pol.maxChainDescriptors`). -/
@@ -556,21 +527,6 @@ def splitIndirectDriverRulesCheck (cfg : VqConfig)
 def SplitAvailMonotonicStep (size inFlightCount : Nat) (oldAvailIdx newAvailIdx : BitVec 16) : Prop :=
   size ≤ MAX_QUEUE_SIZE ∧
   inFlightCount + (newAvailIdx - oldAvailIdx).toNat ≤ size
-
-/-- §2.7.7.1 (`split.notify.drv_handle_spurious`): Declarative specification of guest driver
-    used-ring notification handling:
-    - `spurious_noop`: When `devUsedIdx = st.lastConsumedUsed`, `st' = st` and `consumed = 0`.
-    - `genuine_advance`: When `devUsedIdx ≠ st.lastConsumedUsed`, `lastConsumedUsed` advances to
-      `devUsedIdx` and `consumed = (devUsedIdx - st.lastConsumedUsed).toNat`. -/
-@[oasis "split.notify.drv_handle_spurious" definition]
-structure SplitDrvNotificationHandled (st : SplitDrvState) (devUsedIdx : BitVec 16)
-    (st' : SplitDrvState) (consumed : Nat) : Prop where
-  spurious_noop :
-    devUsedIdx = st.lastConsumedUsed → st' = st ∧ consumed = 0
-  genuine_advance :
-    devUsedIdx ≠ st.lastConsumedUsed →
-      st' = { st with lastConsumedUsed := devUsedIdx } ∧
-      consumed = (devUsedIdx - st.lastConsumedUsed).toNat
 
 /-- Shared-memory store event emitted when the device commits an entry to the Split Used Ring
     (§2.7.8, §2.7.8.2 `split.used.len_prior_to_idx`). -/
@@ -1147,7 +1103,6 @@ structure SplitSharedRing where
 
 /-- Allocate and zero-initialize a Split Virtqueue shared ring of `cfg.size` entries
     (§2.7.6, §2.7.8, §2.7.10.1: `used.flags` initialized to `0`). -/
-@[oasis "split.notify.drv_used_ring_flags_init" decision]
 def initSplitSharedRing (cfg : VqConfig) : SplitSharedRing :=
   { descTable  := List.replicate cfg.size { addr := 0, len := 0, flags := 0, next := 0 }
     indTables  := []

@@ -354,18 +354,6 @@ theorem witness_split_avail_monotonic_idx :
     splitAvailMonotonicOk 256 4 0 65535 = false := by
   decide
 
-/-- Witness (§2.7.7.1 `split.notify.drv_handle_spurious`): A spurious device notification
-    (`devUsedIdx == lastConsumedUsed`) is a state-preserving no-op (`consumed = 0`), while a
-    genuine wraparound advance (`65535 -> 2`) consumes `3` entries. -/
-@[oasis "split.notify.drv_handle_spurious" witness]
-theorem witness_split_drv_spurious_notification :
-    let st : SplitDrvState := { initSplitDrvState sampleSplitCfg with lastConsumedUsed := 42 }
-    let stWrap : SplitDrvState := { initSplitDrvState sampleSplitCfg with lastConsumedUsed := 65535 }
-    splitDrvHandleNotification st 42 = (st, 0) ∧
-    splitDrvHandleNotification stWrap 2 =
-      ({ stWrap with lastConsumedUsed := 2 }, 3) := by
-  decide
-
 /-- Witness (§2.7.8.2 `split.used.len_prior_to_idx`): Writing `used.ring[slot].len` before
     updating `used.idx` (`emitSplitUsedCommit`) passes `splitUsedLenPriorToIdxCheck`, whereas both
     updating `used.idx` prior to writing `len` and overwriting `len` with `0 ≠ elem.len` before

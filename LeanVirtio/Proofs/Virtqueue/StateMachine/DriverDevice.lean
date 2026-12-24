@@ -1426,11 +1426,9 @@ theorem taggedSegs_props (readable writable : List GuestRange) :
 
 /-! ## 7. Shared-Ring Initialization & Device Store-Ordering Refinements -/
 
-/-- §2.7.10.1 (`split.notify.drv_used_ring_flags_init`): `initSplitSharedRing cfg` always
-    zero-initializes `used.flags`, satisfying `SplitUsedRingFlagsInitOk`. -/
-@[oasis "split.notify.drv_used_ring_flags_init" refinement]
+/-- `initSplitSharedRing cfg` zero-initializes `usedFlags`. -/
 theorem initSplitSharedRing_usedFlags_valid (cfg : VqConfig) :
-    SplitUsedRingFlagsInitOk (initSplitSharedRing cfg).usedFlags := rfl
+    (initSplitSharedRing cfg).usedFlags = 0 := rfl
 
 /-- §2.8.1, §2.8.13 (`packed.init.wrap_counter_and_zero_ring`): `initPackedDriverState cfg`,
     `initPackedDevState cfg`, and `initPackedSharedRing cfg` initialize both driver and device wrap

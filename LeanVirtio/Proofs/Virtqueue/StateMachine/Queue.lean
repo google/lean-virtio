@@ -2030,21 +2030,6 @@ theorem splitAvailMonotonicOk_rejects_unexpose
   · right; omega
   · left; exact hs
 
-/-- §2.7.7.1 (`split.notify.drv_handle_spurious`): Bidirectional `iff` equivalence between
-    executable `splitDrvHandleNotification` and declarative `SplitDrvNotificationHandled`. -/
-@[oasis "split.notify.drv_handle_spurious" refinement]
-theorem splitDrvHandleNotification_iff (st : SplitDrvState) (devUsedIdx : BitVec 16)
-    (st' : SplitDrvState) (consumed : Nat) :
-    splitDrvHandleNotification st devUsedIdx = (st', consumed) ↔
-      SplitDrvNotificationHandled st devUsedIdx st' consumed := by
-  by_cases h : devUsedIdx = st.lastConsumedUsed
-  · simp only [splitDrvHandleNotification, beq_iff_eq, ite_eq_left h, Prod.mk.injEq, eq_comm (a := st),
-      eq_comm (a := (0 : Nat))]
-    exact ⟨fun hs => ⟨fun _ => hs, fun hn => (hn h).elim⟩, fun hs => hs.spurious_noop h⟩
-  · simp only [splitDrvHandleNotification, beq_iff_eq, ite_eq_right h, Prod.mk.injEq]
-    exact ⟨fun hs => ⟨fun he => (h he).elim, fun _ => ⟨hs.1.symm, hs.2.symm⟩⟩,
-      fun hs => ⟨(hs.genuine_advance h).1.symm, (hs.genuine_advance h).2.symm⟩⟩
-
 theorem splitAtFirstIdxWrite_some_iff (evs : List SplitUsedCommitEvent)
     (pre : List SplitUsedCommitEvent) (idxVal : BitVec 16) (post : List SplitUsedCommitEvent) :
     splitAtFirstIdxWrite evs = some (pre, idxVal, post) ↔
