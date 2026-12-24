@@ -918,23 +918,6 @@ theorem splitShouldSendUsedNotify_eventIdx_eq_virtqNeedEvent
 
 /-! ## §2.7.10.1 & §2.7.10.2 Available Buffer Notification Suppression -/
 
-/-- §2.7.10.1: "The driver MUST initialize `flags` in the used ring to 0 when allocating the
-    used ring." -/
-@[oasis "split.notify.drv_used_ring_flags_init" definition]
-def SplitUsedRingFlagsInitOk (usedFlags : BitVec 16) : Prop :=
-  usedFlags = 0
-
-/-- Boolean decision checking initial zero-initialization of `used.flags` (§2.7.10.1). -/
-@[oasis "split.notify.drv_used_ring_flags_init" decision]
-def splitUsedRingFlagsInitCheck (usedFlags : BitVec 16) : Bool :=
-  usedFlags == 0
-
-/-- Exact equivalence between `splitUsedRingFlagsInitCheck` and `SplitUsedRingFlagsInitOk` (§2.7.10.1). -/
-@[oasis "split.notify.drv_used_ring_flags_init" refinement]
-theorem splitUsedRingFlagsInitCheck_iff (usedFlags : BitVec 16) :
-    splitUsedRingFlagsInitCheck usedFlags = true ↔ SplitUsedRingFlagsInitOk usedFlags := by
-  simp [splitUsedRingFlagsInitCheck, SplitUsedRingFlagsInitOk]
-
 /-- Device invariant on `used.flags` (§2.7.10.2):
     - If `VIRTIO_F_EVENT_IDX` is not negotiated, `flags` MUST be `0` or `1`.
     - If `VIRTIO_F_EVENT_IDX` is negotiated, `flags` MUST be `0`. -/

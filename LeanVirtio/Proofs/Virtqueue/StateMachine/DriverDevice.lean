@@ -31,9 +31,9 @@ Strong Theorems for Virtqueue Driver & Device State Machines
    `packedDevCheckUsedNotify_armed_fires`).
 4. Machine-checked counterexample theorems documenting newly discovered OASIS VIRTIO 1.4
    specification defects (§2.7.14 inverted polling loop, §2.8.21.1 missing wrap-to-0 reset,
-   §2.8.16 / §2.8.22 duplicate active `bufferId` out-of-order desynchronization, §2.8.21.3 vs.
-   §2.8.16 post-`AVAIL` `id` write, §2.8.10 vs. §2.8.6 multi-descriptor `DESC` point-check miss,
-   and §2.7.7.2 vs. §2.7.9 `IN_ORDER` batch `used_event` skip).
+   §2.8.16 / §2.8.22 duplicate active `bufferId` out-of-order desynchronization, §2.8.10 vs.
+   §2.8.6 multi-descriptor `DESC` point-check miss, and §2.7.7.2 vs. §2.7.9 `IN_ORDER` batch
+   `used_event` skip).
 -/
 
 module
@@ -730,6 +730,25 @@ theorem packedDrvCheckAvailNotify_armed_fires
       · rw [hcur, packedDescEvent_armed_at_start_fires hwf hpos (by omega)]
         simp
 
+/-- §2.8.16 (`packed.notify.drv_notification_payload_and_repeats`):
+    `packedDrvCheckAvailNotify` emits `(drv.availCursor.index, drv.availCursor.wrapCounter)`
+    matching `drv.availCursor` (satisfying `packedDrvNotificationPayloadOk`), leaves
+    `drv.availCursor` unchanged, and emits the same cursor payload on an immediate repeat call
+    without publishing new descriptors. -/
+@[oasis "packed.notify.drv_notification_payload_and_repeats" refinement]
+theorem packedDrvCheckAvailNotify_payload_and_repeat
+    (ring : PackedSharedRing) (drv : PackedDriverState) :
+    let (drv', _, notifOff, notifWrap) := packedDrvCheckAvailNotify ring drv
+    notifOff = drv.availCursor.index ∧
+    notifWrap = drv.availCursor.wrapCounter ∧
+    packedDrvNotificationPayloadOk drv.availCursor notifOff notifWrap = true ∧
+    drv'.availCursor = drv.availCursor ∧
+    let (drv'', _, notifOff2, notifWrap2) := packedDrvCheckAvailNotify ring drv'
+    notifOff2 = drv.availCursor.index ∧
+    notifWrap2 = drv.availCursor.wrapCounter ∧
+    drv''.availCursor = drv.availCursor := by
+  simp [packedDrvCheckAvailNotify, packedDrvNotificationPayloadOk]
+
 /-- **Packed Device → Driver Notification Progress (No Lost Wakeup, §2.8.10)**:
     Whenever a non-faulted Packed Device has marked `k > 0` descriptor slots used since its last
     notification check (`dev.usedCursor = dev.lastCheckedUsed.advance dev.cfg.size k`,
@@ -954,37 +973,6 @@ theorem oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync_universal
     usedCursor.advance size s1 ≠ usedCursor.advance size s2 := by
   intro heq
   exact hne (PackedIndex.advance_injective_lt hwf hs1 hs2 heq)
-
-/-- **OASIS Spec Defect #14 (§2.8.21.3 *Implementation Example* vs. §2.8.16)**:
-    In OASIS §2.8.21.3 (`packed-ring.tex` lines 604–639), for any multi-descriptor scatter-gather
-    list (`sgs ≥ 2`), the `for` loop writes `vq->desc[vq->next_avail].flags = f` (setting
-    `VIRTQ_DESC_F_AVAIL`) on the final descriptor `last` at line 622, and then writes
-    `vq->desc[last].id = id` AFTER the loop at line 636
-    (`[.driverWriteFields, .driverFlipAvail, .driverWriteFields]`).
-    This violates §2.8.16 ("A driver MUST NOT change a descriptor after changing the
-    `VIRTQ_DESC_F_AVAIL` bit in its flags") and is rejected by both `packedSlotOwnershipTraceCheck`
-    and `PackedSlotOwnershipTraceOk`, whereas writing `id` prior to flipping `VIRTQ_DESC_F_AVAIL`
-    (`[.driverWriteFields, .driverFlipAvail]`) satisfies both. -/
-theorem oasis_defect_14_packed_sec_2_8_21_3_last_slot_violates_ownership :
-    let oasisBuggyTrace : List PackedSlotEvent :=
-      [.driverWriteFields, .driverFlipAvail, .driverWriteFields]
-    let validTrace : List PackedSlotEvent :=
-      [.driverWriteFields, .driverFlipAvail]
-    packedSlotOwnershipTraceCheck .driverOwned oasisBuggyTrace = false ∧
-    ¬ PackedSlotOwnershipTraceOk .driverOwned oasisBuggyTrace ∧
-    packedSlotOwnershipTraceCheck .driverOwned validTrace = true ∧
-    PackedSlotOwnershipTraceOk .driverOwned validTrace := by
-  dsimp only
-  refine ⟨rfl, ?_, rfl, ?_⟩
-  · intro hok
-    cases hok with
-    | driver_write_when_driver_owned h1 =>
-      cases h1 with
-      | driver_flip_avail_hands_to_device h2 =>
-        cases h2
-  · exact PackedSlotOwnershipTraceOk.driver_write_when_driver_owned
-      (PackedSlotOwnershipTraceOk.driver_flip_avail_hands_to_device
-        (PackedSlotOwnershipTraceOk.nil .deviceOwned))
 
 /-- **OASIS Spec Defect #15 (§2.8.10 vs. §2.8.6 Multi-Descriptor `RING_EVENT_FLAGS_DESC` Skip)**:
     §2.8.10 (`packed-ring.tex` lines 346–352) states that `RING_EVENT_FLAGS_DESC` triggers only
@@ -1438,11 +1426,9 @@ theorem taggedSegs_props (readable writable : List GuestRange) :
 
 /-! ## 7. Shared-Ring Initialization & Device Store-Ordering Refinements -/
 
-/-- §2.7.10.1 (`split.notify.drv_used_ring_flags_init`): `initSplitSharedRing cfg` always
-    zero-initializes `used.flags`, satisfying `SplitUsedRingFlagsInitOk`. -/
-@[oasis "split.notify.drv_used_ring_flags_init" refinement]
+/-- `initSplitSharedRing cfg` zero-initializes `usedFlags`. -/
 theorem initSplitSharedRing_usedFlags_valid (cfg : VqConfig) :
-    SplitUsedRingFlagsInitOk (initSplitSharedRing cfg).usedFlags := rfl
+    (initSplitSharedRing cfg).usedFlags = 0 := rfl
 
 /-- §2.8.1, §2.8.13 (`packed.init.wrap_counter_and_zero_ring`): `initPackedDriverState cfg`,
     `initPackedDevState cfg`, and `initPackedSharedRing cfg` initialize both driver and device wrap

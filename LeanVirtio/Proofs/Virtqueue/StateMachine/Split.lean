@@ -5413,14 +5413,12 @@ theorem DriverStar.publish_chains_complete
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_add, Nat.add_assoc, Nat.add_comm 1 rest.length]
 
-/-- **Used-Ring Reclamation (`splitDrvDrainAllUsed`) & Notification Completeness
-    (`SplitDrvNotificationHandled`)**:
+/-- **Used-Ring Reclamation (`splitDrvDrainAllUsed`)**:
     draining `w.completed` via `DriverStep.consumeUsed` reaches `w'` via `DriverStar` with
     `w'.completed = []`, executes `splitDrvDrainAllUsed w.completed.length w.ring w.drv`
-    to completion (`splitDrvConsumeUsed w.ring w'.drv = none`), and realizes
-    `SplitDrvNotificationHandled` / `splitDrvHandleNotification` on `w.toSplitDrvState` (§2.7.7.1,
-    §2.7.8, covering both spurious `0`-completion notifications and genuine multi-completion
-    advances across `2^16` wraparound). -/
+    to completion (`splitDrvConsumeUsed w.ring w'.drv = none`), advances `w.drv.lastSeenUsed`
+    to `w.drv.lastSeenUsed + BitVec.ofNat 16 w.completed.length` (with modular delta
+    `w.completed.length`), and leaves `w' = w` when `devUsedIdx = w.drv.lastSeenUsed` (§2.7.8). -/
 theorem DriverStar.consumeUsed_complete
     {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld}
@@ -5440,12 +5438,10 @@ theorem DriverStar.consumeUsed_complete
       (∃ elems,
         splitDrvDrainAllUsed w.completed.length w.ring w.drv = (w'.drv, elems) ∧
         splitDrvConsumeUsed w.ring w'.drv = none) ∧
-      SplitDrvNotificationHandled w.toSplitDrvState devUsedIdx
-        { w'.toSplitDrvState with activeHeads := w.toSplitDrvState.activeHeads }
-        w.completed.length ∧
-      splitDrvHandleNotification w.toSplitDrvState devUsedIdx =
-        ({ w'.toSplitDrvState with activeHeads := w.toSplitDrvState.activeHeads },
-         w.completed.length) := by
+      w'.drv.cfg = w.drv.cfg ∧
+      w'.drv.lastSeenUsed = devUsedIdx ∧
+      (devUsedIdx - w.drv.lastSeenUsed).toNat = w.completed.length ∧
+      (devUsedIdx = w.drv.lastSeenUsed → w' = w ∧ w.completed.length = 0) := by
   have ⟨_, hMaxSize, _⟩ := splitWF_size_pow2_bounds hInv.wf
   have hCompLe : w.completed.length ≤ 32768 := by
     have hCap := hInv.cap
@@ -5462,12 +5458,14 @@ theorem DriverStar.consumeUsed_complete
         w'.devNextAvail = wCur.devNextAvail ∧ w'.mem = wCur.mem ∧ w'.ring = wCur.ring ∧
         w'.drv.cfg = wCur.drv.cfg ∧ w'.drv.availIdxShadow = wCur.drv.availIdxShadow ∧
         w'.drv.lastSeenUsed = wCur.drv.lastSeenUsed + BitVec.ofNat 16 cs.length ∧
-        splitDrvDrainAllUsed cs.length wCur.ring wCur.drv = (w'.drv, elems) := by
+        splitDrvDrainAllUsed cs.length wCur.ring wCur.drv = (w'.drv, elems) ∧
+        (cs = [] → w' = wCur) := by
     intro cs
     induction cs with
     | nil =>
       intro wCur hInvCur hEq
-      refine ⟨wCur, [], .refl, hInvCur, hEq, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl⟩
+      refine ⟨wCur, [], .refl, hInvCur, hEq, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl,
+        fun _ => rfl⟩
       apply BitVec.eq_of_toNat_eq
       simp
     | cons ac rest ih =>
@@ -5484,10 +5482,11 @@ theorem DriverStar.consumeUsed_complete
           completed := rest }
       rcases ih wNext hInvNext rfl with
         ⟨w', elemsRest, hStar, hInv', hComp', hUnp', hInF', hDev', hMem', hRing',
-          hCfg', hAv', hLc', hDrainRest⟩
+          hCfg', hAv', hLc', hDrainRest, _⟩
       refine ⟨w', elem :: elemsRest,
         DriverStar.head hStep hStar, hInv',
-        hComp', hUnp', hInF', hDev', hMem', hRing', hCfg', hAv', ?_, ?_⟩
+        hComp', hUnp', hInF', hDev', hMem', hRing', hCfg', hAv', ?_, ?_,
+        fun h => by cases h⟩
       · rw [hLc']
         dsimp only [wNext]
         rw [List.length_cons, Nat.add_comm rest.length, BitVec.ofNat_add, BitVec.add_assoc]
@@ -5497,7 +5496,7 @@ theorem DriverStar.consumeUsed_complete
         rw [hDrainRest]
   rcases hDrain w.completed w hInv rfl with
     ⟨w', elems, hStar, hInv', hComp', hUnp', hInF', hDev', hMem', hRing',
-      hCfg', hAv', hLc', hDrainEq⟩
+      hCfg', hAv', hLc', hDrainEq, hEmptyEq⟩
   have hNone : splitDrvConsumeUsed w.ring w'.drv = none := by
     rw [← hRing']
     exact splitDrvConsumeUsed_of_inv_nil hInv' hComp'
@@ -5506,26 +5505,13 @@ theorem DriverStar.consumeUsed_complete
       w.completed.length := by
     unfold devUsedIdx
     rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hDrvProj :
-      { w'.toSplitDrvState with activeHeads := w.toSplitDrvState.activeHeads } =
-      { w.toSplitDrvState with lastConsumedUsed := devUsedIdx } := by
-    simp [DriverWorld.toSplitDrvState, hCfg', hAv', hRing', hLc', devUsedIdx]
-  have hNotif : SplitDrvNotificationHandled w.toSplitDrvState devUsedIdx
-      { w'.toSplitDrvState with activeHeads := w.toSplitDrvState.activeHeads }
-      w.completed.length :=
-    { spurious_noop := fun hEq => by
-        dsimp only [DriverWorld.toSplitDrvState] at hEq
-        have hZero : w.completed.length = 0 := by
-          rw [← hModEq, hEq, BitVec.sub_self]; rfl
-        refine ⟨?_, hZero⟩
-        rw [hDrvProj, hEq]
-        rfl
-      genuine_advance := fun _ => ⟨hDrvProj, hModEq.symm⟩ }
-  have hExec : splitDrvHandleNotification w.toSplitDrvState devUsedIdx =
-      ({ w'.toSplitDrvState with activeHeads := w.toSplitDrvState.activeHeads },
-       w.completed.length) :=
-    (LeanVirtio.Strong.splitDrvHandleNotification_iff ..).mpr hNotif
+  have hNoop : devUsedIdx = w.drv.lastSeenUsed → w' = w ∧ w.completed.length = 0 := by
+    intro hEq
+    have hZero : w.completed.length = 0 := by
+      rw [← hModEq, hEq, BitVec.sub_self]; rfl
+    exact ⟨hEmptyEq (List.eq_nil_of_length_eq_zero hZero), hZero⟩
   exact ⟨w', hStar, hInv', hComp', hUnp', hInF', hDev', hMem',
-    hAv', by rw [hRing'], by rw [hRing'], ⟨elems, hDrainEq, hNone⟩, hNotif, hExec⟩
+    hAv', by rw [hRing'], by rw [hRing'], ⟨elems, hDrainEq, hNone⟩,
+    hCfg', hLc', hModEq, hNoop⟩
 
 end LeanVirtio

@@ -20,7 +20,7 @@ isolated `/tmp` copies (never touching tracked files) across
 three systematic families:
   1. `ported_ref`    (`M00`..`M54`): 52 reference-evaluator mutants ported directly
                      onto the Lean specification definitions.
-  2. `conjunct_drop` (`S02`..`S46`): systematic single-conjunct and guard drops across
+  2. `conjunct_drop` (`S02`..`S48`): systematic single-conjunct and guard drops across
                      layout, chain-walking, LE decoding, queue state, and consumer contracts.
   3. `paired_clause` (`P01`..`P22`): simultaneous relaxations of paired executable
                      (`Bool`) and declarative (`Prop`) definitions to verify that
@@ -793,7 +793,7 @@ MUTANTS: Tuple[SpecMutant, ...] = (
             ),
         ),
     ),
-    # --- 2. Systematic Conjunct / Guard Drops across LeanVirtio/{Core,Virtqueue}/*.lean (S02..S46) ---
+    # --- 2. Systematic Conjunct / Guard Drops across LeanVirtio/{Core,Virtqueue}/*.lean (S02..S48) ---
     SpecMutant(
         "S02_SPLIT_WF_DROP_MAX_SIZE",
         "conjunct_drop",
@@ -1084,8 +1084,8 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "decide (notifOff == drvNextAvail.index) && decide (notifWrap == drvNextAvail.wrapCounter)",
-                "decide (notifOff == drvNextAvail.index)",
+                "def packedDrvNotificationPayloadOk (drvNextAvail : PackedIndex) (notifOff : Nat) (notifWrap : Bool) : Bool :=\n  decide (notifOff == drvNextAvail.index) && decide (notifWrap == drvNextAvail.wrapCounter)",
+                "def packedDrvNotificationPayloadOk (drvNextAvail : PackedIndex) (notifOff : Nat) (_notifWrap : Bool) : Bool :=\n  decide (notifOff == drvNextAvail.index)",
             ),
         ),
         executable_oracle=False,
@@ -1260,6 +1260,32 @@ MUTANTS: Tuple[SpecMutant, ...] = (
             ),
         ),
     ),
+    SpecMutant(
+        "S47_PACKED_ORDER_PREPEND_INFLIGHT",
+        "conjunct_drop",
+        "packed.ring.processing_and_completion_order",
+        "Prepend popped request instead of appending to st.inFlight in stepPackedQueue .popAvail",
+        (
+            SpecEdit(
+                "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
+                "                inFlight         := st.inFlight ++ [req]",
+                "                inFlight         := req :: st.inFlight",
+            ),
+        ),
+    ),
+    SpecMutant(
+        "S48_PACKED_DROP_SLOT_RELEASE",
+        "conjunct_drop",
+        "packed.desc.ownership_transitions",
+        "Drop releasing completed slots from deviceOwnedSlots on .completeUsed in stepPackedQueue",
+        (
+            SpecEdit(
+                "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
+                "          let releasedSlots := packedChainSlots st.cfg.size st.usedCursor.index req.slotCount\n          let st' : PackedDevState := {\n            st with\n            usedCursor          := nextUsed\n            completedSinceCheck := st.completedSinceCheck + req.slotCount\n            inFlight            := st.inFlight.erase req\n            deviceOwnedSlots    := st.deviceOwnedSlots.filter (fun s => !releasedSlots.contains s)\n          }",
+                "          let st' : PackedDevState := {\n            st with\n            usedCursor          := nextUsed\n            completedSinceCheck := st.completedSinceCheck + req.slotCount\n            inFlight            := st.inFlight.erase req\n            deviceOwnedSlots    := st.deviceOwnedSlots\n          }",
+            ),
+        ),
+    ),
     # --- 3. Paired Exec + Decl Clause Relaxations (P01..P22) ---
     SpecMutant(
         "P01_PAIR_SPLIT_LAYOUT_DROP_AVAIL_ALIGN",
@@ -1347,17 +1373,17 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         "P06_PAIR_PACKED_DRV_NOTIFY_DROP_WRAP",
         "paired_clause",
         "packed.notify.drv_notification_payload_and_repeats",
-        "Drop notifWrap == wrapCounter in BOTH packedDrvNotificationPayloadOk and PackedDrvNotifyTraceOk",
+        "Drop notifWrap == wrapCounter in packedDrvNotificationPayloadOk AND flip emitted notifWrap in packedDrvCheckAvailNotify",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "decide (notifOff == drvNextAvail.index) && decide (notifWrap == drvNextAvail.wrapCounter)",
-                "decide (notifOff == drvNextAvail.index)",
+                "def packedDrvNotificationPayloadOk (drvNextAvail : PackedIndex) (notifOff : Nat) (notifWrap : Bool) : Bool :=\n  decide (notifOff == drvNextAvail.index) && decide (notifWrap == drvNextAvail.wrapCounter)",
+                "def packedDrvNotificationPayloadOk (drvNextAvail : PackedIndex) (notifOff : Nat) (_notifWrap : Bool) : Bool :=\n  decide (notifOff == drvNextAvail.index)",
             ),
             SpecEdit(
-                "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "      (hwrap : nextWrap = cur.wrapCounter)\n",
-                "      (hwrap : True := trivial)\n",
+                "LeanVirtio/Spec/Virtqueue/StateMachine/Driver.lean",
+                "  (drv', shouldKick, drv.availCursor.index, drv.availCursor.wrapCounter)",
+                "  (drv', shouldKick, drv.availCursor.index, !drv.availCursor.wrapCounter)",
             ),
         ),
         executable_oracle=False,
@@ -1468,44 +1494,6 @@ MUTANTS: Tuple[SpecMutant, ...] = (
             ),
         ),
         executable_oracle=True,
-    ),
-    SpecMutant(
-        "P12_PAIR_PACKED_ORDER_DROP_START_CUR",
-        "paired_clause",
-        "packed.ring.processing_and_completion_order",
-        "Drop uCur == usedCur completion-order constraint in BOTH PackedOrderTraceOk and packedOrderTraceCheck",
-        (
-            SpecEdit(
-                "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "      (hcur : uCur = usedCur)\n",
-                "      (hcur : True := trivial)\n",
-            ),
-            SpecEdit(
-                "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "  | .startWriteUsed reqId uCur slotCount :: rest =>\n    decide (uCur = usedCur) &&",
-                "  | .startWriteUsed reqId uCur slotCount :: rest =>\n    true &&",
-            ),
-        ),
-        executable_oracle=False,
-    ),
-    SpecMutant(
-        "P13_PAIR_PACKED_SLOT_OWNERSHIP_ALLOW_DRV_WRITE_DEV_OWNED",
-        "paired_clause",
-        "packed.desc.ownership_transitions",
-        "Allow driverWriteFields while deviceOwned in BOTH PackedSlotOwnershipTraceOk and packedSlotOwnershipTraceCheck",
-        (
-            SpecEdit(
-                "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "  | driver_write_when_driver_owned {rest : List PackedSlotEvent}\n      (htail : PackedSlotOwnershipTraceOk .driverOwned rest) :\n      PackedSlotOwnershipTraceOk .driverOwned (.driverWriteFields :: rest)",
-                "  | driver_write_when_driver_owned {own : PackedSlotOwner} {rest : List PackedSlotEvent}\n      (htail : PackedSlotOwnershipTraceOk own rest) :\n      PackedSlotOwnershipTraceOk own (.driverWriteFields :: rest)",
-            ),
-            SpecEdit(
-                "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "  | .deviceOwned, .driverWriteFields :: _    => false",
-                "  | .deviceOwned, .driverWriteFields :: rest => packedSlotOwnershipTraceCheck .deviceOwned rest",
-            ),
-        ),
-        executable_oracle=False,
     ),
     SpecMutant(
         "P14_PAIR_SPLIT_USED_LEN_PRIOR_DROP_POST_CHECK",

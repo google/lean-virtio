@@ -41,6 +41,9 @@ import all LeanVirtio.Spec.Virtqueue.Common
 import all LeanVirtio.Spec.Virtqueue.Split
 import all LeanVirtio.Spec.Virtqueue.Packed
 import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
+public import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
+import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
+meta import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
 
 @[expose] public section
 
@@ -351,19 +354,6 @@ theorem neg_split_drv_avail_flags_nonzero_with_event_idx :
   unfold SplitDriverAvailFlagsOk VIRTQ_AVAIL_F_NO_INTERRUPT
   decide
 
-/-- Minimal single-violation witness (`split.notify.drv_handle_spurious`):
-    Claiming non-zero consumed entries (`consumed = 1`) or altering `lastConsumedUsed` upon a
-    spurious device notification (`devUsedIdx = st.lastConsumedUsed`) violates `SplitDrvNotificationHandled`. -/
-theorem neg_split_drv_spurious_nonzero_consumed :
-    let st0 := initSplitDrvState sampleSplitCfg
-    splitDrvHandleNotification st0 0 ≠ (st0, 1) ∧
-    ¬ SplitDrvNotificationHandled st0 0 st0 1 := by
-  dsimp only []
-  refine ⟨by decide, ?_⟩
-  intro h
-  have ⟨_, hc⟩ := h.spurious_noop rfl
-  omega
-
 /-- Minimal single-violation witness (`split.notify.dev_used_no_event_idx`):
     Without `VIRTIO_F_EVENT_IDX` and with `avail.flags = 0`, suppressing notification (`shouldNotNotify`)
     violates `splitUsedNotifyObligation` (`mustNotify`, `splitShouldSendUsedNotify = true`). -/
@@ -411,15 +401,6 @@ theorem neg_split_drv_reads_beyond_used_len :
   intro h
   have hb := h.len_bounded
   simp at hb
-
-/-- Minimal single-violation witness (`split.notify.drv_used_ring_flags_init`):
-    Initializing `used.flags = 1` (`≠ 0`) fails `splitUsedRingFlagsInitCheck` and `SplitUsedRingFlagsInitOk`. -/
-theorem neg_split_used_ring_flags_init_nonzero :
-    splitUsedRingFlagsInitCheck 1 = false ∧
-    ¬ SplitUsedRingFlagsInitOk 1 := by
-  refine ⟨by decide, ?_⟩
-  unfold SplitUsedRingFlagsInitOk
-  decide
 
 /-- Minimal single-violation witness (`split.notify.drv_avail_no_event_idx`):
     Without `VIRTIO_F_EVENT_IDX` and with `used.flags = 0`, suppressing kick (`shouldNotNotify`)
@@ -537,18 +518,6 @@ theorem neg_packed_event_mode_reserved_and_unnegotiated_desc :
     packedShouldSendNotify .Disable 256 ⟨0, true⟩ ⟨0, true⟩ ⟨1, true⟩ = false := by
   decide
 
-/-- Minimal single-violation witness (`packed.ring.processing_and_completion_order`):
-    Starting request processing out of ring order (`⟨1, true⟩ ≠ ⟨0, true⟩`), starting a used write
-    out of completion cursor order, or finishing an unstarted write each fail `packedOrderTraceCheck`. -/
-theorem neg_packed_order_single_violations :
-    packedOrderTraceCheck 8 ⟨0, true⟩ ⟨0, true⟩ [] []
-      [.startProcess 1 ⟨1, true⟩ 1] = false ∧
-    packedOrderTraceCheck 8 ⟨0, true⟩ ⟨0, true⟩ [] []
-      [.startProcess 1 ⟨0, true⟩ 1, .startWriteUsed 1 ⟨1, true⟩ 1] = false ∧
-    packedOrderTraceCheck 8 ⟨0, true⟩ ⟨0, true⟩ [] []
-      [.finishWriteUsed 1 0] = false := by
-  decide
-
 /-- Positive write-confinement witness (`packed.desc.no_write_readable`):
     Writing to the disjoint writable Packed descriptor buffer (`0x20000`) preserves every byte of
     the readable Packed descriptor buffer (`0x10000..0x10020`). -/
@@ -597,24 +566,36 @@ theorem neg_packed_unavailable_head_not_popped :
   dsimp only []
   exact ⟨by decide, by decide, rfl⟩
 
-/-- Minimal single-violation witnesses (`packed.desc.ownership_transitions`):
-    All four illegal single-step slot-ownership transitions fail `packedSlotOwnershipTraceCheck`:
-    device write/flip while `driverOwned` and driver write/flip while `deviceOwned`. -/
-theorem neg_packed_slot_ownership_four_violations :
-    packedSlotOwnershipTraceCheck .driverOwned [.deviceWriteFields] = false ∧
-    packedSlotOwnershipTraceCheck .driverOwned [.deviceFlipUsed] = false ∧
-    packedSlotOwnershipTraceCheck .deviceOwned [.driverWriteFields] = false ∧
-    packedSlotOwnershipTraceCheck .deviceOwned [.driverFlipAvail] = false := by
+/-- Minimal single-violation witness (`packed.desc.ownership_transitions`):
+    On a 3-slot Packed ring under `QueuePolicy.oasisStrict`, after popping slots `0` (`id = 1`)
+    and `1` (`id = 2`) and completing `id = 2` out of order (releasing slot `0` while keeping
+    slot `1` device-owned), attempting to pop a wraparound 3-slot chain overlapping slot `1`
+    faults with `QueueFaultReason.slotAlreadyDeviceOwned 1`. -/
+theorem neg_packed_slot_ownership_collision :
+    let cfg : VqConfig := {
+      size := 3, features := { ringPacked := true },
+      descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
+    let ram : RamLayout := { ranges := [⟨0, 0x100000⟩] }
+    let pol : QueuePolicy := QueuePolicy.oasisStrict
+    let d0 : PackedDesc := { addr := 0x4000#64, len := 64#32, id := 1#16, flags := VIRTQ_DESC_F_AVAIL }
+    let d1 : PackedDesc := { addr := 0x5000#64, len := 64#32, id := 2#16, flags := VIRTQ_DESC_F_AVAIL }
+    let c0 : PackedDesc := { addr := 0x6000#64, len := 64#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
+    let c1 : PackedDesc := { addr := 0x7000#64, len := 64#32, id := 0#16, flags := VIRTQ_DESC_F_USED ||| VIRTQ_DESC_F_NEXT }
+    let c2 : PackedDesc := { addr := 0x8000#64, len := 64#32, id := 3#16, flags := VIRTQ_DESC_F_USED }
+    let (st1, _) := stepPackedQueue pol ram (initPackedDevState cfg) (.popAvail [(0, d0)] [])
+    let (st2, _) := stepPackedQueue pol ram st1 (.popAvail [(1, d1)] [])
+    let (st3, _) := stepPackedQueue pol ram st2 (.completeUsed 2 0)
+    st3.deviceOwnedSlots = [1] ∧
+    (stepPackedQueue pol ram st3 (.popAvail [(2, c0), (0, c1), (1, c2)] [])).2 =
+      .faultTriggered (.slotAlreadyDeviceOwned 1) := by
   decide
 
 /-- Minimal single-violation witnesses (`packed.notify.drv_notification_payload_and_repeats`):
     Sending a driver notification with a mismatched descriptor offset OR a mismatched 1-bit wrap
-    counter fails `packedDrvNotificationPayloadOk` and `packedDrvNotifyTraceCheck`. -/
+    counter fails `packedDrvNotificationPayloadOk`. -/
 theorem neg_packed_drv_notify_bad_offset_or_wrap :
     packedDrvNotificationPayloadOk ⟨2, true⟩ 1 true = false ∧
-    packedDrvNotificationPayloadOk ⟨2, true⟩ 2 false = false ∧
-    packedDrvNotifyTraceCheck 8 ⟨2, true⟩ [.notifyDevice 1 true] = false ∧
-    packedDrvNotifyTraceCheck 8 ⟨2, true⟩ [.notifyDevice 2 false] = false := by
+    packedDrvNotificationPayloadOk ⟨2, true⟩ 2 false = false := by
   decide
 
 /-- Minimal single-violation witness (`packed.sg.device_list_limit`):
@@ -661,15 +642,18 @@ theorem neg_packed_writable_followed_by_readable :
   decide
 
 /-- Minimal single-violation witnesses (`packed.sg.ring_space_before_publish`):
-    (a) Beginning a 5-slot list when only 3 of 8 ring slots are free (`inFlight = 5`),
-    (b) publishing the head descriptor before writing all tail slots (`rem = 1 > 0`), and
-    (c) reclaiming more slots than currently published (`consumed = 1 > inFlight = 0`)
-    each fail `packedRingSpaceTraceCheck`. -/
+    (a) Requesting a 5-slot list when only 3 of 8 ring slots are free (`usedSlots = 5`),
+    (b) requesting an empty 0-slot list, and
+    (c) calling `packedDrvPublishDirect` with a 5-slot list on a 4-slot ring
+    each fail upfront ring-space validation. -/
 theorem neg_packed_ring_space_single_violations :
+    let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
     packedDrvSpaceBeforePublishOk 8 5 5 = false ∧
-    packedRingSpaceTraceCheck 8 5 none [.beginList 5] = false ∧
-    packedRingSpaceTraceCheck 8 0 (some (2, 1)) [.publishHead] = false ∧
-    packedRingSpaceTraceCheck 8 0 (some (2, 0)) [.deviceMarkUsed 1] = false := by
+    packedDrvSpaceBeforePublishOk 8 0 0 = false ∧
+    packedDrvPublishDirect QueuePolicy.oasisStrict sampleGuestRam256MiB
+      (initPackedSharedRing cfg4) (initPackedDriverState cfg4) 1
+      [⟨0x10000, 16⟩, ⟨0x11000, 16⟩, ⟨0x12000, 16⟩]
+      [⟨0x20000, 16⟩, ⟨0x21000, 16⟩] = none := by
   decide
 
 /-- Positive acceptance witness (`packed.sg.mid_chain_unavailability`):
@@ -982,14 +966,6 @@ theorem pos_split_drv_ignore_beyond_len :
   dsimp only []
   decide
 
-/-- Pure positive witness (`split.notify.drv_used_ring_flags_init`):
-    Initializing `used.flags = 0` passes `splitUsedRingFlagsInitCheck = true` and `SplitUsedRingFlagsInitOk`. -/
-@[oasis "split.notify.drv_used_ring_flags_init" witness]
-theorem pos_split_used_ring_flags_init :
-    splitUsedRingFlagsInitCheck 0 = true ∧
-    SplitUsedRingFlagsInitOk 0 :=
-  ⟨by decide, rfl⟩
-
 /-- Pure positive witness (`split.notify.dev_avail_flags_no_event_idx` & `split.notify.dev_avail_flags_event_idx`):
     Valid device `used.flags` values pass `splitDeviceUsedFlagsCheck` in both feature modes. -/
 @[oasis "split.notify.dev_avail_flags_no_event_idx" witness,
@@ -1033,37 +1009,61 @@ theorem pos_packed_size_300_wf :
     ({ samplePackedCfg with size := 300 } : VqConfig).packedWF sampleGuestRam256MiB = true := by
   decide
 
-/-- Pure positive witness (`packed.ring.processing_and_completion_order`):
-    In-order request start, completion-order used-write start, and reordered write completion pass
-    `packedOrderTraceCheck = true`. -/
-@[oasis "packed.ring.processing_and_completion_order" witness]
-theorem pos_packed_processing_and_completion_order :
-    let c0 : PackedIndex := { index := 0, wrapCounter := true }
-    let c1 : PackedIndex := { index := 1, wrapCounter := true }
-    packedOrderTraceCheck 4 c0 c0 [] []
-      [.startProcess 10 c0 1, .startProcess 11 c1 1,
-       .startWriteUsed 11 c0 1, .startWriteUsed 10 c1 1,
-       .finishWriteUsed 10 1, .finishWriteUsed 11 0] = true := by
-  dsimp only []
-  decide
-
 /-- Pure positive witness (`packed.desc.ownership_transitions`):
-    A full `driver -> AVAIL -> device -> USED -> driver` slot cycle passes
-    `packedSlotOwnershipTraceCheck = true`. -/
+    On a 3-slot Packed ring under `QueuePolicy.oasisStrict`, popping slots `0` and `1` tracks
+    `deviceOwnedSlots = [0, 1]`, out-of-order completion releases slot `0` before slot `1`,
+    and completing both frees slot `0` for a subsequent wraparound 2-slot `.popAvail` across
+    slots `2` and `0`. -/
 @[oasis "packed.desc.ownership_transitions" witness]
-theorem pos_packed_slot_ownership_transitions :
-    packedSlotOwnershipTraceCheck .driverOwned
-      [.driverWriteFields, .driverFlipAvail, .deviceWriteFields, .deviceFlipUsed, .driverWriteFields] = true := by
+theorem pos_packed_slot_ownership_release :
+    let cfg : VqConfig := {
+      size := 3, features := { ringPacked := true },
+      descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
+    let ram : RamLayout := { ranges := [⟨0, 0x100000⟩] }
+    let pol : QueuePolicy := QueuePolicy.oasisStrict
+    let d0 : PackedDesc := { addr := 0x4000#64, len := 64#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL }
+    let d1 : PackedDesc := { addr := 0x5000#64, len := 64#32, id := 1#16, flags := VIRTQ_DESC_F_AVAIL }
+    let d2a : PackedDesc := { addr := 0x6000#64, len := 64#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
+    let d2b : PackedDesc := { addr := 0x7000#64, len := 64#32, id := 2#16, flags := VIRTQ_DESC_F_USED }
+    let (st1, _) := stepPackedQueue pol ram (initPackedDevState cfg) (.popAvail [(0, d0)] [])
+    let (st2, _) := stepPackedQueue pol ram st1 (.popAvail [(1, d1)] [])
+    let (st3, out3) := stepPackedQueue pol ram st2 (.completeUsed 1 0)
+    let (st4, out4) := stepPackedQueue pol ram st3 (.completeUsed 0 0)
+    let (st5, out5) := stepPackedQueue pol ram st4 (.popAvail [(2, d2a), (0, d2b)] [])
+    st1.deviceOwnedSlots = [0] ∧
+    st2.deviceOwnedSlots = [0, 1] ∧
+    out3 = .completed 1 0 { index := 0, wrapCounter := true } ∧
+    st3.deviceOwnedSlots = [1] ∧
+    out4 = .completed 0 0 { index := 1, wrapCounter := true } ∧
+    st4.deviceOwnedSlots = [] ∧
+    out5 = .popped {
+      wireId := 2#16, headSlot := 2, slotCount := 2,
+      readable := [⟨0x6000, 64⟩, ⟨0x7000, 64⟩], writable := [], writableCap := 0 } ∧
+    st5.deviceOwnedSlots = [2, 0] := by
   decide
 
 /-- Pure positive witness (`packed.notify.drv_notification_payload_and_repeats`):
-    Repeated driver notifications and wraparound `(next_off, next_wrap)` payloads pass
-    `packedDrvNotifyTraceCheck = true`. -/
+    Publishing 3 descriptors via `packedDrvPublishDirect` and checking notifications twice via
+    `packedDrvCheckAvailNotify` emits the matching `(3, true)` payload on both calls without
+    advancing `availCursor`. -/
 @[oasis "packed.notify.drv_notification_payload_and_repeats" witness]
 theorem pos_packed_drv_notification_payload_and_repeats :
-    packedDrvNotifyTraceCheck 4 ⟨0, true⟩
-      [.publishAvail 3, .notifyDevice 3 true, .notifyDevice 3 true,
-       .publishAvail 2, .notifyDevice 1 false] = true := by
+    let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
+    let ring0 := initPackedSharedRing cfg4
+    let drv0 := initPackedDriverState cfg4
+    ∃ ring1 drv1 req,
+      packedDrvPublishDirect QueuePolicy.oasisStrict sampleGuestRam256MiB ring0 drv0 1
+        [⟨0x10000, 32⟩, ⟨0x20000, 16⟩] [⟨0x30000, 64⟩] = some (ring1, drv1, req) ∧
+      let (drv2, kick1, off1, wrap1) := packedDrvCheckAvailNotify ring1 drv1
+      let (drv3, _, off2, wrap2) := packedDrvCheckAvailNotify ring1 drv2
+      kick1 = true ∧
+      off1 = 3 ∧ wrap1 = true ∧
+      packedDrvNotificationPayloadOk drv1.availCursor off1 wrap1 = true ∧
+      off2 = 3 ∧ wrap2 = true ∧
+      packedDrvNotificationPayloadOk drv2.availCursor off2 wrap2 = true ∧
+      drv2.availCursor = drv1.availCursor ∧
+      drv3.availCursor = drv1.availCursor := by
+  refine ⟨_, _, _, rfl, ?_⟩
   decide
 
 /-- Pure positive witness (`packed.sg.device_list_limit`):
@@ -1076,12 +1076,22 @@ theorem pos_packed_sg_device_list_limit :
   decide
 
 /-- Pure positive witness (`packed.sg.ring_space_before_publish`):
-    Staging a 3-slot list on a 4-slot ring with 1 slot in flight, writing tail slots, and publishing
-    head passes `packedRingSpaceTraceCheck = true`. -/
+    On a 4-slot ring with 1 published slot in flight, `packedDrvSpaceBeforePublishOk 4 1 3 = true`
+    and `packedDrvPublishDirect` publishes a 3-slot scatter-gather list in a single driver step
+    (`usedSlotsInRing` reaches `4`) with no intervening device completion. -/
 @[oasis "packed.sg.ring_space_before_publish" witness]
 theorem pos_packed_sg_ring_space_before_publish :
-    packedRingSpaceTraceCheck 4 1 none
-      [.beginList 3, .writeTailSlot, .writeTailSlot, .publishHead, .deviceMarkUsed 4] = true := by
+    let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
+    packedDrvSpaceBeforePublishOk 4 1 3 = true ∧
+    (Id.run do
+      let some (ring1, drv1, _) := packedDrvPublishDirect QueuePolicy.oasisStrict
+        sampleGuestRam256MiB (initPackedSharedRing cfg4) (initPackedDriverState cfg4) 1
+        [⟨0x10000, 16⟩] [] | return false
+      let some (_, drv2, req2) := packedDrvPublishDirect QueuePolicy.oasisStrict
+        sampleGuestRam256MiB ring1 drv1 2
+        [⟨0x11000, 16⟩, ⟨0x12000, 16⟩] [⟨0x20000, 16⟩] | return false
+      return drv1.usedSlotsInRing == 1 && req2.slotCount == 3 &&
+        drv2.usedSlotsInRing == 4) = true := by
   decide
 
 /-- Pure positive witness (`packed.indirect.negotiated`):

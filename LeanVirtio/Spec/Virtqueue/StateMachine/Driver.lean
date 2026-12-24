@@ -664,6 +664,7 @@ def packedDrvStatefulShouldNotify
 
 /-- Evaluate Packed Driver available-buffer notification suppression and construct the normative
     `(next_off, next_wrap)` notification payload matching `drv.availCursor` (§2.8.16). -/
+@[oasis "packed.notify.drv_notification_payload_and_repeats" decision]
 def packedDrvCheckAvailNotify
     (ring : PackedSharedRing) (drv : PackedDriverState) :
     PackedDriverState × Bool × Nat × Bool :=
@@ -885,15 +886,6 @@ structure DriverWorld where
 /-- All currently active chains in `w`. -/
 def DriverWorld.allActive (w : DriverWorld) : List ActiveChain :=
   w.unpopped ++ w.inFlight ++ w.completed
-
-/-- Project `DriverWorld`'s `(ring, drv)` pair to the summary `SplitDrvState`. -/
-def DriverWorld.toSplitDrvState (w : DriverWorld) : SplitDrvState :=
-  { cfg              := w.drv.cfg
-    availIdx         := w.drv.availIdxShadow
-    lastConsumedUsed := w.drv.lastSeenUsed
-    availFlags       := w.ring.availFlags
-    usedEvent        := w.ring.usedEvent
-    activeHeads      := w.drv.activeReqs.map (·.headIdx) }
 
 /-- Clean initial `DriverWorld` for a freshly activated split queue with `nextAvail = 0`,
     initialized via `initSplitSharedRing` and `initSplitDriverState`. -/
