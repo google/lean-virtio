@@ -125,7 +125,7 @@ Mapping to the oracle (`TRANSPORT_PCI_TRACE` / `TRANSPORT_MMIO_TRACE` steps):
 
 | `event` | Extra fields | Oracle step |
 |---|---|---|
-| `config_change` | `off`, `data` (hex bytes) | `UC:off:hex` (device-side config update; bumps `config_generation`) |
+| `config_change` | `off`, `data` (hex bytes) | `UC:off:hex` (device configuration update, see §6.1) |
 | `needs_reset` | — | `NR` (device sets `DEVICE_NEEDS_RESET`) |
 | `used_irq` | `queue` | `SU:q` (used-buffer notification outside a `split`/`packed` record) |
 | `queue_reset_done` | `queue` | `CQR:q`: the device finished the queue reset the driver requested with PCI `queue_reset` (common `0x3a`) or MMIO `QueueReset` (`0x0c0`) (`VIRTIO_F_RING_RESET`, §2.6.1). Until then the register reads `1`; afterwards both it and `queue_enable` / `QueueReady` read `0`. |
@@ -266,11 +266,11 @@ a driver fault for the oracle (§6.4).
 
 PCI common configuration: `device_feature_select`, `device_feature`,
 `driver_feature_select`, `driver_feature`, `config_msix_vector`, `num_queues`,
-`device_status`, `config_generation`, `queue_select`, `queue_size`,
+`device_status`, `queue_select`, `queue_size`,
 `queue_msix_vector`, `queue_enable`, `queue_desc`, `queue_driver`,
 `queue_device`, the ISR status, and `queue_reset` (`0x3a`). MMIO: `MagicValue`,
 `Version`, `DeviceID`, `DeviceFeatures`, `QueueNumMax`, `QueueReady`,
-`InterruptStatus`, `Status`, `ConfigGeneration`, `QueueReset` (`0x0c0`), and the shared
+`InterruptStatus`, `Status`, `QueueReset` (`0x0c0`), and the shared
 memory discovery
 registers `SHMLenLow`, `SHMLenHigh`, `SHMBaseLow`, `SHMBaseHigh` (`0x0b0`..`0x0bc`):
 for a region id written to `SHMSel` (`0x0ac`) that is not in header
@@ -278,6 +278,18 @@ for a region id written to `SHMSel` (`0x0ac`) that is not in header
 each of the four reads must return `0xffffffff`. Other reads (device-specific
 configuration, `queue_notify_off`, notification data, vendor id) are replayed for access
 legality but their values are device-specific and not compared.
+
+For PCI `config_generation` (§4.1.4.3.1) and MMIO `ConfigGeneration` (§4.2.2.1),
+the auditor checks for a change without assuming a reset value or increment size.
+If the driver reads data changed by a `config_change`, the next recorded generation
+must differ from the one recorded before the update (`config_generation_not_changed`).
+The earlier byte must be known from a read, write or update. A data read without
+a value uses the last known byte. A reset clears the history.
+
+PCI considers updates since the last data read. MMIO also tracks unread bytes
+across a multi-read snapshot. Suspended updates take effect on successful resume.
+The auditor skips generation reads without values. It does not check for unrecorded
+updates or require MMIO generation values to stay constant between updates.
 
 A read-value mismatch cites a requirement only when a ledger sentence states the
 value the device must present for that register, for example `device_feature`
