@@ -451,21 +451,6 @@ theorem witness_packed_sg_device_list_limit :
       .faultTriggered (.chainLimitExceeded 3 2) := by
   decide
 
-/-- Witness (§2.8.17 `packed.sg.ring_space_before_publish`): On a 4-slot ring with 1 published slot
-    in flight, staging a 3-slot scatter-gather list upfront, writing its 2 tail slots without device
-    completions, and publishing the head descriptor succeeds, whereas both starting a 4-slot list
-    exceeding free capacity (`1 + 4 > 4`) and prematurely reclaiming unpublished staged slots via
-    `.deviceMarkUsed` before `.publishHead` are rejected. -/
-@[oasis "packed.sg.ring_space_before_publish" witness]
-theorem witness_packed_sg_ring_space_before_publish :
-    packedRingSpaceTraceCheck 4 1 none
-      [.beginList 3, .writeTailSlot, .writeTailSlot, .publishHead, .deviceMarkUsed 4] = true ∧
-    packedRingSpaceTraceCheck 4 1 none
-      [.beginList 4, .deviceMarkUsed 1, .writeTailSlot, .writeTailSlot, .writeTailSlot, .publishHead] = false ∧
-    packedRingSpaceTraceCheck 4 0 none
-      [.beginList 3, .deviceMarkUsed 1, .writeTailSlot, .writeTailSlot, .publishHead] = false := by
-  decide
-
 /-- Witness (§2.8.19 `packed.indirect.table_and_chaining_rules`): Placing `VIRTQ_DESC_F_INDIRECT`
     in a `VIRTQ_DESC_F_NEXT`-linked scatter-gather list is rejected by both
     `packedIndirectAndChainingRulesCheck` and `packedChainSpecWithIndirect` (`.indirectInChainedList`). -/

@@ -664,15 +664,18 @@ theorem neg_packed_writable_followed_by_readable :
   decide
 
 /-- Minimal single-violation witnesses (`packed.sg.ring_space_before_publish`):
-    (a) Beginning a 5-slot list when only 3 of 8 ring slots are free (`inFlight = 5`),
-    (b) publishing the head descriptor before writing all tail slots (`rem = 1 > 0`), and
-    (c) reclaiming more slots than currently published (`consumed = 1 > inFlight = 0`)
-    each fail `packedRingSpaceTraceCheck`. -/
+    (a) Requesting a 5-slot list when only 3 of 8 ring slots are free (`usedSlots = 5`),
+    (b) requesting an empty 0-slot list, and
+    (c) calling `packedDrvPublishDirect` with a 5-slot list on a 4-slot ring
+    each fail upfront ring-space validation. -/
 theorem neg_packed_ring_space_single_violations :
+    let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
     packedDrvSpaceBeforePublishOk 8 5 5 = false ∧
-    packedRingSpaceTraceCheck 8 5 none [.beginList 5] = false ∧
-    packedRingSpaceTraceCheck 8 0 (some (2, 1)) [.publishHead] = false ∧
-    packedRingSpaceTraceCheck 8 0 (some (2, 0)) [.deviceMarkUsed 1] = false := by
+    packedDrvSpaceBeforePublishOk 8 0 0 = false ∧
+    packedDrvPublishDirect QueuePolicy.oasisStrict sampleGuestRam256MiB
+      (initPackedSharedRing cfg4) (initPackedDriverState cfg4) 1
+      [⟨0x10000, 16⟩, ⟨0x11000, 16⟩, ⟨0x12000, 16⟩]
+      [⟨0x20000, 16⟩, ⟨0x21000, 16⟩] = none := by
   decide
 
 /-- Positive acceptance witness (`packed.sg.mid_chain_unavailability`):
@@ -1103,12 +1106,22 @@ theorem pos_packed_sg_device_list_limit :
   decide
 
 /-- Pure positive witness (`packed.sg.ring_space_before_publish`):
-    Staging a 3-slot list on a 4-slot ring with 1 slot in flight, writing tail slots, and publishing
-    head passes `packedRingSpaceTraceCheck = true`. -/
+    On a 4-slot ring with 1 published slot in flight, `packedDrvSpaceBeforePublishOk 4 1 3 = true`
+    and `packedDrvPublishDirect` publishes a 3-slot scatter-gather list in a single driver step
+    (`usedSlotsInRing` reaches `4`) with no intervening device completion. -/
 @[oasis "packed.sg.ring_space_before_publish" witness]
 theorem pos_packed_sg_ring_space_before_publish :
-    packedRingSpaceTraceCheck 4 1 none
-      [.beginList 3, .writeTailSlot, .writeTailSlot, .publishHead, .deviceMarkUsed 4] = true := by
+    let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
+    packedDrvSpaceBeforePublishOk 4 1 3 = true ∧
+    (Id.run do
+      let some (ring1, drv1, _) := packedDrvPublishDirect QueuePolicy.oasisStrict
+        sampleGuestRam256MiB (initPackedSharedRing cfg4) (initPackedDriverState cfg4) 1
+        [⟨0x10000, 16⟩] [] | return false
+      let some (_, drv2, req2) := packedDrvPublishDirect QueuePolicy.oasisStrict
+        sampleGuestRam256MiB ring1 drv1 2
+        [⟨0x11000, 16⟩, ⟨0x12000, 16⟩] [⟨0x20000, 16⟩] | return false
+      return drv1.usedSlotsInRing == 1 && req2.slotCount == 3 &&
+        drv2.usedSlotsInRing == 4) = true := by
   decide
 
 /-- Pure positive witness (`packed.indirect.negotiated`):

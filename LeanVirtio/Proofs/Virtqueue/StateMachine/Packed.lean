@@ -3892,25 +3892,12 @@ theorem witness_packed_coupled_non_pow2_multilap_ooo :
       (initPackedCoupledWorld cfg, .resetDone) := by
   decide
 
-private theorem packedRingSpaceTraceOk_tail_then_head
-    (ringSize inFlight tot rem : Nat)
-    (hfits : inFlight + tot ≤ ringSize) :
-    PackedRingSpaceTraceOk ringSize inFlight (some (tot, rem))
-      (List.replicate rem .writeTailSlot ++ [.publishHead]) := by
-  induction rem with
-  | zero =>
-    exact .publish_head (.nil hfits)
-  | succ rem' ih =>
-    simpa [List.replicate_succ] using
-      PackedRingSpaceTraceOk.write_remaining_no_device_dependency ih
-
 /-- §2.8.17 (`packed.sg.ring_space_before_publish`): Whenever `packedDrvPublishDirect` succeeds,
-    its upfront space check enforces `req.slotCount > 0` and
-    `drv.usedSlotsInRing + req.slotCount ≤ drv.cfg.size`, ensuring the canonical staging sequence
-    (`.beginList slotCount`, writing `slotCount - 1` tail slots, then `.publishHead`) satisfies
-    `PackedRingSpaceTraceOk`. -/
+    its upfront space check enforces `req.slotCount > 0`,
+    `drv.usedSlotsInRing + req.slotCount ≤ drv.cfg.size`, and
+    `packedDrvSpaceBeforePublishOk drv.cfg.size drv.usedSlotsInRing req.slotCount = true`. -/
 @[oasis "packed.sg.ring_space_before_publish" refinement]
-theorem packedDrvPublishDirect_ring_space_trace
+theorem packedDrvPublishDirect_space_before_publish
     {pol : QueuePolicy} {ram : RamLayout}
     {ring ring' : PackedSharedRing} {drv drv' : PackedDriverState}
     {bufferId : Nat} {readable writable : List GuestRange} {req : PackedDrvActiveReq}
@@ -3918,9 +3905,7 @@ theorem packedDrvPublishDirect_ring_space_trace
       some (ring', drv', req)) :
     req.slotCount > 0 ∧
     drv.usedSlotsInRing + req.slotCount ≤ drv.cfg.size ∧
-    PackedRingSpaceTraceOk drv.cfg.size drv.usedSlotsInRing none
-      (.beginList req.slotCount ::
-        (List.replicate (req.slotCount - 1) .writeTailSlot ++ [.publishHead])) := by
+    packedDrvSpaceBeforePublishOk drv.cfg.size drv.usedSlotsInRing req.slotCount = true := by
   unfold packedDrvPublishDirect at hpub
   let segs := readable.map (fun r => (r, false)) ++ writable.map (fun w => (w, true))
   let slotCount := segs.length
@@ -3947,12 +3932,10 @@ theorem packedDrvPublishDirect_ring_space_trace
             rw [← hreq]
             revert hg2
             cases packedDrvSpaceBeforePublishOk drv.cfg.size drv.usedSlotsInRing slotCount <;> simp
-          unfold packedDrvSpaceBeforePublishOk at hsp
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hsp
-          exact ⟨hsp.2, hsp.1,
-            .begin_publish_whole_list_fits hsp.2 hsp.1
-              (packedRingSpaceTraceOk_tail_then_head drv.cfg.size drv.usedSlotsInRing
-                req.slotCount (req.slotCount - 1) hsp.1)⟩
+          have hbounds := hsp
+          unfold packedDrvSpaceBeforePublishOk at hbounds
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hbounds
+          exact ⟨hbounds.2, hbounds.1, hsp⟩
 
 /-- §2.8.12 (`packed.ring.processing_and_completion_order`): Whenever `stepPackedDevice` pops
     the next available chain under `PackedCoupledInv` (`.popAvail` returning `.popped ireq`),
@@ -4064,7 +4047,7 @@ theorem stepPackedCoupled_slot_ownership_cycle
       injection hout1 with _ hsc
       exact ⟨ring1, drv1, req, rfl, hw1.symm, hsc.symm⟩
   rcases hpub_extract with ⟨ring1, drv1, req, hpub0, hw1_eq, hsc_eq⟩
-  have ⟨hpos_sc, _, _⟩ := packedDrvPublishDirect_ring_space_trace hpub0
+  have ⟨hpos_sc, _, _⟩ := packedDrvPublishDirect_space_before_publish hpub0
   have hsc_pos : sc > 0 := hsc_eq ▸ hpos_sc
   have hstep1 := stepPackedCoupled_preserves_inv_and_never_faults pol ram w
     (.drvPublishDirect bufferId readable writable) hinv

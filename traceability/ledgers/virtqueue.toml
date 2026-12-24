@@ -1869,20 +1869,25 @@ sentence_ids = [
   "packed-ring.tex:drv-scatter-gather-support#7ae668ec",
   "packed-ring.tex:drv-scatter-gather-support#9018ce2d",
 ]
-summary = "`PackedRingSpaceTraceOk`, `packedDrvSpaceBeforePublishOk`, and `packedRingSpaceTraceCheck` (`packedRingSpaceTraceCheck_iff`, `packedRingSpaceTrace_completes_without_device`) separate already-published ring slots `inFlight` from staged list slots `staged`, requiring `inFlight + listSlotCount <= ringSize` upfront before staging and prohibiting premature device reclamation of unpublished slots prior to `publishHead`."
+summary = "`packedDrvSpaceBeforePublishOk` and `packedDrvPublishDirect` require `chainSlotCount > 0` and `usedSlots + chainSlotCount <= ringSize` before writing any descriptor (`packedDrvPublishDirect_space_before_publish`), and once free space and driver-local checks hold `packedDrvPublishDirect` writes the entire list in one atomic driver step without waiting for device completions (`packedDrvPublishDirect_complete`)."
 positive_witnesses = ["LeanVirtio.pos_packed_sg_ring_space_before_publish"]
 negative_witnesses = ["LeanVirtio.neg_packed_ring_space_single_violations"]
 
 [[requirements.alignments]]
 sentence_id = "packed-ring.tex:drv-scatter-gather-support#7ae668ec"
 oasis_span = "MUST NOT depend on the device to use more descriptors to be able to write out all descriptors in a list"
-lean_target = "LeanVirtio.PackedRingSpaceTraceOk.write_remaining_no_device_dependency"
+lean_target = "LeanVirtio.packedDrvWriteTailThenHead"
+in_decl = "LeanVirtio.packedDrvPublishDirect"
+line_text = "descRing  := packedDrvWriteTailThenHead ring.descRing pairs"
 polarity = "direct"
+note = "Once `packedDrvSpaceBeforePublishOk` passes, `packedDrvPublishDirect` writes the whole descriptor list in one atomic driver step without waiting on device completions (`packedDrvPublishDirect_complete`)."
 
 [[requirements.alignments]]
 sentence_id = "packed-ring.tex:drv-scatter-gather-support#9018ce2d"
 oasis_span = "enough space in the ring for the whole list before making the first descriptor in the list available"
-lean_target = "LeanVirtio.PackedRingSpaceTraceOk.begin_publish_whole_list_fits"
+lean_target = "LeanVirtio.packedDrvSpaceBeforePublishOk"
+in_decl = "LeanVirtio.packedDrvPublishDirect"
+line_text = "else if !packedDrvSpaceBeforePublishOk drv.cfg.size drv.usedSlotsInRing slotCount then"
 polarity = "direct"
 
 [[requirements]]
@@ -4211,7 +4216,7 @@ declarations = [
 theorems = [
   "LeanVirtio.Strong.packedDrvDirectChain_accepted",
   "LeanVirtio.Strong.packedDrvPublishDirect_complete",
-  "LeanVirtio.Strong.packedDrvPublishDirect_ring_space_trace",
+  "LeanVirtio.Strong.packedDrvPublishDirect_space_before_publish",
   "LeanVirtio.Strong.packedDrvWriteTailThenHead_eq_writeIndexedEntries",
   "LeanVirtio.Strong.packedDrvCheckAvailNotify_armed_fires",
 ]
