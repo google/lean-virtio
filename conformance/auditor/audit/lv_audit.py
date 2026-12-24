@@ -167,7 +167,8 @@ PCI_COMMON_REGS: dict[int, tuple[str, str, bool]] = {
     PCI_COMMON_MSIX_CONFIG: ("config_msix_vector", "pci.msix.vector_mapping_and_delivery", True),
     PCI_COMMON_NUM_QUEUES: ("num_queues", "pci.common.readonly_fields", True),
     PCI_COMMON_STATUS: ("device_status", "lifecycle.status.monotonic_init", True),
-    PCI_COMMON_CFGGENERATION: ("config_generation", "config.generation.device_bump_on_change", True),
+    # GenerationTracker checks changes, not the numerical value.
+    PCI_COMMON_CFGGENERATION: ("config_generation", "config.generation.device_bump_on_change", False),
     PCI_COMMON_Q_SELECT: ("queue_select", "pci.common.queue_size_and_enable", True),
     PCI_COMMON_Q_SIZE: ("queue_size", "pci.common.queue_size_and_enable", True),
     PCI_COMMON_Q_MSIX: ("queue_msix_vector", "pci.msix.vector_mapping_and_delivery", True),
@@ -222,7 +223,7 @@ MMIO_REGS: dict[int, tuple[str, str, bool]] = {
     MMIO_REG_SHM_BASE_HIGH: ("SHMBaseHigh", "mmio.regs.width_align_direction_and_selectors", True),
     # VIRTIO_F_RING_RESET (bit 40, §2.6.1, §4.2.2): QueueReset.
     MMIO_REG_QUEUE_RESET: ("QueueReset", "mmio.queue.reset_and_reenable", True),
-    MMIO_REG_CONFIG_GENERATION: ("ConfigGeneration", "config.generation.device_bump_on_change", True),
+    MMIO_REG_CONFIG_GENERATION: ("ConfigGeneration", "config.generation.device_bump_on_change", False),
 }
 
 # Transport model rejection tags (`E:<TAG>`) -> requirement id (best-effort hint;
@@ -301,7 +302,6 @@ READ_VALUE_REQ: dict[str, dict[str, Optional[str]]] = {
         "config_msix_vector": "pci.msix.vector_mapping_and_delivery",
         "queue_msix_vector": "pci.msix.vector_mapping_and_delivery",
         "num_queues": None,
-        "config_generation": "config.generation.device_bump_on_change",
         "queue_select": None,
         # §4.1.4.3: queue_size "On reset, specifies the maximum queue size ...".
         "queue_size": "pci.common.post_enable_immutability_and_max_size",
@@ -333,7 +333,6 @@ READ_VALUE_REQ: dict[str, dict[str, Optional[str]]] = {
         "QueueNumMax": None,
         "QueueReady": None,
         "InterruptStatus": "mmio.irq.status_ack_and_reset_clear",
-        "ConfigGeneration": "config.generation.device_bump_on_change",
         # §4.2.2 states the SHM read values ("-1" for a non-existent region) only in the
         # descriptive register table; the ledger folds the sentinel into the driver-actor
         # `mmio.regs.width_align_direction_and_selectors`, so no device requirement is cited.
@@ -1279,6 +1278,115 @@ class TStep:
     feat_sel: int = 0    # device feature word selected at a device_feature read
     drv_feat_sel: int = 0  # driver feature word selected at a driver_feature write
     written: Optional[int] = None  # value of a driver write
+    cfg_off: Optional[int] = None  # device-specific config offset (data access or update)
+    cfg_data: Optional[bytes] = None  # bytes of a device config update (`config_change`)
+
+
+GEN_REQ = "config.generation.device_bump_on_change"
+
+
+class GenerationTracker:
+    """Check that reading changed data is followed by a changed generation.
+
+    Remember the byte before each update and the generation last seen before it.
+    This allows devices to advance the counter either on update or on data read.
+    """
+
+    def __init__(self, transport: str):
+        self.pci = transport == "pci"
+        self.exercised = False
+        self.reset()
+
+    def reset(self) -> None:
+        self.last_gen: Optional[int] = None
+        self.seen_read = False  # has the driver read device config since reset?
+        self.known: dict[int, int] = {}
+        self.before: dict[int, dict[int, int]] = {}  # offset -> generation -> old byte
+        self.moved: set[int] = set()  # offsets changed since the latest generation read
+        self.deferred: dict[int, tuple[int, set[int]]] = {}  # final byte and generations
+        self.owed: dict[int, int] = {}  # stale generation -> first changed read's line
+
+    def _update(self, off: int, value: int, bases: set[int]) -> None:
+        old = self.known.get(off)
+        self.known[off] = value
+        # Changes before the first driver config read need not advance the
+        # generation (PCI §4.1.4.3.1 counts changes since config was last read).
+        if not self.seen_read or old is None or old == value:
+            return
+        before = self.before.setdefault(off, {})
+        # Each MMIO generation read starts a new snapshot, even if the number repeats.
+        for gen in bases:
+            if not self.pci and gen == self.last_gen and off not in self.moved:
+                before[gen] = old
+            else:
+                before.setdefault(gen, old)
+        self.moved.add(off)
+
+    def _data(self, step: TStep, off: int) -> None:
+        for i in range(step.width):
+            k = off + i
+            before = self.before.pop(k, {})
+            if step.written is not None:
+                self.known[k] = (step.written >> (8 * i)) & 0xFF
+                continue
+            if step.observed is not None:
+                self.known[k] = (step.observed >> (8 * i)) & 0xFF
+            for gen, old in before.items():
+                if self.known[k] != old:
+                    self.owed.setdefault(gen, step.line)
+        # PCI §4.1.4.3.1 counts changes since *any* part was last read.
+        # MMIO §4.2.2.1 also covers snapshots spanning multiple reads.
+        if step.written is None:
+            self.seen_read = True
+            if self.pci:
+                self.before.clear()
+
+    def step(self, step: TStep, tag: str, status: int, is_reset: bool) -> Optional[tuple[int, int]]:
+        """Return the stale generation and the line that observed changed data."""
+        if tag.startswith("E:"):
+            return None
+        if is_reset:
+            self.reset()
+        elif step.token in ("NR", "CS:0", "CR:0") or (
+                step.reg_name in ("device_status", "Status") and step.written is not None
+                and step.written & STATUS_FAILED):
+            self.deferred.clear()
+        elif step.token == "CR:1":
+            # Publish only the final staged bytes, relative to the pre-resume value too.
+            for off, (value, bases) in self.deferred.items():
+                if self.last_gen is not None:
+                    bases.add(self.last_gen)
+                self._update(off, value, bases)
+            self.deferred.clear()
+        elif step.cfg_off is not None and step.cfg_data is not None:
+            defer = status & STATUS_SUSPEND and not status & (STATUS_FAILED | STATUS_NEEDS_RESET)
+            bases = {self.last_gen} if self.last_gen is not None else set()
+            for off, value in enumerate(step.cfg_data, step.cfg_off):
+                if defer:
+                    _, prior = self.deferred.get(off, (value, set()))
+                    self.deferred[off] = (value, prior | bases)
+                else:
+                    self._update(off, value, bases)
+        elif (step.cfg_off is not None and step.reg_name == "device_config"
+              and (step.written is not None or tag.startswith("R:"))):
+            self._data(step, step.cfg_off)
+        elif (step.reg_name in ("config_generation", "ConfigGeneration")
+              and tag.startswith("R:")):
+            self.moved.clear()
+            if step.observed is None:
+                # A generation read without a value still ends the current
+                # snapshot; drop obligations we can no longer confirm.
+                self.last_gen = None
+                self.owed.clear()
+                return None
+            self.last_gen = step.observed
+            line = self.owed.get(step.observed)
+            if self.owed and line is None:
+                self.exercised = True
+            self.owed.clear()
+            if line is not None:
+                return step.observed, line
+        return None
 
 
 class Auditor:
@@ -1618,7 +1726,10 @@ class Auditor:
             observed=v if d["dir"] == "r" else None, width=w,
             compare=cmp_ and d["dir"] == "r" and v is not None,
             feat_sel=self.dev_feat_sel, drv_feat_sel=self.drv_feat_sel,
-            written=v if d["dir"] == "w" else None))
+            written=v if d["dir"] == "w" else None,
+            cfg_off=(off if space == "device"
+                     else off - MMIO_REG_CONFIG_BASE
+                     if space == "mmio" and off >= MMIO_REG_CONFIG_BASE else None)))
         status_off = PCI_COMMON_STATUS if self.hdr.transport == "pci" else MMIO_REG_STATUS
         status_w = self._status_width()
         if d["dir"] == "w" and space in ("common", "mmio"):
@@ -1658,8 +1769,11 @@ class Auditor:
     def on_dev(self, ev: Event) -> None:
         d = ev.data
         e = d["event"]
+        cfg_off: Optional[int] = None
+        cfg_data: Optional[bytes] = None
         if e == "config_change":
-            tok, req = f"UC:{_hex(d['off'])}:{d['data']}", "config.generation.device_bump_on_change"
+            tok, req = f"UC:{_hex(d['off'])}:{d['data']}", GEN_REQ
+            cfg_off, cfg_data = d["off"], bytes.fromhex(d["data"])
         elif e == "needs_reset":
             tok, req = "NR", "lifecycle.status.device_operational_and_needs_reset"
             self.nr_emitted = True
@@ -1689,7 +1803,8 @@ class Auditor:
         else:
             tok, req = f"SU:{d['queue']}", self._irq_requirement()
             self.irq_evidence = True
-        self.tsteps.append(TStep(token=tok, line=ev.line, origin="dev", requirement=req))
+        self.tsteps.append(TStep(token=tok, line=ev.line, origin="dev", requirement=req,
+                                 cfg_off=cfg_off, cfg_data=cfg_data))
 
     def on_note(self, ev: Event) -> None:
         """A producer `note` record: `lv-rec:` notes report a degraded recording."""
@@ -2208,10 +2323,21 @@ class Auditor:
         cur_status = 0
         driver_ok_reached = False
         status_w = self._status_width()
+        gen = GenerationTracker(tkind)
         for idx, (step, tag) in enumerate(zip(self.tsteps, st["outs"])):
             base = {"line": step.line, "layer": "transport", "transport": tkind,
                     "step": step.token, "step_index": idx, "tag": tag,
                     "register": step.reg_name}
+            stale = gen.step(step, tag, cur_status, self._is_reset(step))
+            if stale is not None:
+                value, data_line = stale
+                focus = ("present a changed config_generation" if tkind == "pci" else
+                         "change value returned in configgeneration")
+                self._add({**base, "severity": "error", "actor": "device", "outcome": None,
+                           "reason": "config_generation_not_changed", "observed": value,
+                           "rule_id": GEN_REQ, "requirement": GEN_REQ, "sentence_focus": [focus],
+                           "message": (f"{step.reg_name} still reads {_hex(value)} after the "
+                                       f"driver read changed configuration data on line {data_line}")})
             if tag.startswith("E:"):
                 etag = tag[2:].split(":")[0]
                 driver = step.origin == "reg"
@@ -2408,6 +2534,8 @@ class Auditor:
                 elif step.token == "CR:1":
                     cur_status = STATUS_INIT_DRIVER_OK
                     driver_ok_reached = True
+        if gen.exercised:
+            self.ex_reqs.add(GEN_REQ)
 
     def _invalid_word(self, sel: int) -> int:
         """32-bit word `sel` of the invalid offered feature bits (0 past bit 127)."""
