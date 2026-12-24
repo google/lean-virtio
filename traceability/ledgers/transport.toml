@@ -59,6 +59,7 @@ linked_requirements = [
   "lifecycle.features.driver_subset_and_deps",
   "lifecycle.features.device_offered_and_features_ok",
   "lifecycle.features.notif_config_data_transport_scope",
+  "lifecycle.features.driver_accept_notif_config_data",
 ]
 declarations = [
   "LeanVirtio.Transport.allowedFeaturesMask",
@@ -400,7 +401,7 @@ lean = "LeanVirtio.Transport.MmioState.shmSel"
 
 [[requirements]]
 id = "lifecycle.status.monotonic_init"
-title = "Monotonic Device Status Initialization Sequence"
+title = "Monotonic Device Status Bit Progression (§2.1.1, §3.1.1)"
 actor = "driver"
 modality = "must"
 disposition = "formalized"
@@ -408,17 +409,14 @@ sentence_ids = [
   "content.tex:drv-device-status-field#50b1d339",
   "content.tex:drv-device-status-field#9fcafbd8",
   "content.tex:drv-device-initialization#8031faff",
-  "content.tex:drv-device-initialization#666399cd",
   "content.tex:drv-device-initialization#131721a8",
   "content.tex:drv-device-initialization#da7ee4ef",
   "content.tex:drv-device-initialization#d0a02a34",
   "content.tex:drv-device-initialization#b562228a",
-  "content.tex:drv-device-initialization#2131e34b",
-  "content.tex:drv-device-initialization#f1a3e62a",
   "content.tex:drv-device-initialization#e1d11cbd",
   "content.tex:drv-device-initialization#dd1d05a4",
 ]
-summary = "The driver must advance `device_status` monotonically through `0 -> ACKNOWLEDGE -> DRIVER -> FEATURES_OK -> DRIVER_OK` without clearing any status bit (except writing exact `0` to trigger reset), formalized by `StatusWriteRel` / `validateStatusWrite` and `LifecycleStepRel` / `stepLifecycle`."
+summary = "The driver must advance `device_status` monotonically through `0 -> ACKNOWLEDGE -> DRIVER -> FEATURES_OK -> DRIVER_OK` without clearing any status bit (except writing exact `0` to trigger reset), with `writeDriverFeatureWord` gated to the `DRIVER` phase (`StatusWriteRel` / `validateStatusWrite`, `LifecycleStepRel` / `stepLifecycle`). Initial reset write, reading features first, re-reading `FEATURES_OK`, and device setup/queue population are tracked as separate gaps."
 positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
 negative_witnesses = ["LeanVirtio.Transport.neg_lifecycle_feature_lock_and_mmio_sriov_rejected"]
 
@@ -442,6 +440,51 @@ in_decl = "LeanVirtio.Transport.validateStatusWrite"
 line_text = "else if curStatus == 0#8 && newB == STATUS_INIT_ACK then"
 end_line_text = ".advanced STATUS_INIT_DRIVER_OK"
 polarity = "direct"
+note = "covers only the four status-bit transitions; steps #666399cd (initial reset), #d0a02a34 (read/understanding), #2131e34b (re-read FEATURES_OK), and #f1a3e62a (setup/populate) are separate gaps"
+
+[[requirements]]
+id = "lifecycle.init.driver_initial_reset"
+title = "Driver Must Reset the Device First During Initialization"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-initialization#666399cd",
+]
+rationale = "initLifecycleState starts at status = 0, but neither stepLifecycle nor stepPci/stepMmio requires a driver-initiated reset write (status = 0) before setting ACKNOWLEDGE."
+
+[[requirements]]
+id = "lifecycle.init.driver_read_and_select_features"
+title = "Driver Must Read Device Features and Select Understood Subset"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-initialization#d0a02a34",
+]
+rationale = "LifecycleAction has no device-feature read action, and although stepPci/stepMmio model device_feature/DeviceFeatures reads (stepMmio checks selector-before-access only), they do not enforce reading them before writing driver features or represent which features the OS and driver understand."
+
+[[requirements]]
+id = "lifecycle.init.driver_reread_features_ok"
+title = "Driver Must Re-Read Device Status to Verify FEATURES_OK Remains Set"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-initialization#2131e34b",
+]
+rationale = "LifecycleAction has no status-read action, and although stepPci/stepMmio model status reads, they do not enforce driver re-read verification that FEATURES_OK remains set or treating the device as unusable if cleared."
+
+[[requirements]]
+id = "lifecycle.init.driver_device_setup_and_populate"
+title = "Driver Must Perform Device Setup and Queue Population Before DRIVER_OK"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-initialization#f1a3e62a",
+]
+rationale = "The model gates config writes and queue setup between FEATURES_OK and DRIVER_OK, but does not observe device-specific setup, virtqueue discovery, optional per-bus setup, or queue population before DRIVER_OK is set."
 
 [[requirements]]
 id = "lifecycle.status.failed_and_needs_reset_gates"
@@ -451,8 +494,6 @@ modality = "must"
 disposition = "formalized"
 sentence_ids = [
   "content.tex:drv-device-status-field#13aedd4f",
-  "content.tex:drv-device-status-field#28ccb72b",
-  "content.tex:drv-device-initialization#a8ce49a8",
   "content.tex:drv-device-initialization#afd0ccfb",
 ]
 summary = "Setting `FAILED` latches bit 7 and blocks all subsequent non-zero status writes until device reset (`0`), and `DEVICE_NEEDS_RESET` blocks all forward transitions and marks the device non-live (`isDeviceLive = false`)."
@@ -467,22 +508,44 @@ polarity = "rejection-branch"
 note = "rejects any non-zero status write after FAILED until reset (newS = 0)"
 
 [[requirements.alignments]]
-sentence_id = "content.tex:drv-device-status-field#28ccb72b"
-oasis_span = "DEVICE_NEEDS_RESET is set"
-lean_target = "LeanVirtio.Transport.StatusWriteRel.err_after_needs_reset"
-polarity = "rejection-branch"
-note = "rejects forward status transitions once DEVICE_NEEDS_RESET is set"
-
-[[requirements.alignments]]
-sentence_id = "content.tex:drv-device-initialization#a8ce49a8"
-oasis_span = "set the FAILED status bit"
-lean_target = "LeanVirtio.Transport.StatusWriteRel.latch_failed"
-polarity = "direct"
-[[requirements.alignments]]
 sentence_id = "content.tex:drv-device-initialization#afd0ccfb"
 oasis_span = "MUST NOT continue initialization"
 lean_target = "LeanVirtio.Transport.T_lifecycle_failed_blocks_progress"
 polarity = "rejection-branch"
+note = "blocks further steps after FAILED is written; stopping on irrecoverable error before FAILED is gap lifecycle.init.driver_stop_on_irrecoverable_error"
+
+[[requirements]]
+id = "lifecycle.status.driver_no_rely_after_needs_reset"
+title = "Driver Should Not Rely on Operation Completion After DEVICE_NEEDS_RESET"
+actor = "driver"
+modality = "should_not"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-status-field#28ccb72b",
+]
+rationale = "The lifecycle model only rejects forward status writes and marks the device non-live once DEVICE_NEEDS_RESET is set. It does not observe whether a driver stops relying on completion of in-flight operations."
+
+[[requirements]]
+id = "lifecycle.init.driver_set_failed_on_error"
+title = "Driver Should Set FAILED on Irrecoverable Initialization Error"
+actor = "driver"
+modality = "should"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-initialization#a8ce49a8",
+]
+rationale = "The model only defines how the device latches FAILED when written by a driver. It does not observe when initialization fails irrecoverably or whether the driver chooses to write FAILED."
+
+[[requirements]]
+id = "lifecycle.init.driver_stop_on_irrecoverable_error"
+title = "Driver Must Not Continue Initialization After Irrecoverable Error"
+actor = "driver"
+modality = "must_not"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-initialization#afd0ccfb",
+]
+rationale = "T_lifecycle_failed_blocks_progress blocks further steps only after FAILED is written. The model does not observe irrecoverable initialization errors or prevent a driver from continuing before setting FAILED."
 
 [[requirements]]
 id = "lifecycle.status.device_operational_and_needs_reset"
@@ -492,10 +555,9 @@ modality = "must"
 disposition = "formalized"
 sentence_ids = [
   "content.tex:dev-device-status-field#b23dff3f",
-  "content.tex:dev-device-status-field#815247a4",
   "content.tex:dev-device-status-field#06a4f279",
 ]
-summary = "The device must neither consume buffers nor emit used-buffer notifications before `DRIVER_OK` (`isDeviceLive` / `CanStepBridgedQueue`), sets `DEVICE_NEEDS_RESET` on unrecoverable faults (`bridged_{split,packed}_fault_latches_deviceNeedsReset_and_halts`), and sends a configuration change notification whenever `DEVICE_NEEDS_RESET` is set under `DRIVER_OK` (`T_lifecycle_needsReset_notifies_when_driver_ok`)."
+summary = "The device must neither consume buffers nor emit used-buffer notifications before `DRIVER_OK` (`isDeviceLive` / `CanStepBridgedQueue`), sets `DEVICE_NEEDS_RESET` on unrecoverable faults in the reference bridged runner (`bridged_{split,packed}_fault_latches_deviceNeedsReset_and_halts`), and sends a configuration change notification whenever `DEVICE_NEEDS_RESET` is set under `DRIVER_OK` (`T_lifecycle_needsReset_notifies_when_driver_ok`)."
 positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities", "LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery"]
 negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
 
@@ -510,11 +572,17 @@ sentence_id = "content.tex:dev-device-status-field#06a4f279"
 oasis_span = "If DRIVER_OK is set, after it sets DEVICE_NEEDS_RESET, the device MUST send a device configuration change notification"
 lean_target = "LeanVirtio.Transport.LifecycleStepRel.signal_needs_reset"
 polarity = "direct"
-[[requirements.alignments]]
-sentence_id = "content.tex:dev-device-status-field#815247a4"
-oasis_span = "set DEVICE_NEEDS_RESET"
-lean_target = "LeanVirtio.Transport.bridged_split_fault_latches_deviceNeedsReset_and_halts"
-polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.status.device_set_needs_reset_on_error"
+title = "Device Should Set DEVICE_NEEDS_RESET on Reset-Requiring Error"
+actor = "device"
+modality = "should"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:dev-device-status-field#815247a4",
+]
+rationale = "The model latches DEVICE_NEEDS_RESET on reference queue faults and accepts exogenous reset-needed actions. It does not define when an arbitrary device enters an error state requiring reset."
 
 [[requirements]]
 id = "lifecycle.notify.no_before_driver_ok"
@@ -538,23 +606,20 @@ note = "positive liveness guard requiring DRIVER_OK (and neither FAILED nor DEVI
 
 [[requirements]]
 id = "lifecycle.features.driver_subset_and_deps"
-title = "Driver Feature Validation, Subset, Dependencies, and Transport Restrictions"
+title = "Driver Accepted Feature Subset, Dependencies, and Transport Restrictions"
 actor = "driver"
 modality = "must_not"
 disposition = "formalized"
 ambiguity_ids = ["AMB-16", "AMB-21"]
 sentence_ids = [
   "content.tex:drv-feature-bits#21d48fd7",
-  "content.tex:drv-feature-bits#a0a56c5b",
   "content.tex:drv-feature-bits#52e8fa65",
   "content.tex:drv-feature-bits#14338c17",
   "content.tex:drv-feature-bits#aa5ba8df",
   "content.tex:drv-feature-bits#33e072f2",
   "content.tex:drv-feature-bits#61803ca7",
-  "content.tex:drv-feature-bits#a2ddee0f",
-  "content.tex:drv-feature-bits#cdf82575",
 ]
-summary = "Driver-accepted feature bitmasks must be a subset of device-offered features, satisfy all feature dependencies (`FeatureDepsSatisfiedProp`), and exclude undefined, reserved, or transport-unsupported bits (`allowedFeaturesMask`, `DriverAcceptedFeaturesProp` <-> `driverAcceptedFeaturesValid`)."
+summary = "Driver-accepted feature bitmasks must be a subset of device-offered features, satisfy all feature dependencies (`FeatureDepsSatisfiedProp`), and exclude undefined, reserved, or transport-unsupported bits (`allowedFeaturesMask`, `DriverAcceptedFeaturesProp` <-> `driverAcceptedFeaturesValid`). `allowedFeaturesMask` admits all device-specific slots `0..23`/`50..127`; per-device-type filtering lives in `DeviceProfile`."
 positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
 negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations"]
 
@@ -572,14 +637,69 @@ polarity = "direct"
 
 [[requirements.alignments]]
 sentence_id = "content.tex:drv-feature-bits#52e8fa65"
-oasis_span = "MUST ignore and MUST NOT accept any feature bit"
+oasis_span = "MUST NOT accept any feature bit"
 lean_target = "LeanVirtio.Transport.DriverAcceptedFeaturesProp.transport_allowed"
 polarity = "direct"
-[[requirements.alignments]]
-sentence_id = "content.tex:drv-feature-bits#a0a56c5b"
-oasis_span = "validate the feature bits offered by the device"
-lean_target = "LeanVirtio.Transport.driverAcceptedFeaturesValid"
-polarity = "direct"
+note = "checks transport/reserved bits only; ignoring behavior is gap lifecycle.features.driver_ignore_disallowed_features, and device-specific slots 0..23/50..127 are gated per device type by DeviceProfile"
+
+[[requirements]]
+id = "lifecycle.features.driver_ignore_disallowed_features"
+title = "Driver Must Ignore Disallowed Offered Feature Bits"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-feature-bits#52e8fa65",
+  "content.tex:drv-feature-bits#14338c17",
+  "content.tex:drv-feature-bits#aa5ba8df",
+  "content.tex:drv-feature-bits#33e072f2",
+  "content.tex:drv-feature-bits#61803ca7",
+]
+rationale = "DriverAcceptedFeaturesProp.transport_allowed checks only that disallowed bits are not accepted. Non-acceptance alone does not observe whether a driver has no behavioral dependence on offered disallowed feature bits."
+
+[[requirements]]
+id = "lifecycle.features.driver_validate_offered_features"
+title = "Driver Must Validate Device-Offered Feature Bits"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-feature-bits#a0a56c5b",
+]
+rationale = "driverAcceptedFeaturesValid inspects only accepted bits (not invalid or dependency-broken offered bits), and deviceOfferedFeaturesValid runs only on the device side when FEATURES_OK is written."
+
+[[requirements]]
+id = "lifecycle.features.driver_backwards_compat_mode"
+title = "Driver Should Use Backwards-Compatibility Mode for Missing Features"
+actor = "driver"
+modality = "should"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-feature-bits#a2ddee0f",
+]
+rationale = "The model checks only that an accepted feature mask is a valid subset with satisfied dependencies. It does not represent which features a driver understands or whether it enters backwards-compatibility mode when a feature is not offered."
+
+[[requirements]]
+id = "lifecycle.features.driver_fail_on_missing_required_feature"
+title = "Driver Must Set FAILED and Stop Initialization Without Required Features"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-feature-bits#a2ddee0f",
+]
+rationale = "The model does not represent which features a driver requires or observe whether a driver sets FAILED and ceases initialization when a required feature is not offered."
+
+[[requirements]]
+id = "lifecycle.features.driver_no_fail_on_unknown_offered"
+title = "Driver Must Not Fail Solely Because an Unknown Feature Is Offered"
+actor = "driver"
+modality = "must_not"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-feature-bits#cdf82575",
+]
+rationale = "The model allows omitting unaccepted offered features and allows writing FAILED in any non-failed state. It does not represent which features a driver understands or forbid setting FAILED solely because an ununderstood feature was offered."
 
 [[requirements]]
 id = "lifecycle.features.device_offered_and_features_ok"
@@ -592,9 +712,8 @@ sentence_ids = [
   "content.tex:dev-feature-bits#f4e22b37",
   "content.tex:dev-feature-bits#239fe77e",
   "content.tex:dev-feature-bits#10d252c8",
-  "content.tex:dev-feature-bits#1099ab93",
 ]
-summary = "The device must offer only transport-supported, dependency-closed modern features (`DeviceOfferedFeaturesProp` <-> `deviceOfferedFeaturesValid`) and must leave `FEATURES_OK` clear (`.featuresOkRejected`) when the driver's accepted subset is invalid."
+summary = "The device must offer only transport-supported, dependency-closed modern features (`DeviceOfferedFeaturesProp` <-> `deviceOfferedFeaturesValid`) and must leave `FEATURES_OK` clear (`.featuresOkRejected`) when the driver's accepted subset is invalid (while accepting valid subsets in the modeled FSM via `StatusWriteRel.advance_features_ok`). `allowedFeaturesMask` admits all device-specific slots `0..23`/`50..127`; per-device-type filtering lives in `DeviceProfile`."
 positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
 negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations", "LeanVirtio.Transport.neg_lifecycle_feature_lock_and_mmio_sriov_rejected"]
 
@@ -615,6 +734,17 @@ sentence_id = "content.tex:dev-feature-bits#10d252c8"
 oasis_span = "reserved feature bits and feature bits reserved or not supported for the specific transport"
 lean_target = "LeanVirtio.Transport.DeviceOfferedFeaturesProp.transport_allowed"
 polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.features.device_renegotiation_after_reset"
+title = "Device Should Not Fail Feature Re-Negotiation After Reset"
+actor = "device"
+modality = "should_not"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:dev-feature-bits#1099ab93",
+]
+rationale = "The model tracks no negotiation history across resets and does not model system resets; static device config preserves the offer only across the modeled device reset, and validateStatusWrite evaluates each FEATURES_OK write independently via a fresh featuresAcceptable flag."
 
 [[requirements]]
 id = "lifecycle.features.immutable_after_features_ok"
@@ -674,7 +804,6 @@ feature_gate = "VIRTIO_F_SR_IOV"
 sentence_ids = [
   "content.tex:drv-reserved-feature-bits#b09db543",
   "content.tex:drv-reserved-feature-bits#0a459728",
-  "content.tex:drv-reserved-feature-bits#f645f453",
   "content.tex:drv-reserved-feature-bits#3ddb037e",
   "content.tex:dev-reserved-feature-bits#daa61cdb",
 ]
@@ -693,16 +822,35 @@ sentence_id = "content.tex:dev-reserved-feature-bits#daa61cdb"
 oasis_span = "otherwise it MUST NOT offer VIRTIO_F_SR_IOV"
 lean_target = "LeanVirtio.Transport.DeviceOfferedFeaturesProp.transport_allowed"
 polarity = "direct"
-[[requirements.alignments]]
-sentence_id = "content.tex:drv-reserved-feature-bits#f645f453"
-oasis_span = "negotiate VIRTIO_F_SR_IOV and complete the feature negotiation"
-lean_target = "LeanVirtio.Transport.T_pci_sriov_cap_required_for_sriov"
-polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.features.driver_sriov_before_vf_enable"
+title = "Driver Must Negotiate VIRTIO_F_SR_IOV and Check FEATURES_OK Before Enabling VFs"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+feature_gate = "VIRTIO_F_SR_IOV"
+sentence_ids = [
+  "content.tex:drv-reserved-feature-bits#f645f453",
+]
+rationale = "The model only gates VIRTIO_F_SR_IOV negotiation on static sriovCap. It has no PCI SR-IOV capability register, virtual-function enable action, or check that the driver verifies FEATURES_OK before enabling virtual functions."
+
+[[requirements]]
+id = "lifecycle.features.device_offer_sriov_when_cap"
+title = "PCI Device With SR-IOV Capability Should Offer VIRTIO_F_SR_IOV"
+actor = "device"
+modality = "should"
+disposition = "gap"
+feature_gate = "VIRTIO_F_SR_IOV"
+sentence_ids = [
+  "content.tex:dev-reserved-feature-bits#daa61cdb",
+]
+rationale = "DeviceOfferedFeaturesProp only forbids offering VIRTIO_F_SR_IOV without a PCI SR-IOV capability. It does not capture the recommendation to offer VIRTIO_F_SR_IOV when a PCI device presents one."
 
 [[requirements]]
 id = "lifecycle.features.notif_config_data_transport_scope"
 title = "VIRTIO_F_NOTIF_CONFIG_DATA Scoped to PCI and Forbidden on MMIO"
-actor = "driver"
+actor = "invariant"
 modality = "should"
 disposition = "interpretation"
 feature_gate = "VIRTIO_F_NOTIF_CONFIG_DATA"
@@ -711,7 +859,7 @@ oasis_issue_slug = "20-mmio-forbid-notif-config-data-feature"
 sentence_ids = [
   "content.tex:drv-reserved-feature-bits#17f04734",
 ]
-summary = "Resolving AMB-16, `VIRTIO_F_NOTIF_CONFIG_DATA` (bit 39) is permitted on PCI (which provides `queue_notif_config_data` at offset `0x38`) and excluded from MMIO (`allowedFeaturesMask .mmio`, `decodeDriverNotify_mmio_forbids_notifConfigData`)."
+summary = "Resolving AMB-16, `VIRTIO_F_NOTIF_CONFIG_DATA` (bit 39) is permitted on PCI (which provides `queue_notif_config_data` at offset `0x38`) and excluded from MMIO (`allowedFeaturesMask .mmio`, `decodeDriverNotify_mmio_forbids_notifConfigData`); PCI driver acceptance preference is tracked separately as a gap."
 positive_witnesses = ["LeanVirtio.Transport.pos_pci_admin_vq_shared_doorbell_and_notify_combos"]
 negative_witnesses = ["LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected"]
 
@@ -721,32 +869,51 @@ oasis_span = "VIRTIO_F_NOTIF_CONFIG_DATA"
 lean_target = "LeanVirtio.Transport.VIRTIO_F_NOTIF_CONFIG_DATA"
 in_decl = "LeanVirtio.Transport.allowedFeaturesMask"
 polarity = "direct"
+note = "AMB-16 transport scope only; PCI driver acceptance preference is gap lifecycle.features.driver_accept_notif_config_data"
+
+[[requirements]]
+id = "lifecycle.features.driver_accept_notif_config_data"
+title = "Driver Should Accept VIRTIO_F_NOTIF_CONFIG_DATA When Offered on PCI"
+actor = "driver"
+modality = "should"
+disposition = "gap"
+feature_gate = "VIRTIO_F_NOTIF_CONFIG_DATA"
+ambiguity_ids = ["AMB-16"]
+sentence_ids = [
+  "content.tex:drv-reserved-feature-bits#17f04734",
+]
+rationale = "The AMB-16 transport scope permits VIRTIO_F_NOTIF_CONFIG_DATA on PCI and forbids it on MMIO, but driverAcceptedFeaturesValid does not capture whether a PCI driver accepts it when offered."
 
 [[requirements]]
 id = "lifecycle.features.vq_feature_projection"
 title = "Negotiated Virtqueue Feature Bits Projected into Active Queue Runtime"
-actor = "invariant"
+actor = "device"
 modality = "must"
 disposition = "formalized"
 sentence_ids = [
-  "content.tex:drv-reserved-feature-bits#1ba01841",
   "content.tex:dev-reserved-feature-bits#c671f9a4",
 ]
-summary = "Negotiated `VIRTIO_F_RING_PACKED` (bit 34) and `VIRTIO_F_IN_ORDER` (bit 35) are projected via `toVqFeatures` into `VqConfig.features` (`QueueSlotConfig.toVqConfig`), dispatching `initActiveQueueRuntime` to Split or Packed Virtqueue runtimes (`initActiveQueueRuntime_dispatch`) where `IN_ORDER` batch ordering is enforced."
+summary = "Negotiated `VIRTIO_F_RING_PACKED` (bit 34) and `VIRTIO_F_IN_ORDER` (bit 35) are projected via `toVqFeatures` into `VqConfig.features` (`QueueSlotConfig.toVqConfig`), dispatching `initActiveQueueRuntime` to Split or Packed Virtqueue runtimes (`initActiveQueueRuntime_dispatch`) where `IN_ORDER` enforces head-of-`inFlight` completion order."
 positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities", "LeanVirtio.Transport.pos_bridged_pci_packed_end_to_end"]
 negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations", "LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
-
-[[requirements.alignments]]
-sentence_id = "content.tex:drv-reserved-feature-bits#1ba01841"
-oasis_span = "VIRTIO_F_RING_PACKED"
-lean_target = "LeanVirtio.Transport.initActiveQueueRuntime"
-polarity = "direct"
 
 [[requirements.alignments]]
 sentence_id = "content.tex:dev-reserved-feature-bits#c671f9a4"
 oasis_span = "VIRTIO_F_IN_ORDER"
 lean_target = "LeanVirtio.Transport.toVqFeatures"
 polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.features.driver_accept_ring_packed"
+title = "Driver Should Accept VIRTIO_F_RING_PACKED When Offered"
+actor = "driver"
+modality = "should"
+disposition = "gap"
+feature_gate = "VIRTIO_F_RING_PACKED"
+sentence_ids = [
+  "content.tex:drv-reserved-feature-bits#1ba01841",
+]
+rationale = "driverAcceptedFeaturesValid and toVqFeatures only permit and project VIRTIO_F_RING_PACKED when accepted. They do not capture whether a driver accepts VIRTIO_F_RING_PACKED when offered."
 
 [[requirements]]
 id = "lifecycle.reset.device_zero_and_quiesce"
@@ -2392,6 +2559,7 @@ sentence_id = "content.tex:drv-device-initialization#666399cd"
 oasis_span = "Reset the device."
 lean_target = "LeanVirtio.Transport.StatusWriteRel.reset"
 perspective = "driver-step"
+note = "models the reset transition only; requiring an initial reset write before ACKNOWLEDGE is gap lifecycle.init.driver_initial_reset"
 
 [[flows.alignments]]
 sentence_id = "content.tex:drv-device-initialization#131721a8"
@@ -2407,10 +2575,11 @@ perspective = "driver-step"
 
 [[flows.alignments]]
 sentence_id = "content.tex:drv-device-initialization#d0a02a34"
-oasis_span = "write the subset of feature bits understood by the OS and driver"
+oasis_span = "write the subset of feature bits"
 lean_target = "LeanVirtio.Transport.LifecycleAction.writeDriverFeatureWord"
 in_decl = "LeanVirtio.Transport.stepLifecycle"
 perspective = "driver-step"
+note = "feature-word write step only; reading device features first and OS/driver understanding are gap lifecycle.init.driver_read_and_select_features"
 
 [[flows.alignments]]
 sentence_id = "content.tex:drv-device-initialization#b562228a"
@@ -2418,11 +2587,10 @@ oasis_span = "Set the FEATURES_OK status bit."
 lean_target = "LeanVirtio.Transport.StatusWriteRel.advance_features_ok"
 perspective = "driver-step"
 
-[[flows.alignments]]
+[[flows.unaligned]]
 sentence_id = "content.tex:drv-device-initialization#2131e34b"
-oasis_span = "ensure the FEATURES_OK bit is still set"
-lean_target = "LeanVirtio.Transport.StatusWriteRel.reject_features_ok"
-perspective = "device-step"
+status = "not-modelled"
+note = "`StatusWriteRel.reject_features_ok` models device refusal only; `LifecycleAction` has no status-read action, and although `stepPci`/`stepMmio` model status reads, they do not enforce driver re-read verification of `FEATURES_OK`."
 
 [[flows.alignments]]
 sentence_id = "content.tex:drv-device-initialization#e1d11cbd"
