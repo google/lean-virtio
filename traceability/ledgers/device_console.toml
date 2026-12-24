@@ -140,9 +140,10 @@ sections = ["§5.3.5", "§5.3.6.2"]
 summary = "The multiport control handshake order (`DEVICE_READY` → `DEVICE_ADD` → `PORT_READY` → per-port options → data I/O) is described only in non-RFC-2119 prose, without explicit rejection rules for out-of-order events."
 spec_gap = "§5.3.5 item 3 and §5.3.6.2 walk through the multiport bring-up sequence (`DEVICE_READY(1)` from driver → `DEVICE_ADD(id)` from device → `PORT_READY(id, 1)` from driver → per-port metadata/state events `CONSOLE_PORT`, `RESIZE`, `PORT_OPEN`, `PORT_NAME`), but phrase this ordering in descriptive prose without RFC 2119 `MUST` keywords or error rules for premature events (e.g., `RESIZE` on a non-console port, or data-plane I/O before `PORT_OPEN`)."
 impact = "Without strict causal ordering, a device emitting `DEVICE_ADD` before `DEVICE_READY(1)` or `PORT_NAME`/`RESIZE` before `PORT_READY(1)` races with driver port-table allocation, causing dropped control messages or lost ports; sending data on a closed/unready port drops or misroutes guest I/O."
-resolution = "The formal model enforces the full causal handshake: control-plane transitions (`ConsoleDeviceControlEmitValid`, `consoleDeviceControlEmitCheck`, `applyConsoleDriverControl`) reject `DEVICE_ADD` before `DEVICE_READY(1)`, per-port options before `PORT_READY(1)`, and `RESIZE` on non-console ports, while data-plane chains (`handleConsoleChain`) on closed or unready ports complete as no-ops (`used.len = 0`) without consuming queued RX data or accepting TX bytes."
+resolution = "The model enforces device-side ordering: control-plane transitions (`ConsoleDeviceControlEmitValid`, `consoleDeviceControlEmitCheck`, `applyConsoleDriverControl`) reject `DEVICE_ADD` before `DEVICE_READY(1)`, per-port options before `PORT_READY(1)`, and `RESIZE` on non-console ports, while data-plane chains (`handleConsoleChain`) on closed or unready ports complete as no-ops (`used.len = 0`) without consuming queued RX data or accepting TX bytes."
 linked_requirements = [
   "console.multiport.init_handshake_order",
+  "console.multiport.driver_port_ready_emission",
 ]
 declarations = [
   "LeanVirtio.Device.ConsoleDeviceControlEmitValid",
@@ -255,7 +256,7 @@ feature_gate = "VIRTIO_CONSOLE_F_EMERG_WRITE"
 sentence_ids = [
   "device-types/console/description.tex:dev-device-initialization#3f1bf7a7",
 ]
-summary = "Upon a permitted `emerg_wr` write, the device extracts the lower byte (`val.toNat % 256`) via `consoleEmergWrByte` and appends it to `emergLog` without mutating guest RAM or violating transport/port invariants."
+summary = "Upon a permitted `emerg_wr` write, the device extracts the lower byte (`val.toNat % 256`) via `consoleEmergWrByte` and appends it to its model-level `emergLog` without mutating guest RAM or violating transport/port invariants (external host/hardware output delivery is not modeled)."
 
 [[requirements.alignments]]
 sentence_id = "device-types/console/description.tex:dev-device-initialization#3f1bf7a7"
@@ -389,8 +390,8 @@ note = "Positive validity predicate requiring `consolePortExists st.ports pid.to
 
 [[requirements]]
 id = "console.multiport.driver_device_ready"
-title = "Driver MUST Send VIRTIO_CONSOLE_DEVICE_READY When Multiport Is Negotiated"
-actor = "driver"
+title = "Device-Side Handling and Gating for VIRTIO_CONSOLE_DEVICE_READY"
+actor = "invariant"
 modality = "must"
 disposition = "formalized"
 feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
@@ -403,18 +404,48 @@ negative_witnesses = [
 sentence_ids = [
   "device-types/console/description.tex:drv-multiport-device-operation#a73ab2d9",
 ]
-summary = "`applyConsoleDriverControl` records the driver's `VIRTIO_CONSOLE_DEVICE_READY` handshake on `control transmitq` into `st.driverDeviceReady`, rejecting device-only control events and malformed wire messages."
+summary = "Device-side handler `applyConsoleDriverControl` records a received `VIRTIO_CONSOLE_DEVICE_READY` handshake on `control transmitq` into `st.driverDeviceReady`, gating subsequent multiport control messages and rejecting device-only control events and malformed wire messages (see `console.multiport.driver_sends_device_ready` for unmodeled driver emission)."
 
-[[requirements.alignments]]
-sentence_id = "device-types/console/description.tex:drv-multiport-device-operation#a73ab2d9"
-oasis_span = "send a VIRTIO_CONSOLE_DEVICE_READY message"
-lean_target = "LeanVirtio.Device.applyConsoleDriverControl"
-polarity = "direct"
+[[requirements]]
+id = "console.multiport.driver_sends_device_ready"
+title = "Driver MUST Send VIRTIO_CONSOLE_DEVICE_READY When Multiport Is Negotiated"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+sentence_ids = [
+  "device-types/console/description.tex:drv-multiport-device-operation#a73ab2d9",
+]
+rationale = "`applyConsoleDriverControl` records a received `VIRTIO_CONSOLE_DEVICE_READY` message and gates subsequent control transitions on `driverDeviceReady`, but no driver model demonstrates that the driver sends it when `VIRTIO_CONSOLE_F_MULTIPORT` is negotiated."
+
+[[requirements]]
+id = "console.multiport.console_port_text_suitability"
+title = "Driver SHOULD Treat Console Port as Suitable for Text Console Access"
+actor = "driver"
+modality = "should"
+disposition = "gap"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+sentence_ids = [
+  "device-types/console/description.tex:drv-multiport-device-operation#7449596e",
+]
+rationale = "External driver port handling (for example TTY or console binding) is not observable on the wire or represented in the protocol state machine."
+
+[[requirements]]
+id = "console.multiport.console_port_open_on_receipt"
+title = "Driver MUST Respond to VIRTIO_CONSOLE_CONSOLE_PORT with VIRTIO_CONSOLE_PORT_OPEN (value = 1) Upon Receipt"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+sentence_ids = [
+  "device-types/console/description.tex:drv-multiport-device-operation#7449596e",
+]
+rationale = "`emitConsoleDeviceControl` records `pendingConsolePortOpen` on enqueue into `pendingControlRx`, not on receipt from `control receiveq`. No driver model sends `VIRTIO_CONSOLE_PORT_OPEN` with `value = 1` upon receipt; `applyConsoleDriverControl` accepts `PORT_OPEN(pid, false)` and nothing enforces clearing `pendingConsolePortOpen`."
 
 [[requirements]]
 id = "console.multiport.console_port_open_response"
-title = "Driver MUST Respond to VIRTIO_CONSOLE_CONSOLE_PORT with VIRTIO_CONSOLE_PORT_OPEN (value = 1)"
-actor = "driver"
+title = "Device-Side pendingConsolePortOpen Bookkeeping for CONSOLE_PORT / PORT_OPEN(1)"
+actor = "invariant"
 modality = "must"
 disposition = "formalized"
 feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
@@ -427,18 +458,12 @@ negative_witnesses = [
 sentence_ids = [
   "device-types/console/description.tex:drv-multiport-device-operation#7449596e",
 ]
-summary = "`emitConsoleDeviceControl` tracks pending console-port acknowledgements in `pendingConsolePortOpen`; `T_console_console_port_requires_port_open_1` proves that `PORT_OPEN(pid, true)` (`value = 1`) discharges the obligation while `PORT_OPEN(pid, false)` (`value = 0`) leaves it pending."
-
-[[requirements.alignments]]
-sentence_id = "device-types/console/description.tex:drv-multiport-device-operation#7449596e"
-oasis_span = "respond with a VIRTIO_CONSOLE_PORT_OPEN message, which MUST have value set to 1"
-lean_target = "LeanVirtio.Device.applyConsoleDriverControl"
-polarity = "direct"
+summary = "Device-side bookkeeping only: `emitConsoleDeviceControl` records `pid` in `pendingConsolePortOpen` when enqueuing `CONSOLE_PORT(pid, true)`, and `T_console_console_port_requires_port_open_1` proves that `PORT_OPEN(pid, true)` (`value = 1`) clears the pending entry while `PORT_OPEN(pid, false)` (`value = 0`) leaves it pending (see `console.multiport.console_port_open_on_receipt` and `console.multiport.console_port_text_suitability`)."
 
 [[requirements]]
 id = "console.multiport.init_handshake_order"
-title = "Multiport Control Handshake Ordering: DEVICE_READY -> DEVICE_ADD -> PORT_READY -> Port Options"
-actor = "invariant"
+title = "Device-Side Multiport Handshake Ordering Gates"
+actor = "device"
 modality = "descriptive"
 disposition = "formalized"
 feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
@@ -457,7 +482,7 @@ sentence_ids = [
   "device-types/console/description.tex:device-initialization#f421afcc",
   "device-types/console/description.tex:multiport-device-operation#7a122c6c",
 ]
-summary = "Enforces the §5.3.5 item 3 / §5.3.6.2 causal control-protocol order: `DEVICE_ADD` and `DEVICE_REMOVE` require `driverDeviceReady = true`; per-port configuration messages (`CONSOLE_PORT`, `RESIZE`, `PORT_OPEN`, `PORT_NAME`) and driver `PORT_OPEN` require `p.driverReady = true` (`VIRTIO_CONSOLE_PORT_READY(1)`); `RESIZE` further requires `p.isConsole = true`; and multiport data-plane RX/TX require `p.driverReady && p.hostOpen` / `p.driverReady && p.guestOpen`."
+summary = "Enforces device-side §5.3.5 item 3 / §5.3.6.2 ordering gates: `DEVICE_ADD` and `DEVICE_REMOVE` require `driverDeviceReady = true`; per-port configuration messages (`CONSOLE_PORT`, `RESIZE`, `PORT_OPEN`, `PORT_NAME`) and driver `PORT_OPEN` require `p.driverReady = true` (`VIRTIO_CONSOLE_PORT_READY(1)`); `RESIZE` further requires `p.isConsole = true`; and multiport data-plane RX/TX require `p.driverReady && p.hostOpen` / `p.driverReady && p.guestOpen` (see `console.multiport.driver_port_ready_emission`)."
 
 [[requirements.alignments]]
 sentence_id = "device-types/console/description.tex:device-initialization#367f0361"
@@ -465,21 +490,23 @@ oasis_span = "The device can then send control messages for adding new ports"
 lean_target = "LeanVirtio.Device.consoleDeviceControlEmitCheck"
 polarity = "direct"
 
-[[requirements.alignments]]
-sentence_id = "device-types/console/description.tex:device-initialization#f421afcc"
-oasis_span = "VIRTIO_CONSOLE_PORT_READY control message is sent to the device for that port so the device can let the driver know of any additional configuration options"
-lean_target = "LeanVirtio.Device.consolePortDriverReady"
-polarity = "direct"
-
-[[requirements.alignments]]
-sentence_id = "device-types/console/description.tex:multiport-device-operation#7a122c6c"
-oasis_span = "indicate that the port is ready to be used"
-lean_target = "LeanVirtio.Device.applyConsoleDriverControl"
-polarity = "direct"
+[[requirements]]
+id = "console.multiport.driver_port_ready_emission"
+title = "Driver Creates Each Port and Sends VIRTIO_CONSOLE_PORT_READY After DEVICE_ADD"
+actor = "driver"
+modality = "descriptive"
+disposition = "gap"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+ambiguity_ids = ["AMB-CON-06"]
+sentence_ids = [
+  "device-types/console/description.tex:device-initialization#f421afcc",
+  "device-types/console/description.tex:multiport-device-operation#7a122c6c",
+]
+rationale = "`applyConsoleDriverControl` sets `driverReady` upon receiving `VIRTIO_CONSOLE_PORT_READY` (checking `st.ports`, not driver receipt of `DEVICE_ADD` from `control receiveq`), and no driver model demonstrates creating/initializing a port or sending `PORT_READY` in response."
 
 [[requirements]]
 id = "console.conformance.driver_and_device_clauses"
-title = "Console Driver (§7.2.6) and Device (§7.3.6) Conformance Targets"
+title = "Console Device (§7.3.6) Conformance and Driver (§7.2.6) Request Predicates"
 actor = "invariant"
 modality = "must"
 disposition = "formalized"
@@ -494,24 +521,30 @@ negative_witnesses = [
 sentence_ids = [
   "device-types/console/driver-conformance.tex:console-driver-conformance#aa689eee",
   "device-types/console/driver-conformance.tex:console-driver-conformance#e4dd1b06",
-  "device-types/console/driver-conformance.tex:console-driver-conformance#60845c6c",
   "device-types/console/device-conformance.tex:console-device-conformance#6f9c185a",
   "device-types/console/device-conformance.tex:console-device-conformance#97528e5d",
   "device-types/console/device-conformance.tex:console-device-conformance#319839b8",
 ]
-summary = "Aggregates the §7.2.6 Console Driver Conformance and §7.3.6 Console Device Conformance clauses via the transport-bridged `consoleProtocol`, PCI/MMIO factories, invariant-preservation theorems, and guest RAM spatial confinement theorems."
-
-[[requirements.alignments]]
-sentence_id = "device-types/console/driver-conformance.tex:console-driver-conformance#aa689eee"
-oasis_span = "console driver MUST conform"
-lean_target = "LeanVirtio.Device.consoleProtocol"
-polarity = "direct"
+summary = "Aggregates the §7.3.6 Console Device Conformance clauses and §7.2.6 `Device Operation` request-validity/device-rejection checks via `consoleProtocol`, PCI/MMIO factories, `stepConsole{Pci,Mmio}` invariant-preservation theorems, and guest RAM spatial confinement (unmodeled §7.2.6 multiport driver behavior is tracked in `console.conformance.driver_clauses`)."
 
 [[requirements.alignments]]
 sentence_id = "device-types/console/device-conformance.tex:console-device-conformance#6f9c185a"
 oasis_span = "console device MUST conform"
 lean_target = "LeanVirtio.Device.consoleProtocol"
 polarity = "direct"
+
+[[requirements]]
+id = "console.conformance.driver_clauses"
+title = "Console Driver Conformance (§7.2.6) Multiport Obligations"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+feature_gate = ""
+sentence_ids = [
+  "device-types/console/driver-conformance.tex:console-driver-conformance#aa689eee",
+  "device-types/console/driver-conformance.tex:console-driver-conformance#60845c6c",
+]
+rationale = "§7.2.6 multiport driver conformance inherits unmodeled §5.3.6.2.2 driver obligations (`console.multiport.driver_sends_device_ready`, `console.multiport.console_port_open_on_receipt`, `console.multiport.console_port_text_suitability`); `consoleProtocol` models device-side handling and gates, not driver behavior."
 
 [[requirements]]
 id = "console.legacy.interface_out_of_scope"
@@ -668,6 +701,7 @@ related_requirements = [
   "console.emerg.allow_unconfigured_write",
   "console.emerg.transmit_lower_byte",
   "console.multiport.init_handshake_order",
+  "console.multiport.driver_port_ready_emission",
 ]
 related_flows = [
   "console.flow.data_plane_rx_tx",
@@ -742,24 +776,24 @@ lean_target = "LeanVirtio.Device.consoleNumQueues"
 perspective = "data-layout"
 
 [[flows.alignments]]
-sentence_id = "device-types/console/description.tex:device-initialization#e7070461"
-lean_target = "LeanVirtio.Device.applyConsoleDriverControl"
-perspective = "driver-step"
-
-[[flows.alignments]]
 sentence_id = "device-types/console/description.tex:device-initialization#367f0361"
 lean_target = "LeanVirtio.Device.emitConsoleDeviceControl"
 perspective = "device-step"
 
 [[flows.alignments]]
-sentence_id = "device-types/console/description.tex:device-initialization#f421afcc"
-lean_target = "LeanVirtio.Device.applyConsoleDriverControl"
-perspective = "driver-step"
-
-[[flows.alignments]]
 sentence_id = "device-types/console/description.tex:device-initialization#e7c5e829"
 lean_target = "LeanVirtio.Device.handleConsoleChain"
 perspective = "coupled-step"
+
+[[flows.unaligned]]
+sentence_id = "device-types/console/description.tex:device-initialization#e7070461"
+status = "not-modelled"
+note = "Device-side handling in applyConsoleDriverControl records driverDeviceReady, but driver emission of DEVICE_READY is not modeled."
+
+[[flows.unaligned]]
+sentence_id = "device-types/console/description.tex:device-initialization#f421afcc"
+status = "not-modelled"
+note = "Device-side handling in applyConsoleDriverControl updates driverReady, but driver port initialization and PORT_READY emission are not modeled."
 
 [[flows.unaligned]]
 sentence_id = "device-types/console/description.tex:device-initialization#c36a911d"
@@ -944,8 +978,12 @@ related_requirements = [
   "console.multiport.device_add_unique_and_bounded",
   "console.multiport.device_remove_existing_only",
   "console.multiport.driver_device_ready",
+  "console.multiport.driver_sends_device_ready",
+  "console.multiport.console_port_text_suitability",
+  "console.multiport.console_port_open_on_receipt",
   "console.multiport.console_port_open_response",
   "console.multiport.init_handshake_order",
+  "console.multiport.driver_port_ready_emission",
 ]
 related_flows = [
   "console.flow.init_config_and_emerg_write",
@@ -966,7 +1004,8 @@ perspective = "data-layout"
 [[flows.alignments]]
 sentence_id = "device-types/console/description.tex:multiport-device-operation#6b248107"
 lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_READY"
-perspective = "driver-step"
+perspective = "data-layout"
+note = "Event-code constant only; driver emission of DEVICE_READY is not modeled."
 
 [[flows.alignments]]
 sentence_id = "device-types/console/description.tex:multiport-device-operation#3dff71a9"
@@ -986,7 +1025,8 @@ perspective = "device-step"
 [[flows.alignments]]
 sentence_id = "device-types/console/description.tex:multiport-device-operation#7a122c6c"
 lean_target = "LeanVirtio.Device.VIRTIO_CONSOLE_PORT_READY"
-perspective = "driver-step"
+perspective = "data-layout"
+note = "Event-code constant only; driver emission in response to receiving DEVICE_ADD is not modeled."
 
 [[flows.alignments]]
 sentence_id = "device-types/console/description.tex:multiport-device-operation#b2c7081f"

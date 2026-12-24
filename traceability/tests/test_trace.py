@@ -1316,6 +1316,22 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
             for s in r["sentences"] if s.get("required")
         }
         self.assertEqual(sent_disp["gap"], len(gap_sids))
+        required_gap_obligations = {
+            ("packed-ring.tex:dev-packed-virtqueues#0eacbb6d", "device", "must"),
+            ("packed-ring.tex:drv-the-virtqueue-descriptor-table#7da8a681", "driver", "must_not"),
+            ("content.tex:drv-device-suspend#b8d99226", "driver", "must"),
+            ("transport-pci.tex:drv-common-configuration-structure-layout#d04b82ca", "driver", "must"),
+            ("device-types/console/description.tex:drv-multiport-device-operation#7449596e", "driver", "must"),
+        }
+        gap_obligations = {
+            (s["id"], r["actor"], r["modality"])
+            for r in payload["requirements"] if r["disposition"] == "gap"
+            for s in r["sentences"] if s.get("required")
+        }
+        self.assertTrue(
+            required_gap_obligations <= gap_obligations,
+            f"Missing gap obligations: {sorted(required_gap_obligations - gap_obligations)}",
+        )
         self.assertFalse(any(
             a.get("oasis_span") == "SHOULD ignore this data"
             for a in reqs["split.used.drv_ignore_beyond_len"]["alignment"]
