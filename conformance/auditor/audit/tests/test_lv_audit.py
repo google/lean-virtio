@@ -727,6 +727,74 @@ class DeviceOfferTests(unittest.TestCase):
                 self.assertEqual(rc, 0, res["findings"])
 
 
+def _gen(value):
+    return lv_audit.TStep("", 0, "reg", "config_generation", observed=value)
+
+
+def _read(off, value):
+    return lv_audit.TStep("", 0, "reg", "device_config", observed=value, width=4, cfg_off=off)
+
+
+def _update(off, data):
+    return lv_audit.TStep("UC", 0, "dev", cfg_off=off, cfg_data=bytes.fromhex(data))
+
+
+class GenerationTrackerTests(unittest.TestCase):
+    def check(self, steps, *, transport="pci", stale=None, exercised=False):
+        tracker = lv_audit.GenerationTracker(transport)
+        findings = []
+        for line, step in enumerate(steps, 1):
+            step.line = line
+            tag = "OK" if step.origin == "dev" or step.written is not None else "R:0"
+            result = tracker.step(step, tag, status=0, is_reset=False)
+            if result is not None:
+                findings.append(result)
+        self.assertEqual(findings, [] if stale is None else [stale])
+        self.assertEqual(tracker.exercised, exercised)
+
+    def test_changed_data(self):
+        start = [_gen(5), _read(0, 0), _update(0, "01")]
+        for kind in ("pci", "mmio"):
+            with self.subTest(transport=kind):
+                for mid in (5, 7):  # increment on read or on update
+                    self.check(start + [_gen(mid), _read(0, 1), _gen(7)], transport=kind, exercised=True)
+                self.check(start + [_read(0, None), _gen(5)], transport=kind, stale=(5, 4))
+                self.check(start + [_gen(6), _update(0, "01"), _read(0, 1), _gen(6)],
+                           transport=kind, exercised=True)
+                self.check(start + [_gen(6), _read(0, 1), _update(0, "02"), _read(0, 2), _gen(6)],
+                           transport=kind, stale=(6, 7))
+
+    def test_byte_evidence(self):
+        start = [_gen(5), _read(0, 0)]
+        self.check(start + [_update(2, "01"), _read(0, 1 << 16), _gen(5)], stale=(5, 4))
+        self.check(start + [_update(0, "01"), _update(0, "00"), _read(0, 0), _gen(5)])
+        self.check([_gen(5), _update(0, "01"), _read(0, 1), _gen(5)])  # unknown old value
+        write = lv_audit.TStep("", 0, "reg", "device_config", written=2, width=4, cfg_off=0)
+        self.check(start + [_update(0, "01"), write, _read(0, 2), _gen(5)])
+
+    def test_snapshots(self):
+        # A disjoint read ends the PCI window. MMIO can still mix old and new words.
+        start = [_gen(5), _read(0, 0)]
+        pair = start + [_read(4, 0), _update(4, "01"), _read(0, 0), _read(4, 1), _gen(5)]
+        self.check(pair)
+        self.check(pair, transport="mmio", stale=(5, 6))
+        for mid in (5, 6):  # a new snapshot can reuse the previous generation
+            torn = start + [_read(4, 1), _update(4, "00"), _gen(mid), _read(0, 0),
+                            _update(0, "0100000001000000"), _read(4, 1), _gen(mid)]
+            self.check(torn, transport="mmio", stale=(mid, 8))
+
+    def test_only_final_staged_byte_is_published(self):
+        tracker = lv_audit.GenerationTracker("pci")
+        tracker.step(_gen(5), "R:0", 0, False)
+        for value in ("01", "00"):
+            tracker.step(_update(0, value), "OK", lv_audit.STATUS_SUSPENDED, False)
+        tracker.step(lv_audit.TStep("CR:1", 0, "dev"), "OK", lv_audit.STATUS_SUSPENDED, False)
+        tracker.step(_update(0, "01"), "E:CFG_OOB", 0, False)
+        tracker.step(_read(0, None), "R:0", 0, False)
+        self.assertIsNone(tracker.step(_gen(5), "R:0", 0, False))
+        self.assertFalse(tracker.exercised)
+
+
 # ---------------------------------------------------------------------------
 # Register readback citations
 # ---------------------------------------------------------------------------
@@ -2104,6 +2172,42 @@ class RegressionAuditTests(_AuditCase):
         recs[9]["value"] = hex(feat >> 32)   # device_feature w1
         recs[13]["value"] = hex(feat >> 32)  # driver_feature w1
         return recs
+
+    def test_pci_generation(self):
+        def gen(value):
+            return _pci_common("r", 0x15, 1, value)
+
+        def data(value):
+            return {"type": "reg", "dir": "r", "space": "device", "off": 0, "width": 4, "value": value}
+
+        change = {"type": "dev", "event": "config_change", "off": 0, "data": "01000000"}
+        prefix = self._pci_suspend_prefix() + [gen(5), data(0)]
+        reset = _pci_common("w", 0x14, 1, 0)
+        self._audit("reset.jsonl", prefix + [change, data(1), reset, gen(5), reset, gen(6)], rc=0)
+        suspend = _pci_common("w", 0x14, 1, 0x1F)
+        deferred = [suspend, {"type": "dev", "event": "suspend_done", "ok": True},
+                    change, data(0), gen(5), suspend,
+                    {"type": "dev", "event": "resume_done", "ok": True}]
+        for name, updates in (("eager", [change, gen(6)]), ("lazy", [change, gen(5)]),
+                              ("suspended", deferred)):
+            with self.subTest(name):
+                trace = prefix + updates + [data(1)]
+                _, ok, _ = self._audit("ok.jsonl", trace + [gen(6)], rc=0)
+                self.assertIn("config.generation.device_bump_on_change", ok["exercised"]["requirements"])
+                _, bad, _ = self._audit("stale.jsonl", trace + [gen(5)], rc=1)
+                finding, = bad["findings"]
+                self.assertEqual((finding["reason"], finding["line"], finding["observed"]),
+                                 ("config_generation_not_changed", len(trace) + 1, 5))
+
+    def test_mmio_generation(self):
+        recs = read_lines(EXAMPLES / "split_mmio_conformant.jsonl")[:-2]  # before reset
+        change = {"type": "dev", "event": "config_change", "off": 0, "data": "01000000"}
+        recs += [_mmio(0xFC, 3), _mmio(0x100, 0), change, _mmio(0x100, 1)]
+        _, bad, _ = self._audit("stale.jsonl", recs + [_mmio(0xFC, 3)], rc=1)
+        finding, = bad["findings"]
+        self.assertEqual((finding["reason"], finding["register"]),
+                         ("config_generation_not_changed", "ConfigGeneration"))
+        self._audit("ok.jsonl", recs + [_mmio(0xFC, 4)], rc=0)
 
     def test_c08_missing_version_1_with_amb21_still_errors(self):
         # PCI: BIT42 without VIRTIO_F_VERSION_1 MUST fail (not conformant!).
