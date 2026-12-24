@@ -1756,14 +1756,14 @@ sentence_ids = [
   "packed-ring.tex:drv-the-virtqueue-descriptor-table#69858d6e",
   "packed-ring.tex:drv-the-virtqueue-descriptor-table#da9b00cb",
 ]
-summary = "`PackedDrvNotifyTraceOk`, `packedDrvNotificationPayloadOk`, `packedKickPayloadReachable` (`packedKickPayloadReachable_iff_exists_advance`), and `packedDrvNotifyTraceCheck` (`packedDrvNotifyTraceCheck_iff`, `packedDrvNotifyTrace_repeats_accepted`) require `(next_off, next_wrap)` on every driver notification to match the next unavailable descriptor cursor (and reject unreachable wrap bits on `.kick` in `stepPackedQueue` under `QueuePolicy.checkPackedNotifyPayload`) while permitting arbitrarily many repeated notifications without publishing new descriptors."
+summary = "`packedDrvNotificationPayloadOk`, `packedDrvCheckAvailNotify` (`packedDrvCheckAvailNotify_payload_and_repeat`, `packedDrvCheckAvailNotify_armed_fires`), `runPackedCoupledTrace_repeated_kicks_ok`, `packedKickPayloadReachable` (`packedKickPayloadReachable_iff_exists_advance`), and `stepPackedQueue` (`stepPackedQueue_kick_validates_against_usedCursor`) require `(next_off, next_wrap)` on driver notifications to match the next unavailable descriptor cursor (and reject unreachable wrap bits on `.kick` in `stepPackedQueue` under `QueuePolicy.checkPackedNotifyPayload`) while permitting arbitrarily many repeated notifications without publishing new descriptors."
 positive_witnesses = ["LeanVirtio.pos_packed_drv_notification_payload_and_repeats"]
 negative_witnesses = ["LeanVirtio.neg_packed_drv_notify_bad_offset_or_wrap", "LeanVirtio.neg_packed_step_kick_unreachable_wrap_rejected"]
 
 [[requirements.alignments]]
 sentence_id = "packed-ring.tex:drv-the-virtqueue-descriptor-table#69858d6e"
 oasis_span = "set next_off and next_wrap to match the next descriptor not yet made available"
-lean_target = "LeanVirtio.PackedDrvNotifyTraceOk.notify_matching_cursor"
+lean_target = "LeanVirtio.packedDrvNotificationPayloadOk"
 polarity = "direct"
 
 [[requirements.alignments]]
@@ -1773,8 +1773,9 @@ lean_target = "LeanVirtio.packedKickPayloadReachable"
 [[requirements.alignments]]
 sentence_id = "packed-ring.tex:drv-the-virtqueue-descriptor-table#da9b00cb"
 oasis_span = "multiple available buffer notifications without making any new descriptors available"
-lean_target = "LeanVirtio.PackedDrvNotifyTraceOk.notify_matching_cursor"
+lean_target = "LeanVirtio.packedDrvCheckAvailNotify"
 polarity = "direct"
+note = "Repeated calls without publishing new descriptors return the same cursor payload with `shouldKick = false`; `runPackedCoupledTrace_repeated_kicks_ok` covers repeated `.drvCheckAndKick true` deliveries."
 
 [[requirements]]
 id = "packed.sg.device_list_limit"

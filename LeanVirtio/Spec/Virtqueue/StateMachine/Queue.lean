@@ -788,7 +788,7 @@ def packedDrvIgnoreUsedNextFlag (d : PackedDesc) : BitVec 16 :=
     When the driver sends an available-buffer notification with payload `(notifOff, notifWrap)`,
     the payload matches the driver's next unavailable descriptor position `drvNextAvail`, and
     the driver MAY send multiple repeated notifications without making any new descriptors available. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" decision]
+@[oasis "packed.notify.drv_notification_payload_and_repeats" definition]
 def packedDrvNotificationPayloadOk (drvNextAvail : PackedIndex) (notifOff : Nat) (notifWrap : Bool) : Bool :=
   decide (notifOff == drvNextAvail.index) && decide (notifWrap == drvNextAvail.wrapCounter)
 
@@ -1017,7 +1017,7 @@ def runPackedQueueTrace
     let (stFinal, outs) := runPackedQueueTrace pol ram st' rest
     (stFinal, out :: outs)
 
-/-! ## Declarative & Executable Packed Virtqueue Clause Specifications (§2.8.1, §2.8.6, §2.8.13, §2.8.16, §2.8.17, §2.8.18, §2.8.19) -/
+/-! ## Declarative & Executable Packed Virtqueue Clause Specifications (§2.8.1, §2.8.6, §2.8.13, §2.8.17, §2.8.18, §2.8.19) -/
 
 /-- §2.8.1, §2.8.13 (`packed.init.wrap_counter_and_zero_ring`): Declarative initial-state invariant
     for a Packed Virtqueue:
@@ -1074,48 +1074,6 @@ def PackedDrvUsedNextIgnoredSpec (usedWrap : Bool) (d : PackedDesc)
 def packedDrvUsedNextIgnoredCheck (usedWrap : Bool) (d : PackedDesc)
     (res : Option (Nat × Nat)) : Bool :=
   decide (packedDrvConsumeUsedDesc usedWrap d = res)
-
-/-- Events in a Packed driver available-buffer publication and notification stream (§2.8.16
-    `packed.notify.drv_notification_payload_and_repeats`). -/
-inductive PackedDrvNotifyEvent where
-  | publishAvail (slotCount : Nat)
-  | notifyDevice (nextOff : Nat) (nextWrap : Bool)
-  deriving DecidableEq, Repr
-
-/-- §2.8.16 (`packed.notify.drv_notification_payload_and_repeats`): Declarative trace relation for
-    Packed driver notifications:
-    - `publish_avail`: publishing `slotCount > 0` descriptors advances `drvNextAvail` by `slotCount`.
-    - `notify_matching_cursor`: each notification carries `nextOff = cur.index` and
-      `nextWrap = cur.wrapCounter` matching the next unavailable descriptor, and leaves `cur`
-      unchanged so multiple notifications may be sent without making new descriptors available. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" definition]
-inductive PackedDrvNotifyTraceOk (ringSize : Nat) :
-    PackedIndex → List PackedDrvNotifyEvent → Prop where
-  | nil (cur : PackedIndex) :
-      PackedDrvNotifyTraceOk ringSize cur []
-  | publish_avail {cur : PackedIndex} {slotCount : Nat} {rest : List PackedDrvNotifyEvent}
-      (hpos : slotCount > 0)
-      (htail : PackedDrvNotifyTraceOk ringSize (cur.advance ringSize slotCount) rest) :
-      PackedDrvNotifyTraceOk ringSize cur (.publishAvail slotCount :: rest)
-  | notify_matching_cursor {cur : PackedIndex} {nextOff : Nat} {nextWrap : Bool}
-      {rest : List PackedDrvNotifyEvent}
-      (hoff : nextOff = cur.index)
-      (hwrap : nextWrap = cur.wrapCounter)
-      (htail : PackedDrvNotifyTraceOk ringSize cur rest) :
-      PackedDrvNotifyTraceOk ringSize cur (.notifyDevice nextOff nextWrap :: rest)
-
-/-- §2.8.16 (`packed.notify.drv_notification_payload_and_repeats`): Executable checker for Packed
-    driver notification payload accuracy and permitted repeated notifications. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" decision]
-def packedDrvNotifyTraceCheck (ringSize : Nat) :
-    PackedIndex → List PackedDrvNotifyEvent → Bool
-  | _, [] => true
-  | cur, .publishAvail slotCount :: rest =>
-    decide (slotCount > 0) &&
-    packedDrvNotifyTraceCheck ringSize (cur.advance ringSize slotCount) rest
-  | cur, .notifyDevice nextOff nextWrap :: rest =>
-    packedDrvNotificationPayloadOk cur nextOff nextWrap &&
-    packedDrvNotifyTraceCheck ringSize cur rest
 
 /-- §2.8.17, §2.8.18, §2.8.19 (`packed.sg.device_list_limit`): Declarative specification for
     device-configured descriptor list and indirect chain length limits in Packed Virtqueues. -/

@@ -730,6 +730,25 @@ theorem packedDrvCheckAvailNotify_armed_fires
       · rw [hcur, packedDescEvent_armed_at_start_fires hwf hpos (by omega)]
         simp
 
+/-- §2.8.16 (`packed.notify.drv_notification_payload_and_repeats`):
+    `packedDrvCheckAvailNotify` emits `(drv.availCursor.index, drv.availCursor.wrapCounter)`
+    matching `drv.availCursor` (satisfying `packedDrvNotificationPayloadOk`), leaves
+    `drv.availCursor` unchanged, and emits the same cursor payload on an immediate repeat call
+    without publishing new descriptors. -/
+@[oasis "packed.notify.drv_notification_payload_and_repeats" refinement]
+theorem packedDrvCheckAvailNotify_payload_and_repeat
+    (ring : PackedSharedRing) (drv : PackedDriverState) :
+    let (drv', _, notifOff, notifWrap) := packedDrvCheckAvailNotify ring drv
+    notifOff = drv.availCursor.index ∧
+    notifWrap = drv.availCursor.wrapCounter ∧
+    packedDrvNotificationPayloadOk drv.availCursor notifOff notifWrap = true ∧
+    drv'.availCursor = drv.availCursor ∧
+    let (drv'', _, notifOff2, notifWrap2) := packedDrvCheckAvailNotify ring drv'
+    notifOff2 = drv.availCursor.index ∧
+    notifWrap2 = drv.availCursor.wrapCounter ∧
+    drv''.availCursor = drv.availCursor := by
+  simp [packedDrvCheckAvailNotify, packedDrvNotificationPayloadOk]
+
 /-- **Packed Device → Driver Notification Progress (No Lost Wakeup, §2.8.10)**:
     Whenever a non-faulted Packed Device has marked `k > 0` descriptor slots used since its last
     notification check (`dev.usedCursor = dev.lastCheckedUsed.advance dev.cfg.size k`,

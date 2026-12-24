@@ -41,6 +41,9 @@ import all LeanVirtio.Spec.Virtqueue.Common
 import all LeanVirtio.Spec.Virtqueue.Split
 import all LeanVirtio.Spec.Virtqueue.Packed
 import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
+public import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
+import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
+meta import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
 
 @[expose] public section
 
@@ -611,12 +614,10 @@ theorem neg_packed_slot_ownership_collision :
 
 /-- Minimal single-violation witnesses (`packed.notify.drv_notification_payload_and_repeats`):
     Sending a driver notification with a mismatched descriptor offset OR a mismatched 1-bit wrap
-    counter fails `packedDrvNotificationPayloadOk` and `packedDrvNotifyTraceCheck`. -/
+    counter fails `packedDrvNotificationPayloadOk`. -/
 theorem neg_packed_drv_notify_bad_offset_or_wrap :
     packedDrvNotificationPayloadOk ⟨2, true⟩ 1 true = false ∧
-    packedDrvNotificationPayloadOk ⟨2, true⟩ 2 false = false ∧
-    packedDrvNotifyTraceCheck 8 ⟨2, true⟩ [.notifyDevice 1 true] = false ∧
-    packedDrvNotifyTraceCheck 8 ⟨2, true⟩ [.notifyDevice 2 false] = false := by
+    packedDrvNotificationPayloadOk ⟨2, true⟩ 2 false = false := by
   decide
 
 /-- Minimal single-violation witness (`packed.sg.device_list_limit`):
@@ -1069,13 +1070,27 @@ theorem pos_packed_slot_ownership_release :
   decide
 
 /-- Pure positive witness (`packed.notify.drv_notification_payload_and_repeats`):
-    Repeated driver notifications and wraparound `(next_off, next_wrap)` payloads pass
-    `packedDrvNotifyTraceCheck = true`. -/
+    Publishing 3 descriptors via `packedDrvPublishDirect` and checking notifications twice via
+    `packedDrvCheckAvailNotify` emits the matching `(3, true)` payload on both calls without
+    advancing `availCursor`. -/
 @[oasis "packed.notify.drv_notification_payload_and_repeats" witness]
 theorem pos_packed_drv_notification_payload_and_repeats :
-    packedDrvNotifyTraceCheck 4 ⟨0, true⟩
-      [.publishAvail 3, .notifyDevice 3 true, .notifyDevice 3 true,
-       .publishAvail 2, .notifyDevice 1 false] = true := by
+    let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
+    let ring0 := initPackedSharedRing cfg4
+    let drv0 := initPackedDriverState cfg4
+    ∃ ring1 drv1 req,
+      packedDrvPublishDirect QueuePolicy.oasisStrict sampleGuestRam256MiB ring0 drv0 1
+        [⟨0x10000, 32⟩, ⟨0x20000, 16⟩] [⟨0x30000, 64⟩] = some (ring1, drv1, req) ∧
+      let (drv2, kick1, off1, wrap1) := packedDrvCheckAvailNotify ring1 drv1
+      let (drv3, _, off2, wrap2) := packedDrvCheckAvailNotify ring1 drv2
+      kick1 = true ∧
+      off1 = 3 ∧ wrap1 = true ∧
+      packedDrvNotificationPayloadOk drv1.availCursor off1 wrap1 = true ∧
+      off2 = 3 ∧ wrap2 = true ∧
+      packedDrvNotificationPayloadOk drv2.availCursor off2 wrap2 = true ∧
+      drv2.availCursor = drv1.availCursor ∧
+      drv3.availCursor = drv1.availCursor := by
+  refine ⟨_, _, _, rfl, ?_⟩
   decide
 
 /-- Pure positive witness (`packed.sg.device_list_limit`):

@@ -664,6 +664,7 @@ def packedDrvStatefulShouldNotify
 
 /-- Evaluate Packed Driver available-buffer notification suppression and construct the normative
     `(next_off, next_wrap)` notification payload matching `drv.availCursor` (§2.8.16). -/
+@[oasis "packed.notify.drv_notification_payload_and_repeats" decision]
 def packedDrvCheckAvailNotify
     (ring : PackedSharedRing) (drv : PackedDriverState) :
     PackedDriverState × Bool × Nat × Bool :=

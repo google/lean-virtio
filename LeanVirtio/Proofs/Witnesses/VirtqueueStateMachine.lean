@@ -431,20 +431,6 @@ theorem witness_packed_used_next_flag_ignored :
     packedDrvConsumeUsedDesc true usedClean = packedDrvConsumeUsedDesc true usedWithNext := by
   decide
 
-/-- Witness (§2.8.16 `packed.notify.drv_notification_payload_and_repeats`): Accepts repeated driver
-    notifications without new descriptors as well as wraparound `(next_off, next_wrap)` payloads,
-    while rejecting stale `next_off` or `next_wrap` values. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" witness]
-theorem witness_packed_drv_notification_payload_and_repeats :
-    let c0 : PackedIndex := { index := 0, wrapCounter := true }
-    packedDrvNotifyTraceCheck 4 c0
-      [.publishAvail 3, .notifyDevice 3 true, .notifyDevice 3 true,
-       .publishAvail 2, .notifyDevice 1 false] = true ∧
-    packedDrvNotifyTraceCheck 4 c0 [.publishAvail 3, .notifyDevice 2 true] = false ∧
-    packedDrvNotifyTraceCheck 4 c0
-      [.publishAvail 3, .publishAvail 2, .notifyDevice 1 true] = false := by
-  decide
-
 /-- Witness (§2.8.17, §2.8.18, §2.8.19 `packed.sg.device_list_limit`): With
     `maxChainDescriptors = some 2`, direct lists and indirect chains of length `2` are accepted,
     whereas length `3` exceeds the device limit (`packedSgDeviceListLimitCheck = false`), including

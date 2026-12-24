@@ -1084,8 +1084,8 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "decide (notifOff == drvNextAvail.index) && decide (notifWrap == drvNextAvail.wrapCounter)",
-                "decide (notifOff == drvNextAvail.index)",
+                "def packedDrvNotificationPayloadOk (drvNextAvail : PackedIndex) (notifOff : Nat) (notifWrap : Bool) : Bool :=\n  decide (notifOff == drvNextAvail.index) && decide (notifWrap == drvNextAvail.wrapCounter)",
+                "def packedDrvNotificationPayloadOk (drvNextAvail : PackedIndex) (notifOff : Nat) (_notifWrap : Bool) : Bool :=\n  decide (notifOff == drvNextAvail.index)",
             ),
         ),
         executable_oracle=False,
@@ -1373,17 +1373,17 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         "P06_PAIR_PACKED_DRV_NOTIFY_DROP_WRAP",
         "paired_clause",
         "packed.notify.drv_notification_payload_and_repeats",
-        "Drop notifWrap == wrapCounter in BOTH packedDrvNotificationPayloadOk and PackedDrvNotifyTraceOk",
+        "Drop notifWrap == wrapCounter in packedDrvNotificationPayloadOk AND flip emitted notifWrap in packedDrvCheckAvailNotify",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "decide (notifOff == drvNextAvail.index) && decide (notifWrap == drvNextAvail.wrapCounter)",
-                "decide (notifOff == drvNextAvail.index)",
+                "def packedDrvNotificationPayloadOk (drvNextAvail : PackedIndex) (notifOff : Nat) (notifWrap : Bool) : Bool :=\n  decide (notifOff == drvNextAvail.index) && decide (notifWrap == drvNextAvail.wrapCounter)",
+                "def packedDrvNotificationPayloadOk (drvNextAvail : PackedIndex) (notifOff : Nat) (_notifWrap : Bool) : Bool :=\n  decide (notifOff == drvNextAvail.index)",
             ),
             SpecEdit(
-                "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "      (hwrap : nextWrap = cur.wrapCounter)\n",
-                "      (hwrap : True := trivial)\n",
+                "LeanVirtio/Spec/Virtqueue/StateMachine/Driver.lean",
+                "  (drv', shouldKick, drv.availCursor.index, drv.availCursor.wrapCounter)",
+                "  (drv', shouldKick, drv.availCursor.index, !drv.availCursor.wrapCounter)",
             ),
         ),
         executable_oracle=False,

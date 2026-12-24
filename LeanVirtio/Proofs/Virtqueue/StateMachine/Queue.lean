@@ -2365,40 +2365,6 @@ theorem packedDrvUsedNextIgnoredCheck_iff (usedWrap : Bool) (d : PackedDesc)
   · simp only [↓reduceIte, true_and, Bool.true_eq_false, false_and, or_false]
     exact ⟨Eq.symm, Eq.symm⟩
 
-/-- §2.8.16 (`packed.notify.drv_notification_payload_and_repeats`): Bidirectional `iff` equivalence
-    between executable `packedDrvNotifyTraceCheck` and declarative `PackedDrvNotifyTraceOk`. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" refinement]
-theorem packedDrvNotifyTraceCheck_iff (ringSize : Nat) :
-    ∀ (cur : PackedIndex) (evs : List PackedDrvNotifyEvent),
-      packedDrvNotifyTraceCheck ringSize cur evs = true ↔
-        PackedDrvNotifyTraceOk ringSize cur evs := by
-  intro cur evs
-  induction evs generalizing cur with
-  | nil =>
-    simp only [packedDrvNotifyTraceCheck, true_iff]
-    exact PackedDrvNotifyTraceOk.nil cur
-  | cons ev rest ih =>
-    cases ev with
-    | publishAvail slotCount =>
-      unfold packedDrvNotifyTraceCheck
-      simp only [Bool.and_eq_true, decide_eq_true_eq, ih]
-      exact ⟨fun ⟨hpos, ht⟩ => PackedDrvNotifyTraceOk.publish_avail hpos ht,
-        fun h => by cases h with | publish_avail hp ht => exact ⟨hp, ht⟩⟩
-    | notifyDevice nextOff nextWrap =>
-      unfold packedDrvNotifyTraceCheck packedDrvNotificationPayloadOk
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, ih]
-      exact ⟨fun ⟨⟨ho, hw⟩, ht⟩ => PackedDrvNotifyTraceOk.notify_matching_cursor ho hw ht,
-        fun h => by cases h with | notify_matching_cursor ho hw ht => exact ⟨⟨ho, hw⟩, ht⟩⟩
-
-/-- §2.8.16 (`packed.notify.drv_notification_payload_and_repeats`): Arbitrary `k` repeated driver
-    notifications without publishing any new descriptors satisfy `PackedDrvNotifyTraceOk`. -/
-theorem packedDrvNotifyTrace_repeats_accepted (ringSize : Nat) (cur : PackedIndex) (k : Nat) :
-    PackedDrvNotifyTraceOk ringSize cur
-      (List.replicate k (.notifyDevice cur.index cur.wrapCounter)) := by
-  induction k with
-  | zero => exact PackedDrvNotifyTraceOk.nil cur
-  | succ k' ih => exact PackedDrvNotifyTraceOk.notify_matching_cursor rfl rfl ih
-
 /-- §2.8.17, §2.8.18, §2.8.19 (`packed.sg.device_list_limit`): Bidirectional `iff` equivalence
     between executable `packedSgDeviceListLimitCheck` and declarative `PackedSgDeviceListLimitOk`. -/
 @[oasis "packed.sg.device_list_limit" refinement]
