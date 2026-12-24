@@ -1681,7 +1681,7 @@ polarity = "direct"
 
 [[requirements]]
 id = "pci.common.driver_wait_queue_reset_zero"
-title = "PCI Driver Waits for queue_reset to Read 0 Before Treating Reset Complete"
+title = "PCI Driver Must Not Consider Queue Reset Complete Until It Reads 0 from queue_reset"
 actor = "driver"
 modality = "must_not"
 disposition = "gap"
@@ -2562,7 +2562,7 @@ note = "delegates QueueReset read (offset 0x0C0) to stepMmioRead, returning 1 wh
 
 [[requirements]]
 id = "mmio.queue.driver_wait_queue_reset_zero"
-title = "MMIO Driver Reads Back QueueReset = 0 Before Completing Reset (§4.2.2.2)"
+title = "MMIO Driver Must Not Consider Queue Reset Complete Until It Reads 0 from QueueReset (§4.2.2.2)"
 actor = "driver"
 modality = "must_not"
 disposition = "gap"

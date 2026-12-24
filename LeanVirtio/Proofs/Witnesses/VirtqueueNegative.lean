@@ -42,8 +42,6 @@ import all LeanVirtio.Spec.Virtqueue.Split
 import all LeanVirtio.Spec.Virtqueue.Packed
 import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
 public import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-meta import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
 
 @[expose] public section
 
