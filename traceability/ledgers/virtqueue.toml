@@ -598,7 +598,7 @@ sentence_ids = [
   "split-ring.tex:dev-the-virtqueue-descriptor-table#24faf1d1",
   "virtio-queue.h:virtio-queue-h#1630bb05",
 ]
-summary = "Interpretation (`AMB-07`): `splitChainView` partitions ranges by `VIRTQ_DESC_F_WRITE`, `T2_writeBytes_preserves_readable_stream` proves readable-stream invariance under pairwise buffer disjointness (`GuestRange.disjoint`), and buffer-confinement consumer contracts (`ConsumerMemOpValid`, `ConsumerAccessTraceValid`, `runConsumerMemTrace`, `execDeviceConsumer`, `T_consumer_write_and_bounds_enforced`, `T_consumer_writeRange_exact_readback`, `T_consumer_read_confidentiality`) enforce `[addr, addr + len)` bounds, read-observation confidentiality, and forbid writing or page-discarding read-only buffers across device execution, whereas OASIS §2.7.5.1 does not require drivers to make readable and writable buffers or ring structures disjoint (`overlapping_readable_writable_accepted`, `readable_aliases_used_ring_accepted`)."
+summary = "Interpretation (`AMB-07`): `splitChainView` partitions ranges by `VIRTQ_DESC_F_WRITE`, `T2_writeBytes_preserves_readable_stream` proves readable-stream invariance under pairwise buffer disjointness (`GuestRange.disjoint`), and standalone `ConsumerMemOpValid` / `ConsumerAccessTraceValid` / `runConsumerMemTrace` check externally supplied `ops` (not called in `stepSplitQueue`, `stepSplitDevice`, `execDeviceConsumer`, or `stepSplitConsumerWorker`). `stepSplitQueue`/`stepSplitDevice` carry no `ByteMem` and emit no writes or discards; modeled `ByteMem` write confinement is in `execDeviceConsumer`/`stepSplitConsumerWorker` (`stepSplitConsumerWorker_active_mem_confined`) under `oasisStrict` disjointness (`runSplitQueueTrace_oasisStrict_byte_disjoint`), whereas OASIS §2.7.5.1 does not require drivers to make readable and writable buffers or ring structures disjoint (`overlapping_readable_writable_accepted`, `readable_aliases_used_ring_accepted`)."
 positive_witnesses = ["LeanVirtio.nonvacuity_T1_chainSpec_accepts", "LeanVirtio.pos_split_write_confined_preserves_readable", "LeanVirtio.pos_consumer_write_and_discard_confined"]
 negative_witnesses = ["LeanVirtio.neg_split_write_into_readable_corrupts_and_faults", "LeanVirtio.neg_consumer_discard_readonly_rejected", "LeanVirtio.neg_consumer_read_past_declared_len_rejected", "LeanVirtio.neg_consumer_write_into_readonly_rejected", "LeanVirtio.neg_consumer_write_past_declared_len_rejected", "LeanVirtio.neg_consumer_write_payload_len_mismatch_rejected", "LeanVirtio.neg_consumer_discard_past_declared_len_rejected", "LeanVirtio.neg_consumer_read_from_writeonly_rejected"]
 write_confinement_obligation = "device_writes_confined"
@@ -641,7 +641,7 @@ ambiguity_ids = ["AMB-01", "AMB-07"]
 sentence_ids = [
   "split-ring.tex:dev-the-virtqueue-descriptor-table#12e990ec",
 ]
-summary = "Interpretation (`AMB-07`): `writeBytes_frame`, `T2_write_preserves_disjoint_region`, and buffer-confinement consumer execution (`execDeviceConsumer`, `T_consumer_write_and_bounds_enforced`) prove descriptor-table invariance when writable buffers are disjoint from `[descTableAddr, descTableAddr + 16 * size)`, whereas OASIS §2.7.5.1 does not forbid a driver from aliasing a writable descriptor buffer onto the descriptor table (`writable_aliases_descriptor_table_accepted`)."
+summary = "Interpretation (`AMB-07`): `writeBytes_frame` and `T2_write_preserves_disjoint_region` prove `ByteMem` invariance on disjoint addresses, `T_consumer_write_and_bounds_enforced` checks externally supplied `ConsumerMemOp` lists, `stepSplitDevice_preserves_driverAndDescArea` preserves abstract `ring.descTable` (not unified with `ByteMem`), and `execDeviceConsumer`/`stepSplitConsumerWorker` preserve `ByteMem` outside `flatRanges writable` under `oasisStrict` (`runSplitQueueTrace_oasisStrict_byte_disjoint`), whereas OASIS §2.7.5.1 does not forbid a driver from aliasing a writable descriptor buffer onto the descriptor table (`writable_aliases_descriptor_table_accepted`)."
 positive_witnesses = ["LeanVirtio.pos_split_used_write_preserves_desc_table"]
 negative_witnesses = ["LeanVirtio.neg_split_write_into_desc_table_corrupts_and_faults"]
 write_confinement_obligation = "device_writes_confined"
@@ -929,7 +929,7 @@ sentence_ids = [
   "split-ring.tex:drv-used-buffer-notification-suppression#b6729b7e",
   "virtio-queue.h:virtio-queue-h#1c76d9f9",
 ]
-summary = "When `features.eventIdx = true`, `SplitDriverAvailFlagsOk` requires `availFlags = 0` (enforced on `.checkUsedNotify` in `stepSplitQueue` under `QueuePolicy.checkDriverEventParams`) while `used_event` controls `virtqNeedEvent`."
+summary = "When `features.eventIdx = true`, `SplitDriverAvailFlagsOk` requires `availFlags = 0` (enforced by `splitDriverAvailFlagsCheck` in `splitDrvSetUsedNotifyHints` and `DriverWorld.Inv`; `stepSplitQueue` `.checkUsedNotify` uses `splitDevCheckAvailFlagsOk`, accepting `0` or `1` so the device ignores bit 0 and rejecting reserved bits `>= 2`) while `used_event` controls `virtqNeedEvent`."
 positive_witnesses = ["LeanVirtio.pos_split_driver_avail_flags"]
 negative_witnesses = ["LeanVirtio.neg_split_drv_avail_flags_nonzero_with_event_idx", "LeanVirtio.neg_split_step_enforces_used_and_avail_flags"]
 
@@ -947,26 +947,27 @@ polarity = "direct"
 
 [[requirements]]
 id = "split.notify.drv_handle_spurious"
-title = "Split Driver Tolerance of Spurious Used-Buffer Notifications"
-actor = "driver"
+title = "Zero-Delta No-Op Helper for Split Used-Ring Notification State"
+actor = "invariant"
 modality = "must"
 disposition = "formalized"
 sentence_ids = [
   "split-ring.tex:drv-used-buffer-notification-suppression#014ec26c",
 ]
-summary = "`SplitDrvNotificationHandled` and `splitDrvHandleNotification` (`splitDrvHandleNotification_iff`) handle spurious device notifications (`devUsedIdx = lastConsumedUsed`) as idempotent state-preserving no-ops returning `consumed = 0`."
+summary = "Standalone `SplitDrvState` helper `SplitDrvNotificationHandled` / `splitDrvHandleNotification` (`splitDrvHandleNotification_iff`) treats `devUsedIdx = lastConsumedUsed` as an idempotent no-op returning `consumed = 0` (no runtime callers)."
 positive_witnesses = ["LeanVirtio.witness_split_drv_spurious_notification"]
 negative_witnesses = ["LeanVirtio.neg_split_drv_spurious_nonzero_consumed"]
 
-[[requirements.alignments]]
-sentence_id = "split-ring.tex:drv-used-buffer-notification-suppression#014ec26c"
-oasis_span = "spurious notifications from the device"
-lean_target = "LeanVirtio.SplitDrvNotificationHandled.spurious_noop"
-polarity = "direct"
-
-[[requirements.alignments]]
-sentence_id = "split-ring.tex:drv-used-buffer-notification-suppression#014ec26c"
-lean_target = "LeanVirtio.splitDrvHandleNotification"
+[[requirements]]
+id = "split.notify.drv_receive_spurious"
+title = "Split Driver Receives and Handles Spurious Used-Buffer Notifications"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "split-ring.tex:drv-used-buffer-notification-suppression#014ec26c",
+]
+rationale = "No driver notification-receive step exists in `SplitCoupledAction`, `DriverStep`, or `Transport/Runtime.lean`, and `splitDrvHandleNotification` has no runtime callers. Spurious device notifications are not delivered to or handled by a driver transition."
 
 [[requirements]]
 id = "split.notify.dev_used_no_event_idx"
@@ -1066,7 +1067,7 @@ lean_target = "LeanVirtio.splitUsedLenPriorToIdxCheck"
 
 [[requirements]]
 id = "split.used.len_and_write_bounds"
-title = "Split Used Ring Element `len` Lower-Bounded by Reported Length and Within Writable Capacity"
+title = "Split Used Ring Element `len` Bounds and Consumer Byte-Count Accounting"
 actor = "device"
 modality = "must"
 disposition = "formalized"
@@ -1075,7 +1076,7 @@ sentence_ids = [
   "split-ring.tex:dev-the-virtqueue-used-ring#f0441534",
   "virtio-queue.h:virtio-queue-h#d1b965e3",
 ]
-summary = "`ValidUsedElem` captures the full OASIS relational allowance `elem.len <= bytesWritten <= writableCap`, while `mkUsedElem` and buffer-confinement `ConsumerUsedLenSound` / `consumerUsedLenCheck` / `stepSplitWorkerTrace` (`mkUsedElem_sound_ValidUsedElem`, `T_consumer_used_len_sound`, `T_consumer_used_len_sound_multi_inflight`, `T_consumer_used_len_overreport_faults_split`, `T_consumer_used_len_underreport_truncates`, `T_consumer_adversarial_bounded_and_live`, `T_split_worker_progress_and_roundtrip`) enforce exact `elem.len = bytesWritten` consumer completion without U32 overflow or descriptor leaks."
+summary = "`ValidUsedElem` bounds `elem.len <= bytesWritten <= writableCap` (permitting over-write `MAY` `#f0441534`) against supplied `bytesWritten`, while `mkUsedElem` and `ConsumerUsedLenSound` / `consumerUsedLenCheck` (`mkUsedElem_sound_ValidUsedElem`, `T_consumer_used_len_sound`, `T_consumer_used_len_sound_multi_inflight`, `T_consumer_used_len_overreport_faults_split`, `T_consumer_used_len_underreport_truncates`) enforce exact `elem.len = payload.length`. `execDeviceConsumer` / `stepSplitConsumerWorker` model `writeConsumerStream` and `completeUsed` sequentially (`T_split_worker_progress_and_roundtrip`), while `stepSplitWorkerTrace` checks only `uLen < U32_MOD`."
 positive_witnesses = ["LeanVirtio.nonvacuity_T4_valid_used", "LeanVirtio.pos_ValidUsedElem_strict_slack", "LeanVirtio.pos_consumer_exact_used_len_roundtrip", "LeanVirtio.pos_split_consumer_worker_closed_loop_and_overbudget_no_leak"]
 negative_witnesses = ["LeanVirtio.neg_split_used_len_exceeds_written_or_capacity", "LeanVirtio.witness_completeUsed_u32_overflow_rejected", "LeanVirtio.neg_consumer_used_len_under_and_over_report", "LeanVirtio.neg_consumer_used_len_exceeds_writable_rejected", "LeanVirtio.neg_consumer_used_len_u32_overflow_rejected", "LeanVirtio.neg_split_worker_trace_violations_rejected"]
 
@@ -1084,6 +1085,7 @@ sentence_id = "split-ring.tex:dev-the-virtqueue-used-ring#a3bc16a0"
 oasis_span = "at least len bytes"
 lean_target = "LeanVirtio.ValidUsedElem"
 polarity = "direct"
+note = "Checks `e.len <= bytesWritten` against supplied `bytesWritten`, not actual byte writes, prefix start, or ordering before `used.idx`."
 
 [[requirements.alignments]]
 sentence_id = "virtio-queue.h:virtio-queue-h#d1b965e3"
@@ -1095,6 +1097,17 @@ sentence_id = "split-ring.tex:dev-the-virtqueue-used-ring#f0441534"
 oasis_span = "write more than len bytes"
 lean_target = "LeanVirtio.ValidUsedElem"
 polarity = "direct"
+
+[[requirements]]
+id = "split.used.payload_written_prior_to_idx"
+title = "Split Device Writes `>= len` Prefix Bytes Prior to Updating `used.idx`"
+actor = "device"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "split-ring.tex:dev-the-virtqueue-used-ring#a3bc16a0",
+]
+rationale = "`stepSplitQueue` and `stepSplitDevice` accept an exogenous `bytesWritten` count with no `ByteMem`, and `SplitUsedCommitEvent` omits payload writes. `stepSplitConsumerWorker` updates disjoint `mem` and `ring` fields without emitting a combined store-order trace showing `>= len` prefix bytes written before `used.idx`."
 
 [[requirements]]
 id = "split.used.drv_ignore_beyond_len"
@@ -1128,22 +1141,27 @@ rationale = "The model slices with `List.take` (`splitDrvConsumeUsedBytes`), whi
 
 [[requirements]]
 id = "split.notify.drv_used_ring_flags_init"
-title = "Split Driver Zero-Initializes `used.flags` on Queue Allocation"
-actor = "driver"
+title = "Zero-Value Check and Reference Initializer for Split `used.flags`"
+actor = "invariant"
 modality = "must"
 disposition = "formalized"
 sentence_ids = [
   "split-ring.tex:drv-available-buffer-notification-suppression#8a340b11",
 ]
-summary = "`SplitUsedRingFlagsInitOk` requires `usedFlags = 0` upon initial allocation of the Used Ring."
+summary = "Standalone `SplitUsedRingFlagsInitOk` / `splitUsedRingFlagsInitCheck` check `usedFlags = 0` (no runtime callers), and `initSplitSharedRing` hardcodes `usedFlags := 0` (`initSplitSharedRing_usedFlags_valid`)."
 positive_witnesses = ["LeanVirtio.pos_split_used_ring_flags_init"]
 negative_witnesses = ["LeanVirtio.neg_split_used_ring_flags_init_nonzero"]
 
-[[requirements.alignments]]
-sentence_id = "split-ring.tex:drv-available-buffer-notification-suppression#8a340b11"
-oasis_span = "initialize flags in the used ring to 0"
-lean_target = "LeanVirtio.SplitUsedRingFlagsInitOk"
-polarity = "direct"
+[[requirements]]
+id = "split.notify.drv_alloc_zero_used_flags"
+title = "Split Driver Zero-Initializes `used.flags` When Allocating the Used Ring"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "split-ring.tex:drv-available-buffer-notification-suppression#8a340b11",
+]
+rationale = "Neither `splitWF`, `QueueSlotConfig.canEnable`, nor `DriverStep` models used-ring allocation or checks `used.flags` in guest memory. `DriverWorld.init_inv` leaves `mem` at `cfg.usedRingAddr` unconstrained, and `splitUsedRingFlagsInitCheck` has no runtime callers."
 
 [[requirements]]
 id = "split.notify.drv_avail_no_event_idx"
@@ -1595,16 +1613,15 @@ lean_target = "LeanVirtio.VqConfig.packedAreasDisjoint"
 
 [[requirements]]
 id = "packed.ring.processing_and_completion_order"
-title = "Packed Device Multi-Request Processing Start Order and Completion Write Ordering"
+title = "Packed Device Processing Start Order and Post-Start Write Reordering"
 actor = "device"
 modality = "must"
 disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:dev-packed-virtqueues#3d094395",
-  "packed-ring.tex:dev-packed-virtqueues#0eacbb6d",
   "packed-ring.tex:dev-packed-virtqueues#ac8ca502",
 ]
-summary = "`PackedOrderTraceOk` and `packedOrderTraceCheck` (`packedOrderTraceCheck_iff`) require starting descriptor processing in ring order (`start_process_in_ring_order`), starting used-descriptor writes in completion order (`start_write_in_completion_order`), and permit reordering in-flight descriptor writes once started (`finish_write_may_reorder`), while `T_packed_consumer_used_len_sound`, `T_packed_consumer_used_len_sound_multi_inflight`, `stepPackedWorkerTrace`, and `stepPackedConsumerWorker` (`T_packed_consumer_adversarial_bounded_and_live`, `T_packed_worker_progress_and_wrap_flip`) prove exact Packed used-length round-tripping, `unpop` cursor rewind, `NOTIFY_DATA` wrap reachability, bounded host allocation, zero in-flight descriptor leaks, and halted-queue memory preservation across adversarial Packed ring schedules."
+summary = "`stepPackedDevice_popAvail_preserves_order` proves `stepPackedDevice` starts processing at `availCursor` in ring order. `PackedOrderTraceOk` and `packedOrderTraceCheck` (`packedOrderTraceCheck_iff`) check supplied `PackedOrderEvent` lists for ring-order processing starts (`start_process_in_ring_order`) and permitted post-start write reordering (`finish_write_may_reorder`); `stepPackedDevice` commits used descriptors atomically without split write-start/finish events, while `stepPackedQueue_ooo_completion_preserves_inflight_slots`, `T_packed_consumer_used_len_sound`, `T_packed_consumer_used_len_sound_multi_inflight`, `stepPackedWorkerTrace`, and `stepPackedConsumerWorker` (`T_packed_consumer_adversarial_bounded_and_live`, `T_packed_worker_progress_and_wrap_flip`) prove atomic out-of-order `.completeUsed` slot release, exact used-length round-tripping, `unpop` cursor rewind, `NOTIFY_DATA` wrap reachability, bounded host allocation, zero in-flight descriptor leaks, and halted-queue memory preservation."
 positive_witnesses = ["LeanVirtio.pos_packed_processing_and_completion_order", "LeanVirtio.pos_packed_consumer_worker_closed_loop_wrap_flip"]
 negative_witnesses = ["LeanVirtio.neg_packed_order_single_violations", "LeanVirtio.neg_packed_worker_trace_violations_rejected"]
 
@@ -1615,16 +1632,22 @@ lean_target = "LeanVirtio.PackedOrderTraceOk.start_process_in_ring_order"
 polarity = "direct"
 
 [[requirements.alignments]]
-sentence_id = "packed-ring.tex:dev-packed-virtqueues#0eacbb6d"
-oasis_span = "start writing device descriptors into the ring in the order in which they complete"
-lean_target = "LeanVirtio.PackedOrderTraceOk.start_write_in_completion_order"
-polarity = "direct"
-
-[[requirements.alignments]]
 sentence_id = "packed-ring.tex:dev-packed-virtqueues#ac8ca502"
 oasis_span = "reorder descriptor writes once they are started"
 lean_target = "LeanVirtio.PackedOrderTraceOk.finish_write_may_reorder"
 polarity = "direct"
+note = "Models the `MAY` rule on supplied `PackedOrderEvent` lists; `stepPackedDevice` commits each used descriptor atomically."
+
+[[requirements]]
+id = "packed.ring.write_start_in_completion_order"
+title = "Packed Device Starts Writing Used Descriptors in Completion Order"
+actor = "device"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "packed-ring.tex:dev-packed-virtqueues#0eacbb6d",
+]
+rationale = "Device transitions commit used descriptors atomically in `.completeUsed`, and `PackedOrderTraceOk` checks supplied `PackedOrderEvent` lists; execution does not emit separate request-completion and descriptor-write-start events to verify their order."
 
 [[requirements]]
 id = "packed.desc.no_write_readable"
@@ -1686,36 +1709,49 @@ in_decl = "LeanVirtio.walkPackedChain"
 
 [[requirements]]
 id = "packed.desc.ownership_transitions"
-title = "Packed Descriptor Mutation Ownership Across `AVAIL` and `USED` Flag Transitions"
-actor = "invariant"
+title = "Packed Device Descriptor Ownership Release After Marking Used"
+actor = "device"
 modality = "must_not"
 disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:dev-the-virtqueue-descriptor-table#74b72fa8",
-  "packed-ring.tex:drv-the-virtqueue-descriptor-table#7da8a681",
-  "packed-ring.tex:drv-the-virtqueue-descriptor-table#9d6e4bec",
 ]
-summary = "`PackedSlotOwner`, `PackedSlotOwnershipTraceOk`, and `packedSlotOwnershipTraceCheck` (`packedSlotOwnershipTraceCheck_iff`) enforce exclusive slot ownership: flipping `VIRTQ_DESC_F_AVAIL` hands ownership from driver to device (forbidding further driver changes until `VIRTQ_DESC_F_USED` changes), and flipping `VIRTQ_DESC_F_USED` returns ownership to the driver (forbidding further device changes)."
+summary = "`stepPackedQueue` tracks `deviceOwnedSlots`, releases completed slots on `.completeUsed`, and gates re-popping owned slots on `forbidInFlightCollision` (`stepPackedQueue_ooo_completion_preserves_inflight_slots` is one concrete 4-slot witness); `stepPackedCoupled_slot_ownership_cycle` proves a single publish-pop-complete cycle marks `w.drv.availCursor` unavailable then available and marks `usedAt` used on completion. `PackedSlotOwner`, `PackedSlotOwnershipTraceOk`, and `packedSlotOwnershipTraceCheck` (`packedSlotOwnershipTraceCheck_iff`) check supplied `PackedSlotEvent` lists; non-mutation after `VIRTQ_DESC_F_USED` flips is deferred (`packed.desc.dev_no_change_after_used`)."
 positive_witnesses = ["LeanVirtio.pos_packed_slot_ownership_transitions"]
 negative_witnesses = ["LeanVirtio.neg_packed_slot_ownership_four_violations"]
 
-[[requirements.alignments]]
-sentence_id = "packed-ring.tex:dev-the-virtqueue-descriptor-table#74b72fa8"
-oasis_span = "after changing it's the VIRTQ_DESC_F_USED bit in its flags"
-lean_target = "LeanVirtio.PackedSlotOwnershipTraceOk.device_flip_used_hands_to_driver"
-polarity = "direct"
+[[requirements]]
+id = "packed.desc.dev_no_change_after_used"
+title = "Packed Device Does Not Change a Descriptor After Flipping `VIRTQ_DESC_F_USED`"
+actor = "device"
+modality = "must_not"
+disposition = "gap"
+sentence_ids = [
+  "packed-ring.tex:dev-the-virtqueue-descriptor-table#74b72fa8",
+]
+rationale = "Device `.completeUsed` writes `usedDesc` atomically at `usedCursor` without checking `deviceOwnedSlots` or emitting separate field-write and `VIRTQ_DESC_F_USED` flip events. `PackedSlotOwnershipTraceOk` checks supplied `PackedSlotEvent` lists rather than actual device descriptor writes."
 
-[[requirements.alignments]]
-sentence_id = "packed-ring.tex:drv-the-virtqueue-descriptor-table#7da8a681"
-oasis_span = "unless it observes the VIRTQ_DESC_F_USED bit in its flags being changed"
-lean_target = "LeanVirtio.PackedSlotOwnershipTraceOk.driver_write_when_driver_owned"
-polarity = "direct"
+[[requirements]]
+id = "packed.desc.drv_observe_used_before_reuse"
+title = "Packed Driver Observes `VIRTQ_DESC_F_USED` Change Before Modifying a Descriptor"
+actor = "driver"
+modality = "must_not"
+disposition = "gap"
+sentence_ids = [
+  "packed-ring.tex:drv-the-virtqueue-descriptor-table#7da8a681",
+]
+rationale = "Driver publication (`packedDrvPublishDirect`) gates slot reuse on its private `usedSlotsInRing` counter (decremented by `packedDrvConsumeUsed` at `usedCursor`), not by observing `VIRTQ_DESC_F_USED` change on the overwritten slot. `PackedSlotOwnershipTraceOk` checks supplied `PackedSlotEvent` lists, and `stepPackedCoupled_slot_ownership_cycle` stops before reuse."
 
-[[requirements.alignments]]
-sentence_id = "packed-ring.tex:drv-the-virtqueue-descriptor-table#9d6e4bec"
-oasis_span = "after changing the VIRTQ_DESC_F_AVAIL bit in its flags"
-lean_target = "LeanVirtio.PackedSlotOwnershipTraceOk.driver_flip_avail_hands_to_device"
-polarity = "direct"
+[[requirements]]
+id = "packed.desc.drv_no_change_after_avail"
+title = "Packed Driver Does Not Change a Descriptor After Flipping `VIRTQ_DESC_F_AVAIL`"
+actor = "driver"
+modality = "must_not"
+disposition = "gap"
+sentence_ids = [
+  "packed-ring.tex:drv-the-virtqueue-descriptor-table#9d6e4bec",
+]
+rationale = "Driver publication writes whole `PackedDesc` entries atomically (`packedDrvWriteTailThenHead`) without emitting separate field-write and `VIRTQ_DESC_F_AVAIL` flip events or checking `AVAIL` ownership on subsequent updates. `PackedSlotOwnershipTraceOk` checks supplied `PackedSlotEvent` lists, and `stepPackedCoupled_slot_ownership_cycle` embeds a literal four-event trace."
 
 [[requirements]]
 id = "packed.notify.drv_notification_payload_and_repeats"
@@ -1857,7 +1893,7 @@ polarity = "direct"
 
 [[requirements]]
 id = "packed.sg.mid_chain_unavailability"
-title = "Packed Scatter-Gather Tail-Before-Head Publication and Mid-Chain Unavailability Framing"
+title = "Packed Mid-Chain Unavailability Framing (`AMB-03`)"
 actor = "device"
 modality = "must_not"
 disposition = "interpretation"
@@ -1868,13 +1904,24 @@ sentence_ids = [
   "packed-ring.tex:next-flag-descriptor-chaining#802e62f2",
   "packed-ring.tex:next-flag-descriptor-chaining#3fcef288",
 ]
-summary = "OASIS requires drivers to publish head `AVAIL` last so partial lists never appear; `walkPackedChain` resolves the device-side behavior by returning `.ok none` at `step = 0` and `.error (.MidChainUnavailable _)` for `step > 0` (`AMB-03`)."
+summary = "Resolves the device-side response when a partial scatter-gather list appears despite the driver rule (`packed.sg.drv_head_avail_last`): `walkPackedChain` returns `.ok none` at `step = 0` and `.error (.MidChainUnavailable _)` for `step > 0` (`AMB-03`)."
 positive_witnesses = ["LeanVirtio.pos_packed_head_unavail_clean_none"]
 negative_witnesses = ["LeanVirtio.neg_packed_mid_chain_unavailable_rejected"]
 
 [[requirements.alignments]]
 sentence_id = "packed-ring.tex:drv-scatter-gather-support#a1db0a53"
 lean_target = "LeanVirtio.T1_packed_mid_chain_unavailable_rejected"
+
+[[requirements]]
+id = "packed.sg.drv_head_avail_last"
+title = "Packed Driver Makes First Descriptor Available After Subsequent Descriptors"
+actor = "driver"
+modality = "must_not"
+disposition = "gap"
+sentence_ids = [
+  "packed-ring.tex:drv-scatter-gather-support#a1db0a53",
+]
+rationale = "Although `packedDrvWriteTailThenHead` constructs the ring update tail-first, it returns the final `descRing` in one step with no observable intermediate visibility, and `PackedLocs` tracks one `descFlags` location rather than head versus tail descriptors. Execution does not expose separate tail and head availability stores to verify publication order."
 
 [[requirements]]
 id = "packed.sg.use_in_chained_order"
@@ -1931,7 +1978,7 @@ sentence_ids = [
   "packed-ring.tex:drv-indirect-descriptors#19a0e240",
   "packed-ring.tex:drv-indirect-descriptors#8cbe7cef",
 ]
-summary = "`PackedDeviceIndirectChainAccepted`, `PackedIndirectAndChainingRulesOk`, `packedIndirectEntryFlagsOk`, `packedIndirectAndChainingRulesCheck`, and `packedChainSpecWithIndirect` (`packedChainSpecWithIndirect_ok_some_iff`, `packedIndirectAndChainingRulesCheck_iff`) forbid any flag other than `VIRTQ_DESC_F_WRITE` inside a Packed indirect descriptor table and forbid setting `VIRTQ_DESC_F_INDIRECT` in any scatter-gather list linked by `VIRTQ_DESC_F_NEXT`."
+summary = "`PackedIndirectAndChainingRulesOk`, `packedIndirectEntryFlagsOk`, and `packedIndirectAndChainingRulesCheck` (`packedIndirectAndChainingRulesCheck_iff`) forbid any flag other than `VIRTQ_DESC_F_WRITE` inside a Packed indirect descriptor table and forbid setting `VIRTQ_DESC_F_INDIRECT` in any scatter-gather list linked by `VIRTQ_DESC_F_NEXT`; device-side `PackedDeviceIndirectChainAccepted` and `packedChainSpecWithIndirect` (`packedChainSpecWithIndirect_ok_some_iff`) enforce `F_NEXT`/`F_INDIRECT` exclusion via `packedIndirectEntryDeviceFlagsOk` while ignoring other reserved flag bits (such as `F_AVAIL`) per §2.8.7."
 positive_witnesses = ["LeanVirtio.pos_packed_indirect_accepts"]
 negative_witnesses = ["LeanVirtio.neg_packed_indirect_table_and_chaining_violations", "LeanVirtio.witness_packed_indirect_in_chained_list_rejected"]
 
@@ -3955,6 +4002,8 @@ sentence_id = "packed-ring.tex:next-flag-descriptor-chaining#802e62f2"
 oasis_span = "makes the first descriptor in the list available after the rest of the list has been written out"
 lean_target = "LeanVirtio.packedDrvWriteTailThenHead"
 perspective = "driver-step"
+status = "abstracted"
+note = "Functional tail-first construction returns the final `descRing` in one step (`packedDrvWriteTailThenHead_eq_writeIndexedEntries` equates it to head-first writes on distinct slots), with no observable intermediate visibility (`packed.sg.drv_head_avail_last`)."
 
 [[flows.alignments]]
 sentence_id = "packed-ring.tex:indirect-flag-scatter-gather-support#eda483c4"
@@ -4271,6 +4320,8 @@ oasis_span = "defers updating the descriptor flags for the first descriptor"
 lean_target = "LeanVirtio.packedDrvWriteTailThenHead"
 in_decl = "LeanVirtio.packedDrvPublishDirect"
 perspective = "driver-step"
+status = "abstracted"
+note = "Functional tail-first construction returns the final `descRing` in one step (`packedDrvWriteTailThenHead_eq_writeIndexedEntries` equates it to head-first writes on distinct slots), with no observable intermediate visibility (`packed.sg.drv_head_avail_last`)."
 
 [[flows.alignments]]
 sentence_id = "packed-ring.tex:sending-available-buffer-notifications#838bf697"
