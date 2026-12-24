@@ -212,6 +212,7 @@ impact = "Without reconciling (1), a VMM cannot simultaneously freeze guest-visi
 resolution = "The lifecycle and transport models flag unnegotiated `SUSPEND` writes as invalid and leave `status` unchanged—ignoring the transition as proposed in the OASIS clarification (`validateStatusWrite`)—block driver config writes while suspended, and reconcile the config-space contradiction by staging host-side config updates internally (`pendingConfigSpace`) across suspending/suspended/resuming states, keeping guest-visible configuration space frozen until atomically exposing updates and deferred config-change IRQs upon resume."
 linked_requirements = [
   "lifecycle.suspend.driver_preconditions_and_handshake",
+  "lifecycle.suspend.driver_avoid_premature_or_unnegotiated_suspend",
   "lifecycle.suspend.device_preinit_and_unnegotiated_ignore",
   "lifecycle.suspend.device_quiescence_and_deferred_config_irq",
 ]
@@ -918,13 +919,12 @@ rationale = "driverAcceptedFeaturesValid and toVqFeatures only permit and projec
 [[requirements]]
 id = "lifecycle.reset.device_zero_and_quiesce"
 title = "Device Reset Reinitializes Status to 0 and Quiesces Queues"
-actor = "invariant"
+actor = "device"
 modality = "must"
 disposition = "formalized"
 sentence_ids = [
   "content.tex:dev-device-reset#b56d2ccd",
   "content.tex:dev-device-reset#15d4eb87",
-  "content.tex:drv-device-reset#5bbb09fa",
 ]
 summary = "Writing `0` to device status unconditionally triggers a full device reset returning `status = 0`, clearing locked features and queue state (`StatusWriteRel.reset`, `T_lifecycle_reset_complete`, `T_pci_reset_complete`, `T_mmio_reset_complete`), and halting notifications/queue execution until re-initialized."
 positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities", "LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery"]
@@ -937,72 +937,89 @@ lean_target = "LeanVirtio.Transport.StatusWriteRel.reset"
 polarity = "direct"
 
 [[requirements.alignments]]
-sentence_id = "content.tex:drv-device-reset#5bbb09fa"
-oasis_span = "reads device status as 0"
-lean_target = "LeanVirtio.Transport.initLifecycleState"
-polarity = "direct"
-[[requirements.alignments]]
 sentence_id = "content.tex:dev-device-reset#15d4eb87"
 oasis_span = "MUST NOT send notifications or interact with the queues"
 lean_target = "LeanVirtio.Transport.T_lifecycle_reset_complete"
 polarity = "direct"
 
 [[requirements]]
-id = "lifecycle.suspend.driver_preconditions_and_handshake"
-title = "Driver Preconditions and Asynchronous Suspend/Resume Handshake (§3.4.1)"
+id = "lifecycle.reset.driver_complete_on_zero"
+title = "Driver Should Treat Reset Complete When Status Reads Zero"
 actor = "driver"
+modality = "should"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-reset#5bbb09fa",
+]
+rationale = "The model only resets the device status register to 0 after a reset write; stepPci/stepMmio model status reads without enforcing read ordering or observing whether a driver treats 0 as reset complete."
+
+[[requirements]]
+id = "lifecycle.suspend.driver_preconditions_and_handshake"
+title = "Suspend/Resume Status Transition Projection (§3.4.1)"
+actor = "invariant"
 modality = "must"
 disposition = "formalized"
 feature_gate = "VIRTIO_F_SUSPEND"
 ambiguity_ids = ["AMB-22"]
 sentence_ids = [
-  "content.tex:drv-device-suspend#8df120bf",
   "content.tex:drv-device-suspend#b8d99226",
   "content.tex:drv-device-suspend#29f1ca75",
 ]
-summary = "The driver may request suspend (`STATUS_SUSPENDING = DRIVER_OK | SUSPEND`) only after `DRIVER_OK` with `VIRTIO_F_SUSPEND` (bit 43) negotiated (`validateStatusWrite`, `StatusWriteRel`), polls `device status` until the device presents `STATUS_SUSPENDED` (`SUSPEND = 1, DRIVER_OK = 0`), and upon requesting resume (`DRIVER_OK = 1` from `STATUS_SUSPENDED`) waits until `STATUS_INIT_DRIVER_OK` (`SUSPEND = 0, DRIVER_OK = 1`) before normal operations (`T_lifecycle_suspend_requires_feature`, `T_lifecycle_suspend_resume_roundtrip`)."
+summary = "Projects the §3.4.1 handshake onto status transitions (`validateStatusWrite`, `StatusWriteRel`, `isDeviceSuspended`, `LifecycleStepRel`): `STATUS_SUSPENDING = DRIVER_OK | SUSPEND` is accepted only from `DRIVER_OK` with `VIRTIO_F_SUSPEND` negotiated, suspended state is `SUSPEND = 1, DRIVER_OK = 0`, and resume completes to `STATUS_INIT_DRIVER_OK`; driver re-read/wait observations are tracked as separate gaps."
 positive_witnesses = ["LeanVirtio.Transport.pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq"]
 negative_witnesses = ["LeanVirtio.Transport.neg_suspend_unnegotiated_and_preinit_rejected"]
 
-[[requirements.alignments]]
-sentence_id = "content.tex:drv-device-suspend#8df120bf"
-oasis_span = "SHOULD NOT set SUSPEND bit if DRIVER_OK is not set or VIRTIO_F_SUSPEND is not negotiated"
-lean_target = "LeanVirtio.Transport.StatusWriteRel"
-polarity = "direct"
+[[requirements]]
+id = "lifecycle.suspend.driver_avoid_premature_or_unnegotiated_suspend"
+title = "Driver Should Not Set SUSPEND Before DRIVER_OK or Without VIRTIO_F_SUSPEND (§3.4.1)"
+actor = "driver"
+modality = "should_not"
+disposition = "gap"
+feature_gate = "VIRTIO_F_SUSPEND"
+ambiguity_ids = ["AMB-22"]
+sentence_ids = [
+  "content.tex:drv-device-suspend#8df120bf",
+]
+rationale = "validateStatusWrite rejects setting SUSPEND before DRIVER_OK or without VIRTIO_F_SUSPEND on the device side (lifecycle.suspend.device_preinit_and_unnegotiated_ignore). It does not observe whether a driver avoids issuing those writes."
 
-[[requirements.alignments]]
-sentence_id = "content.tex:drv-device-suspend#b8d99226"
-oasis_span = "whether the SUSPEND bit is set to 1 and the DRIVER_OK bit is set to 0"
-lean_target = "LeanVirtio.Transport.isDeviceSuspended"
-polarity = "direct"
+[[requirements]]
+id = "lifecycle.suspend.driver_verify_suspended"
+title = "Driver Must Re-Read Device Status to Verify Suspend Completed (§3.4.1)"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+feature_gate = "VIRTIO_F_SUSPEND"
+sentence_ids = [
+  "content.tex:drv-device-suspend#b8d99226",
+]
+rationale = "isDeviceSuspended defines the status bit pattern and LifecycleAction has no status-read action; although stepPci/stepMmio model status reads, they do not enforce or observe driver re-read verification that SUSPEND = 1 and DRIVER_OK = 0."
 
-[[requirements.alignments]]
-sentence_id = "content.tex:drv-device-suspend#29f1ca75"
-oasis_span = "wait for the SUSPEND bit in device status to turn 0 and the DRIVER_OK bit in device_status to turn 1"
-lean_target = "LeanVirtio.Transport.LifecycleStepRel.complete_resume_ok"
-polarity = "direct"
+[[requirements]]
+id = "lifecycle.suspend.driver_wait_resumed_before_ops"
+title = "Driver Must Wait for Resume Completion Before Normal Operations (§3.4.1)"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+feature_gate = "VIRTIO_F_SUSPEND"
+sentence_ids = [
+  "content.tex:drv-device-suspend#29f1ca75",
+]
+rationale = "While stepPci/stepMmio and CanStepBridgedQueue block modeled writes (except status and MMIO InterruptACK), notifications, and non-drain bridged queue ops while SUSPEND = 1 and stepPci/stepMmio model status reads, LifecycleAction has no status-read action and the model does not enforce or observe the driver waiting for SUSPEND = 0 and DRIVER_OK = 1 before normal operations."
 
 [[requirements]]
 id = "lifecycle.suspend.driver_quiescence"
-title = "Driver Virtqueue, Notification, and Configuration-Space Quiescence After Setting SUSPEND (§3.4.1)"
+title = "Driver Notification and Configuration-Space Quiescence After Setting SUSPEND (§3.4.1)"
 actor = "driver"
 modality = "must_not"
 disposition = "formalized"
 feature_gate = "VIRTIO_F_SUSPEND"
 sentence_ids = [
-  "content.tex:drv-device-suspend#941ff124",
   "content.tex:drv-device-suspend#710cea71",
   "content.tex:drv-device-suspend#cf498d38",
 ]
-summary = "Once `SUSPEND` (bit 4) is set in `device status`, `isDeviceLive`, `canWriteConfigSpace`, and `canResetQueueStatus` all become `false` (`T_lifecycle_suspend_blocks_live_and_config_writes`), blocking new bridged virtqueue buffer consumption (`CanStepBridgedQueue.not_suspended`, `T_bridged_suspend_blocks_queue_ops_and_preserves_active_queues`), driver queue notifications, selector/MSI-X/`queue_reset` writes, and writes to Device Configuration Space on both PCI and MMIO (`T_pci_suspend_blocks_config_write_and_notify`, `T_mmio_suspend_blocks_config_write_and_notify`) while still allowing writes to `device status` (and MMIO `InterruptACK`)."
+summary = "Once `SUSPEND` (bit 4) is set in `device status`, `isDeviceLive`, `canWriteConfigSpace`, and `canResetQueueStatus` all become `false` (`T_lifecycle_suspend_blocks_live_and_config_writes`), blocking driver queue notifications, selector/MSI-X/`queue_reset` writes, and writes to Device Configuration Space on both PCI and MMIO (`T_pci_suspend_blocks_config_write_and_notify`, `T_mmio_suspend_blocks_config_write_and_notify`) while still allowing writes to `device status` (and MMIO `InterruptACK`), and blocking new device-side bridged virtqueue consumption (`CanStepBridgedQueue.not_suspended`)."
 positive_witnesses = ["LeanVirtio.Transport.pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq", "LeanVirtio.Transport.pos_bridged_suspend_drain_and_resume"]
 negative_witnesses = ["LeanVirtio.Transport.neg_suspend_driver_and_device_quiescence", "LeanVirtio.Transport.neg_suspend_blocks_selectors_msix_and_queue_reset", "LeanVirtio.Transport.neg_bridged_suspend_blocks_ops_and_undrained_queue"]
-
-[[requirements.alignments]]
-sentence_id = "content.tex:drv-device-suspend#941ff124"
-oasis_span = "MUST NOT make any more buffers available to the device"
-lean_target = "LeanVirtio.Transport.CanStepBridgedQueue.not_suspended"
-polarity = "direct"
 
 [[requirements.alignments]]
 sentence_id = "content.tex:drv-device-suspend#710cea71"
@@ -1017,6 +1034,18 @@ oasis_span = "MUST NOT make any changes to Device Configuration Space except for
 lean_target = "LeanVirtio.Transport.canWriteConfigSpace"
 polarity = "positive-guard"
 note = "positive write guard requiring !SUSPEND on device-specific configuration space while device_status remains writable"
+
+[[requirements]]
+id = "lifecycle.suspend.driver_no_avail_buffers"
+title = "Driver Must Not Make More Buffers Available After Setting SUSPEND (§3.4.1)"
+actor = "driver"
+modality = "must_not"
+disposition = "gap"
+feature_gate = "VIRTIO_F_SUSPEND"
+sentence_ids = [
+  "content.tex:drv-device-suspend#941ff124",
+]
+rationale = "CanStepBridgedQueue.not_suspended blocks device-side consumption and kicks while SUSPEND = 1, but the model does not observe driver writes that publish available buffers in ring memory."
 
 [[requirements]]
 id = "lifecycle.suspend.device_preinit_and_unnegotiated_ignore"
@@ -1094,7 +1123,7 @@ sentence_ids = [
   "content.tex:dev-device-suspend#88da655c",
   "content.tex:dev-device-suspend#1fd07ac7",
 ]
-summary = "Pending suspend (`SuspendTransition.suspending`) completes either by clearing `DRIVER_OK` to `STATUS_SUSPENDED` or by setting `DEVICE_NEEDS_RESET` (`complete_suspend_ok` / `complete_suspend_fail`); pending resume (`SuspendTransition.resuming`) completes either by clearing `SUSPEND` to `STATUS_INIT_DRIVER_OK` (flushing any deferred config IRQ) or by setting `DEVICE_NEEDS_RESET` (`complete_resume_ok` / `complete_resume_fail`, `T_lifecycle_suspend_resume_failure_sets_needs_reset`)."
+summary = "On an exogenous suspend or resume completion action (`SuspendTransition.suspending` / `.resuming`), the device either completes to `STATUS_SUSPENDED` / `STATUS_INIT_DRIVER_OK` (flushing any deferred config IRQ) or sets `DEVICE_NEEDS_RESET` (`complete_suspend_{ok,fail}`, `complete_resume_{ok,fail}`, `T_lifecycle_suspend_resume_failure_sets_needs_reset`); eventual arrival of the completion action (liveness) is assumed, not proved."
 positive_witnesses = ["LeanVirtio.Transport.pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq"]
 negative_witnesses = ["LeanVirtio.Transport.neg_suspend_completion_not_pending_and_failure_needs_reset"]
 
@@ -1112,7 +1141,7 @@ polarity = "direct"
 
 [[requirements]]
 id = "lifecycle.suspend.device_drain_before_suspended"
-title = "Device Drains In-Flight Buffers and Used Notifications Before Presenting Suspended Status (§3.4.2)"
+title = "Device Stops Consumption and Drains In-Flight Buffers Before Suspend (§3.4.2)"
 actor = "device"
 modality = "should"
 disposition = "formalized"
@@ -1121,17 +1150,17 @@ sentence_ids = [
   "content.tex:dev-device-suspend#eabb45e4",
   "content.tex:dev-device-suspend#cb88d961",
   "content.tex:dev-device-suspend#072ab70e",
-  "content.tex:dev-device-suspend#90094f11",
 ]
-summary = "During `STATUS_SUSPENDING` (`isDeviceSuspendingDrain`), device-side drain operations (`.completeUsed`, `.checkUsedNotify`, `.deviceSignalUsed`) remain permitted while new consumption/kicks remain blocked (`canStepBridgedQueue`, `CanStepBridgedQueue`). Before transitioning from `STATUS_SUSPENDING` to `STATUS_SUSPENDED`, `stepPciBridged` and `stepMmioBridged` enforce `activeQueueDrained` / `bridgedSuspendDrainReady` <-> `BridgedSuspendDrainReady` (`bridgedSuspendDrainReady_iff`), rejecting `.deviceCompleteSuspend true` with `.suspendDrainIncomplete` whenever any active Split or Packed queue still has `inFlight ≠ []` or `completedSinceCheck ≠ 0`, while preserving `activeQueues` across suspend/resume (`T_bridged_suspend_blocks_queue_ops_and_preserves_active_queues`)."
+summary = "During `STATUS_SUSPENDING` (`isDeviceSuspendingDrain`), device-side drain operations (`.completeUsed`, `.checkUsedNotify`, `.deviceSignalUsed`) remain permitted while new consumption/kicks remain blocked (`canStepBridgedQueue`, `CanStepBridgedQueue`). Before transitioning from `STATUS_SUSPENDING` to `STATUS_SUSPENDED`, `stepPciBridged` and `stepMmioBridged` enforce `bridgedSuspendDrainReadyFor` <-> `BridgedSuspendDrainReadyFor` (`bridgedSuspendDrainReadyFor_iff`) over runnable active Split or Packed queues (skipping disabled/resetting slots), rejecting `.deviceCompleteSuspend true` with `.suspendDrainIncomplete` whenever any runnable active queue still has `inFlight ≠ []` or `completedSinceCheck ≠ 0` (which `checkUsedNotify` clears even when no notification is sent), while preserving `activeQueues` across suspend/resume (`T_bridged_suspend_blocks_queue_ops_and_preserves_active_queues`)."
 positive_witnesses = ["LeanVirtio.Transport.pos_bridged_suspend_drain_and_resume"]
 negative_witnesses = ["LeanVirtio.Transport.neg_bridged_suspend_blocks_ops_and_undrained_queue"]
 
 [[requirements.alignments]]
 sentence_id = "content.tex:dev-device-suspend#eabb45e4"
 oasis_span = "perform the following actions before presenting the SUSPEND bit as 1 and DRIVER_OK bit as 0"
-lean_target = "LeanVirtio.Transport.BridgedSuspendDrainReady"
+lean_target = "LeanVirtio.Transport.BridgedSuspendDrainReadyFor"
 polarity = "direct"
+note = "stops new consumption and requires runnable active queues to reach inFlight = [] and completedSinceCheck = 0; sending used-buffer notifications (#90094f11) is gapped"
 
 [[requirements.alignments]]
 sentence_id = "content.tex:dev-device-suspend#cb88d961"
@@ -1145,11 +1174,17 @@ oasis_span = "Wait until all buffers that are being processed have been used."
 lean_target = "LeanVirtio.Transport.activeQueueDrained"
 polarity = "direct"
 
-[[requirements.alignments]]
-sentence_id = "content.tex:dev-device-suspend#90094f11"
-oasis_span = "Send used buffer notifications to the driver."
-lean_target = "LeanVirtio.Transport.isDeviceSuspendingDrain"
-polarity = "direct"
+[[requirements]]
+id = "lifecycle.suspend.device_send_used_notify_before_suspended"
+title = "Device Should Send Used Buffer Notifications Before Presenting Suspended Status (§3.4.2)"
+actor = "device"
+modality = "should"
+disposition = "gap"
+feature_gate = "VIRTIO_F_SUSPEND"
+sentence_ids = [
+  "content.tex:dev-device-suspend#90094f11",
+]
+rationale = "Drain readiness checks completedSinceCheck == 0, which checkUsedNotify clears even when caller-supplied suppression flags suppress notifications; isDeviceSuspendingDrain only permits drain ops, PCI skips VIRTIO_MSI_NO_VECTOR, and unbridged stepLifecycle/stepPci/stepMmio do not inspect queues."
 
 [[requirements]]
 id = "lifecycle.features.platform_iommu_and_hw_barriers"
@@ -1216,7 +1251,7 @@ disposition = "formalized"
 sentence_ids = [
   "content.tex:drv-device-configuration-space#23e66168",
 ]
-summary = "Multi-field and >32-bit configuration reads are bracketed by `config_generation` / `ConfigGeneration` reads (`ConfigSnapshotConsistent` <-> `configSnapshotConsistentCheck`) in `readConfigSnapshotLoop` / `readConfigU64Snapshot`, proved atomic for observed versions under a bound on dirty reads (`readConfigSnapshotLoop_atomic_snapshot_sound`)."
+summary = "The reference multi-field and >32-bit configuration reader brackets reads with `config_generation` / `ConfigGeneration` checks (`ConfigSnapshotConsistent` <-> `configSnapshotConsistentCheck`) in `readConfigSnapshotLoop` / `readConfigU64Snapshot`, proved atomic over an abstract `MonotonicConfigTrace` under a `< 2^width` dirty-read bound (`readConfigSnapshotLoop_atomic_snapshot_sound`); it does not constrain arbitrary driver readers or prove `MonotonicConfigTrace` for `stepPci`/`stepMmio` traces."
 positive_witnesses = ["LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery"]
 negative_witnesses = ["LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected"]
 
@@ -1266,36 +1301,60 @@ modality = "must"
 disposition = "formalized"
 sentence_ids = [
   "content.tex:drv-device-configuration-space#9aa535d4",
-  "content.tex:drv-device-configuration-space#77f82cbf",
   "transport-pci.tex:drv-pci-device-layout#602b9304",
   "transport-mmio.tex:drv-mmio-device-register-layout#6f6a151a",
 ]
-summary = "Device-specific configuration space accesses must use width 1, 2, or 4 bytes, natural alignment (`offset % width = 0`), and fall within the device's configuration space length without imposing a fixed upper cap (`ConfigSpaceState.AccessValidProp` <-> `ConfigSpaceState.accessValid`)."
+summary = "Single device-specific configuration space accesses must use width 1, 2, or 4 bytes, natural alignment (`offset % width = 0`), and fall within `deviceConfig.length` without imposing a fixed upper cap (`ConfigSpaceState.AccessValidProp` <-> `ConfigSpaceState.accessValid`); matching accesses to declared per-field widths and driver size-cap avoidance are tracked separately as gaps."
 positive_witnesses = ["LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery"]
 negative_witnesses = ["LeanVirtio.Transport.configAccessValid_rejects_misaligned_and_bad_width"]
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:drv-pci-device-layout#602b9304"
-oasis_span = "8-bit wide accesses for 8-bit wide fields, 16-bit wide and aligned accesses for 16-bit wide fields and 32-bit wide and aligned accesses"
-lean_target = "LeanVirtio.Transport.ConfigSpaceState.AccessValidProp.width_ok"
+oasis_span = "16-bit wide and aligned accesses"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.AccessValidProp"
 polarity = "direct"
+note = "checks width in {1, 2, 4} and natural alignment only; declared per-field width matching is gap config.access.driver_field_width_match"
 
 [[requirements.alignments]]
 sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#6f6a151a"
-oasis_span = "aligned accesses for 16 bit wide fields and 32 bit wide and aligned accesses"
-lean_target = "LeanVirtio.Transport.ConfigSpaceState.AccessValidProp.aligned"
+oasis_span = "16 bit wide and aligned accesses"
+lean_target = "LeanVirtio.Transport.ConfigSpaceState.AccessValidProp"
 polarity = "direct"
+note = "checks width in {1, 2, 4} and natural alignment only; declared per-field width matching is gap config.access.driver_field_width_match"
 
-[[requirements.alignments]]
-sentence_id = "content.tex:drv-device-configuration-space#77f82cbf"
-oasis_span = "device configuration space is large enough to contain the fields"
-lean_target = "LeanVirtio.Transport.ConfigSpaceState.AccessValidProp.in_bounds"
-polarity = "direct"
-[[requirements.alignments]]
-sentence_id = "content.tex:drv-device-configuration-space#9aa535d4"
-oasis_span = "MUST NOT limit structure size"
-lean_target = "LeanVirtio.Transport.ConfigSpaceState.accessValid"
-polarity = "direct"
+[[requirements]]
+id = "config.access.driver_no_size_cap"
+title = "Driver Must Not Limit Structure and Configuration Space Size"
+actor = "driver"
+modality = "must_not"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-configuration-space#9aa535d4",
+]
+rationale = "ConfigSpaceState.accessValid checks a single access against deviceConfig.length without imposing a cap. It does not observe whether a driver limits or rejects larger configuration structures or spaces."
+
+[[requirements]]
+id = "config.access.driver_field_width_match"
+title = "Driver Must Match Access Width to Declared Configuration Field Width"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "transport-pci.tex:drv-pci-device-layout#602b9304",
+  "transport-mmio.tex:drv-mmio-device-register-layout#6f6a151a",
+]
+rationale = "ConfigSpaceState models a flat byte array with no per-field width schema, so accessValid checks width in {1, 2, 4}, alignment, and bounds rather than matching each access to its declared field width."
+
+[[requirements]]
+id = "config.access.driver_check_large_enough_only"
+title = "Driver Should Only Check Configuration Space Is Large Enough"
+actor = "driver"
+modality = "should"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-configuration-space#77f82cbf",
+]
+rationale = "The model only checks per-access offset, width, and bounds within the configuration space length. It does not define which fields a device requires or observe whether a driver rejects larger configuration spaces."
 
 [[requirements]]
 id = "config.access.pre_features_ok_read_only"
@@ -1386,10 +1445,9 @@ feature_gate = "VIRTIO_F_RING_RESET"
 sentence_ids = [
   "content.tex:dev-virtqueue-reset#7c6ff6d4",
   "content.tex:dev-virtqueue-reset#d705ebda",
-  "content.tex:drv-virtqueue-reset#90915148",
   "content.tex:drv-virtqueue-reset#8a1614ad",
 ]
-summary = "When a virtqueue is reset via `VIRTIO_F_RING_RESET`, execution is blocked (`CanStepBridgedQueue.not_resetting`), its staged addresses and active Split/Packed Virtqueue runtime (including available/used cursors) are erased (`QueueSlotConfig.resetQueueOnly`, `eraseActiveQueue`), and all sibling queues remain undisturbed."
+summary = "When a virtqueue is reset via `VIRTIO_F_RING_RESET`, device execution and notifications are blocked (`CanStepBridgedQueue.not_resetting`), its staged addresses and active Split/Packed Virtqueue runtime (including available/used cursors) are erased (`QueueSlotConfig.resetQueueOnly`, `eraseActiveQueue`), and all sibling queues remain undisturbed."
 positive_witnesses = ["LeanVirtio.Transport.pos_bridged_pci_split_end_to_end_and_ring_reset", "LeanVirtio.Transport.pos_bridged_mmio_packed_stop_resume_and_ring_reset"]
 negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
 
@@ -1404,11 +1462,18 @@ sentence_id = "content.tex:dev-virtqueue-reset#d705ebda"
 oasis_span = "reset any state of a virtqueue to the default state"
 lean_target = "LeanVirtio.Transport.QueueSlotConfig.resetQueueOnly"
 polarity = "direct"
-[[requirements.alignments]]
-sentence_id = "content.tex:drv-virtqueue-reset#90915148"
-oasis_span = "verify that the queue has actually been reset"
-lean_target = "LeanVirtio.Transport.eraseActiveQueue"
-polarity = "direct"
+
+[[requirements]]
+id = "bridge.queue.driver_verify_reset"
+title = "Driver Verifies Per-Queue Reset Completion (§2.6.1.1.2)"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+feature_gate = "VIRTIO_F_RING_RESET"
+sentence_ids = [
+  "content.tex:drv-virtqueue-reset#90915148",
+]
+rationale = "Device-side `eraseActiveQueue` clears runtime state on `.completeQueueReset`, but neither `PciBridgedState` nor `MmioBridgedState` records whether the driver verifies reset completion before proceeding."
 
 [[requirements]]
 id = "bridge.queue.reenable_new_config"
@@ -1440,15 +1505,15 @@ polarity = "direct"
 
 [[requirements]]
 id = "bridge.cleanup.device_reset_wipes_live_queues"
-title = "Device Cleanup Requires Device Reset to Quiesce and Wipe All Live Virtqueues"
-actor = "driver"
+title = "Device-Side Live-Queue Gate and Reset Cleanup of Active Virtqueues"
+actor = "invariant"
 modality = "must"
 disposition = "formalized"
 sentence_ids = [
   "content.tex:drv-device-cleanup#aecedf50",
   "content.tex:drv-device-cleanup#5a27cd09",
 ]
-summary = "Live virtqueues (`CanStepBridgedQueue`) forbid raw Virtqueue `.resetQueue` bypasses and post-enable mutations; full device reset (`Status = 0`) resets every `QueueSlotConfig` (`resetSlot`) and atomically wipes `activeQueues = []` across both PCI and MMIO (`bridged_{pci,mmio}_status_zero_wipes_all_activeQueues`)."
+summary = "Live virtqueues (`CanStepBridgedQueue`) forbid raw Virtqueue `.resetQueue` bypasses and `QueueSlotConfig.canMutateConfig` forbids post-enable mutations; full device reset (`Status = 0`) resets every `QueueSlotConfig` (`resetSlot`) and atomically wipes `activeQueues = []` across both PCI and MMIO (`bridged_{pci,mmio}_status_zero_wipes_all_activeQueues`)."
 positive_witnesses = ["LeanVirtio.Transport.pos_bridged_pci_split_end_to_end_and_ring_reset"]
 negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio"]
 
@@ -1460,11 +1525,31 @@ polarity = "direct"
 
 [[requirements.alignments]]
 sentence_id = "content.tex:drv-device-cleanup#5a27cd09"
-oasis_span = "ensure a virtqueue isn't live (by device reset)"
-lean_target = "LeanVirtio.Transport.PCI_COMMON_STATUS"
-in_decl = "LeanVirtio.Transport.stepPciBridged"
-end_line_text = "({ transport := t', activeQueues := [] }, .ok t', none)"
+oasis_span = "(by device reset)"
+lean_target = "LeanVirtio.Transport.bridged_pci_status_zero_wipes_all_activeQueues"
 polarity = "direct"
+
+[[requirements]]
+id = "bridge.cleanup.driver_no_alter_exposed"
+title = "Driver Does Not Alter Exposed Buffers on a Live Virtqueue (§3.3.1)"
+actor = "driver"
+modality = "must_not"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-cleanup#aecedf50",
+]
+rationale = "`CanStepBridgedQueue` gates device-side queue operations, not driver writes to guest-memory virtqueue entries for exposed buffers."
+
+[[requirements]]
+id = "bridge.cleanup.driver_reset_before_remove"
+title = "Driver Resets Device Before Removing Exposed Buffers (§3.3.1)"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:drv-device-cleanup#5a27cd09",
+]
+rationale = "`Status = 0` wipes device-side `activeQueues`, but the model does not observe whether the driver resets the device before removing exposed buffers."
 
 # ==============================================================================
 # Domain 4: Virtio Over PCI Bus (`pci.*`, §4.1)
@@ -3355,7 +3440,7 @@ sentence_ids = [
   "content.tex:dev-device-suspend#90094f11",
   "content.tex:sec-reserved-feature-bits#ccafe308",
 ]
-summary = "When `VIRTIO_F_SUSPEND` (bit 43) is negotiated, setting `SUSPEND` (bit 4) from live `DRIVER_OK` initiates suspend (`STATUS_SUSPENDING`, `SuspendTransition.suspending`), quiesces driver/device virtqueue and config-write activity (`isDeviceLive = false`, `canWriteConfigSpace = false`), drains in-flight buffers and used-buffer notifications (`BridgedSuspendDrainReady`), and transitions to `STATUS_SUSPENDED` (`DRIVER_OK = 0`, `SUSPEND = 1`) or `DEVICE_NEEDS_RESET` on failure; setting `DRIVER_OK` from `STATUS_SUSPENDED` initiates resume (`SuspendTransition.resuming`), clears `SUSPEND`, and delivers any deferred configuration-change notification (`deferredConfigChange`)."
+summary = "When `VIRTIO_F_SUSPEND` (bit 43) is negotiated, setting `SUSPEND` (bit 4) from live `DRIVER_OK` initiates suspend (`STATUS_SUSPENDING`, `SuspendTransition.suspending`), quiesces driver/device virtqueue and config-write activity (`isDeviceLive = false`, `canWriteConfigSpace = false`), drains in-flight buffers and clears `completedSinceCheck` (`BridgedSuspendDrainReady`), and transitions to `STATUS_SUSPENDED` (`DRIVER_OK = 0`, `SUSPEND = 1`) or `DEVICE_NEEDS_RESET` on failure; setting `DRIVER_OK` from `STATUS_SUSPENDED` initiates resume (`SuspendTransition.resuming`), clears `SUSPEND`, and delivers any deferred configuration-change notification (`deferredConfigChange`)."
 declarations = [
   "LeanVirtio.Transport.VIRTIO_STATUS_SUSPEND",
   "LeanVirtio.Transport.STATUS_SUSPENDING",
@@ -3458,11 +3543,10 @@ lean_target = "LeanVirtio.Transport.bridgedSuspendDrainReadyFor"
 perspective = "device-step"
 order_witness = "LeanVirtio.Transport.neg_bridged_suspend_blocks_ops_and_undrained_queue"
 
-[[flows.alignments]]
+[[flows.unaligned]]
 sentence_id = "content.tex:dev-device-suspend#90094f11"
-oasis_span = "Send used buffer notifications to the driver"
-lean_target = "LeanVirtio.Transport.activeQueueDrained"
-perspective = "device-step"
+status = "not-modelled"
+note = "Drain checks `completedSinceCheck == 0`, which `checkUsedNotify` clears even when notifications are suppressed; `isDeviceSuspendingDrain` only permits drain ops without requiring a used-buffer notification to be sent."
 
 [[flows.alignments]]
 sentence_id = "content.tex:sec-reserved-feature-bits#ccafe308"
@@ -3493,9 +3577,9 @@ note = "intermediate handshake status (31) during pending suspend or resume tran
 [[flows.state_map]]
 oasis_term = "used buffer notifications"
 lean = "LeanVirtio.Transport.activeQueueDrained"
-note = "drain check requiring zero unsent used notifications before suspending"
+note = "drain check requiring `completedSinceCheck = 0` (cleared by `checkUsedNotify` even when suppressed)"
 
 [[flows.state_map]]
 oasis_term = "buffers that are being processed"
 lean = "LeanVirtio.Transport.BridgedSuspendDrainReady"
-note = "drain predicate requiring empty inFlight lists and zero unsent used notifications"
+note = "drain predicate requiring empty `inFlight` lists and `completedSinceCheck = 0`"
