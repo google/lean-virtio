@@ -3900,8 +3900,8 @@ theorem packedDrvPublishDirect_ring_space_trace
 
 /-- §2.8.12 (`packed.ring.processing_and_completion_order`): Whenever `stepPackedDevice` pops
     the next available chain under `PackedCoupledInv` (`.popAvail` returning `.popped ireq`),
-    it begins processing at `w.dev.availCursor` with `ireq.slotCount > 0`, satisfying
-    `PackedOrderTraceOk`. -/
+    it consumes `ireq.slotCount > 0` slots starting at `w.dev.availCursor`, advances
+    `dev'.availCursor` by `ireq.slotCount`, and appends `ireq` to `w.dev.inFlight`. -/
 @[oasis "packed.ring.processing_and_completion_order" refinement]
 theorem stepPackedDevice_popAvail_preserves_order
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
@@ -3910,10 +3910,9 @@ theorem stepPackedDevice_popAvail_preserves_order
     (hpop : stepPackedDevice pol ram w.ring w.dev .popAvail = (ring', dev', .popped ireq)) :
     ireq.slotCount > 0 ∧
     dev'.availCursor = w.dev.availCursor.advance w.dev.cfg.size ireq.slotCount ∧
-    PackedOrderTraceOk w.dev.cfg.size w.dev.availCursor w.dev.usedCursor [] []
-      [.startProcess ireq.bufferId w.dev.availCursor ireq.slotCount] := by
+    dev'.inFlight = w.dev.inFlight ++ [ireq] := by
   have ⟨hsz, _⟩ := packedWF_size_bounds hinv.wf
-  have hinF : ireq ∈ dev'.inFlight := by
+  have hinf_eq : dev'.inFlight = w.dev.inFlight ++ [ireq] := by
     have hpop' := hpop
     unfold stepPackedDevice at hpop'
     dsimp only at hpop'
@@ -3941,8 +3940,10 @@ theorem stepPackedDevice_popAvail_preserves_order
         · cases hpop'
         · split at hpop' <;> try cases hpop'
           split at hpop' <;> try cases hpop'
-          dsimp only
-          exact List.mem_append_right _ List.mem_cons_self
+          rfl
+  have hinF : ireq ∈ dev'.inFlight := by
+    rw [hinf_eq]
+    exact List.mem_append_right _ List.mem_cons_self
   have hstep1 := packedPopAvail_preserves_inv hinv
   dsimp only [stepPackedCoupled] at hstep1
   rw [hpop] at hstep1
@@ -3966,11 +3967,7 @@ theorem stepPackedDevice_popAvail_preserves_order
     have hda := hinv1.dev_avail_eq
     dsimp only at hda
     rw [hda, hcfg, hinv.dev_avail_eq, ← packedPos_advance]
-  exact ⟨hpos, hcur,
-    .start_process_in_ring_order hpos rfl
-      (fun _ hp => False.elim (List.not_mem_nil hp))
-      (fun _ hw => False.elim (List.not_mem_nil hw))
-      (.nil _ _ _ _)⟩
+  exact ⟨hpos, hcur, hinf_eq⟩
 
 /-- §2.8.15, §2.8.16 (`packed.desc.ownership_transitions`): Across a coupled Packed Driver
     publish → Device pop → Device completion sequence (`stepPackedCoupled`), the head

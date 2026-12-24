@@ -1613,7 +1613,7 @@ lean_target = "LeanVirtio.VqConfig.packedAreasDisjoint"
 
 [[requirements]]
 id = "packed.ring.processing_and_completion_order"
-title = "Packed Device Processing Start Order and Post-Start Write Reordering"
+title = "Packed Device Processing Start Order"
 actor = "device"
 modality = "must"
 disposition = "formalized"
@@ -1621,22 +1621,15 @@ sentence_ids = [
   "packed-ring.tex:dev-packed-virtqueues#3d094395",
   "packed-ring.tex:dev-packed-virtqueues#ac8ca502",
 ]
-summary = "`stepPackedDevice_popAvail_preserves_order` proves `stepPackedDevice` starts processing at `availCursor` in ring order. `PackedOrderTraceOk` and `packedOrderTraceCheck` (`packedOrderTraceCheck_iff`) check supplied `PackedOrderEvent` lists for ring-order processing starts (`start_process_in_ring_order`) and permitted post-start write reordering (`finish_write_may_reorder`); `stepPackedDevice` commits used descriptors atomically without split write-start/finish events, while `stepPackedQueue_ooo_completion_preserves_inflight_slots`, `T_packed_consumer_used_len_sound`, `T_packed_consumer_used_len_sound_multi_inflight`, `stepPackedWorkerTrace`, and `stepPackedConsumerWorker` (`T_packed_consumer_adversarial_bounded_and_live`, `T_packed_worker_progress_and_wrap_flip`) prove atomic out-of-order `.completeUsed` slot release, exact used-length round-tripping, `unpop` cursor rewind, `NOTIFY_DATA` wrap reachability, bounded host allocation, zero in-flight descriptor leaks, and halted-queue memory preservation."
-positive_witnesses = ["LeanVirtio.pos_packed_processing_and_completion_order", "LeanVirtio.pos_packed_consumer_worker_closed_loop_wrap_flip"]
-negative_witnesses = ["LeanVirtio.neg_packed_order_single_violations", "LeanVirtio.neg_packed_worker_trace_violations_rejected"]
+summary = "`stepPackedDevice_popAvail_preserves_order` proves `stepPackedDevice` pops `ireq.slotCount > 0` slots starting at `availCursor`, advances `availCursor` by `ireq.slotCount`, and appends `ireq` to `inFlight`. `stepPackedDevice` commits each used descriptor atomically without split write-start/finish events, so post-start write reordering (`MAY`) is not modeled as a separate sub-step; `stepPackedQueue_ooo_completion_preserves_inflight_slots`, `T_packed_consumer_used_len_sound`, `T_packed_consumer_used_len_sound_multi_inflight`, `stepPackedWorkerTrace`, and `stepPackedConsumerWorker` (`T_packed_consumer_adversarial_bounded_and_live`, `T_packed_worker_progress_and_wrap_flip`) prove atomic out-of-order `.completeUsed` slot release, exact used-length round-tripping, `unpop` cursor rewind, `NOTIFY_DATA` wrap reachability, bounded host allocation, zero in-flight descriptor leaks, and halted-queue memory preservation."
+positive_witnesses = ["LeanVirtio.pos_packed_consumer_worker_closed_loop_wrap_flip"]
+negative_witnesses = ["LeanVirtio.neg_packed_worker_trace_violations_rejected"]
 
 [[requirements.alignments]]
 sentence_id = "packed-ring.tex:dev-packed-virtqueues#3d094395"
 oasis_span = "start processing driver descriptors in the order in which they appear in the ring"
-lean_target = "LeanVirtio.PackedOrderTraceOk.start_process_in_ring_order"
+lean_target = "LeanVirtio.Strong.stepPackedDevice_popAvail_preserves_order"
 polarity = "direct"
-
-[[requirements.alignments]]
-sentence_id = "packed-ring.tex:dev-packed-virtqueues#ac8ca502"
-oasis_span = "reorder descriptor writes once they are started"
-lean_target = "LeanVirtio.PackedOrderTraceOk.finish_write_may_reorder"
-polarity = "direct"
-note = "Models the `MAY` rule on supplied `PackedOrderEvent` lists; `stepPackedDevice` commits each used descriptor atomically."
 
 [[requirements]]
 id = "packed.ring.write_start_in_completion_order"
@@ -1647,7 +1640,7 @@ disposition = "gap"
 sentence_ids = [
   "packed-ring.tex:dev-packed-virtqueues#0eacbb6d",
 ]
-rationale = "Device transitions commit used descriptors atomically in `.completeUsed`, and `PackedOrderTraceOk` checks supplied `PackedOrderEvent` lists; execution does not emit separate request-completion and descriptor-write-start events to verify their order."
+rationale = "Device transitions commit used descriptors atomically in `.completeUsed`; execution does not emit separate request-completion and descriptor-write-start events to verify their order."
 
 [[requirements]]
 id = "packed.desc.no_write_readable"

@@ -537,18 +537,6 @@ theorem neg_packed_event_mode_reserved_and_unnegotiated_desc :
     packedShouldSendNotify .Disable 256 ⟨0, true⟩ ⟨0, true⟩ ⟨1, true⟩ = false := by
   decide
 
-/-- Minimal single-violation witness (`packed.ring.processing_and_completion_order`):
-    Starting request processing out of ring order (`⟨1, true⟩ ≠ ⟨0, true⟩`), starting a used write
-    out of completion cursor order, or finishing an unstarted write each fail `packedOrderTraceCheck`. -/
-theorem neg_packed_order_single_violations :
-    packedOrderTraceCheck 8 ⟨0, true⟩ ⟨0, true⟩ [] []
-      [.startProcess 1 ⟨1, true⟩ 1] = false ∧
-    packedOrderTraceCheck 8 ⟨0, true⟩ ⟨0, true⟩ [] []
-      [.startProcess 1 ⟨0, true⟩ 1, .startWriteUsed 1 ⟨1, true⟩ 1] = false ∧
-    packedOrderTraceCheck 8 ⟨0, true⟩ ⟨0, true⟩ [] []
-      [.finishWriteUsed 1 0] = false := by
-  decide
-
 /-- Positive write-confinement witness (`packed.desc.no_write_readable`):
     Writing to the disjoint writable Packed descriptor buffer (`0x20000`) preserves every byte of
     the readable Packed descriptor buffer (`0x10000..0x10020`). -/
@@ -1031,20 +1019,6 @@ theorem pos_packed_event_suppression :
 @[oasis "packed.layout.alignment_and_size" witness]
 theorem pos_packed_size_300_wf :
     ({ samplePackedCfg with size := 300 } : VqConfig).packedWF sampleGuestRam256MiB = true := by
-  decide
-
-/-- Pure positive witness (`packed.ring.processing_and_completion_order`):
-    In-order request start, completion-order used-write start, and reordered write completion pass
-    `packedOrderTraceCheck = true`. -/
-@[oasis "packed.ring.processing_and_completion_order" witness]
-theorem pos_packed_processing_and_completion_order :
-    let c0 : PackedIndex := { index := 0, wrapCounter := true }
-    let c1 : PackedIndex := { index := 1, wrapCounter := true }
-    packedOrderTraceCheck 4 c0 c0 [] []
-      [.startProcess 10 c0 1, .startProcess 11 c1 1,
-       .startWriteUsed 11 c0 1, .startWriteUsed 10 c1 1,
-       .finishWriteUsed 10 1, .finishWriteUsed 11 0] = true := by
-  dsimp only []
   decide
 
 /-- Pure positive witness (`packed.desc.ownership_transitions`):

@@ -20,7 +20,7 @@ isolated `/tmp` copies (never touching tracked files) across
 three systematic families:
   1. `ported_ref`    (`M00`..`M54`): 52 reference-evaluator mutants ported directly
                      onto the Lean specification definitions.
-  2. `conjunct_drop` (`S02`..`S46`): systematic single-conjunct and guard drops across
+  2. `conjunct_drop` (`S02`..`S47`): systematic single-conjunct and guard drops across
                      layout, chain-walking, LE decoding, queue state, and consumer contracts.
   3. `paired_clause` (`P01`..`P22`): simultaneous relaxations of paired executable
                      (`Bool`) and declarative (`Prop`) definitions to verify that
@@ -793,7 +793,7 @@ MUTANTS: Tuple[SpecMutant, ...] = (
             ),
         ),
     ),
-    # --- 2. Systematic Conjunct / Guard Drops across LeanVirtio/{Core,Virtqueue}/*.lean (S02..S46) ---
+    # --- 2. Systematic Conjunct / Guard Drops across LeanVirtio/{Core,Virtqueue}/*.lean (S02..S47) ---
     SpecMutant(
         "S02_SPLIT_WF_DROP_MAX_SIZE",
         "conjunct_drop",
@@ -1260,6 +1260,19 @@ MUTANTS: Tuple[SpecMutant, ...] = (
             ),
         ),
     ),
+    SpecMutant(
+        "S47_PACKED_ORDER_PREPEND_INFLIGHT",
+        "conjunct_drop",
+        "packed.ring.processing_and_completion_order",
+        "Prepend popped request instead of appending to st.inFlight in stepPackedQueue .popAvail",
+        (
+            SpecEdit(
+                "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
+                "                inFlight         := st.inFlight ++ [req]",
+                "                inFlight         := req :: st.inFlight",
+            ),
+        ),
+    ),
     # --- 3. Paired Exec + Decl Clause Relaxations (P01..P22) ---
     SpecMutant(
         "P01_PAIR_SPLIT_LAYOUT_DROP_AVAIL_ALIGN",
@@ -1468,25 +1481,6 @@ MUTANTS: Tuple[SpecMutant, ...] = (
             ),
         ),
         executable_oracle=True,
-    ),
-    SpecMutant(
-        "P12_PAIR_PACKED_ORDER_DROP_START_CUR",
-        "paired_clause",
-        "packed.ring.processing_and_completion_order",
-        "Drop uCur == usedCur completion-order constraint in BOTH PackedOrderTraceOk and packedOrderTraceCheck",
-        (
-            SpecEdit(
-                "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "      (hcur : uCur = usedCur)\n",
-                "      (hcur : True := trivial)\n",
-            ),
-            SpecEdit(
-                "LeanVirtio/Spec/Virtqueue/StateMachine/Queue.lean",
-                "  | .startWriteUsed reqId uCur slotCount :: rest =>\n    decide (uCur = usedCur) &&",
-                "  | .startWriteUsed reqId uCur slotCount :: rest =>\n    true &&",
-            ),
-        ),
-        executable_oracle=False,
     ),
     SpecMutant(
         "P13_PAIR_PACKED_SLOT_OWNERSHIP_ALLOW_DRV_WRITE_DEV_OWNED",

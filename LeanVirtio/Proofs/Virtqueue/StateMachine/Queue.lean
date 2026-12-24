@@ -2365,53 +2365,6 @@ theorem packedDrvUsedNextIgnoredCheck_iff (usedWrap : Bool) (d : PackedDesc)
   · simp only [↓reduceIte, true_and, Bool.true_eq_false, false_and, or_false]
     exact ⟨Eq.symm, Eq.symm⟩
 
-/-- §2.8.12 (`packed.ring.processing_and_completion_order`): Bidirectional `iff` equivalence between
-    executable `packedOrderTraceCheck` and declarative `PackedOrderTraceOk`. -/
-@[oasis "packed.ring.processing_and_completion_order" refinement]
-theorem packedOrderTraceCheck_iff (ringSize : Nat) :
-    ∀ (availCur usedCur : PackedIndex) (processing startedWrites : List (Nat × Nat))
-      (evs : List PackedOrderEvent),
-      packedOrderTraceCheck ringSize availCur usedCur processing startedWrites evs = true ↔
-        PackedOrderTraceOk ringSize availCur usedCur processing startedWrites evs := by
-  intro availCur usedCur processing startedWrites evs
-  induction evs generalizing availCur usedCur processing startedWrites with
-  | nil =>
-    simp only [packedOrderTraceCheck, true_iff]
-    exact PackedOrderTraceOk.nil availCur usedCur processing startedWrites
-  | cons ev rest ih =>
-    cases ev with
-    | startProcess reqId headCur slotCount =>
-      unfold packedOrderTraceCheck
-      simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq,
-        decide_eq_true_eq, ih]
-      constructor
-      · rintro ⟨⟨⟨⟨hpos, hcur⟩, hfresh⟩, hfresh_w⟩, htail⟩
-        exact PackedOrderTraceOk.start_process_in_ring_order hpos hcur hfresh hfresh_w htail
-      · intro hrel
-        cases hrel with
-        | start_process_in_ring_order hpos hcur hfresh hfresh_w htail =>
-          exact ⟨⟨⟨⟨hpos, hcur⟩, hfresh⟩, hfresh_w⟩, htail⟩
-    | startWriteUsed reqId uCur slotCount =>
-      unfold packedOrderTraceCheck
-      simp only [Bool.and_eq_true, decide_eq_true_eq, ih]
-      constructor
-      · rintro ⟨⟨hcur, hproc⟩, htail⟩
-        exact PackedOrderTraceOk.start_write_in_completion_order hcur hproc htail
-      · intro hrel
-        cases hrel with
-        | start_write_in_completion_order hcur hproc htail =>
-          exact ⟨⟨hcur, hproc⟩, htail⟩
-    | finishWriteUsed reqId uSlot =>
-      unfold packedOrderTraceCheck
-      simp only [Bool.and_eq_true, decide_eq_true_eq, ih]
-      constructor
-      · rintro ⟨hstarted, htail⟩
-        exact PackedOrderTraceOk.finish_write_may_reorder hstarted htail
-      · intro hrel
-        cases hrel with
-        | finish_write_may_reorder hstarted htail =>
-          exact ⟨hstarted, htail⟩
-
 /-- §2.8.15, §2.8.16 (`packed.desc.ownership_transitions`): Bidirectional `iff` equivalence between
     executable `packedSlotOwnershipTraceCheck` and declarative `PackedSlotOwnershipTraceOk`. -/
 @[oasis "packed.desc.ownership_transitions" refinement]

@@ -1022,7 +1022,7 @@ def runPackedQueueTrace
     let (stFinal, outs) := runPackedQueueTrace pol ram st' rest
     (stFinal, out :: outs)
 
-/-! ## Declarative & Executable Packed Virtqueue Clause Specifications (§2.8.1, §2.8.6, §2.8.12, §2.8.13, §2.8.15, §2.8.16, §2.8.17, §2.8.18, §2.8.19) -/
+/-! ## Declarative & Executable Packed Virtqueue Clause Specifications (§2.8.1, §2.8.6, §2.8.13, §2.8.15, §2.8.16, §2.8.17, §2.8.18, §2.8.19) -/
 
 /-- §2.8.1, §2.8.13 (`packed.init.wrap_counter_and_zero_ring`): Declarative initial-state invariant
     for a Packed Virtqueue:
@@ -1079,88 +1079,6 @@ def PackedDrvUsedNextIgnoredSpec (usedWrap : Bool) (d : PackedDesc)
 def packedDrvUsedNextIgnoredCheck (usedWrap : Bool) (d : PackedDesc)
     (res : Option (Nat × Nat)) : Bool :=
   decide (packedDrvConsumeUsedDesc usedWrap d = res)
-
-/-- Events in a multi-request Packed Virtqueue processing and completion-write trace (§2.8.12
-    `packed.ring.processing_and_completion_order`):
-    - `startProcess reqId headCursor slotCount`: device begins processing driver request `reqId`
-      occupying `slotCount > 0` ring slots at `headCursor`.
-    - `startWriteUsed reqId usedCursor slotCount`: request `reqId` completes and device starts writing
-      its used descriptor into the ring at `usedCursor`.
-    - `finishWriteUsed reqId usedSlot`: device finishes a previously started used-descriptor write at
-      `usedSlot` (which MAY reorder relative to other started writes). -/
-inductive PackedOrderEvent where
-  | startProcess (reqId : Nat) (headCursor : PackedIndex) (slotCount : Nat)
-  | startWriteUsed (reqId : Nat) (usedCursor : PackedIndex) (slotCount : Nat)
-  | finishWriteUsed (reqId : Nat) (usedSlot : Nat)
-  deriving DecidableEq, Repr
-
-/-- §2.8.12 (`packed.ring.processing_and_completion_order`): Declarative multi-request ordering
-    relation for a Packed Virtqueue:
-    - `start_process_in_ring_order`: device starts processing driver descriptors strictly in ring
-      order (`headCursor = availCur`, advancing `availCur` by `slotCount`).
-    - `start_write_in_completion_order`: device starts writing used descriptors into the ring strictly
-      in request completion order (`uCur = usedCur`, advancing `usedCur` by `slotCount`, even when
-      completions occur out of start order).
-    - `finish_write_may_reorder`: once started, in-progress descriptor writes `(reqId, uSlot)` MAY
-      complete in any order. -/
-@[oasis "packed.ring.processing_and_completion_order" definition]
-inductive PackedOrderTraceOk (ringSize : Nat) :
-    PackedIndex → PackedIndex → List (Nat × Nat) → List (Nat × Nat) → List PackedOrderEvent → Prop where
-  | nil (availCur usedCur : PackedIndex)
-      (processing startedWrites : List (Nat × Nat)) :
-      PackedOrderTraceOk ringSize availCur usedCur processing startedWrites []
-  | start_process_in_ring_order {availCur usedCur : PackedIndex}
-      {processing startedWrites : List (Nat × Nat)}
-      {reqId : Nat} {headCur : PackedIndex} {slotCount : Nat} {rest : List PackedOrderEvent}
-      (hpos : slotCount > 0)
-      (hcur : headCur = availCur)
-      (hfresh : ∀ p ∈ processing, p.1 ≠ reqId)
-      (hfresh_writes : ∀ w ∈ startedWrites, w.1 ≠ reqId)
-      (htail : PackedOrderTraceOk ringSize (availCur.advance ringSize slotCount) usedCur
-        (processing ++ [(reqId, slotCount)]) startedWrites rest) :
-      PackedOrderTraceOk ringSize availCur usedCur processing startedWrites
-        (.startProcess reqId headCur slotCount :: rest)
-  | start_write_in_completion_order {availCur usedCur : PackedIndex}
-      {processing startedWrites : List (Nat × Nat)}
-      {reqId : Nat} {uCur : PackedIndex} {slotCount : Nat} {rest : List PackedOrderEvent}
-      (hcur : uCur = usedCur)
-      (hproc : (reqId, slotCount) ∈ processing)
-      (htail : PackedOrderTraceOk ringSize availCur (usedCur.advance ringSize slotCount)
-        (processing.erase (reqId, slotCount)) (startedWrites ++ [(reqId, uCur.index)]) rest) :
-      PackedOrderTraceOk ringSize availCur usedCur processing startedWrites
-        (.startWriteUsed reqId uCur slotCount :: rest)
-  | finish_write_may_reorder {availCur usedCur : PackedIndex}
-      {processing startedWrites : List (Nat × Nat)}
-      {reqId uSlot : Nat} {rest : List PackedOrderEvent}
-      (hstarted : (reqId, uSlot) ∈ startedWrites)
-      (htail : PackedOrderTraceOk ringSize availCur usedCur
-        processing (startedWrites.erase (reqId, uSlot)) rest) :
-      PackedOrderTraceOk ringSize availCur usedCur processing startedWrites
-        (.finishWriteUsed reqId uSlot :: rest)
-
-/-- §2.8.12 (`packed.ring.processing_and_completion_order`): Executable checker for Packed Virtqueue
-    processing-start order, completion-start order, and permitted post-start write reordering. -/
-@[oasis "packed.ring.processing_and_completion_order" decision]
-def packedOrderTraceCheck (ringSize : Nat) (availCur usedCur : PackedIndex)
-    (processing : List (Nat × Nat)) (startedWrites : List (Nat × Nat)) :
-    List PackedOrderEvent → Bool
-  | [] => true
-  | .startProcess reqId headCur slotCount :: rest =>
-    decide (slotCount > 0) &&
-    decide (headCur = availCur) &&
-    !(processing.any (fun p => p.1 == reqId)) &&
-    !(startedWrites.any (fun w => w.1 == reqId)) &&
-    packedOrderTraceCheck ringSize (availCur.advance ringSize slotCount) usedCur
-      (processing ++ [(reqId, slotCount)]) startedWrites rest
-  | .startWriteUsed reqId uCur slotCount :: rest =>
-    decide (uCur = usedCur) &&
-    decide ((reqId, slotCount) ∈ processing) &&
-    packedOrderTraceCheck ringSize availCur (usedCur.advance ringSize slotCount)
-      (processing.erase (reqId, slotCount)) (startedWrites ++ [(reqId, uCur.index)]) rest
-  | .finishWriteUsed reqId uSlot :: rest =>
-    decide ((reqId, uSlot) ∈ startedWrites) &&
-    packedOrderTraceCheck ringSize availCur usedCur
-      processing (startedWrites.erase (reqId, uSlot)) rest
 
 /-- Atomic operations on a single Packed Virtqueue descriptor slot (§2.8.15, §2.8.16
     `packed.desc.ownership_transitions`). -/

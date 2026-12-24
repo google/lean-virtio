@@ -431,36 +431,6 @@ theorem witness_packed_used_next_flag_ignored :
     packedDrvConsumeUsedDesc true usedClean = packedDrvConsumeUsedDesc true usedWithNext := by
   decide
 
-/-- Witness (§2.8.12 `packed.ring.processing_and_completion_order`): Accepts starting processing in
-    ring order (`req 10` at `0`, `req 11` at `1`), starting completion writes in completion order
-    (`req 11` at used `0`, then `req 10` at used `1`), and finishing started writes in reordered
-    sequence (`req 10` finishes before `req 11`), while rejecting out-of-order processing start and
-    reusing `reqId` while its used-descriptor write is still unfinished. -/
-@[oasis "packed.ring.processing_and_completion_order" witness]
-theorem witness_packed_processing_and_completion_order :
-    let c0 : PackedIndex := { index := 0, wrapCounter := true }
-    let c1 : PackedIndex := { index := 1, wrapCounter := true }
-    let validTrace : List PackedOrderEvent := [
-      .startProcess 10 c0 1,
-      .startProcess 11 c1 1,
-      .startWriteUsed 11 c0 1,
-      .startWriteUsed 10 c1 1,
-      .finishWriteUsed 10 1,
-      .finishWriteUsed 11 0
-    ]
-    let badStartOrder : List PackedOrderEvent := [
-      .startProcess 11 c1 1
-    ]
-    let badUnfinishedWriteIdCollision : List PackedOrderEvent := [
-      .startProcess 10 c0 1,
-      .startWriteUsed 10 c0 1,
-      .startProcess 10 c1 1
-    ]
-    packedOrderTraceCheck 4 c0 c0 [] [] validTrace = true ∧
-    packedOrderTraceCheck 4 c0 c0 [] [] badStartOrder = false ∧
-    packedOrderTraceCheck 4 c0 c0 [] [] badUnfinishedWriteIdCollision = false := by
-  decide
-
 /-- Witness (§2.8.15, §2.8.16 `packed.desc.ownership_transitions`): Accepts a full
     `driver -> AVAIL -> device -> USED -> driver` slot cycle, and rejects both device mutation
     after `deviceFlipUsed` and driver mutation after `driverFlipAvail` prior to `deviceFlipUsed`. -/
