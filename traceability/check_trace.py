@@ -101,6 +101,7 @@ VALID_MODALITIES = frozenset({"must", "must_not", "should", "should_not", "may",
 VALID_DISPOSITIONS = frozenset({"formalized", "implied", "interpretation", "gap", "out-of-scope"})
 IN_SCOPE_DISPOSITIONS = frozenset({"formalized", "implied", "interpretation"})
 NORMATIVE_WITNESS_MODALITIES = frozenset({"must", "must_not"})
+SHARED_SENTENCE_DISP_ORDER = ("gap", "interpretation", "implied", "formalized", "out-of-scope")
 WRITE_PROHIBITION_REQS = frozenset(
     {
         "split.desc.no_write_readable",
@@ -2479,7 +2480,7 @@ def _verify_all_impl(
 
     # --- Build rich resolved trace payload for viewer & docs ---
     disp_counts: dict[str, int] = {k: 0 for k in sorted(VALID_DISPOSITIONS)}
-    req_sent_by_disp: dict[str, set[str]] = {k: set() for k in sorted(VALID_DISPOSITIONS)}
+    req_sent_disps: dict[str, set[str]] = {}
 
     aligned_required: set[str] = set()
     resolved_reqs: list[dict[str, Any]] = []
@@ -2494,7 +2495,7 @@ def _verify_all_impl(
                 sobj = sentences_by_id[sid]
                 res_sentences.append(sobj)
                 if sobj.get("required"):
-                    req_sent_by_disp[disp].add(sid)
+                    req_sent_disps.setdefault(sid, set()).add(disp)
 
         role_map = tags_by_req.get(rid, {})
         res_roles: dict[str, list[dict[str, Any]]] = {}
@@ -2599,6 +2600,12 @@ def _verify_all_impl(
                 "evidence": evidence,
             }
         )
+
+    req_sent_by_disp: dict[str, set[str]] = {k: set() for k in sorted(VALID_DISPOSITIONS)}
+    for sid, disps in req_sent_disps.items():
+        chosen = next((d for d in SHARED_SENTENCE_DISP_ORDER if d in disps), None)
+        if chosen is not None:
+            req_sent_by_disp[chosen].add(sid)
 
     # --- Symbol index (closure + structure children), docstring diagnostics ---
     bound_req_roles: dict[str, list[dict[str, str]]] = {}
@@ -2784,7 +2791,7 @@ def render_clause_traceability_markdown(trace: dict[str, Any]) -> str:
             f"({c['oasis_required_normative']} normative-section RFC 2119 sentences + "
             f"{c['oasis_required_descriptive']} descriptive-section binding sentences; "
             f"{c['oasis_total_units']} total extracted units)",
-            f"- **Requirement Ledger Breakdown ({c['requirements_total']} requirements)**:",
+            f"- **Requirement Ledger Breakdown ({c['requirements_total']} requirements; shared sentences counted once: `gap` > `interpretation` > `implied` > `formalized` > `out-of-scope`)**:",
             f"  - `formalized`: **{by_disp['formalized']}** requirements ({sent_disp['formalized']} required sentences)",
             f"  - `implied`: **{by_disp['implied']}** requirements ({sent_disp['implied']} required sentences + foundational well-formedness)",
             f"  - `interpretation`: **{by_disp['interpretation']}** requirements ({sent_disp['interpretation']} required sentences)",

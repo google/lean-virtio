@@ -2246,7 +2246,6 @@ sentence_ids = [
   "transport-mmio.tex:drv-mmio-device-register-layout#1d761410",
   "transport-mmio.tex:drv-mmio-device-register-layout#5eaafb50",
   "transport-mmio.tex:drv-notifications-from-the-device#29e20f9e",
-  "transport-mmio.tex:drv-notifications-from-the-device#c3561303",
   "transport-mmio.tex:drv-notifications-from-the-device#22bedb6a",
 ]
 summary = "MMIO devices latch `MMIO_INT_USED_BUFFER` (bit 0) and `MMIO_INT_CONFIG_CHANGE` (bit 1) in `InterruptStatus` with undefined bits zero, selectively clear acknowledged bits via `InterruptACK` while rejecting undefined ACK bits (`T_mmio_selector_direction_and_selective_w1c`), and clear `InterruptStatus` and all `QueueReady` flags upon reset (`T_mmio_reset_complete`)."
@@ -2293,6 +2292,17 @@ sentence_id = "transport-mmio.tex:drv-notifications-from-the-device#22bedb6a"
 oasis_span = "acknowledge it by writing a bit mask corresponding to the handled events to the InterruptACK register"
 lean_target = "LeanVirtio.Transport.T_mmio_selector_direction_and_selective_w1c"
 polarity = "direct"
+
+[[requirements]]
+id = "mmio.irq.used_bit_each_active_queue"
+title = "MMIO Shared Used-Buffer Interrupt Interpretation Across Active Queues (§4.2.3.4.1)"
+actor = "driver"
+modality = "should"
+disposition = "gap"
+sentence_ids = [
+  "transport-mmio.tex:drv-notifications-from-the-device#c3561303",
+]
+rationale = "`InterruptStatus` bit 0 is shared across active virtqueues, so device registers do not expose whether the driver treats a set bit as a used-buffer notification for each active queue."
 
 [[requirements]]
 id = "mmio.legacy.version1_interface"

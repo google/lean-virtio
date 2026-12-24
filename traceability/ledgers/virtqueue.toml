@@ -24,7 +24,7 @@
 #   - "interpretation" : Under-specified OASIS prose edge case resolved via an explicit
 #                        parameterized policy or documented model choice (`[ambiguities]`).
 #   - "gap"            : In-scope Virtqueue requirement not yet formalized in the pure
-#                        specification layer (currently 0 requirements remain `gap`).
+#                        specification layer.
 #   - "out-of-scope"   : Legacy transitional interface (§2.7.2-§2.7.3), relaxed-memory
 #                        barrier (§2.7.13.3.1, §2.7.13.4.1, §2.8.21.1.1, §2.8.21.3.1),
 #                        or non-normative implementation walkthrough / sizing note.
@@ -123,9 +123,11 @@ resolution = "Queue layout well-formedness (`splitWF` / `packedWF`) enforces pai
 linked_requirements = [
   "split.layout.alignment_and_contiguity",
   "split.desc.no_write_readable",
+  "split.desc.no_read_writable",
   "split.desc.no_write_desc_table",
   "packed.layout.alignment_and_size",
   "packed.desc.no_write_readable",
+  "packed.desc.no_read_writable",
 ]
 declarations = [
   "LeanVirtio.VqConfig.splitAreasDisjoint",
@@ -618,6 +620,18 @@ oasis_span = "VIRTQ_DESC_F_WRITE"
 lean_target = "LeanVirtio.VIRTQ_DESC_F_WRITE"
 
 [[requirements]]
+id = "split.desc.no_read_writable"
+title = "Split Device Discouraged From Reading Device-Writable Buffers"
+actor = "device"
+modality = "should_not"
+disposition = "gap"
+ambiguity_ids = ["AMB-07"]
+sentence_ids = [
+  "split-ring.tex:dev-the-virtqueue-descriptor-table#24faf1d1",
+]
+rationale = "The queue model checks supplied accesses (`ConsumerMemOpValid`) but does not emit device reads from queue execution. Split §2.7.5.1 also permits diagnostic reads (`MAY`); it does not expose their purpose."
+
+[[requirements]]
 id = "split.desc.no_write_desc_table"
 title = "Split Device Never Writes into Descriptor Table Memory"
 actor = "device"
@@ -1101,11 +1115,16 @@ oasis_span = "beyond the first len bytes"
 lean_target = "LeanVirtio.SplitDrvUsedSliceValid.eq_prefix_up_to_len"
 polarity = "direct"
 
-[[requirements.alignments]]
-sentence_id = "split-ring.tex:drv-the-virtqueue-used-ring#40fb5d8c"
-oasis_span = "SHOULD ignore this data"
-lean_target = "LeanVirtio.splitDrvConsumeUsedBytes"
-polarity = "direct"
+[[requirements]]
+id = "split.used.drv_should_ignore_beyond_len"
+title = "Split Driver Recommended to Ignore Trailing Writable Bytes Beyond `used.len`"
+actor = "driver"
+modality = "should"
+disposition = "gap"
+sentence_ids = [
+  "split-ring.tex:drv-the-virtqueue-used-ring#40fb5d8c",
+]
+rationale = "The model slices with `List.take` (`splitDrvConsumeUsedBytes`), which shows output invariance (`split.used.drv_ignore_beyond_len`) but does not emit how trailing bytes were handled during execution."
 
 [[requirements]]
 id = "split.notify.drv_used_ring_flags_init"
@@ -1628,6 +1647,18 @@ sentence_id = "packed-ring.tex:dev-the-virtqueue-descriptor-table#ec6b903e"
 oasis_span = "device-readable buffer"
 lean_target = "LeanVirtio.Strong.T2_writeBytes_preserves_readable_stream"
 polarity = "direct"
+
+[[requirements]]
+id = "packed.desc.no_read_writable"
+title = "Packed Device Discouraged From Reading Device-Writable Buffers"
+actor = "device"
+modality = "should_not"
+disposition = "gap"
+ambiguity_ids = ["AMB-07"]
+sentence_ids = [
+  "packed-ring.tex:dev-the-virtqueue-descriptor-table#ec6b903e",
+]
+rationale = "The queue model checks supplied accesses (`ConsumerMemOpValid`) but does not emit device reads from queue execution. Unlike Split §2.7.5.1 (`split.desc.no_read_writable`), Packed §2.8.15 omits the diagnostic `MAY` qualifier."
 
 [[requirements]]
 id = "packed.desc.use_only_available"

@@ -41,6 +41,16 @@ and witness modules in `LeanVirtio/Proofs/`, and its requirement ledger in `trac
 | §5.3 | Console Device (single-port, multiport control protocol, `emerg_wr`) | `Device/Console/Protocol.lean`, `Device/Console/Runtime.lean` | `Device/Console/{Protocol,Runtime}.lean`, `Witnesses/Device/Console.lean` | `traceability/ledgers/device_console.toml` |
 | §5.4 | Entropy Device (`requestq` fill & `VIRTIO_F_IN_ORDER` rules) | `Device/Entropy/Protocol.lean`, `Device/Entropy/Runtime.lean` | `Device/Entropy/{Protocol,Runtime}.lean`, `Witnesses/Device/Entropy.lean` | `traceability/ledgers/device_entropy.toml` |
 
+## Deferred Requirements
+
+Requirements that cannot be checked against the modeled execution are marked as
+`disposition = "gap"`. We defer their formalization until the model exposes the necessary
+observations.
+
+When a required sentence is shared across multiple requirements,
+`required_sentences_by_disposition` counts it once using conservative
+precedence: `gap` > `interpretation` > `implied` > `formalized` > `out-of-scope`.
+
 ## Umbrella Entry Points
 
 - **`LeanVirtio.Spec`** — Imports all trusted specifications (`Spec.Virtqueue`, `Spec.Transport`, `Spec.Device`) without proofs.
