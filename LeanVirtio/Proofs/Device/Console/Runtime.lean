@@ -250,8 +250,8 @@ private theorem pciWriteCommon_featuresLocked_transition_is_status
     (cfg : PciDeviceConfig) (st : PciState) (offset width val : Nat)
     (hWas : st.featuresLocked = false)
     (hNow : (stepPci cfg st (.writeCommon offset width val)).state.featuresLocked = true) :
-    offset = PCI_COMMON_STATUS ∧ width = 1 ∧ val ≠ 0 := by
-  by_cases hSW : offset = PCI_COMMON_STATUS ∧ width = 1
+    offset = pciCommonOffset .deviceStatus ∧ width = 1 ∧ val ≠ 0 := by
+  by_cases hSW : offset = pciCommonOffset .deviceStatus ∧ width = 1
   · rcases hSW with ⟨rfl, rfl⟩
     refine ⟨rfl, rfl, ?_⟩
     intro hv0; subst hv0
@@ -274,8 +274,8 @@ private theorem mmioWrite_featuresLocked_transition_is_status
     (cfg : MmioDeviceConfig) (st : MmioState) (offset width val : Nat)
     (hWas : st.featuresLocked = false)
     (hNow : (stepMmio cfg st (.writeReg offset width val)).state.featuresLocked = true) :
-    offset = MMIO_REG_STATUS ∧ width = 4 ∧ val % U32_MOD ≠ 0 := by
-  by_cases hSW : offset = MMIO_REG_STATUS ∧ width = 4
+    offset = mmioOffset .status ∧ width = 4 ∧ val % U32_MOD ≠ 0 := by
+  by_cases hSW : offset = mmioOffset .status ∧ width = 4
   · rcases hSW with ⟨rfl, rfl⟩
     refine ⟨rfl, rfl, ?_⟩
     intro hv0
@@ -297,7 +297,7 @@ private theorem mmioWrite_featuresLocked_transition_is_status
     by_cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = true
     · simp [hPh, MmioStepOutcome.state, hWas] at hNow
     · simp only [hPh, Bool.false_eq_true, ite_false] at hNow
-      by_cases hCfg : offset ≥ MMIO_REG_CONFIG_BASE
+      by_cases hCfg : offset ≥ mmioRegisterLayout.size
       · simp only [hCfg, ite_true] at hNow
         repeat (first | contradiction | (focus (simp [MmioStepOutcome.state, hWas] at hNow; done)) | split at hNow)
       · simp only [hCfg, ite_false] at hNow
@@ -435,7 +435,7 @@ theorem stepConsolePci_preserves_inv
         · split
           · rename_i hNotRst hOuter hInner
             simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hOuter hInner
-            have hOff : offset = PCI_COMMON_STATUS := hOuter.1.1.2
+            have hOff : offset = pciCommonOffset .deviceStatus := hOuter.1.1.2
             have hWasFalse : ds.bridged.transport.featuresLocked = false := hInner.1.2
             have hEmpty0 : ds.bridged.activeQueues = [] := by
               cases hAq : ds.bridged.activeQueues with
@@ -455,7 +455,7 @@ theorem stepConsolePci_preserves_inv
                 | readOk _ _ | featuresRejected _ | rejected _ _ =>
                   exact hEmpty0
                 | ok _ =>
-                  have hNotEn : (offset == PCI_COMMON_Q_ENABLE && width == 2 && val == 1) = false := by
+                  have hNotEn : (offset == pciCommonOffset .queueEnable && width == 2 && val == 1) = false := by
                     rw [hOff]; simp [pciCommonRegisterABI]
                   simp only [hNotRst, hNotEn, Bool.false_eq_true, ↓reduceIte]
                   exact hEmpty0
@@ -525,7 +525,7 @@ theorem stepConsoleMmio_preserves_inv
           · split
             · rename_i hNotCfg hNotRst hOuter hInner
               simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hOuter hInner
-              have hOff : offset = MMIO_REG_STATUS := hOuter.1.1.2
+              have hOff : offset = mmioOffset .status := hOuter.1.1.2
               have hWasFalse : ds.bridged.transport.featuresLocked = false := hInner.1.2
               have hEmpty0 : ds.bridged.activeQueues = [] := by
                 cases hAq : ds.bridged.activeQueues with
@@ -545,13 +545,13 @@ theorem stepConsoleMmio_preserves_inv
                   | readOk _ _ | featuresRejected _ | rejected _ _ =>
                     exact hEmpty0
                   | ok _ =>
-                    have hNotReady1 : (offset == MMIO_REG_QUEUE_READY && width == 4 && val % U32_MOD == 1) = false := by
+                    have hNotReady1 : (offset == mmioOffset .queueReady && width == 4 && val % U32_MOD == 1) = false := by
                       rw [hOff]; simp [mmioRegisterABI]
-                    have hNotReady0 : (offset == MMIO_REG_QUEUE_READY && width == 4 && val % U32_MOD == 0) = false := by
+                    have hNotReady0 : (offset == mmioOffset .queueReady && width == 4 && val % U32_MOD == 0) = false := by
                       rw [hOff]; simp [mmioRegisterABI]
                     have hNotQCfg : (isMmioQueueConfigOffset offset && width == 4) = false := by
                       rw [hOff]; simp [mmioRegisterABI, isMmioQueueConfigOffset]
-                    have hNotNotif : (offset == MMIO_REG_QUEUE_NOTIFY && width == 4) = false := by
+                    have hNotNotif : (offset == mmioOffset .queueNotify && width == 4) = false := by
                       rw [hOff]; simp [mmioRegisterABI]
                     simp only [hNotRst, hNotReady1, hNotReady0, hNotQCfg, hNotNotif, Bool.false_eq_true, ↓reduceIte]
                     exact hEmpty0
@@ -673,8 +673,10 @@ theorem T_console_mmio_step_writes_confined_to_ram
     exact T_mmioDevice_step_writes_confined_to_ram (consoleProtocol conCfg) mmioCfg pol ds (.queue qAct) hInv a ha
 
 private theorem console_wire_layout_abi :
-    CONSOLE_CFG_OFF_COLS = 0 ∧ CONSOLE_CFG_OFF_ROWS = 2 ∧
-    CONSOLE_CFG_OFF_MAX_NR_PORTS = 4 ∧ CONSOLE_CFG_OFF_EMERG_WR = 8 ∧
+    consoleConfigLayout.offsetOf .cols (by decide) = 0 ∧
+    consoleConfigLayout.offsetOf .rows (by decide) = 2 ∧
+    consoleConfigLayout.offsetOf .maxNrPorts (by decide) = 4 ∧
+    consoleConfigLayout.offsetOf .emergWr (by decide) = 8 ∧
     consoleConfigLayout.widthOf .emergWr (by decide) = 4 ∧
     CONSOLE_CONFIG_SPACE_SIZE = 12 ∧ CONSOLE_CONTROL_HEADER_SIZE = 8 ∧
     CONSOLE_RESIZE_PAYLOAD_SIZE = 4 := by
@@ -685,7 +687,7 @@ private theorem console_wire_layout_abi :
 private theorem console_emerg_config_access_valid {kind : TransportKind} (cs : ConfigSpaceState kind)
     (width : Nat) (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ cs.deviceConfig.length)
     (hWidth : width = 4) :
-    cs.accessValid CONSOLE_CFG_OFF_EMERG_WR width = true := by
+    cs.accessValid (consoleConfigLayout.offsetOf .emergWr (by decide)) width = true := by
   unfold ConfigSpaceState.accessValid
   simp [hWidth, console_wire_layout_abi] at hLen ⊢
   omega
@@ -705,7 +707,7 @@ theorem T_console_pci_emergWrite_pre_init_sound
     (hasFeatureBit pciCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
       CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
-      offset = CONSOLE_CFG_OFF_EMERG_WR → width = 4 →
+      offset = consoleConfigLayout.offsetOf .emergWr (by decide) → width = 4 →
       let (ds', out) := stepConsolePciEmergWrite pciCfg ds offset width val
       out = .written (consoleEmergWrByte val) ∧
       ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte val] ∧
@@ -720,8 +722,8 @@ theorem T_console_pci_emergWrite_pre_init_sound
   refine ⟨?_, ?_, ?_⟩
   · intro hFeat hNoSusp hLen hOff hW
     have hAllow : consoleEmergWriteAllowed pciCfg.offeredFeatures offset width = true := by
-      unfold consoleEmergWriteAllowed
-      simp [hW, console_wire_layout_abi, hFeat, hOff]
+      simp only [consoleEmergWriteAllowed, hFeat, hOff, hW]
+      rfl
     have hAcc : ds.bridged.transport.configSpace.accessValid offset width = true := by
       rw [hOff]
       exact console_emerg_config_access_valid _ width hLen hW
@@ -744,7 +746,7 @@ theorem T_console_mmio_emergWrite_pre_init_sound
     (hasFeatureBit mmioCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
       CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
-      offset = CONSOLE_CFG_OFF_EMERG_WR → width = 4 →
+      offset = consoleConfigLayout.offsetOf .emergWr (by decide) → width = 4 →
       let (ds', out) := stepConsoleMmioEmergWrite mmioCfg ds offset width val
       out = .written (consoleEmergWrByte val) ∧
       ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte val] ∧
@@ -764,8 +766,8 @@ theorem T_console_mmio_emergWrite_pre_init_sound
   refine ⟨?_, ?_, ?_⟩
   · intro hFeat hNoSusp hLen hOff hW
     have hAllow : consoleEmergWriteAllowed mmioCfg.offeredFeatures offset width = true := by
-      unfold consoleEmergWriteAllowed
-      simp [hW, console_wire_layout_abi, hFeat, hOff]
+      simp only [consoleEmergWriteAllowed, hFeat, hOff, hW]
+      rfl
     have hAcc : ds.bridged.transport.configSpace.accessValid offset width = true := by
       rw [hOff]
       exact console_emerg_config_access_valid _ width hLen hW
@@ -788,13 +790,13 @@ theorem T_console_mmio_emergWrite_placeholder_rejected
     (hPh : mmioCfg.deviceId = MMIO_DEVICE_ID_PLACEHOLDER) :
     stepConsoleMmioEmergWrite mmioCfg ds offset width val = (ds, .rejectedPlaceholderDevice) ∧
     stepConsoleMmio conCfg mmioCfg pol ds
-      (.transport (.writeReg (MMIO_REG_CONFIG_BASE + offset) width val.toNat)) =
+      (.transport (.writeReg (mmioRegisterLayout.size + offset) width val.toNat)) =
       (ds, .transportStep (.rejected .placeholderDevice ds.bridged.transport) none) := by
   constructor
   · unfold stepConsoleMmioEmergWrite
     simp [hPh]
   · unfold stepConsoleMmio
-    have hGe : MMIO_REG_CONFIG_BASE + offset ≥ MMIO_REG_CONFIG_BASE := Nat.le_add_right _ _
+    have hGe : mmioRegisterLayout.size + offset ≥ mmioRegisterLayout.size := Nat.le_add_right _ _
     simp [hGe, hPh]
 
 /-- **§5.3.4 + §5.3.5.1 + §2.4 PCI Integrated `emerg_wr`, RO Config Protection, & Reset Restoration**:
@@ -813,27 +815,27 @@ theorem T_console_pci_config_ro_emerg_and_reset
       CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
       width = 4 →
       let (ds', res) := stepConsolePci conCfg pciCfg pol ds
-        (.transport (.writeDeviceConfig CONSOLE_CFG_OFF_EMERG_WR width val))
+        (.transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) width val))
       res = .transportStep (.ok ds.bridged.transport) none ∧
       ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte (BitVec.ofNat 32 val)] ∧
       ds'.bridged.transport.configSpace = ds.bridged.transport.configSpace) ∧
     (∀ offset width val,
-      offset < CONSOLE_CFG_OFF_EMERG_WR →
+      offset < consoleConfigLayout.offsetOf .emergWr (by decide) →
       ds.bridged.transport.configSpace.accessValid offset width = true →
       stepConsolePci conCfg pciCfg pol ds (.transport (.writeDeviceConfig offset width val)) =
         (ds, .transportStep (.rejected (.readOnlyRegister offset) ds.bridged.transport) none)) ∧
-    ((stepConsolePci conCfg pciCfg pol ds (.transport (.writeCommon PCI_COMMON_STATUS 1 0))).1.bridged.transport.configSpace.deviceConfig =
+    ((stepConsolePci conCfg pciCfg pol ds (.transport (.writeCommon (pciCommonOffset .deviceStatus) 1 0))).1.bridged.transport.configSpace.deviceConfig =
       initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize) := by
   refine ⟨?_, ?_, ?_⟩
   · intro width val hFeat hNoSusp hLen hW
-    have hAllow : consoleEmergWriteAllowed pciCfg.offeredFeatures CONSOLE_CFG_OFF_EMERG_WR width = true := by
-      unfold consoleEmergWriteAllowed
-      simp [hW, console_wire_layout_abi, hFeat]
+    have hAllow : consoleEmergWriteAllowed pciCfg.offeredFeatures (consoleConfigLayout.offsetOf .emergWr (by decide)) width = true := by
+      simp only [consoleEmergWriteAllowed, hFeat, hW]
+      rfl
     have hAcc := console_emerg_config_access_valid ds.bridged.transport.configSpace width hLen hW
     unfold stepConsolePci
     simp [hAcc, hNoSusp, hAllow, applyConsoleEmergWrite]
   · intro offset width val hLt hAcc
-    have hNe : (offset == CONSOLE_CFG_OFF_EMERG_WR) = false := beq_false_of_ne (by omega)
+    have hNe : (offset == consoleConfigLayout.offsetOf .emergWr (by decide)) = false := beq_false_of_ne (by omega)
     unfold stepConsolePci
     simp [hAcc, hNe, hLt]
   · have hT := (T_pci_reset_complete pciCfg ds.bridged.transport).1
@@ -852,38 +854,38 @@ theorem T_console_mmio_config_ro_emerg_and_reset
       CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
       width = 4 →
       let (ds', res) := stepConsoleMmio conCfg mmioCfg pol ds
-        (.transport (.writeReg (MMIO_REG_CONFIG_BASE + CONSOLE_CFG_OFF_EMERG_WR) width val))
+        (.transport (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) width val))
       res = .transportStep (.ok ds.bridged.transport) none ∧
       ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte (BitVec.ofNat 32 val)] ∧
       ds'.bridged.transport.configSpace = ds.bridged.transport.configSpace) ∧
     (∀ cfgOff width val,
-      cfgOff < CONSOLE_CFG_OFF_EMERG_WR →
+      cfgOff < consoleConfigLayout.offsetOf .emergWr (by decide) →
       ds.bridged.transport.configSpace.accessValid cfgOff width = true →
       stepConsoleMmio conCfg mmioCfg pol ds
-        (.transport (.writeReg (MMIO_REG_CONFIG_BASE + cfgOff) width val)) =
-        (ds, .transportStep (.rejected (.writeToReadOnlyRegister (MMIO_REG_CONFIG_BASE + cfgOff)) ds.bridged.transport) none)) ∧
-    ((stepConsoleMmio conCfg mmioCfg pol ds (.transport (.writeReg MMIO_REG_STATUS 4 0))).1.bridged.transport.configSpace.deviceConfig =
+        (.transport (.writeReg (mmioRegisterLayout.size + cfgOff) width val)) =
+        (ds, .transportStep (.rejected (.writeToReadOnlyRegister (mmioRegisterLayout.size + cfgOff)) ds.bridged.transport) none)) ∧
+    ((stepConsoleMmio conCfg mmioCfg pol ds (.transport (.writeReg (mmioOffset .status) 4 0))).1.bridged.transport.configSpace.deviceConfig =
       initConsoleConfigBytesPadded conCfg mmioCfg.configSpaceSize) := by
   have hNotPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   refine ⟨?_, ?_, ?_⟩
   · intro width val hFeat hNoSusp hLen hW
-    have hAllow : consoleEmergWriteAllowed mmioCfg.offeredFeatures CONSOLE_CFG_OFF_EMERG_WR width = true := by
-      unfold consoleEmergWriteAllowed
-      simp [hW, console_wire_layout_abi, hFeat]
+    have hAllow : consoleEmergWriteAllowed mmioCfg.offeredFeatures (consoleConfigLayout.offsetOf .emergWr (by decide)) width = true := by
+      simp only [consoleEmergWriteAllowed, hFeat, hW]
+      rfl
     have hAcc := console_emerg_config_access_valid ds.bridged.transport.configSpace width hLen hW
-    have hGe : MMIO_REG_CONFIG_BASE + CONSOLE_CFG_OFF_EMERG_WR ≥ MMIO_REG_CONFIG_BASE := Nat.le_add_right _ _
-    have hSub : MMIO_REG_CONFIG_BASE + CONSOLE_CFG_OFF_EMERG_WR - MMIO_REG_CONFIG_BASE = CONSOLE_CFG_OFF_EMERG_WR :=
+    have hGe : mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide) ≥ mmioRegisterLayout.size := Nat.le_add_right _ _
+    have hSub : mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide) - mmioRegisterLayout.size = consoleConfigLayout.offsetOf .emergWr (by decide) :=
       Nat.add_sub_cancel_left _ _
     unfold stepConsoleMmio
     simp [hGe, hNotPh, hSub, hAcc, hNoSusp, hAllow, applyConsoleEmergWrite]
   · intro cfgOff width val hLt hAcc
-    have hGe : MMIO_REG_CONFIG_BASE + cfgOff ≥ MMIO_REG_CONFIG_BASE := Nat.le_add_right _ _
-    have hSub : MMIO_REG_CONFIG_BASE + cfgOff - MMIO_REG_CONFIG_BASE = cfgOff := Nat.add_sub_cancel_left _ _
-    have hNe : (cfgOff == CONSOLE_CFG_OFF_EMERG_WR) = false := beq_false_of_ne (by omega)
+    have hGe : mmioRegisterLayout.size + cfgOff ≥ mmioRegisterLayout.size := Nat.le_add_right _ _
+    have hSub : mmioRegisterLayout.size + cfgOff - mmioRegisterLayout.size = cfgOff := Nat.add_sub_cancel_left _ _
+    have hNe : (cfgOff == consoleConfigLayout.offsetOf .emergWr (by decide)) = false := beq_false_of_ne (by omega)
     unfold stepConsoleMmio
     simp [hGe, hNotPh, hSub, hAcc, hNe, hLt]
   · have hT := (T_mmio_reset_complete mmioCfg ds.bridged.transport hDev).1
-    have hNotCfg : ¬ (MMIO_REG_STATUS ≥ MMIO_REG_CONFIG_BASE) := by decide
+    have hNotCfg : ¬ (mmioOffset .status ≥ mmioRegisterLayout.size) := by decide
     have hNe : (0 == STATUS_INIT_FEATURES_OK.toNat) = false := by decide
     have hDevB : (mmioCfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER) = true := bne_iff_ne.mpr hDev
     unfold stepConsoleMmio stepMmioDevice stepMmioBridged
@@ -1165,7 +1167,7 @@ theorem stepConsolePciHost_preserves_inv
       | some dev' =>
         have hP' := (resizeConsoleSinglePort_preserves_portLifecycleInv hPortInv hRes).1
         cases hStep : stepPci pciCfg ds.bridged.transport
-            (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS (encodeLE16 cols ++ encodeLE16 rows)) with
+            (.deviceUpdateConfig (consoleConfigLayout.offsetOf .cols (by decide)) (encodeLE16 cols ++ encodeLE16 rows)) with
         | ok t' =>
           exact ⟨stepPci_deviceUpdateConfig_ok_preserves_deviceInv conCfg pciCfg hInv _ _ t' hStep dev', hP', rfl⟩
         | readOk _ _ | featuresRejected _ | rejected _ _ =>
@@ -1184,7 +1186,7 @@ theorem stepConsolePciHost_preserves_inv
           dsimp only
           split
           · cases hStep : stepPci pciCfg ds.bridged.transport
-                (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS (encodeLE16 cols ++ encodeLE16 rows)) with
+                (.deviceUpdateConfig (consoleConfigLayout.offsetOf .cols (by decide)) (encodeLE16 cols ++ encodeLE16 rows)) with
             | ok t' =>
               exact ⟨stepPci_deviceUpdateConfig_ok_preserves_deviceInv conCfg pciCfg hInv _ _ t' hStep dev', hPortInv', rfl⟩
             | readOk _ _ | featuresRejected _ | rejected _ _ =>
@@ -1227,7 +1229,7 @@ theorem stepConsoleMmioHost_preserves_inv
         | some dev' =>
           have hP' := (resizeConsoleSinglePort_preserves_portLifecycleInv hPortInv hRes).1
           cases hStep : stepMmio mmioCfg ds.bridged.transport
-              (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS (encodeLE16 cols ++ encodeLE16 rows)) with
+              (.deviceUpdateConfig (consoleConfigLayout.offsetOf .cols (by decide)) (encodeLE16 cols ++ encodeLE16 rows)) with
           | ok t' =>
             exact ⟨stepMmio_deviceUpdateConfig_ok_preserves_deviceInv conCfg mmioCfg hInv _ _ t' hStep dev', hP', rfl⟩
           | readOk _ _ | featuresRejected _ | rejected _ _ =>
@@ -1245,7 +1247,7 @@ theorem stepConsoleMmioHost_preserves_inv
             dsimp only
             split
             · cases hStep : stepMmio mmioCfg ds.bridged.transport
-                  (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS (encodeLE16 cols ++ encodeLE16 rows)) with
+                  (.deviceUpdateConfig (consoleConfigLayout.offsetOf .cols (by decide)) (encodeLE16 cols ++ encodeLE16 rows)) with
               | ok t' =>
                 exact ⟨stepMmio_deviceUpdateConfig_ok_preserves_deviceInv conCfg mmioCfg hInv _ _ t' hStep dev', hPortInv', rfl⟩
               | readOk _ _ | featuresRejected _ | rejected _ _ =>
@@ -1282,16 +1284,16 @@ theorem T_console_resize_port0_syncs_config_space
     dsP'.devState.cols = cols ∧ dsP'.devState.rows = rows ∧
     dsP'.bridged.transport.configSpace.configGeneration = dsP.bridged.transport.configSpace.configGeneration ∧
     dsP'.bridged.transport.configSpace.dirty = true ∧
-    dsP'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
-    dsP'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat ∧
+    dsP'.bridged.transport.configSpace.readLE? (consoleConfigLayout.offsetOf .cols (by decide)) 2 = some cols.toNat ∧
+    dsP'.bridged.transport.configSpace.readLE? (consoleConfigLayout.offsetOf .rows (by decide)) 2 = some rows.toNat ∧
     (pciCfg.msixEnabled = false →
       (dsP'.bridged.transport.isrStatus &&& PCI_ISR_CONFIG) = PCI_ISR_CONFIG) ∧
     outM = .controlEmitted true ∧
     dsM'.devState.cols = cols ∧ dsM'.devState.rows = rows ∧
     dsM'.bridged.transport.configSpace.configGeneration = dsM.bridged.transport.configSpace.configGeneration ∧
     dsM'.bridged.transport.configSpace.dirty = true ∧
-    dsM'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
-    dsM'.bridged.transport.configSpace.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat ∧
+    dsM'.bridged.transport.configSpace.readLE? (consoleConfigLayout.offsetOf .cols (by decide)) 2 = some cols.toNat ∧
+    dsM'.bridged.transport.configSpace.readLE? (consoleConfigLayout.offsetOf .rows (by decide)) 2 = some rows.toNat ∧
     (dsM'.bridged.transport.interruptStatus &&& MMIO_INT_CONFIG_CHANGE) = MMIO_INT_CONFIG_CHANGE := by
   have hSizeLen : (encodeLE16 cols ++ encodeLE16 rows).length = 4 := by
     simp [encodeLE16]
@@ -1316,12 +1318,12 @@ theorem T_console_resize_port0_syncs_config_space
     unfold isDeviceConfigChangeDeferred isDeviceSuspended
     simp [hLiveM.1.1.2]
   have hCsUpd : ∀ {kind : TransportKind} (cs : ConfigSpaceState kind), CONSOLE_CONFIG_SPACE_SIZE ≤ cs.deviceConfig.length →
-      ∃ cs', cs.deviceUpdate? CONSOLE_CFG_OFF_COLS (encodeLE16 cols ++ encodeLE16 rows) = some cs' ∧
+      ∃ cs', cs.deviceUpdate? (consoleConfigLayout.offsetOf .cols (by decide)) (encodeLE16 cols ++ encodeLE16 rows) = some cs' ∧
         cs'.configGeneration = cs.configGeneration ∧ cs'.dirty = true ∧
-        cs'.readLE? CONSOLE_CFG_OFF_COLS 2 = some cols.toNat ∧
-        cs'.readLE? CONSOLE_CFG_OFF_ROWS 2 = some rows.toNat := by
+        cs'.readLE? (consoleConfigLayout.offsetOf .cols (by decide)) 2 = some cols.toNat ∧
+        cs'.readLE? (consoleConfigLayout.offsetOf .rows (by decide)) 2 = some rows.toNat := by
     intro kind cs hLen
-    have hInB : CONSOLE_CFG_OFF_COLS + (encodeLE16 cols ++ encodeLE16 rows).length ≤ cs.deviceConfig.length := by
+    have hInB : (consoleConfigLayout.offsetOf .cols (by decide)) + (encodeLE16 cols ++ encodeLE16 rows).length ≤ cs.deviceConfig.length := by
       exact Nat.le_trans (by decide : 4 ≤ 12) hLen
     unfold ConfigSpaceState.deviceUpdate?
     rw [ite_eq_left hInB]
@@ -1333,12 +1335,12 @@ theorem T_console_resize_port0_syncs_config_space
   obtain ⟨csM', hUpdM, hGenM, hDirtyM, hColsM, hRowsM⟩ := hCsUpd dsM.bridged.transport.configSpace hLenM
   have hPhF : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDevM
   have hStepP : stepPci pciCfg dsP.bridged.transport
-      (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS (encodeLE16 cols ++ encodeLE16 rows)) =
+      (.deviceUpdateConfig (consoleConfigLayout.offsetOf .cols (by decide)) (encodeLE16 cols ++ encodeLE16 rows)) =
       .ok (deliverPciConfigIrq pciCfg { dsP.bridged.transport with configSpace := csP' }) := by
     unfold stepPci
     simp [hNotDefP, hUpdP, hLiveP]
   have hStepM : stepMmio mmioCfg dsM.bridged.transport
-      (.deviceUpdateConfig CONSOLE_CFG_OFF_COLS (encodeLE16 cols ++ encodeLE16 rows)) =
+      (.deviceUpdateConfig (consoleConfigLayout.offsetOf .cols (by decide)) (encodeLE16 cols ++ encodeLE16 rows)) =
       .ok { dsM.bridged.transport with
         configSpace := csM'
         interruptStatus := dsM.bridged.transport.interruptStatus ||| MMIO_INT_CONFIG_CHANGE } := by
@@ -1898,12 +1900,12 @@ private theorem stepMmio_preserves_console_cfgLen_and_pending
     by_cases hPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = true
     · simp only [hPh, ite_true]; exact ⟨hLen, hPend⟩
     · simp only [hPh, Bool.false_eq_true, ite_false]
-      by_cases hCfg : offset ≥ MMIO_REG_CONFIG_BASE
+      by_cases hCfg : offset ≥ mmioRegisterLayout.size
       · simp only [hCfg, ite_true]
         by_cases hRO : (!canWriteConfigSpace st.status) = true
         · simp only [hRO, ite_true]; exact ⟨hLen, hPend⟩
         · simp only [hRO, Bool.false_eq_true, ite_false]
-          cases hW : st.configSpace.writeLE? (offset - MMIO_REG_CONFIG_BASE) width val with
+          cases hW : st.configSpace.writeLE? (offset - mmioRegisterLayout.size) width val with
           | none => dsimp only; exact ⟨hLen, hPend⟩
           | some cs' =>
             dsimp only [MmioStepOutcome.state]
@@ -1912,7 +1914,7 @@ private theorem stepMmio_preserves_console_cfgLen_and_pending
         by_cases hWA : (width != 4 || offset % 4 != 0) = true
         · simp only [hWA, ite_true]; exact ⟨hLen, hPend⟩
         · simp only [hWA, Bool.false_eq_true, ite_false]
-          by_cases hSt : offset = MMIO_REG_STATUS
+          by_cases hSt : offset = mmioOffset .status
           · subst hSt
             simp only [mmioRegisterABI]
             cases validateStatusWrite st.status (BitVec.ofNat 32 val).toNat _ _ with
@@ -2158,7 +2160,7 @@ private theorem stepMmio_locked_preserves_driverFeatures
   | readReg offset width =>
     intro _; unfold stepMmio stepMmioRead; dsimp only
     repeat (first | rfl | split |
-      (cases st.configSpace.readLE? (offset - MMIO_REG_CONFIG_BASE) width <;> rfl) |
+      (cases st.configSpace.readLE? (offset - mmioRegisterLayout.size) width <;> rfl) |
       (cases st.queues[st.queueSelect.toNat]? <;> rfl) |
       (cases st.shmRegions[st.shmSel]? <;> rfl))
   | deviceSignalUsed qIdx =>
@@ -2193,7 +2195,7 @@ private theorem stepMmio_locked_preserves_driverFeatures
     · split
       · split
         · intro _; rfl
-        · intro _; cases st.configSpace.writeLE? (offset - MMIO_REG_CONFIG_BASE) width val <;> rfl
+        · intro _; cases st.configSpace.writeLE? (offset - mmioRegisterLayout.size) width val <;> rfl
       · split
         · intro _; rfl
         · split
@@ -2718,8 +2720,8 @@ theorem stepConsolePci_preserves_consoleInv
                     simp only [Bool.and_eq_true, beq_iff_eq] at hRst
                     rcases hRst with ⟨⟨rfl, rfl⟩, rfl⟩
                     have hT0 := (T_pci_reset_complete pciCfg ds.bridged.transport).1
-                    have hFL : (stepPciBridged pciCfg pol ds.bridged (.writeCommon PCI_COMMON_STATUS 1 0) memAvailIdx).1.transport.featuresLocked =
-                        (stepPci pciCfg ds.bridged.transport (.writeCommon PCI_COMMON_STATUS 1 0)).state.featuresLocked :=
+                    have hFL : (stepPciBridged pciCfg pol ds.bridged (.writeCommon (pciCommonOffset .deviceStatus) 1 0) memAvailIdx).1.transport.featuresLocked =
+                        (stepPci pciCfg ds.bridged.transport (.writeCommon (pciCommonOffset .deviceStatus) 1 0)).state.featuresLocked :=
                       hB.2.2.1
                     rw [hT0] at hFL; simp only [PciStepOutcome.state, resetPciState, initPciState] at hFL
                     rw [hFL] at hLockNow; cases hLockNow
@@ -2738,8 +2740,8 @@ theorem stepConsolePci_preserves_consoleInv
                   ds.bridged.transport offset width val hWas hNowSt
                 subst hOff; subst hW
                 have hStFok : ds.bridged.transport.status = STATUS_INIT_DRIVER ∧ val = STATUS_INIT_FEATURES_OK.toNat ∧
-                    (stepPciBridged pciCfg pol ds.bridged (.writeCommon PCI_COMMON_STATUS 1 val) memAvailIdx).2.1 =
-                      .ok (stepPci pciCfg ds.bridged.transport (.writeCommon PCI_COMMON_STATUS 1 val)).state := by
+                    (stepPciBridged pciCfg pol ds.bridged (.writeCommon (pciCommonOffset .deviceStatus) 1 val) memAvailIdx).2.1 =
+                      .ok (stepPci pciCfg ds.bridged.transport (.writeCommon (pciCommonOffset .deviceStatus) 1 val)).state := by
                   unfold stepPci stepPciWriteCommon at hNowSt
                   simp only [pciCommonRegisterABI] at hNowSt
                   cases hVal : validateStatusWrite ds.bridged.transport.status val
@@ -2755,7 +2757,7 @@ theorem stepConsolePci_preserves_consoleInv
                     rcases validateStatusWrite_advanced_featuresOk_cases _ _ _ _ _ hVal hNowSt with ⟨hD, hV⟩ | hF
                     · refine ⟨hD, hV, ?_⟩
                       unfold stepPciBridged
-                      have hStep : stepPci pciCfg ds.bridged.transport (.writeCommon PCI_COMMON_STATUS 1 val) =
+                      have hStep : stepPci pciCfg ds.bridged.transport (.writeCommon (pciCommonOffset .deviceStatus) 1 val) =
                           .ok ({ ds.bridged.transport with
                             status := nextStatus
                             featuresLocked := ds.bridged.transport.featuresLocked || statusHasBit nextStatus VIRTIO_STATUS_FEATURES_OK
@@ -2924,10 +2926,10 @@ theorem stepConsoleMmio_preserves_consoleInv
                       (deviceOfferedFeaturesValid .mmio mmioCfg.offeredFeatures mmioCfg.featureDeps &&
                        driverAcceptedFeaturesValid .mmio mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures mmioCfg.featureDeps)
                       (ds.bridged.transport.featuresLocked && hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_F_SUSPEND)
-                    have hFL : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).1.transport.featuresLocked =
-                        (stepMmio mmioCfg ds.bridged.transport (.writeReg MMIO_REG_STATUS 4 val)).state.featuresLocked :=
+                    have hFL : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg (mmioOffset .status) 4 val) memAvailIdx).1.transport.featuresLocked =
+                        (stepMmio mmioCfg ds.bridged.transport (.writeReg (mmioOffset .status) 4 val)).state.featuresLocked :=
                       hB.2.2.1
-                    have hSt0 : (stepMmio mmioCfg ds.bridged.transport (.writeReg MMIO_REG_STATUS 4 val)).state.featuresLocked = false := by
+                    have hSt0 : (stepMmio mmioCfg ds.bridged.transport (.writeReg (mmioOffset .status) 4 val)).state.featuresLocked = false := by
                       unfold stepMmio stepMmioWrite
                       change (BitVec.ofNat 32 val).toNat = 0 at hV0
                       simp only [hPhF, mmioRegisterABI, show ¬(112 ≥ 256) by decide,
@@ -2955,8 +2957,8 @@ theorem stepConsoleMmio_preserves_consoleInv
                 have hPhF : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDevNe
                 have hStFok : ds.bridged.transport.status = STATUS_INIT_DRIVER ∧
                     val % U32_MOD = STATUS_INIT_FEATURES_OK.toNat ∧
-                    (stepMmioBridged mmioCfg pol ds.bridged (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).2.1 =
-                      .ok (stepMmio mmioCfg ds.bridged.transport (.writeReg MMIO_REG_STATUS 4 val)).state := by
+                    (stepMmioBridged mmioCfg pol ds.bridged (.writeReg (mmioOffset .status) 4 val) memAvailIdx).2.1 =
+                      .ok (stepMmio mmioCfg ds.bridged.transport (.writeReg (mmioOffset .status) 4 val)).state := by
                   unfold stepMmio stepMmioWrite at hNowSt
                   simp only [hPhF, mmioRegisterABI, Bool.false_eq_true, ↓reduceIte] at hNowSt
                   cases hVal : validateStatusWrite ds.bridged.transport.status (BitVec.ofNat 32 val).toNat
@@ -2972,7 +2974,7 @@ theorem stepConsoleMmio_preserves_consoleInv
                     rcases validateStatusWrite_advanced_featuresOk_cases _ _ _ _ _ hVal hNowSt with ⟨hD, hV⟩ | hF
                     · refine ⟨hD, hV, ?_⟩
                       unfold stepMmioBridged
-                      have hStep : stepMmio mmioCfg ds.bridged.transport (.writeReg MMIO_REG_STATUS 4 val) =
+                      have hStep : stepMmio mmioCfg ds.bridged.transport (.writeReg (mmioOffset .status) 4 val) =
                           .ok ({ ds.bridged.transport with
                             status := nextStatus
                             featuresLocked := ds.bridged.transport.featuresLocked || statusHasBit nextStatus VIRTIO_STATUS_FEATURES_OK

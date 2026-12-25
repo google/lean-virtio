@@ -573,12 +573,12 @@ note = "12-byte §5.3.4 device configuration space (`cols`, `rows`, `max_nr_port
 
 [[glossary]]
 term = "emerg_wr"
-lean = "LeanVirtio.Device.CONSOLE_CFG_OFF_EMERG_WR"
+lean = "LeanVirtio.Device.ConsoleConfigField.emergWr"
 note = "Offset-8 `le32` emergency-write configuration field (§5.3.4, §5.3.5.1)."
 
 [[glossary]]
 term = "max_nr_ports"
-lean = "LeanVirtio.Device.CONSOLE_CFG_OFF_MAX_NR_PORTS"
+lean = "LeanVirtio.Device.ConsoleConfigField.maxNrPorts"
 note = "Offset-4 `le32` maximum port count in `struct virtio_console_config` (§5.3.3, §5.3.4)."
 
 [[glossary]]

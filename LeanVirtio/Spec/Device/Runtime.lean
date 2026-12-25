@@ -444,7 +444,7 @@ def stepPciDevice {σ : Type}
     let blockedProfileFeatures :=
       match act with
       | .writeCommon offset width val =>
-        offset == PCI_COMMON_STATUS && width == 1 &&
+        offset == pciCommonOffset .deviceStatus && width == 1 &&
         ds.bridged.transport.status == STATUS_INIT_DRIVER &&
         val == STATUS_INIT_FEATURES_OK.toNat &&
         !(proto.profile.offeredFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
@@ -463,9 +463,9 @@ def stepPciDevice {σ : Type}
       let devState' :=
         match tOut, act with
         | .ok _, .writeCommon offset width val => -- §2.4, §3.1.1: status = 0 resets device; FEATURES_OK commits negotiated features
-          if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
+          if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then
             proto.onReset ds.devState
-          else if offset == PCI_COMMON_STATUS && width == 1 &&
+          else if offset == pciCommonOffset .deviceStatus && width == 1 &&
               ds.bridged.transport.status == STATUS_INIT_DRIVER &&
               val == STATUS_INIT_FEATURES_OK.toNat then
             proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
@@ -748,7 +748,7 @@ def stepMmioDevice {σ : Type}
       match act with
       | .writeReg offset width val =>
         cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER &&
-        offset == MMIO_REG_STATUS && width == 4 &&
+        offset == mmioOffset .status && width == 4 &&
         ds.bridged.transport.status == STATUS_INIT_DRIVER &&
         (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat &&
         !(proto.profile.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
@@ -767,9 +767,9 @@ def stepMmioDevice {σ : Type}
       let devState' :=
         match tOut, act with
         | .ok _, .writeReg offset width val => -- §2.4, §3.1.1, §4.2.2.2: status = 0 resets device; FEATURES_OK commits negotiated features; paused-queue reconfig resets queue state
-          if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
+          if offset == mmioOffset .status && width == 4 && val % U32_MOD == 0 then
             proto.onReset ds.devState
-          else if offset == MMIO_REG_STATUS && width == 4 &&
+          else if offset == mmioOffset .status && width == 4 &&
               ds.bridged.transport.status == STATUS_INIT_DRIVER &&
               (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
             proto.onFeaturesLocked b'.transport.driverFeatures ds.devState

@@ -42,36 +42,36 @@ namespace LeanVirtio.Transport
 
 -- Literal §4.2.2 ABI check, also used to reduce concrete offsets in proofs.
 private theorem mmioRegisterABI :
-    MMIO_REG_MAGIC_VALUE = 0x000 ∧
-    MMIO_REG_VERSION = 0x004 ∧
-    MMIO_REG_DEVICE_ID = 0x008 ∧
-    MMIO_REG_VENDOR_ID = 0x00C ∧
-    MMIO_REG_DEVICE_FEATURES = 0x010 ∧
-    MMIO_REG_DEVICE_FEATURES_SEL = 0x014 ∧
-    MMIO_REG_DRIVER_FEATURES = 0x020 ∧
-    MMIO_REG_DRIVER_FEATURES_SEL = 0x024 ∧
-    MMIO_REG_QUEUE_SEL = 0x030 ∧
-    MMIO_REG_QUEUE_SIZE_MAX = 0x034 ∧
-    MMIO_REG_QUEUE_SIZE = 0x038 ∧
-    MMIO_REG_QUEUE_READY = 0x044 ∧
-    MMIO_REG_QUEUE_NOTIFY = 0x050 ∧
-    MMIO_REG_INTERRUPT_STATUS = 0x060 ∧
-    MMIO_REG_INTERRUPT_ACK = 0x064 ∧
-    MMIO_REG_STATUS = 0x070 ∧
-    MMIO_REG_QUEUE_DESC_LOW = 0x080 ∧
-    MMIO_REG_QUEUE_DESC_HIGH = 0x084 ∧
-    MMIO_REG_QUEUE_DRIVER_LOW = 0x090 ∧
-    MMIO_REG_QUEUE_DRIVER_HIGH = 0x094 ∧
-    MMIO_REG_QUEUE_DEVICE_LOW = 0x0A0 ∧
-    MMIO_REG_QUEUE_DEVICE_HIGH = 0x0A4 ∧
-    MMIO_REG_SHM_SEL = 0x0AC ∧
-    MMIO_REG_SHM_LEN_LOW = 0x0B0 ∧
-    MMIO_REG_SHM_LEN_HIGH = 0x0B4 ∧
-    MMIO_REG_SHM_BASE_LOW = 0x0B8 ∧
-    MMIO_REG_SHM_BASE_HIGH = 0x0BC ∧
-    MMIO_REG_QUEUE_RESET = 0x0C0 ∧
-    MMIO_REG_CONFIG_GENERATION = 0x0FC ∧
-    MMIO_REG_CONFIG_BASE = 0x100 := by decide
+    mmioOffset .magicValue = 0x000 ∧
+    mmioOffset .version = 0x004 ∧
+    mmioOffset .deviceId = 0x008 ∧
+    mmioOffset .vendorId = 0x00C ∧
+    mmioOffset .deviceFeatures = 0x010 ∧
+    mmioOffset .deviceFeaturesSel = 0x014 ∧
+    mmioOffset .driverFeatures = 0x020 ∧
+    mmioOffset .driverFeaturesSel = 0x024 ∧
+    mmioOffset .queueSel = 0x030 ∧
+    mmioOffset .queueSizeMax = 0x034 ∧
+    mmioOffset .queueSize = 0x038 ∧
+    mmioOffset .queueReady = 0x044 ∧
+    mmioOffset .queueNotify = 0x050 ∧
+    mmioOffset .interruptStatus = 0x060 ∧
+    mmioOffset .interruptAck = 0x064 ∧
+    mmioOffset .status = 0x070 ∧
+    mmioOffset .queueDescLow = 0x080 ∧
+    mmioOffset .queueDescHigh = 0x084 ∧
+    mmioOffset .queueDriverLow = 0x090 ∧
+    mmioOffset .queueDriverHigh = 0x094 ∧
+    mmioOffset .queueDeviceLow = 0x0A0 ∧
+    mmioOffset .queueDeviceHigh = 0x0A4 ∧
+    mmioOffset .shmSel = 0x0AC ∧
+    mmioOffset .shmLenLow = 0x0B0 ∧
+    mmioOffset .shmLenHigh = 0x0B4 ∧
+    mmioOffset .shmBaseLow = 0x0B8 ∧
+    mmioOffset .shmBaseHigh = 0x0BC ∧
+    mmioOffset .queueReset = 0x0C0 ∧
+    mmioOffset .configGeneration = 0x0FC ∧
+    mmioRegisterLayout.size = 0x100 := by decide
 
 /-! ## 1. Inductive Safety & Conformance Invariant (`MmioInv`) -/
 
@@ -114,7 +114,7 @@ theorem resetMmioState_inv (cfg : MmioDeviceConfig) (cs : ConfigSpaceState .mmio
     `QueueReady`/`QueueReset`/size/ring addresses to clean initial defaults. -/
 theorem T_mmio_reset_complete (cfg : MmioDeviceConfig) (st : MmioState)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER) :
-    let out := stepMmio cfg st (.writeReg MMIO_REG_STATUS 4 0)
+    let out := stepMmio cfg st (.writeReg (mmioOffset .status) 4 0)
     out = .ok (resetMmioState cfg st.configSpace) ∧
     out.state.status = 0#8 ∧
     out.state.driverFeatures = 0 ∧
@@ -129,7 +129,7 @@ theorem T_mmio_reset_complete (cfg : MmioDeviceConfig) (st : MmioState)
       q.enabled = false ∧ q.resetting = false ∧ q.size = 0 ∧
       q.descAddr = 0#64 ∧ q.driverAreaAddr = 0#64 ∧ q.deviceAreaAddr = 0#64) := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
-  have hStep : stepMmio cfg st (.writeReg MMIO_REG_STATUS 4 0) =
+  have hStep : stepMmio cfg st (.writeReg (mmioOffset .status) 4 0) =
       .ok (resetMmioState cfg st.configSpace) := by
     simp [stepMmio, stepMmioWrite, mmioRegisterABI, hDevF,
       validateStatusWrite_zero_always_resets]
@@ -172,7 +172,7 @@ theorem T_mmio_no_32bit_truncation_queue_size
     (hq : st.queues[st.queueSelect.toNat]? = some q)
     (hMut : q.canMutateConfig st.status st.driverFeatures = true)
     (hHi : MAX_QUEUE_SIZE < val) (hU32 : val < U32_MOD) :
-    stepMmio cfg st (.writeReg MMIO_REG_QUEUE_SIZE 4 val) =
+    stepMmio cfg st (.writeReg (mmioOffset .queueSize) 4 val) =
       .rejected (.invalidQueueSize st.queueSelect.toNat val) st := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   have hNotEn : q.enabled = false := by
@@ -197,7 +197,7 @@ theorem T_mmio_no_32bit_truncation_status
     (cfg : MmioDeviceConfig) (st : MmioState) {val : Nat}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hGe : 256 ≤ val) (hU32 : val < U32_MOD) :
-    stepMmio cfg st (.writeReg MMIO_REG_STATUS 4 val) =
+    stepMmio cfg st (.writeReg (mmioOffset .status) 4 val) =
       .rejected (.statusError (.undefinedBits val)) st := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   have hWord : (BitVec.ofNat 32 val).toNat = val := by
@@ -216,7 +216,7 @@ theorem T_mmio_no_32bit_truncation_queue_sel
     (hNotSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = false)
     (hOob : st.queues.length ≤ sel) (hU32 : sel < U32_MOD) :
     let r := runMmioTrace cfg st
-      [.writeReg MMIO_REG_QUEUE_SEL 4 sel, .readReg MMIO_REG_QUEUE_SIZE_MAX 4]
+      [.writeReg (mmioOffset .queueSel) 4 sel, .readReg (mmioOffset .queueSizeMax) 4]
     r.1.queueSelect.toNat = sel ∧ r.2.getLast? = some (.readOk 0 r.1) := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   have hWord : (BitVec.ofNat 32 sel).toNat = sel := by
@@ -239,9 +239,9 @@ theorem T_mmio_split_write_order_independent
     (hq : st.queues[st.queueSelect.toNat]? = some q)
     (hMut : q.canMutateConfig st.status st.driverFeatures = true) :
     let r1 := runMmioTrace cfg st
-      [.writeReg MMIO_REG_QUEUE_DESC_LOW 4 lo, .writeReg MMIO_REG_QUEUE_DESC_HIGH 4 hi]
+      [.writeReg (mmioOffset .queueDescLow) 4 lo, .writeReg (mmioOffset .queueDescHigh) 4 hi]
     let r2 := runMmioTrace cfg st
-      [.writeReg MMIO_REG_QUEUE_DESC_HIGH 4 hi, .writeReg MMIO_REG_QUEUE_DESC_LOW 4 lo]
+      [.writeReg (mmioOffset .queueDescHigh) 4 hi, .writeReg (mmioOffset .queueDescLow) 4 lo]
     r1.1 = r2.1 ∧
     ∃ q', r1.1.queues[st.queueSelect.toNat]? = some q' ∧
       q'.descAddr = assembleAddr64 (BitVec.ofNat 32 lo) (BitVec.ofNat 32 hi) := by
@@ -289,7 +289,7 @@ theorem T_mmio_split_write_order_independent
     `VqConfig.layoutWF` (`splitWF` or `packedWF`) and `0 < q.size ≤ q.maxSize ≤ MAX_QUEUE_SIZE`. -/
 theorem T_mmio_enable_implies_phase1a_layoutWF
     (cfg : MmioDeviceConfig) (st st' : MmioState)
-    (hOk : stepMmio cfg st (.writeReg MMIO_REG_QUEUE_READY 4 1) = .ok st') :
+    (hOk : stepMmio cfg st (.writeReg (mmioOffset .queueReady) 4 1) = .ok st') :
     ∃ q,
       st'.queues[st.queueSelect.toNat]? = some q ∧
       q.enabled = true ∧
@@ -341,7 +341,7 @@ theorem T_mmio_enable_implies_phase1a_layoutWF
     (when unset) on `q.toVqConfig st'.driverFeatures`. -/
 theorem T_mmio_enable_implies_declarative_layout
     (cfg : MmioDeviceConfig) (st st' : MmioState)
-    (hOk : stepMmio cfg st (.writeReg MMIO_REG_QUEUE_READY 4 1) = .ok st') :
+    (hOk : stepMmio cfg st (.writeReg (mmioOffset .queueReady) 4 1) = .ok st') :
     ∃ q,
       st'.queues[st.queueSelect.toNat]? = some q ∧
       q.enabled = true ∧
@@ -363,13 +363,13 @@ theorem T_mmio_enable_implies_declarative_layout
 /-- Helper predicate identifying MMIO queue layout registers (`QueueSize`, `QueueDesc*`,
     `QueueDriver*`, `QueueDevice*`, §4.2.2.2). -/
 def isMmioQueueLayoutReg (offset : Nat) : Prop :=
-  offset = MMIO_REG_QUEUE_SIZE ∨
-  offset = MMIO_REG_QUEUE_DESC_LOW ∨
-  offset = MMIO_REG_QUEUE_DESC_HIGH ∨
-  offset = MMIO_REG_QUEUE_DRIVER_LOW ∨
-  offset = MMIO_REG_QUEUE_DRIVER_HIGH ∨
-  offset = MMIO_REG_QUEUE_DEVICE_LOW ∨
-  offset = MMIO_REG_QUEUE_DEVICE_HIGH
+  offset = mmioOffset .queueSize ∨
+  offset = mmioOffset .queueDescLow ∨
+  offset = mmioOffset .queueDescHigh ∨
+  offset = mmioOffset .queueDriverLow ∨
+  offset = mmioOffset .queueDriverHigh ∨
+  offset = mmioOffset .queueDeviceLow ∨
+  offset = mmioOffset .queueDeviceHigh
 
 /-- **Target Theorem 3a (MMIO Post-Enable Immutability, §4.2.2.2)**:
     While `QueueReady ≠ 0` (`q.enabled = true`), any write to `QueueSize`, `QueueDescLow/High`,
@@ -775,12 +775,12 @@ theorem mmioDriverSelectorWrittenOk_iff (st : MmioState) (isWrite : Bool) (offse
   cases isWrite
   · simp only [Bool.not_false, Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
       true_implies, false_implies, and_true]
-    by_cases hOff : offset = MMIO_REG_DEVICE_FEATURES
+    by_cases hOff : offset = mmioOffset .deviceFeatures
     · subst hOff; simp
     · simp [beq_false_of_ne hOff, hOff]
   · simp only [Bool.not_true, Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte,
       Bool.true_eq_false, false_implies, true_implies, true_and]
-    by_cases hOff : offset = MMIO_REG_DRIVER_FEATURES
+    by_cases hOff : offset = mmioOffset .driverFeatures
     · subst hOff; simp
     · simp [beq_false_of_ne hOff, hOff]
 
@@ -803,7 +803,7 @@ theorem mmioQueueEnableCheck_iff (cfg : MmioDeviceConfig) (st : MmioState) :
 
 /-- Direct equivalence tying `stepMmio` `QueueReady = 1` acceptance to `MmioQueueEnableOk` (§4.2.2). -/
 theorem stepMmio_queueReady_ok_iff (cfg : MmioDeviceConfig) (st : MmioState) :
-    (∃ st', stepMmio cfg st (.writeReg MMIO_REG_QUEUE_READY 4 1) = .ok st') ↔
+    (∃ st', stepMmio cfg st (.writeReg (mmioOffset .queueReady) 4 1) = .ok st') ↔
       MmioQueueEnableOk cfg st := by
   rw [← mmioQueueEnableCheck_iff]
   unfold stepMmio stepMmioWrite mmioQueueEnableCheck
@@ -858,14 +858,14 @@ theorem mmioProbe_and_placeholder_consequences
      MmioProbeSpec MMIO_MAGIC_VALUE_CONST MMIO_VERSION_MODERN 0#32 .placeholderAbortNoError ∧
      MmioProbeSpec MMIO_MAGIC_VALUE_CONST MMIO_VERSION_MODERN 2#32 (.validDevice 2#32)) ∧
     (cfg.deviceId = MMIO_DEVICE_ID_PLACEHOLDER →
-      stepMmio cfg st (.readReg MMIO_REG_MAGIC_VALUE 4) = .readOk MMIO_MAGIC_VALUE_CONST.toNat st ∧
-      stepMmio cfg st (.readReg MMIO_REG_VERSION 4) = .readOk MMIO_VERSION_MODERN.toNat st ∧
-      stepMmio cfg st (.readReg MMIO_REG_DEVICE_ID 4) = .readOk 0 st ∧
-      (∀ off w, off ≠ MMIO_REG_MAGIC_VALUE → off ≠ MMIO_REG_VERSION → off ≠ MMIO_REG_DEVICE_ID →
+      stepMmio cfg st (.readReg (mmioOffset .magicValue) 4) = .readOk MMIO_MAGIC_VALUE_CONST.toNat st ∧
+      stepMmio cfg st (.readReg (mmioOffset .version) 4) = .readOk MMIO_VERSION_MODERN.toNat st ∧
+      stepMmio cfg st (.readReg (mmioOffset .deviceId) 4) = .readOk 0 st ∧
+      (∀ off w, off ≠ mmioOffset .magicValue → off ≠ mmioOffset .version → off ≠ mmioOffset .deviceId →
         stepMmio cfg st (.readReg off w) = .rejected .placeholderDevice st) ∧
       (∀ off w val, stepMmio cfg st (.writeReg off w val) = .rejected .placeholderDevice st) ∧
-      ¬ MmioDriverAccessOk cfg st false MMIO_REG_VENDOR_ID 4 ∧
-      ¬ MmioDriverAccessOk cfg st false MMIO_REG_STATUS 4 ∧
+      ¬ MmioDriverAccessOk cfg st false (mmioOffset .vendorId) 4 ∧
+      ¬ MmioDriverAccessOk cfg st false (mmioOffset .status) 4 ∧
       (∀ off w, ¬ MmioDriverAccessOk cfg st true off w) ∧
       ¬ MmioQueueEnableOk cfg st) := by
   refine ⟨⟨.bad_magic (by decide), .bad_version (by decide), .placeholder_zero_id, .valid_id (by decide)⟩, ?_⟩
@@ -896,27 +896,27 @@ theorem mmio_shm_discovery_and_sentinel_sound
     (cfg : MmioDeviceConfig) (st : MmioState)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hNotSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = false) :
-    (∀ id, stepMmio cfg st (.writeReg MMIO_REG_SHM_SEL 4 id) = .ok { st with shmSel := BitVec.ofNat 32 id }) ∧
-    stepMmio cfg st (.readReg MMIO_REG_SHM_SEL 4) = .rejected (.readFromWriteOnlyRegister MMIO_REG_SHM_SEL) st ∧
+    (∀ id, stepMmio cfg st (.writeReg (mmioOffset .shmSel) 4 id) = .ok { st with shmSel := BitVec.ofNat 32 id }) ∧
+    stepMmio cfg st (.readReg (mmioOffset .shmSel) 4) = .rejected (.readFromWriteOnlyRegister (mmioOffset .shmSel)) st ∧
     (∀ val,
-      stepMmio cfg st (.writeReg MMIO_REG_SHM_LEN_LOW 4 val) = .rejected (.writeToReadOnlyRegister MMIO_REG_SHM_LEN_LOW) st ∧
-      stepMmio cfg st (.writeReg MMIO_REG_SHM_LEN_HIGH 4 val) = .rejected (.writeToReadOnlyRegister MMIO_REG_SHM_LEN_HIGH) st ∧
-      stepMmio cfg st (.writeReg MMIO_REG_SHM_BASE_LOW 4 val) = .rejected (.writeToReadOnlyRegister MMIO_REG_SHM_BASE_LOW) st ∧
-      stepMmio cfg st (.writeReg MMIO_REG_SHM_BASE_HIGH 4 val) = .rejected (.writeToReadOnlyRegister MMIO_REG_SHM_BASE_HIGH) st) ∧
+      stepMmio cfg st (.writeReg (mmioOffset .shmLenLow) 4 val) = .rejected (.writeToReadOnlyRegister (mmioOffset .shmLenLow)) st ∧
+      stepMmio cfg st (.writeReg (mmioOffset .shmLenHigh) 4 val) = .rejected (.writeToReadOnlyRegister (mmioOffset .shmLenHigh)) st ∧
+      stepMmio cfg st (.writeReg (mmioOffset .shmBaseLow) 4 val) = .rejected (.writeToReadOnlyRegister (mmioOffset .shmBaseLow)) st ∧
+      stepMmio cfg st (.writeReg (mmioOffset .shmBaseHigh) 4 val) = .rejected (.writeToReadOnlyRegister (mmioOffset .shmBaseHigh)) st) ∧
     (∀ (base len : BitVec 64),
       cfg.shmRegions[st.shmSel.toNat]? = some (base, len) →
       ∃ (bLo bHi lLo lHi : BitVec 32),
-        stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_LOW 4) = .readOk bLo.toNat st ∧
-        stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk bHi.toNat st ∧
-        stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk lLo.toNat st ∧
-        stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_HIGH 4) = .readOk lHi.toNat st ∧
+        stepMmio cfg st (.readReg (mmioOffset .shmBaseLow) 4) = .readOk bLo.toNat st ∧
+        stepMmio cfg st (.readReg (mmioOffset .shmBaseHigh) 4) = .readOk bHi.toNat st ∧
+        stepMmio cfg st (.readReg (mmioOffset .shmLenLow) 4) = .readOk lLo.toNat st ∧
+        stepMmio cfg st (.readReg (mmioOffset .shmLenHigh) 4) = .readOk lHi.toNat st ∧
         assembleAddr64 bLo bHi = base ∧
         assembleAddr64 lLo lHi = len) ∧
     (cfg.shmRegions[st.shmSel.toNat]? = none →
-      stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st ∧
-      stepMmio cfg st (.readReg MMIO_REG_SHM_LEN_HIGH 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st ∧
-      stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_LOW 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st ∧
-      stepMmio cfg st (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st) := by
+      stepMmio cfg st (.readReg (mmioOffset .shmLenLow) 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st ∧
+      stepMmio cfg st (.readReg (mmioOffset .shmLenHigh) 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st ∧
+      stepMmio cfg st (.readReg (mmioOffset .shmBaseLow) 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st ∧
+      stepMmio cfg st (.readReg (mmioOffset .shmBaseHigh) 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat st) := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   have hReassemble : ∀ (x : BitVec 64),
       assembleAddr64 (x.extractLsb' 0 32) (x.extractLsb' 32 32) = x := by
@@ -957,31 +957,31 @@ theorem T_mmio_selector_direction_and_selective_w1c
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hNotSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = false) :
     (st.deviceFeaturesSelWritten = false →
-      ¬ MmioDriverAccessOk cfg st false MMIO_REG_DEVICE_FEATURES 4) ∧
+      ¬ MmioDriverAccessOk cfg st false (mmioOffset .deviceFeatures) 4) ∧
     (st.driverFeaturesSelWritten = false →
-      ¬ MmioDriverAccessOk cfg st true MMIO_REG_DRIVER_FEATURES 4) ∧
+      ¬ MmioDriverAccessOk cfg st true (mmioOffset .driverFeatures) 4) ∧
     (∀ sel, ∃ st',
-      stepMmio cfg st (.writeReg MMIO_REG_DEVICE_FEATURES_SEL 4 sel) = .ok st' ∧
+      stepMmio cfg st (.writeReg (mmioOffset .deviceFeaturesSel) 4 sel) = .ok st' ∧
       st'.deviceFeaturesSelWritten = true ∧
-      MmioDriverAccessOk cfg st' false MMIO_REG_DEVICE_FEATURES 4) ∧
+      MmioDriverAccessOk cfg st' false (mmioOffset .deviceFeatures) 4) ∧
     (∀ sel, ∃ st',
-      stepMmio cfg st (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 sel) = .ok st' ∧
+      stepMmio cfg st (.writeReg (mmioOffset .driverFeaturesSel) 4 sel) = .ok st' ∧
       st'.driverFeaturesSelWritten = true ∧
-      MmioDriverAccessOk cfg st' true MMIO_REG_DRIVER_FEATURES 4) ∧
-    (¬ MmioDriverAccessOk cfg st false MMIO_REG_QUEUE_SEL 4) ∧
-    (¬ MmioDriverAccessOk cfg st false MMIO_REG_SHM_SEL 4) ∧
-    (¬ MmioDriverAccessOk cfg st true MMIO_REG_MAGIC_VALUE 4) ∧
-    (¬ MmioDriverAccessOk cfg st true MMIO_REG_SHM_LEN_LOW 4) ∧
-    (¬ MmioDriverAccessOk cfg st true MMIO_REG_CONFIG_GENERATION 4) ∧
-    (¬ MmioDriverAccessOk cfg st false MMIO_REG_MAGIC_VALUE 2) ∧
+      MmioDriverAccessOk cfg st' true (mmioOffset .driverFeatures) 4) ∧
+    (¬ MmioDriverAccessOk cfg st false (mmioOffset .queueSel) 4) ∧
+    (¬ MmioDriverAccessOk cfg st false (mmioOffset .shmSel) 4) ∧
+    (¬ MmioDriverAccessOk cfg st true (mmioOffset .magicValue) 4) ∧
+    (¬ MmioDriverAccessOk cfg st true (mmioOffset .shmLenLow) 4) ∧
+    (¬ MmioDriverAccessOk cfg st true (mmioOffset .configGeneration) 4) ∧
+    (¬ MmioDriverAccessOk cfg st false (mmioOffset .magicValue) 2) ∧
     (hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = false →
-      ¬ MmioDriverAccessOk cfg st false MMIO_REG_QUEUE_RESET 4 ∧
-      ¬ MmioDriverAccessOk cfg st true MMIO_REG_QUEUE_RESET 4) ∧
-    (stepMmio cfg st (.readReg MMIO_REG_INTERRUPT_STATUS 4) = .readOk st.interruptStatus.toNat st) ∧
+      ¬ MmioDriverAccessOk cfg st false (mmioOffset .queueReset) 4 ∧
+      ¬ MmioDriverAccessOk cfg st true (mmioOffset .queueReset) 4) ∧
+    (stepMmio cfg st (.readReg (mmioOffset .interruptStatus) 4) = .readOk st.interruptStatus.toNat st) ∧
     (st.interruptStatus = (MMIO_INT_USED_BUFFER ||| MMIO_INT_CONFIG_CHANGE) →
-      stepMmio cfg st (.writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_USED_BUFFER.toNat) =
+      stepMmio cfg st (.writeReg (mmioOffset .interruptAck) 4 MMIO_INT_USED_BUFFER.toNat) =
         .ok { st with interruptStatus := MMIO_INT_CONFIG_CHANGE } ∧
-      stepMmio cfg st (.writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_CONFIG_CHANGE.toNat) =
+      stepMmio cfg st (.writeReg (mmioOffset .interruptAck) 4 MMIO_INT_CONFIG_CHANGE.toNat) =
         .ok { st with interruptStatus := MMIO_INT_USED_BUFFER }) := by
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -1036,20 +1036,20 @@ theorem T_mmio_suspend_blocks_config_write_and_notify
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = true)
     (cfgOffset width val notifyVal queueIdx : Nat) :
-    stepMmio cfg st (.writeReg (MMIO_REG_CONFIG_BASE + cfgOffset) width val) =
+    stepMmio cfg st (.writeReg (mmioRegisterLayout.size + cfgOffset) width val) =
       .rejected (.configAccessNotAllowed st.status) st ∧
-    stepMmio cfg st (.writeReg MMIO_REG_QUEUE_NOTIFY 4 notifyVal) =
+    stepMmio cfg st (.writeReg (mmioOffset .queueNotify) 4 notifyVal) =
       .rejected (.notifyBeforeDriverOk st.status) st ∧
     (isDeviceSuspendingDrain st.status st.suspendTransition = false →
       stepMmio cfg st (.deviceSignalUsed queueIdx) =
         .rejected (.notifyBeforeDriverOk st.status) st) ∧
-    stepMmio cfg st (.writeReg MMIO_REG_DEVICE_FEATURES_SEL 4 val) =
+    stepMmio cfg st (.writeReg (mmioOffset .deviceFeaturesSel) 4 val) =
       .rejected (.configAccessNotAllowed st.status) st ∧
-    stepMmio cfg st (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 val) =
+    stepMmio cfg st (.writeReg (mmioOffset .driverFeaturesSel) 4 val) =
       .rejected (.configAccessNotAllowed st.status) st ∧
-    stepMmio cfg st (.writeReg MMIO_REG_QUEUE_SEL 4 val) =
+    stepMmio cfg st (.writeReg (mmioOffset .queueSel) 4 val) =
       .rejected (.configAccessNotAllowed st.status) st ∧
-    stepMmio cfg st (.writeReg MMIO_REG_SHM_SEL 4 val) =
+    stepMmio cfg st (.writeReg (mmioOffset .shmSel) 4 val) =
       .rejected (.configAccessNotAllowed st.status) st ∧
     stepMmio cfg st (.completeQueueReset queueIdx) =
       .rejected (.queueConfigNotAllowed queueIdx st.status) st := by
@@ -1080,7 +1080,7 @@ theorem T_mmio_suspend_defers_config_irq_until_resume
     (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = true)
     (hUpd : (st.pendingConfigSpace.getD st.configSpace).deviceUpdate? offset newBytes = some cs') :
     let o1 := stepMmio cfg st (.deviceUpdateConfig offset newBytes)
-    let o2 := stepMmio cfg o1.state (.writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat)
+    let o2 := stepMmio cfg o1.state (.writeReg (mmioOffset .status) 4 STATUS_SUSPENDING.toNat)
     let o3 := stepMmio cfg o2.state (.deviceCompleteResume true)
     o1.state.configSpace = st.configSpace ∧
     o1.state.pendingConfigSpace = some cs' ∧
@@ -1119,7 +1119,7 @@ theorem T_mmio_suspending_defers_config_irq_until_resume
     (hUpd : (st.pendingConfigSpace.getD st.configSpace).deviceUpdate? offset newBytes = some cs') :
     let o1 := stepMmio cfg st (.deviceUpdateConfig offset newBytes)
     let o2 := stepMmio cfg o1.state (.deviceCompleteSuspend true)
-    let o3 := stepMmio cfg o2.state (.writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat)
+    let o3 := stepMmio cfg o2.state (.writeReg (mmioOffset .status) 4 STATUS_SUSPENDING.toNat)
     let o4 := stepMmio cfg o3.state (.deviceCompleteResume true)
     o1.state.configSpace = st.configSpace ∧
     o1.state.pendingConfigSpace = some cs' ∧
@@ -1206,7 +1206,7 @@ theorem T_stepMmio_suspend_rejected_unnegotiated_or_preinit
     (hCase : (st.status = STATUS_INIT_DRIVER_OK ∧ hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = false) ∨
       (st.status = 0#8 ∨ st.status = STATUS_INIT_ACK ∨ st.status = STATUS_INIT_DRIVER ∨
         st.status = STATUS_INIT_FEATURES_OK)) :
-    ∃ err, stepMmio cfg st (.writeReg MMIO_REG_STATUS 4 (st.status ||| VIRTIO_STATUS_SUSPEND).toNat) =
+    ∃ err, stepMmio cfg st (.writeReg (mmioOffset .status) 4 (st.status ||| VIRTIO_STATUS_SUSPEND).toNat) =
       .rejected err st := by
   unfold stepMmio stepMmioWrite
   simp only [mmioRegisterABI]
@@ -1236,16 +1236,16 @@ theorem T_stepMmio_suspend_rejected_unnegotiated_or_preinit
 /-! ## MMIO ABI checks against the literal register table (§4.2.2) -/
 
 private def mmioControlAddresses : List Nat :=
-  [MMIO_REG_MAGIC_VALUE, MMIO_REG_VERSION, MMIO_REG_DEVICE_ID,
-   MMIO_REG_VENDOR_ID, MMIO_REG_DEVICE_FEATURES, MMIO_REG_DEVICE_FEATURES_SEL,
-   MMIO_REG_DRIVER_FEATURES, MMIO_REG_DRIVER_FEATURES_SEL, MMIO_REG_QUEUE_SEL,
-   MMIO_REG_QUEUE_SIZE_MAX, MMIO_REG_QUEUE_SIZE, MMIO_REG_QUEUE_READY,
-   MMIO_REG_QUEUE_NOTIFY, MMIO_REG_INTERRUPT_STATUS, MMIO_REG_INTERRUPT_ACK,
-   MMIO_REG_STATUS, MMIO_REG_QUEUE_DESC_LOW, MMIO_REG_QUEUE_DESC_HIGH,
-   MMIO_REG_QUEUE_DRIVER_LOW, MMIO_REG_QUEUE_DRIVER_HIGH, MMIO_REG_QUEUE_DEVICE_LOW,
-   MMIO_REG_QUEUE_DEVICE_HIGH, MMIO_REG_SHM_SEL, MMIO_REG_SHM_LEN_LOW,
-   MMIO_REG_SHM_LEN_HIGH, MMIO_REG_SHM_BASE_LOW, MMIO_REG_SHM_BASE_HIGH,
-   MMIO_REG_QUEUE_RESET, MMIO_REG_CONFIG_GENERATION]
+  [mmioOffset .magicValue, mmioOffset .version, mmioOffset .deviceId,
+   mmioOffset .vendorId, mmioOffset .deviceFeatures, mmioOffset .deviceFeaturesSel,
+   mmioOffset .driverFeatures, mmioOffset .driverFeaturesSel, mmioOffset .queueSel,
+   mmioOffset .queueSizeMax, mmioOffset .queueSize, mmioOffset .queueReady,
+   mmioOffset .queueNotify, mmioOffset .interruptStatus, mmioOffset .interruptAck,
+   mmioOffset .status, mmioOffset .queueDescLow, mmioOffset .queueDescHigh,
+   mmioOffset .queueDriverLow, mmioOffset .queueDriverHigh, mmioOffset .queueDeviceLow,
+   mmioOffset .queueDeviceHigh, mmioOffset .shmSel, mmioOffset .shmLenLow,
+   mmioOffset .shmLenHigh, mmioOffset .shmBaseLow, mmioOffset .shmBaseHigh,
+   mmioOffset .queueReset, mmioOffset .configGeneration]
 
 private def mmioAbiCfg : MmioDeviceConfig :=
   { offeredFeatures := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_RING_RESET
