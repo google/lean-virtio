@@ -672,11 +672,27 @@ theorem T_console_mmio_step_writes_confined_to_ram
   | queue qAct =>
     exact T_mmioDevice_step_writes_confined_to_ram (consoleProtocol conCfg) mmioCfg pol ds (.queue qAct) hInv a ha
 
+private theorem console_wire_layout_abi :
+    CONSOLE_CFG_OFF_COLS = 0 ∧ CONSOLE_CFG_OFF_ROWS = 2 ∧
+    CONSOLE_CFG_OFF_MAX_NR_PORTS = 4 ∧ CONSOLE_CFG_OFF_EMERG_WR = 8 ∧
+    consoleConfigLayout.widthOf .emergWr (by decide) = 4 ∧
+    CONSOLE_CONFIG_SPACE_SIZE = 12 ∧ CONSOLE_CONTROL_HEADER_SIZE = 8 ∧
+    CONSOLE_RESIZE_PAYLOAD_SIZE = 4 := by
+  decide
+
 /-! ## 3. Pre-Init Emergency Write Soundness (`AMB-CON-02`, §5.3.4, §5.3.5.1) -/
+
+private theorem console_emerg_config_access_valid {kind : TransportKind} (cs : ConfigSpaceState kind)
+    (width : Nat) (hLen : CONSOLE_CONFIG_SPACE_SIZE ≤ cs.deviceConfig.length)
+    (hWidth : width = 4) :
+    cs.accessValid CONSOLE_CFG_OFF_EMERG_WR width = true := by
+  unfold ConfigSpaceState.accessValid
+  simp [hWidth, console_wire_layout_abi] at hLen ⊢
+  omega
 
 /-- **§5.3.5.1 PCI Pre-Init Emergency Write Soundness (`AMB-CON-02`)**:
     When `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered, `VIRTIO_STATUS_SUSPEND` is NOT set, and
-    `configSpace` covers `emerg_wr` (`≥ 12` bytes), writing `val` to offset `8` (width 4 or 1)
+    `configSpace` covers `emerg_wr` (`≥ 12` bytes), writing `val` to offset `8` (width 4)
     succeeds regardless of `ds.bridged.transport.status` (even `status = 0`), logs `val % 256`,
     and preserves `PciDeviceInv`, `ConsolePortLifecycleInv`, and `ds.mem`.
     When `VIRTIO_STATUS_SUSPEND` is set, it returns `.rejectedSuspended`; when `F_EMERG_WRITE` is
@@ -689,7 +705,7 @@ theorem T_console_pci_emergWrite_pre_init_sound
     (hasFeatureBit pciCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
       CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
-      offset = CONSOLE_CFG_OFF_EMERG_WR → (width = 4 ∨ width = 1) →
+      offset = CONSOLE_CFG_OFF_EMERG_WR → width = 4 →
       let (ds', out) := stepConsolePciEmergWrite pciCfg ds offset width val
       out = .written (consoleEmergWrByte val) ∧
       ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte val] ∧
@@ -705,11 +721,10 @@ theorem T_console_pci_emergWrite_pre_init_sound
   · intro hFeat hNoSusp hLen hOff hW
     have hAllow : consoleEmergWriteAllowed pciCfg.offeredFeatures offset width = true := by
       unfold consoleEmergWriteAllowed
-      rcases hW with rfl | rfl <;> simp [hFeat, hOff]
+      simp [hW, console_wire_layout_abi, hFeat, hOff]
     have hAcc : ds.bridged.transport.configSpace.accessValid offset width = true := by
-      unfold ConfigSpaceState.accessValid
-      rcases hW with rfl | rfl <;>
-        (subst hOff; unfold CONSOLE_CFG_OFF_EMERG_WR CONSOLE_CONFIG_SPACE_SIZE at *; simp; omega)
+      rw [hOff]
+      exact console_emerg_config_access_valid _ width hLen hW
     unfold stepConsolePciEmergWrite
     simp only [hNoSusp, hFeat, hAcc, hAllow, Bool.not_true, Bool.false_eq_true, Bool.or_self, ↓reduceIte]
     exact ⟨trivial, rfl, trivial, hInv, ⟨hPortInv.ports_in_bounds, hPortInv.ports_unique⟩⟩
@@ -729,7 +744,7 @@ theorem T_console_mmio_emergWrite_pre_init_sound
     (hasFeatureBit mmioCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
       CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
-      offset = CONSOLE_CFG_OFF_EMERG_WR → (width = 4 ∨ width = 1) →
+      offset = CONSOLE_CFG_OFF_EMERG_WR → width = 4 →
       let (ds', out) := stepConsoleMmioEmergWrite mmioCfg ds offset width val
       out = .written (consoleEmergWrByte val) ∧
       ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte val] ∧
@@ -750,11 +765,10 @@ theorem T_console_mmio_emergWrite_pre_init_sound
   · intro hFeat hNoSusp hLen hOff hW
     have hAllow : consoleEmergWriteAllowed mmioCfg.offeredFeatures offset width = true := by
       unfold consoleEmergWriteAllowed
-      rcases hW with rfl | rfl <;> simp [hFeat, hOff]
+      simp [hW, console_wire_layout_abi, hFeat, hOff]
     have hAcc : ds.bridged.transport.configSpace.accessValid offset width = true := by
-      unfold ConfigSpaceState.accessValid
-      rcases hW with rfl | rfl <;>
-        (subst hOff; unfold CONSOLE_CFG_OFF_EMERG_WR CONSOLE_CONFIG_SPACE_SIZE at *; simp; omega)
+      rw [hOff]
+      exact console_emerg_config_access_valid _ width hLen hW
     unfold stepConsoleMmioEmergWrite
     simp only [hNotPh, hNoSusp, hFeat, hAcc, hAllow, Bool.not_true, Bool.false_eq_true, Bool.or_self, ↓reduceIte]
     exact ⟨trivial, rfl, trivial, hInv, ⟨hPortInv.ports_in_bounds, hPortInv.ports_unique⟩⟩
@@ -784,7 +798,7 @@ theorem T_console_mmio_emergWrite_placeholder_rejected
     simp [hGe, hPh]
 
 /-- **§5.3.4 + §5.3.5.1 + §2.4 PCI Integrated `emerg_wr`, RO Config Protection, & Reset Restoration**:
-    - Writing `emerg_wr` (`offset = 8`, `width ∈ {1, 4}`) through `stepConsolePci` succeeds
+    - Writing `emerg_wr` (`offset = 8`, `width = 4`) through `stepConsolePci` succeeds
       even at `status = 0` when `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered (and not `SUSPEND`),
       appending the lower byte to `devState.emergLog` without mutating `configSpace` or `mem`.
     - Writing read-only `cols`/`rows`/`max_nr_ports` (`offset < 8`, valid in-bounds width)
@@ -797,7 +811,7 @@ theorem T_console_pci_config_ro_emerg_and_reset
       hasFeatureBit pciCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
       CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
-      (width = 4 ∨ width = 1) →
+      width = 4 →
       let (ds', res) := stepConsolePci conCfg pciCfg pol ds
         (.transport (.writeDeviceConfig CONSOLE_CFG_OFF_EMERG_WR width val))
       res = .transportStep (.ok ds.bridged.transport) none ∧
@@ -814,11 +828,8 @@ theorem T_console_pci_config_ro_emerg_and_reset
   · intro width val hFeat hNoSusp hLen hW
     have hAllow : consoleEmergWriteAllowed pciCfg.offeredFeatures CONSOLE_CFG_OFF_EMERG_WR width = true := by
       unfold consoleEmergWriteAllowed
-      rcases hW with rfl | rfl <;> simp [hFeat]
-    have hAcc : ds.bridged.transport.configSpace.accessValid CONSOLE_CFG_OFF_EMERG_WR width = true := by
-      unfold ConfigSpaceState.accessValid
-      rcases hW with rfl | rfl <;>
-        (unfold CONSOLE_CFG_OFF_EMERG_WR CONSOLE_CONFIG_SPACE_SIZE at *; simp; omega)
+      simp [hW, console_wire_layout_abi, hFeat]
+    have hAcc := console_emerg_config_access_valid ds.bridged.transport.configSpace width hLen hW
     unfold stepConsolePci
     simp [hAcc, hNoSusp, hAllow, applyConsoleEmergWrite]
   · intro offset width val hLt hAcc
@@ -839,7 +850,7 @@ theorem T_console_mmio_config_ro_emerg_and_reset
       hasFeatureBit mmioCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
       CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length →
-      (width = 4 ∨ width = 1) →
+      width = 4 →
       let (ds', res) := stepConsoleMmio conCfg mmioCfg pol ds
         (.transport (.writeReg (MMIO_REG_CONFIG_BASE + CONSOLE_CFG_OFF_EMERG_WR) width val))
       res = .transportStep (.ok ds.bridged.transport) none ∧
@@ -858,11 +869,8 @@ theorem T_console_mmio_config_ro_emerg_and_reset
   · intro width val hFeat hNoSusp hLen hW
     have hAllow : consoleEmergWriteAllowed mmioCfg.offeredFeatures CONSOLE_CFG_OFF_EMERG_WR width = true := by
       unfold consoleEmergWriteAllowed
-      rcases hW with rfl | rfl <;> simp [hFeat]
-    have hAcc : ds.bridged.transport.configSpace.accessValid CONSOLE_CFG_OFF_EMERG_WR width = true := by
-      unfold ConfigSpaceState.accessValid
-      rcases hW with rfl | rfl <;>
-        (unfold CONSOLE_CFG_OFF_EMERG_WR CONSOLE_CONFIG_SPACE_SIZE at *; simp; omega)
+      simp [hW, console_wire_layout_abi, hFeat]
+    have hAcc := console_emerg_config_access_valid ds.bridged.transport.configSpace width hLen hW
     have hGe : MMIO_REG_CONFIG_BASE + CONSOLE_CFG_OFF_EMERG_WR ≥ MMIO_REG_CONFIG_BASE := Nat.le_add_right _ _
     have hSub : MMIO_REG_CONFIG_BASE + CONSOLE_CFG_OFF_EMERG_WR - MMIO_REG_CONFIG_BASE = CONSOLE_CFG_OFF_EMERG_WR :=
       Nat.add_sub_cancel_left _ _
@@ -1319,7 +1327,7 @@ theorem T_console_resize_port0_syncs_config_space
     rw [ite_eq_left hInB]
     refine ⟨_, rfl, rfl, rfl, ?_, ?_⟩ <;>
       simp [ConfigSpaceState.readLE?, ConfigSpaceState.accessValid, ConfigSpaceState.writeBytesAt,
-        encodeLE16, CONSOLE_CFG_OFF_COLS, CONSOLE_CFG_OFF_ROWS, decodeLE16] <;>
+        encodeLE16, console_wire_layout_abi, decodeLE16] <;>
       apply congrArg BitVec.toNat <;> bv_normalize
   obtain ⟨csP', hUpdP, hGenP, hDirtyP, hColsP, hRowsP⟩ := hCsUpd dsP.bridged.transport.configSpace hLenP
   obtain ⟨csM', hUpdM, hGenM, hDirtyM, hColsM, hRowsM⟩ := hCsUpd dsM.bridged.transport.configSpace hLenM

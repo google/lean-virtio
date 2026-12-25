@@ -50,7 +50,7 @@ sections = ["§2.5", "§3.1.1", "§5.3.4", "§5.3.5", "§5.3.5.1"]
 summary = "The console emergency write register (`emerg_wr`) must be writable even before device initialization, virtqueue setup, or feature negotiation—an explicit exception to the general §3.1.1 / §2.5 lifecycle rules."
 spec_gap = "General initialization rules (§3.1.1 step 4) forbid drivers from writing device configuration space before `FEATURES_OK` (while §2.5.2 only mandates pre-`FEATURES_OK` reads) and treat the device as live only after `DRIVER_OK` (§3.1.1 step 8). However, §5.3.4 and §5.3.5.1 explicitly require the console device to accept writes to `emerg_wr` (offset `0x08`) even on an unconfigured device—without initializing virtqueues or acknowledging `VIRTIO_CONSOLE_F_EMERG_WRITE`—so early boot and crash loggers can emit characters."
 impact = "A generic transport layer that unconditionally gates all device-specific config writes on `FEATURES_OK` or `DRIVER_OK` will break early-boot emergency console output."
-resolution = "The formal model carves out a tightly scoped pre-init exception strictly for 4-byte or 1-byte writes to `emerg_wr` (offset `0x08`) whenever the device offers `VIRTIO_CONSOLE_F_EMERG_WRITE` and is not suspended (`consoleEmergWriteAllowed`, `stepConsolePciEmergWrite`, `stepConsoleMmioEmergWrite`), while keeping all other configuration registers and virtqueue lifecycle gates unchanged."
+resolution = "The formal model carves out a tightly scoped pre-init exception strictly for 4-byte writes to `emerg_wr` (offset `0x08`) whenever the device offers `VIRTIO_CONSOLE_F_EMERG_WRITE` and is not suspended (`consoleEmergWriteAllowed`, `stepConsolePciEmergWrite`, `stepConsoleMmioEmergWrite`), while keeping all other configuration registers and virtqueue lifecycle gates unchanged."
 linked_requirements = [
   "console.emerg.allow_unconfigured_write",
 ]
@@ -238,7 +238,7 @@ negative_witnesses = [
 sentence_ids = [
   "device-types/console/description.tex:dev-device-initialization#b6f36c04",
 ]
-summary = "When `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered, the device MUST permit writes to `emerg_wr` (offset `8`, width `4` or `1`) even on an unconfigured device (`status = 0`, before feature acknowledgement or virtqueue setup), while rejecting writes when the feature is not offered or at invalid offsets/widths."
+summary = "When `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered, the device MUST permit writes to `emerg_wr` (offset `8`, width `4`) even on an unconfigured device (`status = 0`, before feature acknowledgement or virtqueue setup). The model rejects writes when the feature is not offered or the offset or width is invalid."
 
 [[requirements.alignments]]
 sentence_id = "device-types/console/description.tex:dev-device-initialization#b6f36c04"

@@ -342,10 +342,22 @@ theorem T_console_queue_indices_in_bounds (maxNrPorts p : Nat)
 
 /-! ## 3. §5.3.4 Config Space & §5.3.6.2 Control Message Roundtrip Theorems -/
 
+/-- §5.3.4: The bytes at each `virtio_console_config` field encode that field's value. -/
+theorem T_console_config_field_slices (c : ConsoleConfigSpace) :
+    let bytes := encodeConsoleConfig c
+    (bytes.drop CONSOLE_CFG_OFF_COLS).take (consoleConfigLayout.widthOf .cols (by decide)) =
+      encodeLE16 c.cols ∧
+    (bytes.drop CONSOLE_CFG_OFF_ROWS).take (consoleConfigLayout.widthOf .rows (by decide)) =
+      encodeLE16 c.rows ∧
+    (bytes.drop CONSOLE_CFG_OFF_MAX_NR_PORTS).take
+      (consoleConfigLayout.widthOf .maxNrPorts (by decide)) = encodeLE32 c.maxNrPorts ∧
+    (bytes.drop CONSOLE_CFG_OFF_EMERG_WR).take
+      (consoleConfigLayout.widthOf .emergWr (by decide)) = encodeLE32 c.emergWr :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
 /-- §5.3.4: Every encoded `ConsoleConfigSpace` has exact length `12`. -/
 theorem T_console_config_encode_length (c : ConsoleConfigSpace) :
-    (encodeConsoleConfig c).length = CONSOLE_CONFIG_SPACE_SIZE := by
-  simp [encodeConsoleConfig, encodeLE16, encodeLE32, CONSOLE_CONFIG_SPACE_SIZE]
+    (encodeConsoleConfig c).length = CONSOLE_CONFIG_SPACE_SIZE := rfl
 
 /-- **§5.3.4 Config Space Encode → Decode Roundtrip Theorem**. -/
 theorem T_console_config_roundtrip (c : ConsoleConfigSpace) :
@@ -382,6 +394,28 @@ theorem T_console_config_decode_encode (bs : List UInt8) (c : ConsoleConfigSpace
 theorem ConsoleControlEvent.fromBitVec16?_toBitVec16 (ev : ConsoleControlEvent) :
     ConsoleControlEvent.fromBitVec16? ev.toBitVec16 = some ev := by
   cases ev <;> decide
+
+/-- §5.3.6.2: The bytes at each `virtio_console_control` field encode that field's value. -/
+theorem T_console_control_header_field_slices (h : ConsoleControlHeader) :
+    let bytes := encodeConsoleControlHeader h
+    (bytes.drop (consoleControlLayout.offsetOf .id (by decide))).take
+      (consoleControlLayout.widthOf .id (by decide)) = encodeLE32 h.id ∧
+    (bytes.drop (consoleControlLayout.offsetOf .event (by decide))).take
+      (consoleControlLayout.widthOf .event (by decide)) = encodeLE16 h.event ∧
+    (bytes.drop (consoleControlLayout.offsetOf .value (by decide))).take
+      (consoleControlLayout.widthOf .value (by decide)) = encodeLE16 h.value :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- §5.3.6.2: A `RESIZE` message carries exactly a `virtio_console_resize` payload after the
+    header, with the column and row values at their respective fields. -/
+theorem T_console_resize_payload_field_slices (pid : BitVec 32) (cols rows : BitVec 16) :
+    let payload := (encodeConsoleControlMsg (.resize pid cols rows)).drop CONSOLE_CONTROL_HEADER_SIZE
+    payload.length = CONSOLE_RESIZE_PAYLOAD_SIZE ∧
+    (payload.drop (consoleResizeLayout.offsetOf .cols (by decide))).take
+      (consoleResizeLayout.widthOf .cols (by decide)) = encodeLE16 cols ∧
+    (payload.drop (consoleResizeLayout.offsetOf .rows (by decide))).take
+      (consoleResizeLayout.widthOf .rows (by decide)) = encodeLE16 rows :=
+  ⟨rfl, rfl, rfl⟩
 
 /-- §5.3.6.2: `ConsoleControlHeader` roundtrips cleanly through 8-byte LE encoding/decoding. -/
 theorem T_console_control_header_roundtrip (h : ConsoleControlHeader) :
@@ -426,8 +460,7 @@ private theorem decodeConsoleControlMsg?_encode_header
         else none
       | some .portName =>
         if tail.any (fun b => b == 0) then none else some (.portName h.id tail) := by
-  have hLen : (encodeConsoleControlHeader h).length = CONSOLE_CONTROL_HEADER_SIZE := by
-    simp [encodeConsoleControlHeader, encodeLE32, encodeLE16, CONSOLE_CONTROL_HEADER_SIZE]
+  have hLen : (encodeConsoleControlHeader h).length = CONSOLE_CONTROL_HEADER_SIZE := rfl
   have hGe : ¬ ((encodeConsoleControlHeader h ++ tail).length < CONSOLE_CONTROL_HEADER_SIZE) := by
     simp only [List.length_append, hLen]
     omega
