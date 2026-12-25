@@ -407,7 +407,7 @@ def findModuleOf? (env : Environment) (nm : Name) : Option Name := do
   env.header.moduleNames[modIdx.toNat]?
 
 def collectBatchAxioms (env : Environment) (names : Array Name) : IO (Std.HashMap Name (Array Name)) := do
-  let coreCtx : Core.Context := { fileName := "<trace_export>", fileMap := default }
+  let coreCtx : Core.Context := { fileName := "<trace_export>", fileMap := default, maxRecDepth := 4096 }
   let coreState : Core.State := { env := env }
   let act : CoreM (Std.HashMap Name (Array Name)) := do
     let mut out : Std.HashMap Name (Array Name) := {}
@@ -629,6 +629,11 @@ private def isPropReturnType : Expr → Bool
   | .sort u => u == Level.zero
   | _ => false
 
+private def isSortReturnType : Expr → Bool
+  | .forallE _ _ b _ => isSortReturnType b
+  | .sort _ => true
+  | _ => false
+
 private def returnTypeHeadName : Expr → String
   | .forallE _ _ b _ => returnTypeHeadName b
   | e =>
@@ -653,9 +658,11 @@ private def isDerivedHelperName (nmStr : String) : Bool :=
 /-- Compute kernel-exact semantic field-liveness records for every non-`Prop` structure declared
     in `LeanVirtio` specification modules, distinguishing genuine semantic reads (guards,
     branches, wire encodings, cross-field reads) from self-accumulation (`s.cnt + 1`) and
-    struct-update copy-through (`{ s with ... }`). -/
+    struct-update copy-through (`{ s with ... }`). Purely declarative `Sort`-field contract
+    bundles (where every field returns `Prop` or `Type u`, such as `DeviceContract`) are excluded. -/
 def collectFieldLivenessJson (env : Environment) : Array Json := Id.run do
   let mut structs : Array (String × Name × Array (Name × Name)) := #[]
+  let mut declarativeStructs : Std.HashSet String := {}
   for i in [0:env.header.moduleNames.size] do
     let modStr := env.header.moduleNames[i]!.toString
     if !isSpecLivenessModule modStr then continue
@@ -666,10 +673,17 @@ def collectFieldLivenessJson (env : Environment) : Array Json := Id.run do
         if isStructure env iv.name && !isClass env iv.name && !iv.isRec && !isPropReturnType iv.type then
           if let some sinfo := getStructureInfo? env iv.name then
             let mut fnames : Array (Name × Name) := #[]
+            let mut hasRuntimeField := false
             for fidx in [0:sinfo.fieldNames.size] do
               if let some pfn := sinfo.getProjFn? fidx then
                 fnames := fnames.push (sinfo.fieldNames[fidx]!, pfn)
-            structs := structs.push (modStr, iv.name, fnames)
+                if let some pci := env.find? pfn then
+                  if !isSortReturnType pci.type then
+                    hasRuntimeField := true
+            if hasRuntimeField then
+              structs := structs.push (modStr, iv.name, fnames)
+            else
+              declarativeStructs := declarativeStructs.insert iv.name.toString
       | _ => pure ()
 
   let mut execU : FieldUsageState := {}
@@ -703,7 +717,7 @@ def collectFieldLivenessJson (env : Environment) : Array Json := Id.run do
           let mut exprs : List Expr := [cinfo.type]
           if let some v := cinfo.value? (allowOpaque := true) then
             exprs := v :: exprs
-          if isPropReturnType cinfo.type then
+          if isPropReturnType cinfo.type || declarativeStructs.contains (returnTypeHeadName cinfo.type) then
             let (_, u) := (exprs.forM (walkFieldUsage env none)).run propU
             propU := u
           else

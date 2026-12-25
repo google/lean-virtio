@@ -38,6 +38,7 @@ Models the transport-independent behavior of the VirtIO Entropy Device
 module
 
 public import LeanVirtio.Spec.Device.Framework
+public import LeanVirtio.Spec.Device.Contract
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 
@@ -296,11 +297,72 @@ def handleEntropyChain
 
 /-- Complete §5.4 Entropy `DeviceProtocol` instance (§5.4). -/
 def entropyProtocol (cfg : EntropyConfig) : DeviceProtocol EntropyState :=
-  { profile      := entropyProfile
-    initState    := initEntropyState
-    onReset      := resetEntropyState
-    onQueueReset := fun _ st => st -- §2.6.1: per-queue reset wipes in-flight chains in queue state; completed counters stay intact
-    handleChain  := handleEntropyChain cfg }
+  { profile         := entropyProfile
+    initState       := initEntropyState
+    onReset         := resetEntropyState
+    onQueueReset    := fun _ st => st -- §2.6.1: per-queue reset wipes in-flight chains in queue state; completed counters stay intact
+    handleChain     := handleEntropyChain cfg
+    initConfigBytes := fun _ => [] } -- §5.4.4: Entropy has a 0-byte device-specific configuration space
+
+/-! ## 5b. Unified Chapter 5 `DeviceSpec` & Declarative `DeviceContract` (§5.4) -/
+
+/-- Unified Chapter 5 `DeviceSpec` packaging the §5.4 Entropy profile, strict-policy config check,
+    and protocol implementation. -/
+def entropySpec : DeviceSpec EntropyConfig EntropyState :=
+  { profile               := entropyProfile
+    configValid           := fun cfg => cfg.policy == .oasisStrict
+    transportConfigCompat := fun _ _ _ _ => true
+    protocol              := entropyProtocol }
+
+/-- Operation classes exposed by the §5.4 Entropy device. -/
+inductive EntropyOp where
+  | fill
+  deriving DecidableEq, Repr
+
+/-- Inductive bookkeeping invariant for `EntropyState`: under the strict OASIS policy, every
+    completed request supplies at least one byte (`requestsServed ≤ totalBytesServed`) and
+    `cursor = totalBytesServed`. -/
+def entropyInv (s : EntropyState) : Prop :=
+  s.cursor = s.totalBytesServed ∧ s.requestsServed ≤ s.totalBytesServed
+
+/-- Source-readiness predicate: backing entropy pool is non-empty and `maxChunk ≠ some 0`. -/
+def entropyReady (cfg : EntropyConfig) : Prop :=
+  cfg.pool ≠ [] ∧ cfg.maxChunk ≠ some 0
+
+/-- Declarative strict-policy driver validity on `requestq` (§5.4.6.1, `AMB-ENT-01`, `AMB-ENT-02`). -/
+def entropyValid (r : ChainRequest) : Prop :=
+  r.qIdx = ENTROPY_REQUESTQ ∧ EntropyDriverRequestValid .oasisStrict r.readable r.writable
+
+/-- Declarative strict-policy fault relation for §5.4 Entropy requests (§2.1.2, §5.4.6). -/
+def entropyFault (cfg : EntropyConfig) (r : ChainRequest) : DeviceFaultReason → Prop
+  | .unexpectedQueue q => q = r.qIdx ∧ r.qIdx ≠ ENTROPY_REQUESTQ
+  | .forbiddenReadableBuffers k =>
+      r.qIdx = ENTROPY_REQUESTQ ∧ r.readable ≠ [] ∧ k = (readByteStream r.mem r.readable).length
+  | .zeroWritableCapacity =>
+      r.qIdx = ENTROPY_REQUESTQ ∧ r.readable = [] ∧ totalRangeBytes r.writable = 0
+  | .emptyEntropySource => entropyValid r ∧ ¬ entropyReady cfg
+  | _ => False -- §5.4.6: all other DeviceFaultReason variants cannot occur for strict Entropy
+
+/-- Declarative Chapter 5 contract paired with `entropySpec` (§5.4). -/
+def entropyContract : DeviceContract entropySpec where
+  ConfigValid           := fun cfg => cfg.policy = .oasisStrict
+  Serviceable           := fun cfg => cfg.policy = .oasisStrict ∧ entropyReady cfg
+  TransportConfigCompat := fun _ _ _ _ => True
+  Inv                   := fun _ s => entropyInv s
+  FeaturesLockedInv     := fun _ _ _ => True
+  HostStep              := fun _ _ _ => False
+  Op                    := fun _ => EntropyOp
+  IsOp                  := fun _ .fill r => r.qIdx = ENTROPY_REQUESTQ
+  Effect                := fun _ .fill _ _ n _ => 0 < n
+  DriverValid           := fun _ _ r => entropyValid r
+  MayStart              := fun _ _ _ => True
+  Ready                 := fun cfg _ _ => entropyReady cfg
+  ResponseValid         := fun _ _ r bs n => EntropyDeviceResponseValid r.writable bs n
+  Next                  := fun cfg s r _ n s' =>
+    entropyValid r ∧ entropyReady cfg ∧
+    s'.cursor = s.cursor + n ∧ s'.totalBytesServed = s.totalBytesServed + n ∧
+    s'.requestsServed = s.requestsServed + 1
+  FaultAllowed          := fun cfg s r reason s' => s' = s ∧ entropyFault cfg r reason
 
 /-- Bridge from §5.4 Entropy into Phase 1b `DeviceConsumer EntropyState` (§2.7.4.1, §5.4.6):
     draws `min (entropyTargetFillLen cfg writableCap) maxAllocBudget` bytes without ever inspecting
@@ -430,6 +492,8 @@ attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] dra
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] entropyTargetFillLen
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] handleEntropyChain
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] entropyProtocol
+attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] entropySpec
+attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] entropyContract
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] entropyDriverConsumeBytes
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] entropyDeviceConsumer
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] execEntropyExplicitFill

@@ -512,10 +512,10 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Framework.lean",
-                "    if respBytes.length > writableCap then\n"
-                "      .faulted st mem (.responseExceedsWritableCapacity respBytes.length writableCap)",
-                "    if false then\n"
-                "      .faulted st mem (.responseExceedsWritableCapacity respBytes.length writableCap)",
+                "      if respBytes.length > writableCap then\n"
+                "        .faulted st mem (.responseExceedsWritableCapacity respBytes.length writableCap)",
+                "      if false then\n"
+                "        .faulted st mem (.responseExceedsWritableCapacity respBytes.length writableCap)",
             ),
         ),
     ),
@@ -528,10 +528,10 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Framework.lean",
-                "    else if respBytes.length ≥ U32_MOD then\n"
-                "      .faulted st mem (.responseLengthOverflow32 respBytes.length)",
-                "    else if false then\n"
-                "      .faulted st mem (.responseLengthOverflow32 respBytes.length)",
+                "      else if respBytes.length ≥ U32_MOD then\n"
+                "        .faulted st mem (.responseLengthOverflow32 respBytes.length)",
+                "      else if false then\n"
+                "        .faulted st mem (.responseLengthOverflow32 respBytes.length)",
             ),
         ),
     ),
@@ -823,24 +823,24 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "    if blockedZeroCfg then\n"
-                "      match act with\n"
-                "      | .deviceUpdateConfig offset newBytes =>\n"
-                "        (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
-                "      | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepPciBridged",
-                "    if false then\n"
-                "      match act with\n"
-                "      | .deviceUpdateConfig offset newBytes =>\n"
-                "        (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
-                "      | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepPciBridged",
+                "      if blockedZeroCfg then\n"
+                "        match act with\n"
+                "        | .deviceUpdateConfig offset newBytes =>\n"
+                "          (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
+                "        | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepPciBridged",
+                "      if false then\n"
+                "        match act with\n"
+                "        | .deviceUpdateConfig offset newBytes =>\n"
+                "          (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
+                "        | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepPciBridged",
             ),
         ),
     ),
@@ -853,14 +853,14 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepPciBridged",
-                "    else if false then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepPciBridged",
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepPciBridged",
+                "      else if false then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepPciBridged",
             ),
         ),
     ),
@@ -873,10 +873,10 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "          if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then\n"
-                "            proto.onReset ds.devState",
-                "          if false then\n"
-                "            proto.onReset ds.devState",
+                "            if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then\n"
+                "              proto.onReset ds.devState",
+                "            if false then\n"
+                "              proto.onReset ds.devState",
             ),
         ),
     ),
@@ -917,24 +917,24 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "    if blockedZeroCfg then\n"
-                "      match act with\n"
-                "      | .deviceUpdateConfig offset newBytes =>\n"
-                "        (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
-                "      | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepMmioBridged",
-                "    if false then\n"
-                "      match act with\n"
-                "      | .deviceUpdateConfig offset newBytes =>\n"
-                "        (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
-                "      | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepMmioBridged",
+                "      if blockedZeroCfg then\n"
+                "        match act with\n"
+                "        | .deviceUpdateConfig offset newBytes =>\n"
+                "          (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
+                "        | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepMmioBridged",
+                "      if false then\n"
+                "        match act with\n"
+                "        | .deviceUpdateConfig offset newBytes =>\n"
+                "          (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
+                "        | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepMmioBridged",
             ),
         ),
     ),
@@ -947,14 +947,14 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepMmioBridged",
-                "    else if false then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepMmioBridged",
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepMmioBridged",
+                "      else if false then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepMmioBridged",
             ),
         ),
     ),
@@ -967,10 +967,10 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "          if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then\n"
-                "            proto.onReset ds.devState",
-                "          if false then\n"
-                "            proto.onReset ds.devState",
+                "            if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then\n"
+                "              proto.onReset ds.devState",
+                "            if false then\n"
+                "              proto.onReset ds.devState",
             ),
         ),
     ),
@@ -1355,14 +1355,84 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         "conjunct_drop",
         "§5.3.4",
         "ConsoleBridged",
-        "Drop read-only `cols`/`rows`/`max_nr_ports` config guard in `stepConsolePci`",
+        "Drop read-only `cols`/`rows`/`max_nr_ports` config guard in `consoleOnConfigWrite`",
         (
             SpecEdit(
-                "LeanVirtio/Spec/Device/Console/Runtime.lean",
-                "    else if offset < CONSOLE_CFG_OFF_EMERG_WR then\n"
-                "      (ds, .transportStep (.rejected (.readOnlyRegister offset) ds.bridged.transport) none)",
-                "    else if false then\n"
-                "      (ds, .transportStep (.rejected (.readOnlyRegister offset) ds.bridged.transport) none)",
+                "LeanVirtio/Spec/Device/Console/Protocol.lean",
+                "  else if cfgOff < CONSOLE_CFG_OFF_EMERG_WR then\n"
+                "    .rejectReadOnly",
+                "  else if false then\n"
+                "    .rejectReadOnly",
+            ),
+        ),
+    ),
+    DeviceMutant(
+        "S70_COMMON_WF_DROP_MIN_QUEUES_POS",
+        "conjunct_drop",
+        "§2.6",
+        "Common",
+        "Drop `0 < p.minQueues` positivity check in `DeviceProfile.wellFormed`",
+        (
+            SpecEdit(
+                "LeanVirtio/Spec/Device/Framework.lean",
+                "  decide (p.deviceId ≠ VIRTIO_DEV_ID_RESERVED) &&\n"
+                "  decide (0 < p.minQueues) &&",
+                "  decide (p.deviceId ≠ VIRTIO_DEV_ID_RESERVED) &&\n"
+                "  true &&",
+            ),
+        ),
+    ),
+    DeviceMutant(
+        "S71_COMMON_EXEC_DROP_CANSTART_DEFER",
+        "conjunct_drop",
+        "§5",
+        "Common",
+        "Drop `proto.canStart` deferral check in `execDeviceProtocolChain`",
+        (
+            SpecEdit(
+                "LeanVirtio/Spec/Device/Framework.lean",
+                "  if !proto.canStart st qIdx then\n"
+                "    .deferred st mem",
+                "  if false then\n"
+                "    .deferred st mem",
+            ),
+        ),
+    ),
+    DeviceMutant(
+        "S72_COMMON_PCI_CFG_WRITE_DROP_SUSPEND_GUARD",
+        "conjunct_drop",
+        "§3.4.1",
+        "Common",
+        "Drop central `VIRTIO_STATUS_SUSPEND` guard on `.handled dev' none` in `stepPciDevice`",
+        (
+            SpecEdit(
+                "LeanVirtio/Spec/Device/Runtime.lean",
+                "            | .handled dev' none =>\n"
+                "              if statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND then\n"
+                "                some (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)",
+                "            | .handled dev' none =>\n"
+                "              if false then\n"
+                "                some (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)",
+            ),
+        ),
+    ),
+    DeviceMutant(
+        "S73_COMMON_APPLY_QUEUE_MASK_NOOP",
+        "conjunct_drop",
+        "§3.1.1",
+        "Common",
+        "Make `applyQueueFeatureMask` leave disallowed queue slots enabled instead of zeroing `maxSize`/`size`",
+        (
+            SpecEdit(
+                "LeanVirtio/Spec/Device/Runtime.lean",
+                "def applyQueueFeatureMask (allow : Nat → Bool) (qs : List QueueSlotConfig) :\n"
+                "    List QueueSlotConfig :=\n"
+                "  qs.mapIdx fun idx q =>\n"
+                "    if allow idx then q else { q with maxSize := 0, size := 0 }",
+                "def applyQueueFeatureMask (allow : Nat → Bool) (qs : List QueueSlotConfig) :\n"
+                "    List QueueSlotConfig :=\n"
+                "  qs.mapIdx fun idx q =>\n"
+                "    if allow idx then q else q",
             ),
         ),
     ),
@@ -2297,24 +2367,24 @@ ORACLE_SCENARIO_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "    if blockedZeroCfg then\n"
-                "      match act with\n"
-                "      | .deviceUpdateConfig offset newBytes =>\n"
-                "        (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
-                "      | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepPciBridged",
-                "    if false then\n"
-                "      match act with\n"
-                "      | .deviceUpdateConfig offset newBytes =>\n"
-                "        (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
-                "      | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepPciBridged",
+                "      if blockedZeroCfg then\n"
+                "        match act with\n"
+                "        | .deviceUpdateConfig offset newBytes =>\n"
+                "          (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
+                "        | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepPciBridged",
+                "      if false then\n"
+                "        match act with\n"
+                "        | .deviceUpdateConfig offset newBytes =>\n"
+                "          (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
+                "        | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepPciBridged",
             ),
         ),
         executable_oracle=True,
@@ -2329,24 +2399,24 @@ ORACLE_SCENARIO_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "    if blockedZeroCfg then\n"
-                "      match act with\n"
-                "      | .deviceUpdateConfig offset newBytes =>\n"
-                "        (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
-                "      | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepMmioBridged",
-                "    if false then\n"
-                "      match act with\n"
-                "      | .deviceUpdateConfig offset newBytes =>\n"
-                "        (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
-                "      | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepMmioBridged",
+                "      if blockedZeroCfg then\n"
+                "        match act with\n"
+                "        | .deviceUpdateConfig offset newBytes =>\n"
+                "          (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
+                "        | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepMmioBridged",
+                "      if false then\n"
+                "        match act with\n"
+                "        | .deviceUpdateConfig offset newBytes =>\n"
+                "          (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)\n"
+                "        | _ => (ds, .transportStep (.rejected (.configOutOfBounds 0 0) ds.bridged.transport) none) -- §2.5: unreachable fallback\n"
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepMmioBridged",
             ),
         ),
         executable_oracle=True,
@@ -2361,14 +2431,14 @@ ORACLE_SCENARIO_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepPciBridged",
-                "    else if false then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepPciBridged",
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepPciBridged",
+                "      else if false then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepPciBridged",
             ),
         ),
         executable_oracle=True,
@@ -2383,14 +2453,14 @@ ORACLE_SCENARIO_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "    else if blockedProfileFeatures then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepMmioBridged",
-                "    else if false then\n"
-                "      (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
-                "    else\n"
-                "      let (b', tOut, kOut) := stepMmioBridged",
+                "      else if blockedProfileFeatures then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepMmioBridged",
+                "      else if false then\n"
+                "        (ds, .transportStep (.featuresRejected ds.bridged.transport) none)\n"
+                "      else\n"
+                "        let (b', tOut, kOut) := stepMmioBridged",
             ),
         ),
         executable_oracle=True,
@@ -2405,10 +2475,10 @@ ORACLE_SCENARIO_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "          if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then\n"
-                "            proto.onReset ds.devState",
-                "          if false then\n"
-                "            proto.onReset ds.devState",
+                "            if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then\n"
+                "              proto.onReset ds.devState",
+                "            if false then\n"
+                "              proto.onReset ds.devState",
             ),
         ),
         executable_oracle=True,
@@ -2423,10 +2493,10 @@ ORACLE_SCENARIO_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "          if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then\n"
-                "            proto.onReset ds.devState",
-                "          if false then\n"
-                "            proto.onReset ds.devState",
+                "            if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then\n"
+                "              proto.onReset ds.devState",
+                "            if false then\n"
+                "              proto.onReset ds.devState",
             ),
         ),
         executable_oracle=True,

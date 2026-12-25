@@ -44,6 +44,13 @@ to fail closed on structural specification blind spots:
                                          `LeanVirtio/Spec/Device/<Dev>/Protocol.lean`
                                   - S4d: `DeviceProtocol.handleChain` exposes BOTH
                                          `hasReadableDesc : Bool` and `hasWritableDesc : Bool`
+                                  - S4e: every concrete device under `LeanVirtio/Spec/Device/<Dev>/`
+                                         declares a public `DeviceSpec` and every such `DeviceSpec`
+                                         has a closed, binder-free, axiom-clean, `native_decide`-free
+                                         `theorem ... : DeviceCertified <spec> _` under
+                                         `LeanVirtio.Proofs.Device.<Dev>.*` (kernel-exact via
+                                         `returnHeadConst` / `returnHeadArgs` / `hasPropHypotheses` /
+                                         `binderCount`)
   S5 (Temporal Flow Closure)  : Every temporal/causal ordering sentence in a
                                 `kind = "protocol"` flow across `traceability/ledgers/*.toml`
                                 MUST be backed by a requirement with `negative_witnesses`,
@@ -543,10 +550,64 @@ def check_device_symmetry(
                         f"in `{dev_mod}` is never referenced in any theorem/witness in `export.json`"
                     )
 
+        # S4e v2: Mandatory DeviceSpec + kernel-exact DeviceCertified theorem check (fail-closed).
+        device_specs: list[str] = []
+        certified_specs: set[str] = set()
+        if new_layout:
+            spec_mod_prefix = f"LeanVirtio.Spec.Device.{dev}."
+            proof_mod_prefix = f"LeanVirtio.Proofs.Device.{dev}."
+            standard_axioms = {"propext", "Classical.choice", "Quot.sound"}
+
+            device_specs = sorted(
+                str(d["name"])
+                for d in decls
+                if not d.get("isInternal")
+                and str(d.get("module", "")).startswith(spec_mod_prefix)
+                and d.get("kind") == "defn"
+                and d.get("returnHeadConst") == "LeanVirtio.Device.DeviceSpec"
+            )
+            if not device_specs:
+                errors.append(
+                    f"S4e (MissingDeviceSpec): device `{dev}` has no public `DeviceSpec` "
+                    f"definition under `{spec_mod_prefix}*` in `export.json`"
+                )
+            else:
+                for d in decls:
+                    if d.get("isInternal"):
+                        continue
+                    if not str(d.get("module", "")).startswith(proof_mod_prefix):
+                        continue
+                    if d.get("kind") != "thm":
+                        continue
+                    if d.get("returnHeadConst") != "LeanVirtio.Device.DeviceCertified":
+                        continue
+                    if d.get("hasPropHypotheses", True):
+                        continue
+                    if d.get("binderCount", 0) != 0:
+                        continue
+                    if d.get("usesNativeDecide", False):
+                        continue
+                    axioms = set(d.get("axioms") or ())
+                    if "sorryAx" in axioms or not axioms.issubset(standard_axioms):
+                        continue
+                    head_args = set(d.get("returnHeadArgs") or ())
+                    for spec_name in device_specs:
+                        if spec_name in head_args:
+                            certified_specs.add(spec_name)
+                for spec_name in device_specs:
+                    if spec_name not in certified_specs:
+                        errors.append(
+                            f"S4e (MissingDeviceCertificate): `DeviceSpec` `{spec_name}` for "
+                            f"device `{dev}` has no valid closed, axiom-clean `theorem ... : "
+                            f"DeviceCertified {spec_name} _` under `{proof_mod_prefix}*`"
+                        )
+
         per_device_summary[dev] = {
             "mutants": counts,
             "inductive_ctors_checked": checked_ctors,
             "inductive_ctors_uncovered": len(uncovered_ctors),
+            "device_specs": device_specs,
+            "device_specs_certified": sorted(certified_specs),
         }
 
     return errors, {"devices": per_device_summary}

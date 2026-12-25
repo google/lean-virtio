@@ -118,209 +118,53 @@ abbrev ConsolePciState := PciDeviceState ConsoleState
 /-- Bridged MMIO state specialized to the §5.3 Console Device. -/
 abbrev ConsoleMmioState := MmioDeviceState ConsoleState
 
-/-- Initial 12-byte little-endian `virtio_console_config` image for `conCfg` (§5.3.4). -/
-def initConsoleConfigBytes (conCfg : ConsoleConfig) : List UInt8 :=
-  encodeConsoleConfig
-    { cols       := conCfg.initialCols
-      rows       := conCfg.initialRows
-      maxNrPorts := BitVec.ofNat 32 (max 1 conCfg.maxNrPorts)
-      emergWr    := 0 }
-
-/-- Initial `virtio_console_config` image preserving any §2.5.1 trailing config-space padding
-    when `configSpaceSize > CONSOLE_CONFIG_SPACE_SIZE`. -/
-def initConsoleConfigBytesPadded (conCfg : ConsoleConfig) (configSpaceSize : Nat) : List UInt8 :=
-  let base := initConsoleConfigBytes conCfg
-  if configSpaceSize > base.length then
-    base ++ List.replicate (configSpaceSize - base.length) 0
-  else
-    base
-
-/-- §5.3.2: When a multiport-capable Console device locks features WITHOUT `VIRTIO_CONSOLE_F_MULTIPORT`,
-    mark queues `≥ 2` unavailable (`maxSize := 0, size := 0`) at the transport layer so queue
-    discovery, configuration, enablement, notifications, and bridged pop are all rejected. -/
-def disableNonPort0Queues (queues : List QueueSlotConfig) : List QueueSlotConfig :=
-  queues.mapIdx fun idx q =>
-    if idx < CONSOLE_MIN_QUEUES then q else { q with maxSize := 0, size := 0 }
-
 /-- Initial clean post-reset PCI Console Device state with encoded `virtio_console_config`
     (preserving any trailing `pciCfg.configSpaceSize` padding) populated in transport config space (§2.4, §4.1, §5.3.4). -/
 def initConsolePciState
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (mem : ByteMem := fun _ => 0) :
     ConsolePciState :=
-  let ds0 := initPciDeviceState (consoleProtocol conCfg) pciCfg mem
-  let cs' := { ds0.bridged.transport.configSpace with
-    deviceConfig := initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize }
-  { ds0 with bridged := { ds0.bridged with transport := { ds0.bridged.transport with configSpace := cs' } } }
+  initPciDeviceState (consoleProtocol conCfg) pciCfg mem
 
 /-- Step a bridged PCI Console Device by one `PciDeviceAction` (§2.4, §4.1, §5.3.2, §5.3.4, §5.3.5.1):
-    - Routes `.writeDeviceConfig` through Console config-space write rules, validating width (`1/2/4`),
-      natural alignment, and `configSpace.deviceConfig.length` bounds via `ConfigSpaceState.accessValid` first:
-      * Offset `8` (`emerg_wr`, width `4`) is allowed even before `FEATURES_OK`/`DRIVER_OK`
-        whenever `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered (and not `SUSPEND`), logging the lower
-        byte into `devState.emergLog` without mutating `configSpace` or guest `ByteMem`.
-      * Read-only fields `cols` (`0..1`), `rows` (`2..3`), and `max_nr_ports` (`4..7`) are
-        protected against driver writes (`.readOnlyRegister`).
-    - On `FEATURES_OK` lock without `VIRTIO_CONSOLE_F_MULTIPORT`, marks queues `≥ 2` unavailable
-      (`maxSize := 0`) at the transport layer (§5.3.2).
-    - Restores initial encoded `virtio_console_config` bytes (with `pciCfg.configSpaceSize` padding)
-      upon `device_status = 0` reset (§2.4). -/
+    delegates directly to `stepPciDevice (consoleProtocol conCfg)`, which invokes
+    `consoleOnConfigWrite`, `initConsoleConfigBytesPadded` on reset, and `queueAllowedAfterFeatures`
+    on `FEATURES_OK` multiport fallback. -/
 def stepConsolePci
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (act : PciDeviceAction) :
     ConsolePciState × PciDeviceStepResult :=
-  match act with
-  -- §5.3.4 / §5.3.5.1: kick payload is unused on device-config writes.
-  | .transport (.writeDeviceConfig offset width val) _ =>
-    if !ds.bridged.transport.configSpace.accessValid offset width then
-      (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)
-    else if offset == CONSOLE_CFG_OFF_EMERG_WR then
-      if !statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
-          consoleEmergWriteAllowed pciCfg.offeredFeatures offset width then
-        let dev' := applyConsoleEmergWrite ds.devState (BitVec.ofNat 32 val)
-        ({ ds with devState := dev' }, .transportStep (.ok ds.bridged.transport) none)
-      else
-        (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
-    else if offset < CONSOLE_CFG_OFF_EMERG_WR then
-      (ds, .transportStep (.rejected (.readOnlyRegister offset) ds.bridged.transport) none)
-    else
-      (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
-  -- §2.4 / §5.3.2 / §5.3.4: handle `device_status = 0` reset and `FEATURES_OK` multiport fallback.
-  | .transport (.writeCommon offset width val) memAvailIdx =>
-    if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
-      let (ds1, res) := stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
-        (.transport (.writeCommon offset width val) memAvailIdx)
-      match res with
-      -- §2.4: successful reset ignores previous transport snapshot and optional kick outcome.
-      | .transportStep (.ok _) _ =>
-        let cs' := { ds1.bridged.transport.configSpace with
-          deviceConfig := initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize }
-        let t' := { ds1.bridged.transport with configSpace := cs' }
-        let ds2 := { ds1 with bridged := { ds1.bridged with transport := t' } }
-        (ds2, .transportStep (.ok t') none)
-      -- §2.4: non-ok outcomes preserve `ds1` and `res` unchanged.
-      | _ => (ds1, res)
-    else if conCfg.multiport && offset == PCI_COMMON_STATUS && width == 1 &&
-        val == STATUS_INIT_FEATURES_OK.toNat then
-      let (ds1, res) := stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
-        (.transport (.writeCommon offset width val) memAvailIdx)
-      if ds.bridged.transport.status == STATUS_INIT_DRIVER &&
-          !ds.bridged.transport.featuresLocked &&
-          !hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_CONSOLE_F_MULTIPORT then
-        match res with
-        -- §5.3.2: on successful `FEATURES_OK` without multiport, disable queues `≥ 2` (ignoring previous snapshot).
-        | .transportStep (.ok _) kOut =>
-          let t' := { ds1.bridged.transport with
-            queues := disableNonPort0Queues ds1.bridged.transport.queues }
-          let ds2 := { ds1 with bridged := { ds1.bridged with transport := t' } }
-          (ds2, .transportStep (.ok t') kOut)
-        -- §5.3.2: rejected or non-ok status writes preserve `ds1` and `res` unchanged.
-        | _ => (ds1, res)
-      else
-        (ds1, res)
-    else
-      stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
-        (.transport (.writeCommon offset width val) memAvailIdx)
-  -- §2.4 / §4.1: all other actions delegate directly to the generic PCI device runtime.
-  | _ =>
-    stepPciDevice (consoleProtocol conCfg) pciCfg pol ds act
+  stepPciDevice (consoleProtocol conCfg) pciCfg pol ds act
 
 /-- Execute a multi-step trace on a bridged PCI Console Device. -/
 def runConsolePciTrace
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (acts : List PciDeviceAction) :
     ConsolePciState × List PciDeviceStepResult :=
-  acts.foldl (fun (cur, acc) act =>
-    let (cur', res) := stepConsolePci conCfg pciCfg pol cur act
-    (cur', acc ++ [res])) (ds, [])
+  runPciDeviceTrace (consoleProtocol conCfg) pciCfg pol ds acts
 
 /-- Initial clean post-reset MMIO Console Device state with encoded `virtio_console_config`
     (preserving any trailing `mmioCfg.configSpaceSize` padding) populated in transport config space (§2.4, §4.2, §5.3.4). -/
 def initConsoleMmioState
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (mem : ByteMem := fun _ => 0) :
     ConsoleMmioState :=
-  let ds0 := initMmioDeviceState (consoleProtocol conCfg) mmioCfg mem
-  let cs' := { ds0.bridged.transport.configSpace with
-    deviceConfig := initConsoleConfigBytesPadded conCfg mmioCfg.configSpaceSize }
-  { ds0 with bridged := { ds0.bridged with transport := { ds0.bridged.transport with configSpace := cs' } } }
+  initMmioDeviceState (consoleProtocol conCfg) mmioCfg mem
 
 /-- Step a bridged MMIO Console Device by one `MmioDeviceAction` (§2.4, §4.2, §5.3.2, §5.3.4, §5.3.5.1):
-    - Routes `.writeReg` at `offset ≥ 0x100` through Console config-space write rules (enforcing
-      `deviceId ≠ 0` placeholder rejection, `ConfigSpaceState.accessValid` width/alignment/bounds,
-      pre-init `emerg_wr` logging into `devState.emergLog` when `VIRTIO_CONSOLE_F_EMERG_WRITE` is
-      offered and not `SUSPEND`, and RO protection for `cols`/`rows`/`max_nr_ports`).
-    - On `FEATURES_OK` lock without `VIRTIO_CONSOLE_F_MULTIPORT`, marks queues `≥ 2` unavailable
-      (`maxSize := 0`) at the transport layer (§5.3.2).
-    - Restores initial encoded `virtio_console_config` bytes (with `mmioCfg.configSpaceSize` padding)
-      upon `Status = 0` reset (§2.4). -/
+    delegates directly to `stepMmioDevice (consoleProtocol conCfg)`, which enforces placeholder
+    rejection, `consoleOnConfigWrite`, `initConsoleConfigBytesPadded` on reset, and
+    `queueAllowedAfterFeatures` on `FEATURES_OK` multiport fallback. -/
 def stepConsoleMmio
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (act : MmioDeviceAction) :
     ConsoleMmioState × MmioDeviceStepResult :=
-  match act with
-  -- §4.2 / §5.3.4 / §5.3.5.1: kick payload is unused on MMIO register writes.
-  | .transport (.writeReg offset width val) _ =>
-    if offset ≥ MMIO_REG_CONFIG_BASE then
-      if mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER then
-        (ds, .transportStep (.rejected .placeholderDevice ds.bridged.transport) none)
-      else
-        let cfgOff := offset - MMIO_REG_CONFIG_BASE
-        if !ds.bridged.transport.configSpace.accessValid cfgOff width then
-          (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)
-        else if cfgOff == CONSOLE_CFG_OFF_EMERG_WR then
-          if !statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
-              consoleEmergWriteAllowed mmioCfg.offeredFeatures cfgOff width then
-            let dev' := applyConsoleEmergWrite ds.devState (BitVec.ofNat 32 val)
-            ({ ds with devState := dev' }, .transportStep (.ok ds.bridged.transport) none)
-          else
-            (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
-        else if cfgOff < CONSOLE_CFG_OFF_EMERG_WR then
-          (ds, .transportStep (.rejected (.writeToReadOnlyRegister offset) ds.bridged.transport) none)
-        else
-          (ds, .transportStep (.rejected (.configAccessNotAllowed ds.bridged.transport.status) ds.bridged.transport) none)
-    else
-      if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
-        let (ds1, res) := stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds act
-        match res with
-        -- §2.4 / §5.3.4: on successful `Status = 0` reset, restore initial config space.
-        | .transportStep (.ok _) _ =>
-          let cs' := { ds1.bridged.transport.configSpace with
-            deviceConfig := initConsoleConfigBytesPadded conCfg mmioCfg.configSpaceSize }
-          let t' := { ds1.bridged.transport with configSpace := cs' }
-          let ds2 := { ds1 with bridged := { ds1.bridged with transport := t' } }
-          (ds2, .transportStep (.ok t') none)
-        -- §2.4: non-ok outcomes preserve `ds1` and `res` unchanged.
-        | _ => (ds1, res)
-      else if conCfg.multiport && offset == MMIO_REG_STATUS && width == 4 &&
-          val % U32_MOD == STATUS_INIT_FEATURES_OK.toNat then
-        let (ds1, res) := stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds act
-        if ds.bridged.transport.status == STATUS_INIT_DRIVER &&
-            !ds.bridged.transport.featuresLocked &&
-            !hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_CONSOLE_F_MULTIPORT then
-          match res with
-          -- §5.3.2: on successful `FEATURES_OK` without multiport, disable queues `≥ 2` (ignoring previous snapshot).
-          | .transportStep (.ok _) kOut =>
-            let t' := { ds1.bridged.transport with
-              queues := disableNonPort0Queues ds1.bridged.transport.queues }
-            let ds2 := { ds1 with bridged := { ds1.bridged with transport := t' } }
-            (ds2, .transportStep (.ok t') kOut)
-          -- §5.3.2: rejected or non-ok status writes preserve `ds1` and `res` unchanged.
-          | _ => (ds1, res)
-        else
-          (ds1, res)
-      else
-        stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds act
-  -- §4.2: all non-`writeReg` actions delegate directly to the generic MMIO device runtime.
-  | _ =>
-    stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds act
+  stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds act
 
 /-- Execute a multi-step trace on a bridged MMIO Console Device. -/
 def runConsoleMmioTrace
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (acts : List MmioDeviceAction) :
     ConsoleMmioState × List MmioDeviceStepResult :=
-  acts.foldl (fun (cur, acc) act =>
-    let (cur', res) := stepConsoleMmio conCfg mmioCfg pol cur act
-    (cur', acc ++ [res])) (ds, [])
+  runMmioDeviceTrace (consoleProtocol conCfg) mmioCfg pol ds acts
 
 /-! ## 3. Pre-Init Emergency Write Helpers (`AMB-CON-02`, §5.3.4, §5.3.5.1) -/
 

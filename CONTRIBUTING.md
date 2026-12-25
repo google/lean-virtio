@@ -37,7 +37,8 @@ information on using pull requests.
 - `lakefile.toml` enforces `autoImplicit = false` and `warningAsError = true`.
 - Files under `LeanVirtio/` use Lean 4's `module` system (`module`, `public import`,
   and `public section` where definitions are part of the public API).
-- See [`docs/layout.md`](docs/layout.md) for the `Spec/` ↔ `Proofs/` mirroring rule
+- See [`docs/layout.md`](docs/layout.md) for the `Spec/` ↔ `Proofs/` mirroring rule,
+  [`docs/device-spec-guide.md`](docs/device-spec-guide.md) when adding a new Chapter 5 device,
   and [`tools/viewer/DESIGN.md`](tools/viewer/DESIGN.md) §7 before adding sentence-to-clause
   alignments, walkthroughs, glossary terms, or test vectors.
 
