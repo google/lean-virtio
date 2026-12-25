@@ -44,6 +44,7 @@ import all LeanVirtio.Proofs.Transport.Pci
 public import LeanVirtio.Proofs.Transport.Mmio
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
+import all LeanVirtio.Proofs.Transport.Mmio
 
 public section
 
@@ -1455,7 +1456,7 @@ private theorem stepMmioWrite_config_ok_preserves_other_slots
   unfold isMmioQueueConfigOffset at hCfgOff
   simp only [Bool.or_eq_true, beq_iff_eq] at hCfgOff
   rcases hCfgOff with (((((rfl | rfl) | rfl) | rfl) | rfl) | rfl) | rfl
-  · simp only [stepMmioWrite, hPh, MMIO_REG_QUEUE_SIZE, MMIO_REG_CONFIG_BASE,
+  · simp only [stepMmioWrite, hPh, mmioRegisterABI,
       show ¬(0x038 ≥ 0x100) by decide, show (4 != 4 || 0x038 % 4 != 0) = false by decide,
       Bool.false_eq_true, ↓reduceIte] at hOk
     cases hq0 : st.queues[st.queueSelect.toNat]? with
@@ -1479,9 +1480,7 @@ private theorem stepMmioWrite_config_ok_preserves_other_slots
         · simp [hEn0, hMut] at hOk
   all_goals
     simp only [stepMmioWrite, hPh, Bool.false_eq_true, ↓reduceIte,
-      MMIO_REG_QUEUE_DESC_LOW, MMIO_REG_QUEUE_DESC_HIGH,
-      MMIO_REG_QUEUE_DRIVER_LOW, MMIO_REG_QUEUE_DRIVER_HIGH,
-      MMIO_REG_QUEUE_DEVICE_LOW, MMIO_REG_QUEUE_DEVICE_HIGH, MMIO_REG_CONFIG_BASE] at hOk
+      mmioRegisterABI] at hOk
     split at hOk
     · omega
     · split at hOk
@@ -1721,7 +1720,7 @@ theorem stepMmioBridged_preserves_inv
         simp only [Bool.and_eq_true, beq_iff_eq] at hRst
         rcases hRst with ⟨⟨rfl, rfl⟩, hW0⟩
         change (BitVec.ofNat 32 val).toNat = 0 at hW0
-        simp only [stepMmio, stepMmioWrite, hPh, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE,
+        simp only [stepMmio, stepMmioWrite, hPh, mmioRegisterABI,
           show ¬(0x070 ≥ 0x100) by decide, show (4 != 4 || 0x070 % 4 != 0) = false by decide,
           Bool.false_eq_true, ↓reduceIte, hW0, validateStatusWrite_zero_always_resets] at hOut
         cases hOut
@@ -1735,7 +1734,7 @@ theorem stepMmioBridged_preserves_inv
           simp only [Bool.and_eq_true, beq_iff_eq] at hRdy1
           rcases hRdy1 with ⟨⟨rfl, rfl⟩, hW1⟩
           have hw : BitVec.ofNat 32 val = 1#32 := BitVec.eq_of_toNat_eq hW1
-          simp only [stepMmio, stepMmioWrite, hPh, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE,
+          simp only [stepMmio, stepMmioWrite, hPh, mmioRegisterABI,
             show ¬(0x044 ≥ 0x100) by decide, show (4 != 4 || 0x044 % 4 != 0) = false by decide,
             Bool.false_eq_true, ↓reduceIte, hw, show (1#32 == 0#32) = false by decide, beq_self_eq_true] at hOut
           cases hq0 : bs.transport.queues[bs.transport.queueSelect.toNat]? with
@@ -1804,7 +1803,7 @@ theorem stepMmioBridged_preserves_inv
             simp only [Bool.and_eq_true, beq_iff_eq] at hRdy0
             rcases hRdy0 with ⟨⟨rfl, rfl⟩, hW0⟩
             have hw : BitVec.ofNat 32 val = 0#32 := BitVec.eq_of_toNat_eq hW0
-            simp only [stepMmio, stepMmioWrite, hPh, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE,
+            simp only [stepMmio, stepMmioWrite, hPh, mmioRegisterABI,
               show ¬(0x044 ≥ 0x100) by decide, show (4 != 4 || 0x044 % 4 != 0) = false by decide,
               Bool.false_eq_true, ↓reduceIte, hw, beq_self_eq_true] at hOut
             cases hq0 : bs.transport.queues[bs.transport.queueSelect.toNat]? with
@@ -1857,7 +1856,7 @@ theorem stepMmioBridged_preserves_inv
                 simp only [Bool.and_eq_true, beq_iff_eq] at hNotifW
                 rcases hNotifW with ⟨rfl, rfl⟩
                 have hEq : t' = bs.transport := by
-                  simp only [stepMmio, stepMmioWrite, MMIO_REG_QUEUE_NOTIFY, MMIO_REG_CONFIG_BASE,
+                  simp only [stepMmio, stepMmioWrite, mmioRegisterABI,
                     show ¬(0x050 ≥ 0x100) by decide, show (4 != 4 || 0x050 % 4 != 0) = false by decide,
                     Bool.false_eq_true, ↓reduceIte] at hOut
                   repeat (first | (cases hOut <;> rfl) | split at hOut | dsimp only at hOut)
@@ -2116,7 +2115,7 @@ theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_sibl
         .ok { bs.transport with
           queues := updateListAt bs.transport.queues bs.transport.queueSelect.toNat
             (fun slot => { slot with enabled := false }) } := by
-      simp [stepMmio, stepMmioWrite, hPh, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE,
+      simp [stepMmio, stepMmioWrite, hPh, mmioRegisterABI,
         hq, hNRst, hFok, hLiveParts.2.1, hLiveParts.2.2.1, hLiveParts.2.2.2, Nat.ne_of_gt hMax]
     have hStopEq : stepMmioBridged cfg pol bs (.writeReg MMIO_REG_QUEUE_READY 4 0) =
         ({ transport := { bs.transport with
@@ -2129,7 +2128,7 @@ theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_sibl
          none) := by
       unfold stepMmioBridged
       rw [hStep0]
-      simp [MMIO_REG_QUEUE_READY, MMIO_REG_STATUS, U32_MOD]
+      simp [mmioRegisterABI, U32_MOD]
     rw [hStopEq]
     dsimp only
     have hqStopped : (updateListAt bs.transport.queues bs.transport.queueSelect.toNat
@@ -2156,8 +2155,7 @@ theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_sibl
                 (fun slot => { slot with enabled := false }))
               bs.transport.queueSelect.toNat
               (fun slot => { slot with enabled := true, resetting := false }) } := by
-        simp [stepMmio, stepMmioWrite, hPh, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE,
-          hqStopped, hMutStopped, hCanStopped]
+        simp [stepMmio, stepMmioWrite, hPh, mmioRegisterABI, hqStopped, hMutStopped, hCanStopped]
       have hqResumed : (updateListAt
           (updateListAt bs.transport.queues bs.transport.queueSelect.toNat
             (fun slot => { slot with enabled := false }))
@@ -2169,7 +2167,7 @@ theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_sibl
           q.toVqConfig bs.transport.driverFeatures := rfl
       unfold stepMmioBridged
       rw [hStep1]
-      simp [MMIO_REG_QUEUE_READY, MMIO_REG_STATUS, U32_MOD, hqResumed, hLook,
+      simp [mmioRegisterABI, U32_MOD, hqResumed, hLook,
         hVqEq, hCfg, hPack, lookupActiveQueue_upsert_eq]
   · intro cfg bs qIdx q hCanRst hq hRst
     have hL := lookupPciQueue?_of_queues cfg bs.transport hq

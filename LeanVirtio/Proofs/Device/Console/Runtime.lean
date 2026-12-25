@@ -41,6 +41,7 @@ public import LeanVirtio.Proofs.Device.Runtime
 import all LeanVirtio.Proofs.Transport.Pci
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
+import all LeanVirtio.Proofs.Transport.Mmio
 
 public section
 
@@ -282,7 +283,7 @@ private theorem mmioWrite_featuresLocked_transition_is_status
     dsimp only at hNow
     by_cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = true
     · simp [hPh, MmioStepOutcome.state, hWas] at hNow
-    · simp only [hPh, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE] at hNow
+    · simp only [hPh, mmioRegisterABI] at hNow
       have hR0 := validateStatusWrite_zero_always_resets st.status
         (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
          driverAcceptedFeaturesValid .mmio cfg.offeredFeatures st.driverFeatures cfg.featureDeps)
@@ -545,15 +546,13 @@ theorem stepConsoleMmio_preserves_inv
                     exact hEmpty0
                   | ok _ =>
                     have hNotReady1 : (offset == MMIO_REG_QUEUE_READY && width == 4 && val % U32_MOD == 1) = false := by
-                      rw [hOff]; simp [MMIO_REG_STATUS, MMIO_REG_QUEUE_READY]
+                      rw [hOff]; simp [mmioRegisterABI]
                     have hNotReady0 : (offset == MMIO_REG_QUEUE_READY && width == 4 && val % U32_MOD == 0) = false := by
-                      rw [hOff]; simp [MMIO_REG_STATUS, MMIO_REG_QUEUE_READY]
+                      rw [hOff]; simp [mmioRegisterABI]
                     have hNotQCfg : (isMmioQueueConfigOffset offset && width == 4) = false := by
-                      rw [hOff]; simp [MMIO_REG_STATUS, isMmioQueueConfigOffset, MMIO_REG_QUEUE_SIZE,
-                        MMIO_REG_QUEUE_DESC_LOW, MMIO_REG_QUEUE_DESC_HIGH, MMIO_REG_QUEUE_DRIVER_LOW,
-                        MMIO_REG_QUEUE_DRIVER_HIGH, MMIO_REG_QUEUE_DEVICE_LOW, MMIO_REG_QUEUE_DEVICE_HIGH]
+                      rw [hOff]; simp [mmioRegisterABI, isMmioQueueConfigOffset]
                     have hNotNotif : (offset == MMIO_REG_QUEUE_NOTIFY && width == 4) = false := by
-                      rw [hOff]; simp [MMIO_REG_STATUS, MMIO_REG_QUEUE_NOTIFY]
+                      rw [hOff]; simp [mmioRegisterABI]
                     simp only [hNotRst, hNotReady1, hNotReady0, hNotQCfg, hNotNotif, Bool.false_eq_true, ↓reduceIte]
                     exact hEmpty0
               cases hRes : (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds
@@ -1907,7 +1906,7 @@ private theorem stepMmio_preserves_console_cfgLen_and_pending
         · simp only [hWA, Bool.false_eq_true, ite_false]
           by_cases hSt : offset = MMIO_REG_STATUS
           · subst hSt
-            simp only [MMIO_REG_STATUS]
+            simp only [mmioRegisterABI]
             cases validateStatusWrite st.status (BitVec.ofNat 32 val).toNat _ _ with
             | reset => exact ⟨by simpa [MmioStepOutcome.state, resetMmioState, initMmioState] using hLen,
                               fun pcs hp => by simp [MmioStepOutcome.state, resetMmioState, initMmioState] at hp⟩
@@ -2923,7 +2922,7 @@ theorem stepConsoleMmio_preserves_consoleInv
                     have hSt0 : (stepMmio mmioCfg ds.bridged.transport (.writeReg MMIO_REG_STATUS 4 val)).state.featuresLocked = false := by
                       unfold stepMmio stepMmioWrite
                       change (BitVec.ofNat 32 val).toNat = 0 at hV0
-                      simp only [hPhF, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, show ¬(112 ≥ 256) by decide,
+                      simp only [hPhF, mmioRegisterABI, show ¬(112 ≥ 256) by decide,
                           show (4 != 4 || 112 % 4 != 0) = false by decide, hV0, hR0, Bool.false_eq_true, ↓reduceIte,
                         MmioStepOutcome.state, resetMmioState, initMmioState]
                     rw [hSt0] at hFL
@@ -2951,7 +2950,7 @@ theorem stepConsoleMmio_preserves_consoleInv
                     (stepMmioBridged mmioCfg pol ds.bridged (.writeReg MMIO_REG_STATUS 4 val) memAvailIdx).2.1 =
                       .ok (stepMmio mmioCfg ds.bridged.transport (.writeReg MMIO_REG_STATUS 4 val)).state := by
                   unfold stepMmio stepMmioWrite at hNowSt
-                  simp only [hPhF, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, Bool.false_eq_true, ↓reduceIte] at hNowSt
+                  simp only [hPhF, mmioRegisterABI, Bool.false_eq_true, ↓reduceIte] at hNowSt
                   cases hVal : validateStatusWrite ds.bridged.transport.status (BitVec.ofNat 32 val).toNat
                       (deviceOfferedFeaturesValid .mmio mmioCfg.offeredFeatures mmioCfg.featureDeps &&
                        driverAcceptedFeaturesValid .mmio mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures mmioCfg.featureDeps)
@@ -2972,13 +2971,13 @@ theorem stepConsoleMmio_preserves_consoleInv
                             activated := ds.bridged.transport.activated || statusHasBit nextStatus VIRTIO_STATUS_DRIVER_OK
                             suspendTransition := .none }) := by
                         unfold stepMmio stepMmioWrite
-                        simp only [hPhF, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, show ¬(112 ≥ 256) by decide,
+                        simp only [hPhF, mmioRegisterABI, show ¬(112 ≥ 256) by decide,
                           show (4 != 4 || 112 % 4 != 0) = false by decide,
                           Bool.false_eq_true, ↓reduceIte, hVal]
                       have hNot0 : (val % U32_MOD == 0) = false := beq_false_of_ne hVne
                       have hNotQ : isMmioQueueConfigOffset 112 = false := by decide
                       rw [hStep]
-                      simp [hNotQ, MMIO_REG_STATUS, MMIO_REG_QUEUE_READY, MMIO_REG_QUEUE_NOTIFY, hNot0]
+                      simp [hNotQ, mmioRegisterABI, hNot0]
                       rfl
                     · exact absurd (hInv.1.2.1.1.2.1 (by rw [hF]; decide)) (by simp [hWas])
                 rw [hStFok.2.2]

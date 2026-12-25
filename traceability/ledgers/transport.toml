@@ -3263,7 +3263,7 @@ sentence_id = "transport-mmio.tex:virtqueue-configuration#85221ca7"
 oasis_span = "QueueDescLow/QueueDescHigh"
 lean_target = "LeanVirtio.Transport.QueueSlotConfig.descLo"
 in_decl = "LeanVirtio.Transport.stepMmioWrite"
-end_line_text = "| 0x0A4 => writeMmioQueueAddrHalf st (fun slot => { slot with deviceHi := word })"
+end_line_text = "| MMIO_REG_QUEUE_DEVICE_HIGH => writeMmioQueueAddrHalf st (fun slot => { slot with deviceHi := word })"
 perspective = "driver-step"
 
 [[flows.alignments]]

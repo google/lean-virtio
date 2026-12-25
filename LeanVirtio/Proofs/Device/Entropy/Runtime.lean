@@ -51,6 +51,7 @@ public import LeanVirtio.Proofs.Device.Runtime
 import all LeanVirtio.Proofs.Transport.Pci
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
+import all LeanVirtio.Proofs.Transport.Mmio
 
 public section
 
@@ -889,7 +890,7 @@ theorem T_entropy_mmio_zero_config_space_rejected
       hDevEqFalse, hOff, hCan, hR (offset - MMIO_REG_CONFIG_BASE) width]
   · intro offset width val hOff hCan
     have hNeSt : (offset == MMIO_REG_STATUS) = false := by
-      simp only [MMIO_REG_CONFIG_BASE, MMIO_REG_STATUS] at hOff ⊢
+      simp only [mmioRegisterABI] at hOff ⊢
       have : offset ≠ 0x070 := by omega
       simp [beq_eq_false_iff_ne, this]
     simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioWrite,
@@ -987,15 +988,12 @@ theorem T_entropy_mmio_only_queue_0_exists
     hNone ds.bridged.transport.queueSelect.toNat hSel
   refine ⟨?_, ?_, ?_⟩
   · simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioRead,
-      hDevId, MMIO_DEVICE_ID_PLACEHOLDER, MMIO_REG_CONFIG_BASE,
-      MMIO_REG_QUEUE_SIZE_MAX, hSelNone]
+      hDevId, MMIO_DEVICE_ID_PLACEHOLDER, mmioRegisterABI, hSelNone]
   · intro val
     simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioWrite,
-      hDevId, MMIO_DEVICE_ID_PLACEHOLDER, MMIO_REG_CONFIG_BASE,
-      MMIO_REG_QUEUE_SIZE, MMIO_REG_STATUS, hSelNone]
+      hDevId, MMIO_DEVICE_ID_PLACEHOLDER, mmioRegisterABI, hSelNone]
   · simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioWrite,
-      hDevId, MMIO_DEVICE_ID_PLACEHOLDER, MMIO_REG_CONFIG_BASE,
-      MMIO_REG_QUEUE_READY, MMIO_REG_STATUS, hSelNone]
+      hDevId, MMIO_DEVICE_ID_PLACEHOLDER, mmioRegisterABI, hSelNone]
 
 /-! ## 4. End-to-End Split & Packed Completion Soundness (§5.4.6, §2.7.8.2, §2.8.4) -/
 

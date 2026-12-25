@@ -46,6 +46,7 @@ public import LeanVirtio.Spec.Device.Runtime
 public import LeanVirtio.Proofs.Device.Framework
 public import LeanVirtio.Proofs.Transport.Runtime
 import all LeanVirtio.Proofs.Transport.Pci
+import all LeanVirtio.Proofs.Transport.Mmio
 
 public section
 
@@ -3056,8 +3057,9 @@ theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
           activated := ds.bridged.transport.activated
           suspendTransition := .none } := by
       unfold stepMmio stepMmioWrite
-      have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ 112) := by decide
-      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, MMIO_REG_STATUS, hNotCfg, show (BitVec.ofNat 32 STATUS_INIT_FEATURES_OK.toNat).toNat = STATUS_INIT_FEATURES_OK.toNat by decide, hSt, hTO, hTA, Bool.and_self]
+      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, mmioRegisterABI,
+        show (BitVec.ofNat 32 STATUS_INIT_FEATURES_OK.toNat).toNat = STATUS_INIT_FEATURES_OK.toNat by decide,
+        hSt, hTO, hTA, Bool.and_self]
       rw [hVal]
       simp [hFok, hDok]
     have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
@@ -3077,7 +3079,7 @@ theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
          none) := by
       unfold stepMmioBridged
       rw [hStep]
-      simp [hNotQ, MMIO_REG_STATUS, MMIO_REG_QUEUE_READY, MMIO_REG_QUEUE_NOTIFY, hMod, hNe0]
+      simp [hNotQ, mmioRegisterABI, hMod, hNe0]
     unfold stepMmioDevice
     simp [hPhNe, hSt, hMod, hPO, hPA, hBrEq, hNe0]
   · intro tOut kOut hRes hNotOk

@@ -850,8 +850,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
+                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
+                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
             ),
         ),
     ),
@@ -864,8 +864,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    | 0x030 =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := word }",
-                "    | 0x030 =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := BitVec.ofNat 32 (word.toNat % U16_MOD) }",
+                "    | MMIO_REG_QUEUE_SEL =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := word }",
+                "    | MMIO_REG_QUEUE_SEL =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := BitVec.ofNat 32 (word.toNat % U16_MOD) }",
             ),
         ),
     ),
@@ -2253,8 +2253,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
+                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
+                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
             ),
         ),
         executable_oracle=True,
