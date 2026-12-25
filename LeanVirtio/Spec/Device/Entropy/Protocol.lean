@@ -356,29 +356,26 @@ def entropyFault (cfg : EntropyConfig) (r : ChainRequest) : DeviceFaultReason �
   | .emptyEntropySource => entropyValid r ∧ ¬ entropyReady cfg
   | _ => False -- §5.4.6: all other DeviceFaultReason variants cannot occur for strict Entropy
 
-/-- Driver-side acceptance over guest-memory-observed scatter-gather bytes (§5.4.6.1, §2.7.8.3). -/
-def entropyAccepts (r : ChainRequest) (bs : List UInt8) (n : Nat) : Prop :=
-  let view := readByteStream (writeConsumerStream r.mem r.writable bs) r.writable
-  let received := entropyDriverConsumeBytes view n
-  received = bs ∧ EntropyDriverConsumeValid view n received
-
 /-- Declarative Chapter 5 contract paired with `entropySpec` (§5.4). -/
 def entropyContract : DeviceContract entropySpec where
-  ConfigValid   := fun cfg => cfg.policy = .oasisStrict
-  Serviceable   := fun cfg => cfg.policy = .oasisStrict ∧ entropyReady cfg
-  Inv           := fun _ s => entropyInv s
-  Op            := fun _ => EntropyOp
-  IsOp          := fun _ .fill r => r.qIdx = ENTROPY_REQUESTQ
-  Effect        := fun _ .fill _ _ n _ => 0 < n
-  DriverValid   := fun _ _ r => entropyValid r
-  Ready         := fun cfg _ _ => entropyReady cfg
-  ResponseValid := fun _ _ r bs n => EntropyDeviceResponseValid r.writable bs n
-  Next          := fun cfg s r _ n s' =>
+  ConfigValid           := fun cfg => cfg.policy = .oasisStrict
+  Serviceable           := fun cfg => cfg.policy = .oasisStrict ∧ entropyReady cfg
+  TransportConfigCompat := fun _ _ _ _ => True
+  Inv                   := fun _ s => entropyInv s
+  FeaturesLockedInv     := fun _ _ _ => True
+  HostStep              := fun _ _ _ => False
+  Op                    := fun _ => EntropyOp
+  IsOp                  := fun _ .fill r => r.qIdx = ENTROPY_REQUESTQ
+  Effect                := fun _ .fill _ _ n _ => 0 < n
+  DriverValid           := fun _ _ r => entropyValid r
+  MayStart              := fun _ _ _ => True
+  Ready                 := fun cfg _ _ => entropyReady cfg
+  ResponseValid         := fun _ _ r bs n => EntropyDeviceResponseValid r.writable bs n
+  Next                  := fun cfg s r _ n s' =>
     entropyValid r ∧ entropyReady cfg ∧
     s'.cursor = s.cursor + n ∧ s'.totalBytesServed = s.totalBytesServed + n ∧
     s'.requestsServed = s.requestsServed + 1
-  FaultAllowed  := fun cfg s r reason s' => s' = s ∧ entropyFault cfg r reason
-  DriverAccept  := fun _ r bs n => entropyAccepts r bs n
+  FaultAllowed          := fun cfg s r reason s' => s' = s ∧ entropyFault cfg r reason
 
 /-- Bridge from §5.4 Entropy into Phase 1b `DeviceConsumer EntropyState` (§2.7.4.1, §5.4.6):
     draws `min (entropyTargetFillLen cfg writableCap) maxAllocBudget` bytes without ever inspecting

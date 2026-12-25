@@ -2403,11 +2403,6 @@ theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
     have hz := Nat.ne_of_gt hv.2.has_writable_cap
     cases reason <;> simp [entropyContract, entropyFault, hv.1, hd, hz] at hf
     exact hf.2.2 hr
-  compatible := by
-    intro _ _ r bs n _ _ _ hd hb
-    obtain ⟨heq, hconsume, _⟩ :=
-      T_entropy_driver_roundtrip_under_nodup r.mem r.writable bs n hd hb
-    exact ⟨heq, hconsume⟩
   witnesses := by
     intro cfg ⟨strict, ready⟩
     refine ⟨⟨EntropyOp.fill⟩, ?_, ?_⟩

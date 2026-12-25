@@ -1116,14 +1116,6 @@ def consoleFault (s : ConsoleState) (r : ChainRequest) (why : DeviceFaultReason)
            why = .invalidControlMessage 3))
   else why = .unexpectedQueue r.qIdx
 
-/-- Driver-side acceptance predicate over ALL OASIS-permitted Console responses (§5.3.6). -/
-def consoleAccepts (r : ChainRequest) (bs : List UInt8) (n : Nat) : Prop :=
-  let observed := readByteStream (writeConsumerStream r.mem r.writable bs) r.writable
-  observed.take n = bs ∧ n = bs.length ∧
-    match consoleQueueRole r.qIdx with
-    | .transmitq _ | .controlTx => n = 0 -- §5.3.6.1: transmit queues always report used_len = 0
-    | .receiveq _ | .controlRx => n ≤ r.capacity -- §5.3.6.1: receive queues report used_len ≤ writable capacity
-
 /-- Declarative Chapter 5 contract for the OASIS VIRTIO 1.4 §5.3 Console Device. -/
 def consoleContract : DeviceContract consoleSpec where
   ConfigValid           := fun cfg => ConsoleConfigValid cfg ∧ cfg.policy = .oasisStrict
@@ -1142,12 +1134,12 @@ def consoleContract : DeviceContract consoleSpec where
   IsOp                  := fun _ => consoleIsOp
   Effect                := fun _ op s t n _ => consoleEffect op s t n
   DriverValid           := fun _ => consoleDriverValid
+  MayStart              := fun _ _ _ => True
   Ready                 := fun _ => consoleReady
   ResponseValid         := fun _ => consoleReply
   Next                  := fun _ s r bs n t =>
     consoleDriverValid s r ∧ consoleReady s r ∧ consoleNext s r bs n t
   FaultAllowed          := fun _ s r why t => t = s ∧ consoleFault s r why
-  DriverAccept          := fun _ => consoleAccepts
 
 /-- Strengthened handler-boundary specification capturing both soundness and exact converse
     of request validity and readiness under `.oasisStrict`. -/

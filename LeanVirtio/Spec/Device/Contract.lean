@@ -22,7 +22,7 @@ Defines the trusted declarative specification layer paired with `DeviceSpec Cfg 
   `observed` (reading back the actual committed prefix from post-execution guest RAM)
 - `DeviceContract d`: single declarative contract capturing config validity, serviceability,
   invariants, host transitions, non-deterministic response relations (`ResponseValid`, `Next`,
-  `FaultAllowed`), driver compatibility (`DriverAccept`), scheduling (`MayStart`, `Ready`), and
+  `FaultAllowed`), scheduling (`MayStart`, `Ready`), and
   per-operation witness specifications (`Op`, `IsOp`, `Effect`)
 - `DeviceContract.Allowed`: relates actual `DeviceExecOutcome` (`.completed` / `.faulted` /
   `.deferred`) to allowed responses, `ConsumerUsedLenSound`, and guest RAM commit
@@ -87,24 +87,23 @@ def outcomeState {σ : Type} : DeviceExecOutcome σ → σ
 
 /-- Single declarative specification contract for `d : DeviceSpec Cfg St` (Trusted Spec Surface).
     `ResponseValid` and `Next` are relations (`Prop`) independent of the executable handler,
-    enabling specification of non-deterministic OASIS Chapter 5 behaviors (such as partial fills)
-    and verifying driver acceptance (`DriverAccept`) across all permitted responses. -/
+    enabling specification of non-deterministic OASIS Chapter 5 behaviors (such as partial fills). -/
 structure DeviceContract {Cfg St : Type} (d : DeviceSpec Cfg St) where
   /-- Independent declarative validity predicate for static device configuration `Cfg` (§5). -/
-  ConfigValid           : Cfg → Prop := fun _ => True
+  ConfigValid           : Cfg → Prop
   /-- Subset of valid configurations capable of actively servicing all `Op` classes
-      (defaults to `ConfigValid`; e.g., Entropy restricts to non-empty entropy source). -/
-  Serviceable           : Cfg → Prop := ConfigValid
+      (e.g., Entropy restricts to non-empty entropy source). -/
+  Serviceable           : Cfg → Prop
   /-- Independent declarative compatibility predicate coupling `Cfg` with transport
       `(offeredFeatures, queueMaxSizes, configSpaceSize)` (§2.2, §2.5, §5). -/
-  TransportConfigCompat : Cfg → Nat → List Nat → Nat → Prop := fun _ _ _ _ => True
+  TransportConfigCompat : Cfg → Nat → List Nat → Nat → Prop
   /-- Inductive device-internal state invariant preserved across all lifecycle, config-write,
       host, and queue steps (§5). -/
   Inv                   : Cfg → St → Prop
   /-- Post-`FEATURES_OK` invariant relating locked `driverFeatures` to dynamic state `St` (§3.1.1). -/
-  FeaturesLockedInv     : Cfg → Nat → St → Prop := fun _ _ _ => True
-  /-- Auxiliary host/backend-initiated state transitions (default `False` when none exist). -/
-  HostStep              : Cfg → St → St → Prop := fun _ _ _ => False
+  FeaturesLockedInv     : Cfg → Nat → St → Prop
+  /-- Auxiliary host/backend-initiated state transitions (`False` when none exist). -/
+  HostStep              : Cfg → St → St → Prop
   /-- Enumeration of distinct logical operation classes exposed by this device for `cfg`. -/
   Op                    : Cfg → Type
   /-- Classifies which `ChainRequest`s belong to operation class `op`. -/
@@ -115,8 +114,8 @@ structure DeviceContract {Cfg St : Type} (d : DeviceSpec Cfg St) where
   /-- Driver-side validity precondition for submitting `r` in state `s` (§5). -/
   DriverValid           : Cfg → St → ChainRequest → Prop
   /-- Queue-level scheduling precondition evaluated prior to descriptor consumption
-      (default `True`; `False` means defer without consuming descriptors or mutating state). -/
-  MayStart              : Cfg → St → Nat → Prop := fun _ _ _ => True
+      (`True` when always ready; `False` means defer without consuming descriptors or mutating state). -/
+  MayStart              : Cfg → St → Nat → Prop
   /-- Request-level readiness precondition under which a valid request MUST complete cleanly. -/
   Ready                 : Cfg → St → ChainRequest → Prop
   /-- Declarative relation of OASIS-permitted `(responseBytes, usedLen)` pairs for `(s, r)`. -/
@@ -125,9 +124,6 @@ structure DeviceContract {Cfg St : Type} (d : DeviceSpec Cfg St) where
   Next                  : Cfg → St → ChainRequest → List UInt8 → Nat → St → Prop
   /-- Declarative relation of permitted fault `(reason, nextState)` pairs for `(s, r)`. -/
   FaultAllowed          : Cfg → St → ChainRequest → DeviceFaultReason → St → Prop
-  /-- Driver-side acceptance predicate over ALL OASIS-permitted responses `(bs, n)` (not just
-      the single choice returned by the reference handler). -/
-  DriverAccept          : Cfg → ChainRequest → List UInt8 → Nat → Prop
 
 /-! ## 3. Refinement Relation, Constrained Reachability, and Witnesses -/
 

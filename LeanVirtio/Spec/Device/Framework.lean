@@ -399,11 +399,11 @@ structure DeviceSpec (Cfg St : Type) where
   /-- Static OASIS Chapter 5 profile (Device ID, queue count bounds, defined features, config space). -/
   profile               : DeviceProfile
   /-- Executable device-specific static configuration validity check (§5). -/
-  configValid           : Cfg → Bool := fun _ => true
+  configValid           : Cfg → Bool
   /-- Executable compatibility check coupling `Cfg` with transport `(offeredFeatures, queueMaxSizes,
       configSpaceSize)` (§2.2, §2.5, §5). -/
   transportConfigCompat : Cfg → (offeredFeatures : Nat) → (queueMaxSizes : List Nat) →
-                          (configSpaceSize : Nat) → Bool := fun _ _ _ _ => true
+                          (configSpaceSize : Nat) → Bool
   /-- Chapter 5 `DeviceProtocol` parameterized by `Cfg` (carrying `canStart` and transport hooks). -/
   protocol              : Cfg → DeviceProtocol St
 

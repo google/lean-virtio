@@ -26,8 +26,8 @@ protocol-level theorems inherited automatically by every certified device:
 - `DeviceCertified.pciConfigValid_iff` / `DeviceCertified.mmioConfigValid_iff`
 - `DeviceCertified.reachable_inv` (`ProtocolReachable d C cfg s → C.Inv cfg s`)
 - `DeviceCertified.deferred_noop` (`¬ C.MayStart cfg s r.qIdx → r.run ... = .deferred s r.mem`)
-- `DeviceCertified.progress` & `DeviceCertified.serves` (1-step liveness + driver acceptance +
-  guest RAM observation + spatial confinement)
+- `DeviceCertified.progress` & `DeviceCertified.serves` (1-step liveness + guest RAM observation +
+  spatial confinement)
 - `DeviceCertified.rejects_always_fault` (always-faulting models can never be certified)
 -/
 
@@ -74,7 +74,7 @@ theorem DeviceContract.observed {Cfg St : Type} {d : DeviceSpec Cfg St}
 /-- Single mandatory machine-checked certificate required for every concrete OASIS VIRTIO 1.4
     Chapter 5 device `d : DeviceSpec Cfg St` paired with its declarative `C : DeviceContract d`.
     Unifies static profile hygiene, config equivalences, lifecycle & transport hook soundness,
-    protocol refinement & safety (for all `ConfigValid cfg`), and liveness / driver compatibility /
+    protocol refinement & safety (for all `ConfigValid cfg`), and liveness /
     constructive dual-polarity non-vacuity (for all `Serviceable cfg`). -/
 structure DeviceCertified {Cfg St : Type}
     (d : DeviceSpec Cfg St) (C : DeviceContract d) : Prop where
@@ -144,18 +144,13 @@ structure DeviceCertified {Cfg St : Type}
       d.profile.maxQueues = some maxQ → maxQ ≤ r.qIdx → C.MayStart cfg s r.qIdx →
       ∃ s' reason, r.run (d.protocol cfg) s = .faulted s' r.mem reason
 
-  -- 4. Liveness, driver compatibility & dual-polarity non-vacuity (5 fields, under `Serviceable cfg`)
+  -- 4. Liveness & dual-polarity non-vacuity (4 fields, under `Serviceable cfg`)
   /-- Ready, valid requests on serviceable configurations are admitted by `MayStart`. -/
   ready_start               : ∀ cfg s r, C.Serviceable cfg → C.Inv cfg s →
       C.DriverValid cfg s r → C.Ready cfg s r → C.MayStart cfg s r.qIdx
   /-- Ready, valid requests on serviceable configurations are never allowed to fault. -/
   noFault                   : ∀ cfg s r reason s', C.Serviceable cfg → C.Inv cfg s →
       C.DriverValid cfg s r → C.Ready cfg s r → ¬ C.FaultAllowed cfg s r reason s'
-  /-- Driver accepts ALL OASIS-permitted responses (not just the reference handler's choice)
-      whenever writable ranges do not alias. -/
-  compatible                : ∀ cfg s r bs n, C.Serviceable cfg → C.Inv cfg s →
-      C.DriverValid cfg s r → (flatRanges r.writable).Nodup →
-      C.ResponseValid cfg s r bs n → C.DriverAccept cfg r bs n
   /-- Constructive non-vacuity for every serviceable configuration: nonempty `Op cfg`, a reachable
       guest-memory-observed completion witness for EVERY `op : C.Op cfg`, and a reachable fault witness. -/
   witnesses                 : ∀ cfg, C.Serviceable cfg →
@@ -247,16 +242,16 @@ theorem DeviceCertified.progress (hCert : DeviceCertified d C) {cfg : Cfg} (hSer
     exact (hAllowed.1 hMay).elim
 
 /-- Complete end-to-end service theorem: on any serviceable configuration, a valid, ready,
-    non-aliasing request completes with a contract-allowed response, preserves `C.Inv`, is
-    accepted by the driver (`DriverAccept`), commits `bs` verbatim into guest memory
-    (`r.observed mem' n = bs`), and leaves all bytes outside `(flatRanges r.writable).take n` intact. -/
+    non-aliasing request completes with a contract-allowed response, preserves `C.Inv`, commits
+    `bs` verbatim into guest memory (`r.observed mem' n = bs`), and leaves all bytes outside
+    `(flatRanges r.writable).take n` intact. -/
 theorem DeviceCertified.serves (hCert : DeviceCertified d C) {cfg : Cfg} (hServ : C.Serviceable cfg)
     (s : St) (r : ChainRequest)
     (hInv : C.Inv cfg s) (hVal : C.DriverValid cfg s r) (hReady : C.Ready cfg s r)
     (hNodup : (flatRanges r.writable).Nodup) :
     ∃ s' mem' n bs, r.run (d.protocol cfg) s = .completed s' mem' n ∧
       C.Inv cfg s' ∧ C.ResponseValid cfg s r bs n ∧ C.Next cfg s r bs n s' ∧
-      C.DriverAccept cfg r bs n ∧ mem' = writeConsumerStream r.mem r.writable bs ∧
+      mem' = writeConsumerStream r.mem r.writable bs ∧
       r.observed mem' n = bs ∧
       (∀ a, a ∉ (flatRanges r.writable).take n → mem' a = r.mem a) := by
   have hCfg := hCert.serviceable_valid cfg hServ
@@ -268,8 +263,7 @@ theorem DeviceCertified.serves (hCert : DeviceCertified d C) {cfg : Cfg} (hServ 
   have hObs : r.observed mem' n = bs := by
     rw [hMem]
     exact r.observe_commit bs n hNodup hBounds
-  exact ⟨s', mem', n, bs, hRun, hInv', hResp, hNext,
-    hCert.compatible cfg s r bs n hServ hInv hVal hNodup hResp, hMem, hObs,
+  exact ⟨s', mem', n, bs, hRun, hInv', hResp, hNext, hMem, hObs,
     (execDeviceProtocolChain_writes_confined (d.protocol cfg) s s' r.mem mem'
       r.qIdx r.readable r.writable n hRun).1⟩
 

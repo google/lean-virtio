@@ -43,7 +43,7 @@ flowchart LR
 
   subgraph SharedProofs["Shared Proofs (Proofs/Device)"]
     CERT["DeviceCertified<br/>Mandatory proof certificate"]
-    UP["Universal Protocol Theorems<br/>liveness, invariants, driver acceptance"]
+    UP["Universal Protocol Theorems<br/>liveness, invariants, non-vacuity"]
     UR["Universal PCI / MMIO Theorems<br/>trace inv, RAM confinement, reset, suspend"]
     CERT --> UP
     CERT --> UR
@@ -63,11 +63,11 @@ flowchart LR
   DC --> CERT
 ```
 
-| Abstraction | Where Defined | Role |
-| :--- | :--- | :--- |
-| **Executable Spec** (`DeviceSpec`) | [`Framework.lean`](../LeanVirtio/Spec/Device/Framework.lean) | Static OASIS identity/limits, configuration validity checks, and transport-independent queue/config logic executed by the oracle. |
-| **Declarative Contract** (`DeviceContract`) | [`Contract.lean`](../LeanVirtio/Spec/Device/Contract.lean) | Independent `Prop` specification of OASIS normative rules (invariants, operation classes, permitted responses, faults, and driver acceptance). Allows non-deterministic OASIS behaviors without locking into one implementation choice. |
-| **Proof Certificate** (`DeviceCertified`) | [`Proofs/Device/Contract.lean`](../LeanVirtio/Proofs/Device/Contract.lean) | Mandatory closed theorem proving that the executable spec refines its declarative contract, satisfies lifecycle and liveness properties, stays driver-compatible across allowed responses, and is non-vacuous. Enforced fail-closed by CI. |
+| Abstraction | Role |
+| --- | --- |
+| **Executable Spec** (`DeviceSpec`) | Defines the executable behavior of the device. |
+| **Declarative Contract** (`DeviceContract`) | Defines the behavior permitted by the OASIS specification. |
+| **Proof Certificate** (`DeviceCertified`) | Proves that `DeviceSpec` satisfies `DeviceContract` and the common device requirements. |
 
 ### What Certification Gives You Automatically
 
@@ -77,8 +77,24 @@ the universal protocol and transport theorem suites in
 [`Proofs/Device/Runtime.lean`](../LeanVirtio/Proofs/Device/Runtime.lean) with no
 duplicated PCI or MMIO proof boilerplate:
 
-- **Protocol guarantees:** static profile hygiene, executable-to-declarative config equivalence, invariant preservation, deferral no-op, 1-step liveness and driver acceptance, and non-vacuity (always-faulting models cannot be certified).
-- **PCI & MMIO runtime guarantees:** full trace invariant preservation, guest RAM write confinement, Split/Packed completion refinement, full-device and per-queue reset soundness, pre-`DRIVER_OK` blocking, `SUSPEND` config-write rejection (§3.4.1), 0-byte config-space invariance, and post-`FEATURES_OK` feature locking and queue narrowing.
+- **Protocol guarantees:**
+  - The device profile is valid.
+  - Executable configuration checks agree with the declarative specification.
+  - Device operations preserve invariants.
+  - Deferring a request leaves the device state and guest memory unchanged.
+  - The device completes valid, ready requests in one step under a serviceable configuration.
+  - Every supported operation has at least one successful execution (non-vacuity).
+- **PCI & MMIO runtime guarantees:**
+  - Every runtime transition preserves the device invariants.
+  - Memory writes are confined to guest RAM.
+  - Split and packed virtqueue completions satisfy the device contract.
+  - A device reset clears all queues and resets the device state.
+  - Resetting one queue does not affect other queues.
+  - Queue operations are blocked before `DRIVER_OK`.
+  - Configuration writes are rejected while the device is suspended.
+  - Devices without configuration space retain an empty configuration space.
+  - After `FEATURES_OK`, negotiated features are locked and queues
+    unavailable under those features are disabled.
 
 ---
 
@@ -168,6 +184,6 @@ All gates fail closed in CI so incomplete device specs cannot merge:
 
 | Gate Suite | What It Enforces | Details |
 | :--- | :--- | :--- |
-| **Structural Lint (S1–S5)** | No dead knobs or ghost flags, per-device file/witness/mutant/constructor symmetry, mandatory closed `DeviceCertified` theorem per `DeviceSpec`, and temporal flow witnesses. | [`tools/lint/README.md`](../tools/lint/README.md) |
+| **Structural Lint (S1–S5)** | Every config/profile/policy field and boolean state flag affects executable behavior, each device has matching spec/proof/witness/mutant files and constructor coverage, every `DeviceSpec` has a closed `DeviceCertified` theorem, and ordering requirements have negative or ordering witnesses. | [`tools/lint/README.md`](../tools/lint/README.md) |
 | **Traceability (R1–R13)** | SHA-256 OASIS spec pins, 100% normative sentence coverage, role bindings, axiom cleanliness, and Spec Viewer integrity. | [`traceability/README.md`](../traceability/README.md) |
 | **Mutation & Hygiene** | Every spec clause is exercised by proofs and oracle tests; no dead helpers, undocumented wildcards, tautological `Prop` delegations, or unwitnessed transitions. | [`tools/mutation/README.md`](../tools/mutation/README.md) |

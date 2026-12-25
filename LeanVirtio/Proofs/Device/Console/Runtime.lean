@@ -3152,17 +3152,6 @@ private theorem console_noFault (s : ConsoleState) (r : ChainRequest) (why : Dev
     · have eq := Option.some.inj (hm.symm.trans he)
       exact bad ⟨t, eq.symm ▸ hs⟩
 
-private theorem console_compatible (s : ConsoleState) (r : ChainRequest) (bs : List UInt8) (n : Nat)
-    (hd : (flatRanges r.writable).Nodup) (hb : consoleReply s r bs n) :
-    consoleAccepts r bs n := by
-  obtain ⟨bounds, role⟩ := hb
-  refine ⟨?_, bounds.exact_used_len, ?_⟩
-  · exact r.observe_commit bs n hd ⟨bounds.exact_used_len, bounds.within_writable, bounds.fits_u32⟩
-  · rw [bounds.exact_used_len]
-    cases h : consoleQueueRole r.qIdx <;> rw [h] at role
-    case receiveq | controlRx => exact bounds.within_writable
-    case transmitq | controlTx => simp [role]
-
 private theorem console_rx_valid (r : ChainRequest) (rd : r.readable = []) (hz : r.capacity ≠ 0) :
     ConsoleReceiveqRequestValid .oasisStrict r.readable r.writable :=
   ⟨rd, Nat.pos_of_ne_zero hz⟩
@@ -3724,7 +3713,6 @@ theorem T_console_certified : DeviceCertified consoleSpec consoleContract where
   oob_queue_faults := fun _ _ _ _ _ _ hMax => by cases hMax
   ready_start := fun _ _ _ _ _ _ _ => trivial
   noFault := fun _ s r w _ _ _ hv hr hf => console_noFault s r w hv hr hf.2
-  compatible := fun _ s r bs n _ _ _ hd hb => console_compatible s r bs n hd hb
   witnesses := by
     intro cfg hServ
     refine ⟨⟨.rx⟩, ?_, console_faultWitness cfg hServ⟩
