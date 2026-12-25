@@ -38,8 +38,10 @@ public import LeanVirtio.Proofs.Virtqueue.Consumer
 import all LeanVirtio.Proofs.Virtqueue.Consumer
 public import LeanVirtio.Proofs.Virtqueue.Split.Notification
 import all LeanVirtio.Proofs.Virtqueue.Split.Notification
+import all LeanVirtio.Proofs.Virtqueue.Split.Indirect
 public import LeanVirtio.Proofs.Virtqueue.Packed.Notification
 import all LeanVirtio.Proofs.Virtqueue.Packed.Notification
+import all LeanVirtio.Proofs.Virtqueue.Packed.Indirect
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.Split
@@ -3177,7 +3179,7 @@ theorem stepSplitCoupled_preserves_inOrderInv
       let entryCount := segs.length
       let indReg : GuestRange := ⟨indTableAddr, 16 * entryCount⟩
       have hent_eq : entryCount = readable.length + writable.length := by simp [entryCount, segs]
-      dsimp only at hpub
+      dsimp +instances only [splitDescStride_eq] at hpub
       by_cases hg1 : (!w.drv.cfg.features.indirectDesc || w.drv.cfg.size == 0 ||
           decide (w.drv.cfg.size > MAX_QUEUE_SIZE) || entryCount == 0 ||
           decide (entryCount > w.drv.cfg.size) ||
@@ -5198,7 +5200,7 @@ theorem stepPackedCoupled_preserves_inOrderInv
       let indReg : GuestRange := ⟨indTableAddr, 16 * entryCount⟩
       have hind_len : entryCount = readable.length + writable.length := by
         dsimp only [entryCount, indEntries, packedDrvBuildIndirectEntries]; simp
-      dsimp only at h
+      dsimp +instances only [packedDescStride_eq] at h
       by_cases hg1 : (!w.drv.cfg.features.indirectDesc || w.drv.cfg.size == 0 ||
           decide (w.drv.cfg.size > MAX_QUEUE_SIZE) || decide (w.drv.availCursor.index ≥ w.drv.cfg.size)) = true
       · rw [ite_eq_left hg1] at h; cases h
@@ -7613,6 +7615,7 @@ theorem readPackedDescAt_writeSpan_eq (mem : GuestByteMem)
       (writeSpan mem (table + 16 * idx) (encodePackedDescLE d)) table idx = some d := by
   have hLen : (encodePackedDescLE d).length = 16 := encodePackedDescLE_length d
   unfold readPackedDescAt
+  dsimp only [packedDescStride_eq]
   have hRead := readBytesAt_writeSpan_eq mem (table + 16 * idx) (encodePackedDescLE d)
   rw [hLen] at hRead
   rw [hRead]
@@ -7624,7 +7627,14 @@ theorem readPackedDescAt_writeSpan_disjoint (mem : GuestByteMem)
     readPackedDescAt (writeSpan mem base vals) table idx =
       readPackedDescAt mem table idx := by
   unfold readPackedDescAt
+  dsimp only [packedDescStride_eq]
   rw [readBytesAt_writeSpan_disjoint mem base (table + 16 * idx) 16 vals hDisj]
+
+private theorem packedEventBytes_eq : packedEventBytes = 4 := rfl
+
+example : packedEventLayout.offsetOf .desc (by decide) = 0 ∧
+    packedEventLayout.offsetOf .flags (by decide) = 2 :=
+  ⟨rfl, rfl⟩
 
 theorem readPackedEventSuppressAt_writeSpan_eq (mem : GuestByteMem)
     (addr : Addr) (mode : RingEventMode) (off : PackedIndex)
@@ -7633,6 +7643,7 @@ theorem readPackedEventSuppressAt_writeSpan_eq (mem : GuestByteMem)
       (writeSpan mem addr (encodePackedEventSuppressLE mode off)) addr = some (mode, off) := by
   have hLen : (encodePackedEventSuppressLE mode off).length = 4 := rfl
   unfold readPackedEventSuppressAt
+  dsimp only [packedEventBytes_eq]
   have hRead := readBytesAt_writeSpan_eq mem addr (encodePackedEventSuppressLE mode off)
   rw [hLen] at hRead
   rw [hRead]
@@ -7644,12 +7655,13 @@ theorem readPackedEventSuppressAt_writeSpan_disjoint (mem : GuestByteMem)
     readPackedEventSuppressAt (writeSpan mem base vals) addr =
       readPackedEventSuppressAt mem addr := by
   unfold readPackedEventSuppressAt
+  dsimp only [packedEventBytes_eq]
   rw [readBytesAt_writeSpan_disjoint mem base addr 4 vals hDisj]
 
 theorem packedDescEntry_within (cfg : VqConfig) {idx : Nat} (hIdx : idx < cfg.size) :
     cfg.packedDescArea.containsRange ⟨cfg.descAddr + 16 * idx, 16⟩ := by
   unfold VqConfig.packedDescArea GuestRange.containsRange
-  right; dsimp only; omega
+  right; dsimp only [packedDescStride_eq]; omega
 
 /-- **Byte-Level Non-Interference Across All Three Packed Virtqueue Areas (`PackedByteMemMatches`,
     §2.8.11, §2.8.13, §2.8.14)**:

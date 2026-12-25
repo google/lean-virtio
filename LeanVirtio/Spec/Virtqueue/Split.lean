@@ -56,6 +56,45 @@ def toRange (d : SplitDesc) : GuestRange :=
 
 end SplitDesc
 
+/-- Fields of `struct virtq_desc` (§2.7.5). -/
+inductive SplitDescField where
+  | addr
+  | len
+  | flags
+  | next
+  deriving DecidableEq
+
+def splitDescLayout : WireLayout SplitDescField :=
+  [.field .addr .le64, .field .len .le32, .field .flags .le16, .field .next .le16]
+
+abbrev splitDescStride : Nat := splitDescLayout.size
+
+/-- The fixed prefix of both `virtq_avail` and `virtq_used` (§2.7.6, §2.7.8). -/
+inductive SplitRingHeaderField where
+  | flags
+  | idx
+  deriving DecidableEq
+
+def splitRingHeaderLayout : WireLayout SplitRingHeaderField :=
+  [.field .flags .le16, .field .idx .le16]
+
+/-- Each element of `virtq_avail.ring` is a descriptor index (§2.7.6). -/
+abbrev splitAvailEntryStride : Nat := WireWidth.le16.bytes
+
+/-- Fields of `struct virtq_used_elem` (§2.7.8). -/
+inductive SplitUsedElemField where
+  | id
+  | len
+  deriving DecidableEq
+
+def splitUsedElemLayout : WireLayout SplitUsedElemField :=
+  [.field .id .le32, .field .len .le32]
+
+abbrev splitUsedElemStride : Nat := splitUsedElemLayout.size
+
+/-- Width of either trailing event field, `used_event` or `avail_event` (§2.7.6, §2.7.8). -/
+abbrev splitEventBytes : Nat := WireWidth.le16.bytes
+
 namespace VqConfig
 
 /-- Address of the Split Descriptor Table (occupies the Descriptor Area, §2.7, §2.7.5). -/
@@ -72,15 +111,17 @@ abbrev usedRingAddr (cfg : VqConfig) : Nat := cfg.deviceAreaAddr
 
 /-- Byte size of Split descriptor table: `16 * size` (§2.7, §2.7.5). -/
 @[oasis "split.layout.alignment_and_contiguity" definition]
-def splitDescTableBytes (cfg : VqConfig) : Nat := 16 * cfg.size
+def splitDescTableBytes (cfg : VqConfig) : Nat := splitDescStride * cfg.size
 
 /-- Byte size of Split available ring including `used_event`: `6 + 2 * size` (§2.7, §2.7.6). -/
 @[oasis "split.layout.alignment_and_contiguity" definition]
-def splitAvailRingBytes (cfg : VqConfig) : Nat := 6 + 2 * cfg.size
+def splitAvailRingBytes (cfg : VqConfig) : Nat :=
+  splitRingHeaderLayout.size + splitEventBytes + splitAvailEntryStride * cfg.size
 
 /-- Byte size of Split used ring including `avail_event`: `6 + 8 * size` (§2.7, §2.7.8). -/
 @[oasis "split.layout.alignment_and_contiguity" definition]
-def splitUsedRingBytes (cfg : VqConfig) : Nat := 6 + 8 * cfg.size
+def splitUsedRingBytes (cfg : VqConfig) : Nat :=
+  splitRingHeaderLayout.size + splitEventBytes + splitUsedElemStride * cfg.size
 
 /-- Guest physical range occupied by the Split Descriptor Table (`16 * size` bytes, §2.7, §2.7.5). -/
 @[oasis "split.layout.alignment_and_contiguity" definition]
@@ -476,7 +517,7 @@ def encodeSplitDescLE (d : SplitDesc) : List UInt8 :=
 
 /-- Decode the `idx`-th 16-byte Split descriptor from a table at `tableAddr` in `mem`. -/
 def readSplitDescAt (mem : GuestByteMem) (tableAddr : Addr) (idx : Nat) : Option SplitDesc :=
-  decodeSplitDescLE (readBytesAt mem (tableAddr + 16 * idx) 16)
+  decodeSplitDescLE (readBytesAt mem (tableAddr + splitDescStride * idx) splitDescStride)
 
 /-- Under `VIRTIO_F_IN_ORDER` (§2.7.5.2 `split.desc.in_order_next_offsets`), a Split ring descriptor at
     slot `idx` that chains to another descriptor must set `next = 0` when `idx = size - 1` and
@@ -614,12 +655,12 @@ def walkSplitChainWithIndirect
             .error (.unnegotiatedIndirect step currIdx)
           else if d.hasNext then
             .error (.indirectWithNext step currIdx)
-          else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then
+          else if d.len.toNat == 0 || d.len.toNat % splitDescStride != 0 then
             .error (.invalidIndirectTableLen step currIdx d.len.toNat)
           else if !ram.validRange d.toRange then
             .error (.invalidIndirectTableRange step currIdx d.toRange)
           else
-            let tableEntries := d.len.toNat / 16
+            let tableEntries := d.len.toNat / splitDescStride
             let indFuel := min (fuel' + 1) tableEntries
             -- Note (§2.7.5.3.2): `d.isWrite` on the indirect pointer descriptor is ignored,
             -- the indirect pointer descriptor itself does not consume buffer-descriptor budget

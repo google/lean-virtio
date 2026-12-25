@@ -260,6 +260,67 @@ typedef struct lv_rec_config {
     size_t scratch_len;
 } lv_rec_config;
 
+/* BEGIN GENERATED WIRE OFFSETS (LeanVirtio/Tools/WireOffsets.lean) */
+#define LV__PCI_COMMON_GFSELECT 0x8u
+#define LV__PCI_COMMON_GF 0xcu
+#define LV__PCI_COMMON_STATUS 0x14u
+#define LV__PCI_COMMON_Q_SELECT 0x16u
+#define LV__PCI_COMMON_Q_SIZE 0x18u
+#define LV__PCI_COMMON_Q_ENABLE 0x1cu
+#define LV__PCI_COMMON_Q_DESCLO 0x20u
+#define LV__PCI_COMMON_Q_RESET 0x3au
+#define LV__MMIO_REG_DRIVER_FEATURES 0x20u
+#define LV__MMIO_REG_DRIVER_FEATURES_SEL 0x24u
+#define LV__MMIO_REG_QUEUE_SEL 0x30u
+#define LV__MMIO_REG_QUEUE_SIZE 0x38u
+#define LV__MMIO_REG_QUEUE_READY 0x44u
+#define LV__MMIO_REG_STATUS 0x70u
+#define LV__MMIO_REG_QUEUE_DESC_LOW 0x80u
+#define LV__MMIO_REG_QUEUE_DESC_HIGH 0x84u
+#define LV__MMIO_REG_QUEUE_DRIVER_LOW 0x90u
+#define LV__MMIO_REG_QUEUE_DRIVER_HIGH 0x94u
+#define LV__MMIO_REG_QUEUE_DEVICE_LOW 0xa0u
+#define LV__MMIO_REG_QUEUE_DEVICE_HIGH 0xa4u
+#define LV__MMIO_REG_QUEUE_RESET 0xc0u
+#define LV__PCI_COMMON_GFSELECT_END 0xcu
+#define LV__PCI_COMMON_Q_SELECT_END 0x18u
+#define LV__PCI_COMMON_Q_ADDR_END 0x38u
+#define LV__PCI_Q_SHADOW_BYTES 0x20u
+#define LV__PCI_Q_SHADOW_ADDR_BYTES 0x18u
+#define LV__PCI_Q_SHADOW_SIZE 0x0u
+#define LV__PCI_Q_SHADOW_ENABLE 0x4u
+#define LV__PCI_Q_SHADOW_DESCLO 0x8u
+#define LV__PCI_Q_SHADOW_DESCHI 0xcu
+#define LV__PCI_Q_SHADOW_DRIVERLO 0x10u
+#define LV__PCI_Q_SHADOW_DRIVERHI 0x14u
+#define LV__PCI_Q_SHADOW_DEVICELO 0x18u
+#define LV__PCI_Q_SHADOW_DEVICEHI 0x1cu
+#define LV__WIRE_U8_BYTES 0x1u
+#define LV__WIRE_LE16_BYTES 0x2u
+#define LV__WIRE_LE32_BYTES 0x4u
+#define LV__SPLIT_DESC_BYTES 0x10u
+#define LV__SPLIT_DESC_ADDR 0x0u
+#define LV__SPLIT_DESC_LEN 0x8u
+#define LV__SPLIT_DESC_FLAGS 0xcu
+#define LV__SPLIT_DESC_NEXT 0xeu
+#define LV__SPLIT_RING_HEADER_BYTES 0x4u
+#define LV__SPLIT_RING_FLAGS 0x0u
+#define LV__SPLIT_RING_IDX 0x2u
+#define LV__SPLIT_AVAIL_ENTRY_BYTES 0x2u
+#define LV__SPLIT_USED_ELEM_BYTES 0x8u
+#define LV__SPLIT_USED_ELEM_ID 0x0u
+#define LV__SPLIT_USED_ELEM_LEN 0x4u
+#define LV__SPLIT_EVENT_BYTES 0x2u
+#define LV__PACKED_DESC_BYTES 0x10u
+#define LV__PACKED_DESC_ADDR 0x0u
+#define LV__PACKED_DESC_LEN 0x8u
+#define LV__PACKED_DESC_ID 0xcu
+#define LV__PACKED_DESC_FLAGS 0xeu
+#define LV__PACKED_EVENT_BYTES 0x4u
+#define LV__PACKED_EVENT_DESC 0x0u
+#define LV__PACKED_EVENT_FLAGS 0x2u
+/* END GENERATED WIRE OFFSETS */
+
 /* ---- Internal state (exposed so callers can provide storage) ---- */
 typedef struct lv__rec_desc {
     uint64_t addr;
@@ -298,8 +359,8 @@ typedef struct lv__rec_chain {
 typedef struct lv__rec_queue {
     uint16_t max_size;
     uint8_t api_configured;  /* set via lv_rec_set_queue */
-    uint8_t enabled;         /* tracked queue_enable (PCI 0x1C) / QueueReady (MMIO 0x44) */
-    uint8_t cfg[0x20];       /* PCI common-config bytes 0x18..0x37 for this queue */
+    uint8_t enabled;         /* tracked queue_enable (PCI) / QueueReady (MMIO) */
+    uint8_t cfg[LV__PCI_Q_SHADOW_BYTES]; /* PCI common-config shadow starting at queue_size */
     uint16_t size;
     uint64_t desc, driver, device;
     /* recorder cursors (reset at device reset) */
@@ -653,6 +714,11 @@ static uint64_t lv__le64(const uint8_t *p) {
     return (uint64_t)lv__le32(p) | ((uint64_t)lv__le32(p + 4) << 32);
 }
 
+static void lv__put_le(uint8_t *dst, unsigned width, uint64_t v) {
+    unsigned i;
+    for (i = 0; i < width; ++i) dst[i] = (uint8_t)(v >> (8u * i));
+}
+
 static int lv__rd16_ok(lv_rec *rec, lv__rec_queue *q, uint64_t gpa, uint16_t *out) {
     uint8_t b[2];
     if (lv__rd(rec, q, gpa, b, 2u) != 0) {
@@ -804,14 +870,16 @@ static void lv__step_desc(lv__rec_queue *q, uint8_t kind, uint16_t idx, uint16_t
     d->kind = kind;
     d->idx = idx;
     d->slot = slot;
-    d->addr = lv__le64(raw);
-    d->len = lv__le32(raw + 8);
     if (kind <= 1u) { /* split: addr len flags next */
-        d->flags = lv__le16(raw + 12);
-        d->aux = lv__le16(raw + 14);
+        d->addr = lv__le64(raw + LV__SPLIT_DESC_ADDR);
+        d->len = lv__le32(raw + LV__SPLIT_DESC_LEN);
+        d->flags = lv__le16(raw + LV__SPLIT_DESC_FLAGS);
+        d->aux = lv__le16(raw + LV__SPLIT_DESC_NEXT);
     } else {          /* packed: addr len id flags */
-        d->aux = lv__le16(raw + 12);
-        d->flags = lv__le16(raw + 14);
+        d->addr = lv__le64(raw + LV__PACKED_DESC_ADDR);
+        d->len = lv__le32(raw + LV__PACKED_DESC_LEN);
+        d->aux = lv__le16(raw + LV__PACKED_DESC_ID);
+        d->flags = lv__le16(raw + LV__PACKED_DESC_FLAGS);
     }
 }
 
@@ -822,48 +890,49 @@ static void lv__split_walk(lv_rec *rec, unsigned qidx, uint16_t head) {
     lv__rec_chain *c = lv__chain_new(rec, qidx, 1, head);
     uint16_t cur = head;
     unsigned hops = 0u;
-    uint8_t raw[16];
+    uint8_t raw[LV__SPLIT_DESC_BYTES];
     if (c == NULL) q->snap_overflow = 1;
     while (hops < q->size && cur < q->size) {
         uint64_t addr;
         uint32_t len;
         uint16_t flags, next;
-        uint64_t doff = (uint64_t)cur * 16u;
-        if (!lv__gpa_add_ok(q->desc, doff, 16u)) {
+        uint64_t doff = (uint64_t)cur * LV__SPLIT_DESC_BYTES;
+        if (!lv__gpa_add_ok(q->desc, doff, sizeof(raw))) {
             q->read_failed = 1u;
             break;
         }
-        if (lv__rd(rec, q, q->desc + doff, raw, 16u) != 0) break;
+        if (lv__rd(rec, q, q->desc + doff, raw, sizeof(raw)) != 0) break;
         lv__step_desc(q, 0u, cur, 0u, raw);
         hops++;
-        addr = lv__le64(raw);
-        len = lv__le32(raw + 8);
-        flags = lv__le16(raw + 12);
-        next = lv__le16(raw + 14);
+        addr = lv__le64(raw + LV__SPLIT_DESC_ADDR);
+        len = lv__le32(raw + LV__SPLIT_DESC_LEN);
+        flags = lv__le16(raw + LV__SPLIT_DESC_FLAGS);
+        next = lv__le16(raw + LV__SPLIT_DESC_NEXT);
         if ((flags & LV__DESC_F_INDIRECT) != 0u) {
-            uint32_t n = len / 16u;
+            uint32_t n = len / LV__SPLIT_DESC_BYTES;
             uint16_t icur = 0u;
             unsigned ih = 0u;
-            if (len == 0u || (len % 16u) != 0u) break;
+            if (len == 0u || (len % LV__SPLIT_DESC_BYTES) != 0u) break;
             while (ih < n && icur < n) {
                 uint16_t ifl;
-                uint64_t ioff = (uint64_t)icur * 16u;
+                uint64_t ioff = (uint64_t)icur * LV__SPLIT_DESC_BYTES;
                 if (ih >= LV_REC_MAX_INDIRECT || icur >= 32768u) {
                     q->overflow = 1u;
                     break;
                 }
-                if (!lv__gpa_add_ok(addr, ioff, 16u)) {
+                if (!lv__gpa_add_ok(addr, ioff, sizeof(raw))) {
                     q->read_failed = 1u;
                     break;
                 }
-                if (lv__rd(rec, q, addr + ioff, raw, 16u) != 0) break;
+                if (lv__rd(rec, q, addr + ioff, raw, sizeof(raw)) != 0) break;
                 lv__step_desc(q, 1u, icur, cur, raw);
-                ifl = lv__le16(raw + 12);
-                lv__seg_add(rec, q, c, lv__le64(raw), lv__le32(raw + 8),
+                ifl = lv__le16(raw + LV__SPLIT_DESC_FLAGS);
+                lv__seg_add(rec, q, c, lv__le64(raw + LV__SPLIT_DESC_ADDR),
+                            lv__le32(raw + LV__SPLIT_DESC_LEN),
                             (ifl & LV__DESC_F_WRITE) != 0u);
                 ih++;
                 if ((ifl & LV__DESC_F_NEXT) == 0u) break;
-                icur = lv__le16(raw + 14);
+                icur = lv__le16(raw + LV__SPLIT_DESC_NEXT);
             }
             break;
         }
@@ -877,24 +946,24 @@ static void lv__split_scan(lv_rec *rec, unsigned qidx) {
     lv__rec_queue *q = &rec->q[qidx];
     uint16_t avail_idx = 0u;
     uint16_t n, k;
-    if (!lv__gpa_add_ok(q->driver, 2u, 2u)) {
+    if (!lv__gpa_add_ok(q->driver, LV__SPLIT_RING_IDX, LV__WIRE_LE16_BYTES)) {
         q->read_failed = 1u;
         return;
     }
-    if (lv__rd16_ok(rec, q, q->driver + 2u, &avail_idx) != 0) return;
+    if (lv__rd16_ok(rec, q, q->driver + LV__SPLIT_RING_IDX, &avail_idx) != 0) return;
     n = (uint16_t)(avail_idx - q->seen_avail);
     q->avail_idx = avail_idx;
     if (n > q->size) return; /* driver bug: reported via avail_idx, nothing to walk */
     for (k = 0; k < n; ++k) {
         uint16_t slot = (uint16_t)((uint16_t)(q->seen_avail + k) % q->size);
-        uint64_t aoff = 4u + (uint64_t)slot * 2u;
+        uint64_t aoff = LV__SPLIT_RING_HEADER_BYTES + (uint64_t)slot * LV__SPLIT_AVAIL_ENTRY_BYTES;
         uint16_t head = 0u;
         if (q->n_avail >= LV_REC_MAX_STEP_AVAIL) {
             q->overflow = 1;
             n = k;
             break;
         }
-        if (!lv__gpa_add_ok(q->driver, aoff, 2u)) {
+        if (!lv__gpa_add_ok(q->driver, aoff, LV__SPLIT_AVAIL_ENTRY_BYTES)) {
             q->read_failed = 1u;
             n = k;
             break;
@@ -924,18 +993,18 @@ static void lv__pk_advance(const lv__rec_queue *q, uint16_t *idx, uint8_t *wrap)
 static void lv__packed_scan(lv_rec *rec, unsigned qidx) {
     lv__rec_queue *q = &rec->q[qidx];
     unsigned scanned = 0u;
-    uint8_t raw[16];
+    uint8_t raw[LV__PACKED_DESC_BYTES];
     while (scanned < q->size) {
         uint16_t flags, slots = 0u, id = 0u;
         uint8_t a, u;
         lv__rec_chain *c;
-        uint64_t doff = (uint64_t)q->pk_avail * 16u;
-        if (!lv__gpa_add_ok(q->desc, doff, 16u)) {
+        uint64_t doff = (uint64_t)q->pk_avail * LV__PACKED_DESC_BYTES;
+        if (!lv__gpa_add_ok(q->desc, doff, sizeof(raw))) {
             q->read_failed = 1u;
             break;
         }
-        if (lv__rd(rec, q, q->desc + doff, raw, 16u) != 0) break;
-        flags = lv__le16(raw + 14);
+        if (lv__rd(rec, q, q->desc + doff, raw, sizeof(raw)) != 0) break;
+        flags = lv__le16(raw + LV__PACKED_DESC_FLAGS);
         a = (uint8_t)((flags & LV__PK_F_AVAIL) ? 1u : 0u);
         u = (uint8_t)((flags & LV__PK_F_USED) ? 1u : 0u);
         if (a != q->pk_avail_wrap || u == q->pk_avail_wrap) break;
@@ -943,43 +1012,44 @@ static void lv__packed_scan(lv_rec *rec, unsigned qidx) {
         if (c == NULL) q->snap_overflow = 1;
         for (;;) {
             uint16_t slot = q->pk_avail;
-            uint64_t addr = lv__le64(raw);
-            uint32_t len = lv__le32(raw + 8);
-            flags = lv__le16(raw + 14);
-            id = lv__le16(raw + 12);
+            uint64_t addr = lv__le64(raw + LV__PACKED_DESC_ADDR);
+            uint32_t len = lv__le32(raw + LV__PACKED_DESC_LEN);
+            flags = lv__le16(raw + LV__PACKED_DESC_FLAGS);
+            id = lv__le16(raw + LV__PACKED_DESC_ID);
             lv__step_desc(q, 2u, 0u, slot, raw);
             slots++;
             lv__pk_advance(q, &q->pk_avail, &q->pk_avail_wrap);
             if ((flags & LV__DESC_F_INDIRECT) != 0u) {
-                uint32_t n = len / 16u, i;
-                if (len != 0u && (len % 16u) == 0u) {
+                uint32_t n = len / LV__PACKED_DESC_BYTES, i;
+                if (len != 0u && (len % LV__PACKED_DESC_BYTES) == 0u) {
                     for (i = 0; i < n; ++i) {
-                        uint8_t ir[16];
-                        uint64_t ioff = (uint64_t)i * 16u;
+                        uint8_t ir[LV__PACKED_DESC_BYTES];
+                        uint64_t ioff = (uint64_t)i * LV__PACKED_DESC_BYTES;
                         if (i >= LV_REC_MAX_INDIRECT || i >= 65536u) {
                             q->overflow = 1u;
                             break;
                         }
-                        if (!lv__gpa_add_ok(addr, ioff, 16u)) {
+                        if (!lv__gpa_add_ok(addr, ioff, sizeof(ir))) {
                             q->read_failed = 1u;
                             break;
                         }
-                        if (lv__rd(rec, q, addr + ioff, ir, 16u) != 0) break;
+                        if (lv__rd(rec, q, addr + ioff, ir, sizeof(ir)) != 0) break;
                         lv__step_desc(q, 3u, (uint16_t)i, slot, ir);
-                        lv__seg_add(rec, q, c, lv__le64(ir), lv__le32(ir + 8),
-                                    (lv__le16(ir + 14) & LV__DESC_F_WRITE) != 0u);
+                        lv__seg_add(rec, q, c, lv__le64(ir + LV__PACKED_DESC_ADDR),
+                                    lv__le32(ir + LV__PACKED_DESC_LEN),
+                                    (lv__le16(ir + LV__PACKED_DESC_FLAGS) & LV__DESC_F_WRITE) != 0u);
                     }
                 }
             } else {
                 lv__seg_add(rec, q, c, addr, len, (flags & LV__DESC_F_WRITE) != 0u);
             }
             if ((flags & LV__DESC_F_NEXT) == 0u || scanned + slots >= q->size) break;
-            doff = (uint64_t)q->pk_avail * 16u;
-            if (!lv__gpa_add_ok(q->desc, doff, 16u)) {
+            doff = (uint64_t)q->pk_avail * LV__PACKED_DESC_BYTES;
+            if (!lv__gpa_add_ok(q->desc, doff, sizeof(raw))) {
                 q->read_failed = 1u;
                 break;
             }
-            if (lv__rd(rec, q, q->desc + doff, raw, 16u) != 0) break;
+            if (lv__rd(rec, q, q->desc + doff, raw, sizeof(raw)) != 0) break;
         }
         if (c != NULL) {
             lv__chain_free_id(rec, qidx, id); /* a reused id replaces the stale chain (not c) */
@@ -1032,8 +1102,7 @@ static void lv__device_reset(lv_rec *rec) {
         q->enabled = 0u;
         if (!q->api_configured) {
             memset(q->cfg, 0, sizeof(q->cfg));
-            q->cfg[0] = (uint8_t)(q->max_size & 0xFFu);
-            q->cfg[1] = (uint8_t)(q->max_size >> 8);
+            lv__put_le(q->cfg + LV__PCI_Q_SHADOW_SIZE, LV__WIRE_LE16_BYTES, q->max_size);
             q->size = q->max_size;
             q->desc = q->driver = q->device = 0u;
         }
@@ -1047,10 +1116,10 @@ static void lv__device_reset(lv_rec *rec) {
 
 static void lv__queue_sync(lv__rec_queue *q) {
     if (q->api_configured) return;
-    q->size = lv__le16(q->cfg + 0x00);
-    q->desc = lv__le64(q->cfg + 0x08);
-    q->driver = lv__le64(q->cfg + 0x10);
-    q->device = lv__le64(q->cfg + 0x18);
+    q->size = lv__le16(q->cfg + LV__PCI_Q_SHADOW_SIZE);
+    q->desc = lv__le64(q->cfg + LV__PCI_Q_SHADOW_DESCLO);
+    q->driver = lv__le64(q->cfg + LV__PCI_Q_SHADOW_DRIVERLO);
+    q->device = lv__le64(q->cfg + LV__PCI_Q_SHADOW_DEVICELO);
 }
 
 /* VIRTIO_F_RING_RESET reset of one queue (§2.6.1): restart its cursors and
@@ -1062,10 +1131,9 @@ static void lv__ring_reset(lv_rec *rec, unsigned qidx) {
     lv__queue_reset(rec, qidx);
     q->enabled = 0u;
     if (!q->api_configured) {
-        q->cfg[0] = (uint8_t)(q->max_size & 0xFFu);
-        q->cfg[1] = (uint8_t)(q->max_size >> 8);
-        memset(q->cfg + 0x04, 0, 2u);    /* queue_enable (common 0x1C) */
-        memset(q->cfg + 0x08, 0, 0x18u); /* queue_desc/driver/device (common 0x20..0x37) */
+        lv__put_le(q->cfg + LV__PCI_Q_SHADOW_SIZE, LV__WIRE_LE16_BYTES, q->max_size);
+        memset(q->cfg + LV__PCI_Q_SHADOW_ENABLE, 0, LV__WIRE_LE16_BYTES);
+        memset(q->cfg + LV__PCI_Q_SHADOW_DESCLO, 0, LV__PCI_Q_SHADOW_ADDR_BYTES);
         lv__queue_sync(q);
     }
 }
@@ -1076,11 +1144,6 @@ static void lv__queue_reset_request(lv_rec *rec) {
     if ((rec->status & LV__S_FEATURES_OK) == 0u) return;
     if (rec->queue_sel >= rec->n_queues || rec->q[rec->queue_sel].max_size == 0u) return;
     lv__ring_reset(rec, rec->queue_sel);
-}
-
-static void lv__put_le(uint8_t *dst, unsigned width, uint64_t v) {
-    unsigned i;
-    for (i = 0; i < width; ++i) dst[i] = (uint8_t)(v >> (8u * i));
 }
 
 static void lv__set_feat32(lv_rec *rec, uint64_t v) {
@@ -1095,11 +1158,11 @@ static void lv__set_feat32(lv_rec *rec, uint64_t v) {
 static void lv__track_pci_common(lv_rec *rec, uint32_t off, unsigned width, uint64_t v) {
     uint32_t i;
     if (width == 0u || width > 8u) return;
-    if (off == 0x0Cu && width == 4u) {
+    if (off == LV__PCI_COMMON_GF && width == LV__WIRE_LE32_BYTES) {
         lv__set_feat32(rec, v);
         return;
     }
-    if (off == 0x14u && width == 1u) {
+    if (off == LV__PCI_COMMON_STATUS && width == LV__WIRE_U8_BYTES) {
         if (v == 0u) {
             lv__device_reset(rec);
         } else {
@@ -1107,25 +1170,25 @@ static void lv__track_pci_common(lv_rec *rec, uint32_t off, unsigned width, uint
         }
         return;
     }
-    /* queue_reset (0x3A, le16); 0x38 queue_notif_config_data and 0x3C/0x3E
-     * admin_queue_index/num are read-only and need no shadow. */
-    if (off == 0x3Au && width == 2u) {
+    /* queue_notif_config_data and admin_queue_index/num are read-only and
+     * need no shadow. */
+    if (off == LV__PCI_COMMON_Q_RESET && width == LV__WIRE_LE16_BYTES) {
         if (v == 1u) lv__queue_reset_request(rec);
         return;
     }
     if (rec->queue_sel < rec->n_queues) {
         lv__rec_queue *q = &rec->q[rec->queue_sel];
-        if (off == 0x18u && width == 2u) {
+        if (off == LV__PCI_COMMON_Q_SIZE && width == LV__WIRE_LE16_BYTES) {
             if (!q->enabled && v >= 1u && v <= q->max_size && v <= 32768u) {
-                lv__put_le(q->cfg + 0x00, 2u, v);
+                lv__put_le(q->cfg + LV__PCI_Q_SHADOW_SIZE, LV__WIRE_LE16_BYTES, v);
                 lv__queue_sync(q);
             }
             return;
         }
-        if (off == 0x1Cu && width == 2u) {
+        if (off == LV__PCI_COMMON_Q_ENABLE && width == LV__WIRE_LE16_BYTES) {
             if (!q->enabled && v == 1u && q->max_size > 0u) {
                 q->enabled = 1u;
-                lv__put_le(q->cfg + 0x04, 2u, 1u);
+                lv__put_le(q->cfg + LV__PCI_Q_SHADOW_ENABLE, LV__WIRE_LE16_BYTES, 1u);
             }
             return;
         }
@@ -1133,16 +1196,17 @@ static void lv__track_pci_common(lv_rec *rec, uint32_t off, unsigned width, uint
     for (i = 0; i < width; ++i) {
         uint32_t o = off + i;
         uint8_t b = (uint8_t)(v >> (8u * i));
-        if (o >= 0x08u && o < 0x0Cu) {
-            uint32_t sh = 8u * (o - 0x08u);
+        if (o >= LV__PCI_COMMON_GFSELECT && o < LV__PCI_COMMON_GFSELECT_END) {
+            uint32_t sh = 8u * (o - LV__PCI_COMMON_GFSELECT);
             rec->drv_feat_sel = (rec->drv_feat_sel & ~(0xFFu << sh)) | ((uint32_t)b << sh);
-        } else if (o >= 0x16u && o < 0x18u) {
-            uint32_t sh = 8u * (o - 0x16u);
+        } else if (o >= LV__PCI_COMMON_Q_SELECT && o < LV__PCI_COMMON_Q_SELECT_END) {
+            uint32_t sh = 8u * (o - LV__PCI_COMMON_Q_SELECT);
             rec->queue_sel = (rec->queue_sel & ~(0xFFu << sh)) | ((uint32_t)b << sh);
-        } else if (o >= 0x20u && o < 0x38u && rec->queue_sel < rec->n_queues) {
+        } else if (o >= LV__PCI_COMMON_Q_DESCLO && o < LV__PCI_COMMON_Q_ADDR_END &&
+                   rec->queue_sel < rec->n_queues) {
             lv__rec_queue *q = &rec->q[rec->queue_sel];
             if (!q->enabled) {
-                q->cfg[o - 0x18u] = b;
+                q->cfg[o - LV__PCI_COMMON_Q_SIZE] = b;
                 lv__queue_sync(q);
             }
         }
@@ -1151,54 +1215,72 @@ static void lv__track_pci_common(lv_rec *rec, uint32_t off, unsigned width, uint
 
 static void lv__track_mmio(lv_rec *rec, uint32_t off, unsigned width, uint64_t v) {
     lv__rec_queue *q = rec->queue_sel < rec->n_queues ? &rec->q[rec->queue_sel] : NULL;
-    if (width != 4u) return;
+    if (width != LV__WIRE_LE32_BYTES) return;
     switch (off) {
-    case 0x20u: lv__set_feat32(rec, v); return;
-    case 0x24u: rec->drv_feat_sel = (uint32_t)v; return;
-    case 0x30u: rec->queue_sel = (uint32_t)v; return;
-    case 0x38u:
+    case LV__MMIO_REG_DRIVER_FEATURES: lv__set_feat32(rec, v); return;
+    case LV__MMIO_REG_DRIVER_FEATURES_SEL: rec->drv_feat_sel = (uint32_t)v; return;
+    case LV__MMIO_REG_QUEUE_SEL: rec->queue_sel = (uint32_t)v; return;
+    case LV__MMIO_REG_QUEUE_SIZE:
         if (q != NULL && !q->enabled && v >= 1u && v <= q->max_size && v <= 32768u) {
-            lv__put_le(q->cfg + 0x00, 2u, v);
+            lv__put_le(q->cfg + LV__PCI_Q_SHADOW_SIZE, LV__WIRE_LE16_BYTES, v);
             lv__queue_sync(q);
         }
         return;
-    case 0x44u: /* QueueReady */
+    case LV__MMIO_REG_QUEUE_READY:
         if (q != NULL) {
             if (v == 1u && q->max_size > 0u) {
                 q->enabled = 1u;
-                lv__put_le(q->cfg + 0x04, 2u, 1u);
+                lv__put_le(q->cfg + LV__PCI_Q_SHADOW_ENABLE, LV__WIRE_LE16_BYTES, 1u);
             } else if (v == 0u) {
                 q->enabled = 0u;
-                lv__put_le(q->cfg + 0x04, 2u, 0u);
+                lv__put_le(q->cfg + LV__PCI_Q_SHADOW_ENABLE, LV__WIRE_LE16_BYTES, 0u);
             }
         }
         return;
-    case 0x70u:
+    case LV__MMIO_REG_STATUS:
         if (v == 0u) {
             lv__device_reset(rec);
         } else if (v <= 0xFFu) {
             rec->status = (uint8_t)v;
         }
         return;
-    case 0x80u:
-        if (q != NULL && !q->enabled) { lv__put_le(q->cfg + 0x08, 4u, v); lv__queue_sync(q); }
+    case LV__MMIO_REG_QUEUE_DESC_LOW:
+        if (q != NULL && !q->enabled) {
+            lv__put_le(q->cfg + LV__PCI_Q_SHADOW_DESCLO, LV__WIRE_LE32_BYTES, v);
+            lv__queue_sync(q);
+        }
         return;
-    case 0x84u:
-        if (q != NULL && !q->enabled) { lv__put_le(q->cfg + 0x0C, 4u, v); lv__queue_sync(q); }
+    case LV__MMIO_REG_QUEUE_DESC_HIGH:
+        if (q != NULL && !q->enabled) {
+            lv__put_le(q->cfg + LV__PCI_Q_SHADOW_DESCHI, LV__WIRE_LE32_BYTES, v);
+            lv__queue_sync(q);
+        }
         return;
-    case 0x90u:
-        if (q != NULL && !q->enabled) { lv__put_le(q->cfg + 0x10, 4u, v); lv__queue_sync(q); }
+    case LV__MMIO_REG_QUEUE_DRIVER_LOW:
+        if (q != NULL && !q->enabled) {
+            lv__put_le(q->cfg + LV__PCI_Q_SHADOW_DRIVERLO, LV__WIRE_LE32_BYTES, v);
+            lv__queue_sync(q);
+        }
         return;
-    case 0x94u:
-        if (q != NULL && !q->enabled) { lv__put_le(q->cfg + 0x14, 4u, v); lv__queue_sync(q); }
+    case LV__MMIO_REG_QUEUE_DRIVER_HIGH:
+        if (q != NULL && !q->enabled) {
+            lv__put_le(q->cfg + LV__PCI_Q_SHADOW_DRIVERHI, LV__WIRE_LE32_BYTES, v);
+            lv__queue_sync(q);
+        }
         return;
-    case 0xA0u:
-        if (q != NULL && !q->enabled) { lv__put_le(q->cfg + 0x18, 4u, v); lv__queue_sync(q); }
+    case LV__MMIO_REG_QUEUE_DEVICE_LOW:
+        if (q != NULL && !q->enabled) {
+            lv__put_le(q->cfg + LV__PCI_Q_SHADOW_DEVICELO, LV__WIRE_LE32_BYTES, v);
+            lv__queue_sync(q);
+        }
         return;
-    case 0xA4u:
-        if (q != NULL && !q->enabled) { lv__put_le(q->cfg + 0x1C, 4u, v); lv__queue_sync(q); }
+    case LV__MMIO_REG_QUEUE_DEVICE_HIGH:
+        if (q != NULL && !q->enabled) {
+            lv__put_le(q->cfg + LV__PCI_Q_SHADOW_DEVICEHI, LV__WIRE_LE32_BYTES, v);
+            lv__queue_sync(q);
+        }
         return;
-    case 0xC0u: /* QueueReset */
+    case LV__MMIO_REG_QUEUE_RESET:
         if (v == 1u) lv__queue_reset_request(rec);
         return;
     default: return;
@@ -1486,16 +1568,16 @@ static void lv__emit_used_split(lv_rec *rec, unsigned qidx, uint16_t used_idx, i
     }
     for (k = 0; k < n; ++k) {
         uint16_t slot = (uint16_t)((uint16_t)(start + k) % q->size);
-        uint64_t eoff = 4u + (uint64_t)slot * 8u;
-        uint8_t raw[8];
+        uint64_t eoff = LV__SPLIT_RING_HEADER_BYTES + (uint64_t)slot * LV__SPLIT_USED_ELEM_BYTES;
+        uint8_t raw[LV__SPLIT_USED_ELEM_BYTES];
         uint32_t id, len;
-        if (!lv__gpa_add_ok(q->device, eoff, 8u)) {
+        if (!lv__gpa_add_ok(q->device, eoff, sizeof(raw))) {
             q->read_failed = 1u;
             break;
         }
-        if (lv__rd(rec, q, q->device + eoff, raw, 8u) != 0) break;
-        id = lv__le32(raw);
-        len = lv__le32(raw + 4);
+        if (lv__rd(rec, q, q->device + eoff, raw, sizeof(raw)) != 0) break;
+        id = lv__le32(raw + LV__SPLIT_USED_ELEM_ID);
+        len = lv__le32(raw + LV__SPLIT_USED_ELEM_LEN);
         if (!first) lv__puts(rec, ",");
         first = 0;
         lv__printf(rec, "{\"id\":%lu,\"len\":%lu}", (unsigned long)id, (unsigned long)len);
@@ -1509,27 +1591,27 @@ static void lv__emit_used_packed(lv_rec *rec, unsigned qidx) {
     lv__rec_queue *q = &rec->q[qidx];
     unsigned guard = 0u;
     int first = 1;
-    uint8_t raw[16];
+    uint8_t raw[LV__PACKED_DESC_BYTES];
     lv__puts(rec, ",\"used\":[");
     while (guard < q->size) {
         uint16_t flags, id, slots, s;
         uint32_t used_len;
         uint8_t a, u;
         lv__rec_chain *c;
-        uint64_t doff = (uint64_t)q->pk_used * 16u;
-        if (!lv__gpa_add_ok(q->desc, doff, 16u)) {
+        uint64_t doff = (uint64_t)q->pk_used * LV__PACKED_DESC_BYTES;
+        if (!lv__gpa_add_ok(q->desc, doff, sizeof(raw))) {
             q->read_failed = 1u;
             break;
         }
-        if (lv__rd(rec, q, q->desc + doff, raw, 16u) != 0) break;
-        flags = lv__le16(raw + 14);
+        if (lv__rd(rec, q, q->desc + doff, raw, sizeof(raw)) != 0) break;
+        flags = lv__le16(raw + LV__PACKED_DESC_FLAGS);
         a = (uint8_t)((flags & LV__PK_F_AVAIL) ? 1u : 0u);
         u = (uint8_t)((flags & LV__PK_F_USED) ? 1u : 0u);
         if (a != q->pk_used_wrap || u != q->pk_used_wrap) break;
-        id = lv__le16(raw + 12);
+        id = lv__le16(raw + LV__PACKED_DESC_ID);
         /* Per OASIS VIRTIO 1.4 §2.8.3-§2.8.4, Element Length is reserved unless
          * VIRTQ_DESC_F_WRITE is set on the used descriptor. */
-        used_len = (flags & LV__DESC_F_WRITE) != 0u ? lv__le32(raw + 8) : 0u;
+        used_len = (flags & LV__DESC_F_WRITE) != 0u ? lv__le32(raw + LV__PACKED_DESC_LEN) : 0u;
         c = lv__chain_find(rec, qidx, id);
         slots = (c != NULL && c->slots != 0u) ? c->slots : 1u;
         if (!first) lv__puts(rec, ",");
@@ -1562,8 +1644,8 @@ void lv_rec_queue_end(lv_rec *rec, unsigned qidx, int irq_fired, int needs_reset
      * precede descriptor consumption because used writes overwrite slots in place). */
     lv__scan(rec, qidx);
     if (!packed) {
-        if (lv__gpa_add_ok(q->device, 2u, 2u)) {
-            split_used_ok = (lv__rd16_ok(rec, q, q->device + 2u, &split_used_idx) == 0);
+        if (lv__gpa_add_ok(q->device, LV__SPLIT_RING_IDX, LV__WIRE_LE16_BYTES)) {
+            split_used_ok = (lv__rd16_ok(rec, q, q->device + LV__SPLIT_RING_IDX, &split_used_idx) == 0);
         } else {
             q->read_failed = 1u;
         }
@@ -1584,15 +1666,20 @@ void lv_rec_queue_end(lv_rec *rec, unsigned qidx, int irq_fired, int needs_reset
 
     lv__printf(rec, "{\"type\":\"%s\",\"queue\":%u", packed ? "packed" : "split", qidx);
     if (packed) {
-        uint8_t ev[4];
-        lv__rd(rec, q, q->driver, ev, 4u);
-        lv__printf(rec, ",\"event_off_wrap\":%u,\"event_flags\":%u", (unsigned)lv__le16(ev),
-                   (unsigned)lv__le16(ev + 2));
+        uint8_t ev[LV__PACKED_EVENT_BYTES];
+        lv__rd(rec, q, q->driver, ev, sizeof(ev));
+        lv__printf(rec, ",\"event_off_wrap\":%u,\"event_flags\":%u",
+                   (unsigned)lv__le16(ev + LV__PACKED_EVENT_DESC),
+                   (unsigned)lv__le16(ev + LV__PACKED_EVENT_FLAGS));
     } else {
-        uint16_t flags = lv__rd16(rec, q, q->driver);
-        uint16_t used_event = 0u;
-        uint64_t ue_off = 4u + (uint64_t)q->size * 2u;
-        if (lv__gpa_add_ok(q->driver, ue_off, 2u)) {
+        uint16_t flags = 0u, used_event = 0u;
+        uint64_t ue_off = LV__SPLIT_RING_HEADER_BYTES + (uint64_t)q->size * LV__SPLIT_AVAIL_ENTRY_BYTES;
+        if (lv__gpa_add_ok(q->driver, LV__SPLIT_RING_FLAGS, LV__WIRE_LE16_BYTES)) {
+            flags = lv__rd16(rec, q, q->driver + LV__SPLIT_RING_FLAGS);
+        } else {
+            q->read_failed = 1u;
+        }
+        if (lv__gpa_add_ok(q->driver, ue_off, LV__SPLIT_EVENT_BYTES)) {
             used_event = lv__rd16(rec, q, q->driver + ue_off);
         } else {
             q->read_failed = 1u;

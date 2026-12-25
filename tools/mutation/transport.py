@@ -648,8 +648,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | 0x3C, 2 =>\n    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then",
-                "  | 0x3C, 2 =>\n    if true then",
+                "  | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth =>\n    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then",
+                "  | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth =>\n    if true then",
             ),
         ),
     ),
@@ -662,8 +662,13 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | 0x04, 4 | 0x12, 2 | 0x15, 1 | 0x1E, 2 | 0x38, 2 | 0x3C, 2 | 0x3E, 2 =>",
-                "  | 0x04, 4 | 0x12, 2 | 0x15, 1 | 0x1E, 2 | 0x38, 2 =>",
+                "  | PCI_COMMON_DF, pciDwordWidth | PCI_COMMON_NUM_QUEUES, pciWordWidth\n"
+                "  | PCI_COMMON_CFGGENERATION, pciByteWidth | PCI_COMMON_Q_NOFF, pciWordWidth\n"
+                "  | PCI_COMMON_Q_NOTIF_DATA, pciWordWidth | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth\n"
+                "  | PCI_COMMON_ADMIN_Q_NUM, pciWordWidth =>",
+                "  | PCI_COMMON_DF, pciDwordWidth | PCI_COMMON_NUM_QUEUES, pciWordWidth\n"
+                "  | PCI_COMMON_CFGGENERATION, pciByteWidth | PCI_COMMON_Q_NOFF, pciWordWidth\n"
+                "  | PCI_COMMON_Q_NOTIF_DATA, pciWordWidth =>",
             ),
         ),
     ),
@@ -845,8 +850,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
+                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
+                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
             ),
         ),
     ),
@@ -859,8 +864,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    | 0x030 =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := word }",
-                "    | 0x030 =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := BitVec.ofNat 32 (word.toNat % U16_MOD) }",
+                "    | MMIO_REG_QUEUE_SEL =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := word }",
+                "    | MMIO_REG_QUEUE_SEL =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := BitVec.ofNat 32 (word.toNat % U16_MOD) }",
             ),
         ),
     ),
@@ -1454,8 +1459,8 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | 0x1C, 2 => (val == 1) && pciQueueEnableCheck cfg st",
-                "  | 0x1C, 2 => (val == 1 || val == 0) && pciQueueEnableCheck cfg st",
+                "  | PCI_COMMON_Q_ENABLE, pciWordWidth => (val == 1) && pciQueueEnableCheck cfg st",
+                "  | PCI_COMMON_Q_ENABLE, pciWordWidth => (val == 1 || val == 0) && pciQueueEnableCheck cfg st",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
@@ -1473,8 +1478,8 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | 0x3A, 2 =>\n    hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&\n    st.featuresLocked &&",
-                "  | 0x3A, 2 =>\n    (val == val) &&\n    st.featuresLocked &&",
+                "  | PCI_COMMON_Q_RESET, pciWordWidth =>\n    hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&\n    st.featuresLocked &&",
+                "  | PCI_COMMON_Q_RESET, pciWordWidth =>\n    (val == val) &&\n    st.featuresLocked &&",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
@@ -1569,8 +1574,8 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | 0x0C, 4 => canWriteDriverFeatures st.status && !st.featuresLocked",
-                "  | 0x0C, 4 => canWriteDriverFeatures st.status && (!st.featuresLocked || !st.activated)",
+                "  | PCI_COMMON_GF, pciDwordWidth => canWriteDriverFeatures st.status && !st.featuresLocked",
+                "  | PCI_COMMON_GF, pciDwordWidth => canWriteDriverFeatures st.status && (!st.featuresLocked || !st.activated)",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
@@ -1776,11 +1781,15 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | 0x20, 4 | 0x24, 4 | 0x28, 4 | 0x2C, 4 | 0x30, 4 | 0x34, 4 =>\n"
+                "  | PCI_COMMON_Q_DESCLO, pciDwordWidth | PCI_COMMON_Q_DESCHI, pciDwordWidth\n"
+                "  | PCI_COMMON_Q_DRIVERLO, pciDwordWidth | PCI_COMMON_Q_DRIVERHI, pciDwordWidth\n"
+                "  | PCI_COMMON_Q_DEVICELO, pciDwordWidth | PCI_COMMON_Q_DEVICEHI, pciDwordWidth =>\n"
                 "    match lookupPciQueue? cfg st sel with\n"
                 "    | none => false\n"
                 "    | some q => !q.enabled && q.canMutateConfig st.status st.driverFeatures",
-                "  | 0x20, 4 | 0x24, 4 | 0x28, 4 | 0x2C, 4 | 0x30, 4 | 0x34, 4 =>\n"
+                "  | PCI_COMMON_Q_DESCLO, pciDwordWidth | PCI_COMMON_Q_DESCHI, pciDwordWidth\n"
+                "  | PCI_COMMON_Q_DRIVERLO, pciDwordWidth | PCI_COMMON_Q_DRIVERHI, pciDwordWidth\n"
+                "  | PCI_COMMON_Q_DEVICELO, pciDwordWidth | PCI_COMMON_Q_DEVICEHI, pciDwordWidth =>\n"
                 "    match lookupPciQueue? cfg st sel with\n"
                 "    | none => false\n"
                 "    | some q => (!q.enabled || !q.resetting) && q.canMutateConfig st.status st.driverFeatures",
@@ -2179,8 +2188,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | 0x3C, 2 =>\n    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then",
-                "  | 0x3C, 2 =>\n    if true then",
+                "  | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth =>\n    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then",
+                "  | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth =>\n    if true then",
             ),
         ),
         executable_oracle=True,
@@ -2244,8 +2253,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
-                "    | 0x0B0 =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
+                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
+                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
             ),
         ),
         executable_oracle=True,
@@ -2366,10 +2375,10 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
                 "  -- queue_select (le16, §3.4.1/§3.4.2: forbidden while SUSPEND is set)\n"
-                "  | 0x16, 2 =>\n"
+                "  | PCI_COMMON_Q_SELECT, pciWordWidth =>\n"
                 "    if statusHasBit st.status VIRTIO_STATUS_SUSPEND then",
                 "  -- queue_select (le16, §3.4.1/§3.4.2: forbidden while SUSPEND is set)\n"
-                "  | 0x16, 2 =>\n"
+                "  | PCI_COMMON_Q_SELECT, pciWordWidth =>\n"
                 "    if false then",
             ),
         ),

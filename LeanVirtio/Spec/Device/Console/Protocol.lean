@@ -86,20 +86,32 @@ def consoleDefinedFeaturesMask : Nat :=
   featureBit VIRTIO_CONSOLE_F_MULTIPORT |||
   featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
 
+/-- Field keys for `struct virtio_console_config` (§5.3.4). -/
+inductive ConsoleConfigField where
+  | cols
+  | rows
+  | maxNrPorts
+  | emergWr
+  deriving DecidableEq
+
+/-- Wire order and types of `struct virtio_console_config` (§5.3.4). -/
+def consoleConfigLayout : WireLayout ConsoleConfigField :=
+  [.field .cols .le16, .field .rows .le16, .field .maxNrPorts .le32, .field .emergWr .le32]
+
 /-- Size in bytes of `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CONFIG_SPACE_SIZE : Nat := 12
+def CONSOLE_CONFIG_SPACE_SIZE : Nat := consoleConfigLayout.size
 
 /-- Byte offset of `le16 cols` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_COLS : Nat := 0
+def CONSOLE_CFG_OFF_COLS : Nat := consoleConfigLayout.offsetOf .cols (by decide)
 
 /-- Byte offset of `le16 rows` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_ROWS : Nat := 2
+def CONSOLE_CFG_OFF_ROWS : Nat := consoleConfigLayout.offsetOf .rows (by decide)
 
 /-- Byte offset of `le32 max_nr_ports` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_MAX_NR_PORTS : Nat := 4
+def CONSOLE_CFG_OFF_MAX_NR_PORTS : Nat := consoleConfigLayout.offsetOf .maxNrPorts (by decide)
 
 /-- Byte offset of `le32 emerg_wr` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_EMERG_WR : Nat := 8
+def CONSOLE_CFG_OFF_EMERG_WR : Nat := consoleConfigLayout.offsetOf .emergWr (by decide)
 
 /-- Minimum regular virtqueue count for a Console Device (`receiveq(0)` + `transmitq(0)`, §5.3.2). -/
 def CONSOLE_MIN_QUEUES : Nat := 2
@@ -238,19 +250,40 @@ def consoleEmergWrByte (val : BitVec 32) : UInt8 :=
 
 /-- `AMB-CON-02` (§5.3.4, §5.3.5.1): `emerg_wr` write is permitted whenever `VIRTIO_CONSOLE_F_EMERG_WRITE`
     is offered by the device, regardless of device initialization status or feature acknowledgement,
-    for a 4-byte (or 1-byte low-byte) access at `CONSOLE_CFG_OFF_EMERG_WR` (`offset = 8`). -/
+    for an aligned full-width write to the `le32 emerg_wr` field. -/
 def consoleEmergWriteAllowed (offeredFeatures : Nat) (offset width : Nat) : Bool :=
   hasFeatureBit offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE &&
   offset == CONSOLE_CFG_OFF_EMERG_WR &&
-  (width == 4 || width == 1)
+  width == consoleConfigLayout.widthOf .emergWr (by decide)
 
 /-! ## 5. §5.3.6.2 Multiport Control Protocol Messages & Event Codes -/
 
+/-- Field keys for `struct virtio_console_control` (§5.3.6.2). -/
+inductive ConsoleControlField where
+  | id
+  | event
+  | value
+  deriving DecidableEq
+
+/-- Wire order and types of `struct virtio_console_control` (§5.3.6.2). -/
+def consoleControlLayout : WireLayout ConsoleControlField :=
+  [.field .id .le32, .field .event .le16, .field .value .le16]
+
 /-- Size in bytes of `struct virtio_console_control` (§5.3.6.2). -/
-def CONSOLE_CONTROL_HEADER_SIZE : Nat := 8
+def CONSOLE_CONTROL_HEADER_SIZE : Nat := consoleControlLayout.size
+
+/-- Field keys for `struct virtio_console_resize` (§5.3.6.2). -/
+inductive ConsoleResizeField where
+  | cols
+  | rows
+  deriving DecidableEq
+
+/-- Wire order and types of `struct virtio_console_resize` (§5.3.6.2). -/
+def consoleResizeLayout : WireLayout ConsoleResizeField :=
+  [.field .cols .le16, .field .rows .le16]
 
 /-- Size in bytes of `struct virtio_console_resize` payload (§5.3.6.2). -/
-def CONSOLE_RESIZE_PAYLOAD_SIZE : Nat := 4
+def CONSOLE_RESIZE_PAYLOAD_SIZE : Nat := consoleResizeLayout.size
 
 /-- §5.3.6.2 Control event `0`: Driver ready to receive control messages (`value`: 1=ok, 0=fail). -/
 def VIRTIO_CONSOLE_DEVICE_READY : BitVec 16 := 0

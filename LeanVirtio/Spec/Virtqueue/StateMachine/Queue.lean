@@ -516,7 +516,8 @@ def splitIndirectDriverRulesCheck (cfg : VqConfig)
     (ptr : SplitDesc) (indTable : List SplitDesc) : Bool :=
   (!ptr.isIndirect || cfg.features.indirectDesc) &&
   !(ptr.isIndirect && ptr.hasNext) &&
-  (!ptr.isIndirect || (decide (ptr.len.toNat > 0) && decide (ptr.len.toNat % 16 = 0) && decide (indTable.length = ptr.len.toNat / 16))) &&
+  (!ptr.isIndirect || (decide (ptr.len.toNat > 0) && decide (ptr.len.toNat % splitDescStride = 0) &&
+    decide (indTable.length = ptr.len.toNat / splitDescStride))) &&
   splitIndirectEntriesSeqOk cfg.features.inOrder 0 indTable
 
 /-- §2.7.6.1 (`split.avail.monotonic_idx`): Declarative non-decrement invariant on driver `avail.idx`
@@ -1217,7 +1218,7 @@ def packedEventSuppressReservedZeroCheck : List UInt8 → Bool
 
 /-- Read and decode a 4-byte Packed Event Suppression structure at physical address `addr` (§2.8.14). -/
 def readPackedEventSuppressAt (mem : GuestByteMem) (addr : Addr) : Option (RingEventMode × PackedIndex) :=
-  decodePackedEventSuppressLE (readBytesAt mem addr 4)
+  decodePackedEventSuppressLE (readBytesAt mem addr packedEventBytes)
 
 /-- Byte-level guest-memory realization of a `PackedSharedRing` across the three Packed Virtqueue
     areas (`cfg.descAddr`, `cfg.driverEventAddr`, `cfg.deviceEventAddr`, §2.8.11, §2.8.13, §2.8.14). -/

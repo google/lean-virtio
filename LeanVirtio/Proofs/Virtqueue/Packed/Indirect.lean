@@ -37,8 +37,22 @@ namespace LeanVirtio.Strong
 
 open LeanVirtio
 
+private theorem packedDescStride_eq : packedDescStride = 16 := rfl
+
 @[simp]
 theorem encodePackedDescLE_length (d : PackedDesc) : (encodePackedDescLE d).length = 16 := rfl
+
+-- Verify that the codec and the named spans agree for every field, not just in total size.
+example (d : PackedDesc) :
+    let fieldBytes (field : PackedDescField) :=
+      let unique : packedDescLayout.HasUniqueField field := by cases field <;> decide
+      let span := packedDescLayout.fieldSpan field unique
+      ((encodePackedDescLE d).drop span.offset).take span.width.bytes
+    fieldBytes .addr = encodeLE64 d.addr ∧
+    fieldBytes .len = encodeLE32 d.len ∧
+    fieldBytes .id = encodeLE16 d.id ∧
+    fieldBytes .flags = encodeLE16 d.flags :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 /-- Exact round-trip decoding theorem for 16-byte little-endian Packed descriptors (§2.8.15). -/
 theorem decodePackedDescLE_encodePackedDescLE (d : PackedDesc) :
@@ -446,6 +460,7 @@ theorem packedChainSpecWithIndirect_ok_some_iff
     packedChainSpecWithIndirect pol cfg ram directRd indRd avail = .ok (some vc) ↔
       PackedDeviceIndirectChainAccepted pol cfg ram directRd indRd avail vc := by
   unfold packedChainSpecWithIndirect PackedDeviceIndirectChainAccepted
+  dsimp +instances only [packedDescStride_eq]
   by_cases hsz : cfg.size = 0
   · simp [hsz]
   · have hsz_pos : cfg.size > 0 := Nat.pos_of_ne_zero hsz

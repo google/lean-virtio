@@ -155,7 +155,7 @@ def initConsolePciState
 /-- Step a bridged PCI Console Device by one `PciDeviceAction` (§2.4, §4.1, §5.3.2, §5.3.4, §5.3.5.1):
     - Routes `.writeDeviceConfig` through Console config-space write rules, validating width (`1/2/4`),
       natural alignment, and `configSpace.deviceConfig.length` bounds via `ConfigSpaceState.accessValid` first:
-      * Offset `8` (`emerg_wr`, width `4` or `1`) is allowed even before `FEATURES_OK`/`DRIVER_OK`
+      * Offset `8` (`emerg_wr`, width `4`) is allowed even before `FEATURES_OK`/`DRIVER_OK`
         whenever `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered (and not `SUSPEND`), logging the lower
         byte into `devState.emergLog` without mutating `configSpace` or guest `ByteMem`.
       * Read-only fields `cols` (`0..1`), `rows` (`2..3`), and `max_nr_ports` (`4..7`) are

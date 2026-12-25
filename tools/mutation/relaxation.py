@@ -250,13 +250,13 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Split.lean",
-                "else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then",
+                "else if d.len.toNat == 0 || d.len.toNat % splitDescStride != 0 then",
                 "else if false then",
                 count=0,
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Packed.lean",
-                "else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then",
+                "else if d.len.toNat == 0 || d.len.toNat % packedDescStride != 0 then",
                 "else if false then",
                 count=0,
             ),

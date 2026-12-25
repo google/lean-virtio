@@ -45,6 +45,8 @@ module
 public import LeanVirtio.Spec.Device.Runtime
 public import LeanVirtio.Proofs.Device.Framework
 public import LeanVirtio.Proofs.Transport.Runtime
+import all LeanVirtio.Proofs.Transport.Pci
+import all LeanVirtio.Proofs.Transport.Mmio
 
 public section
 
@@ -146,15 +148,16 @@ private theorem walkSplitChainWithIndirect_writable_covers
               · cases hOk
               · split at hOk
                 · cases hOk
-                · cases hInd : walkSplitIndirectTable pol ram cfg.features.inOrder (d.len.toNat / 16) indRd
-                      (min (fuel' + 1) (d.len.toNat / 16)) (step + 1) 0 seenWrite readAcc writeAcc totalBytes with
+                · cases hInd : walkSplitIndirectTable pol ram cfg.features.inOrder
+                      (d.len.toNat / splitDescStride) indRd (min (fuel' + 1) (d.len.toNat / splitDescStride))
+                      (step + 1) 0 seenWrite readAcc writeAcc totalBytes with
                   | error e => simp [hInd] at hOk
                   | ok indVc =>
                     simp only [hInd] at hOk
                     cases hOk
                     exact walkSplitIndirectTable_writable_covers pol ram cfg.features.inOrder
-                      (d.len.toNat / 16) indRd (min (fuel' + 1) (d.len.toNat / 16)) (step + 1) 0 seenWrite
-                      readAcc writeAcc totalBytes indVc hAcc hInd
+                      (d.len.toNat / splitDescStride) indRd (min (fuel' + 1) (d.len.toNat / splitDescStride))
+                      (step + 1) 0 seenWrite readAcc writeAcc totalBytes indVc hAcc hInd
         · split at hOk
           · cases hOk
           · by_cases hLen : d.len.toNat > 0
@@ -345,14 +348,15 @@ theorem packedChainSpecWithIndirect_writable_covers
                   · cases hOk
                   · split at hOk
                     · cases hOk
-                    · cases hInd : walkPackedIndirectTable pol ram (d.len.toNat / 16) indRd d.id
-                          (avail.stepOne cfg.size) d.toRange 1 0 (d.len.toNat / 16) false [] [] 0 with
+                    · cases hInd : walkPackedIndirectTable pol ram (d.len.toNat / packedDescStride)
+                          indRd d.id (avail.stepOne cfg.size) d.toRange 1 0
+                          (d.len.toNat / packedDescStride) false [] [] 0 with
                       | error e => simp [hInd] at hOk
                       | ok indVc =>
                         simp only [hInd] at hOk
                         cases hOk
-                        exact walkPackedIndirectTable_writable_covers pol ram (d.len.toNat / 16) indRd
-                          d.id (avail.stepOne cfg.size) d.toRange 1 0 (d.len.toNat / 16) false [] [] 0
+                        exact walkPackedIndirectTable_writable_covers pol ram (d.len.toNat / packedDescStride) indRd
+                          d.id (avail.stepOne cfg.size) d.toRange 1 0 (d.len.toNat / packedDescStride) false [] [] 0
                           vc (fun _ hw => by cases hw) hInd
           · exact walkPackedDirectChainNoIndirect_writable_covers pol cfg ram directRd cfg.size 0
               avail false [] [] 0 vc (fun _ hw => by cases hw) hOk
@@ -2984,7 +2988,7 @@ theorem T_pciDevice_features_ok_onFeaturesLocked {σ : Type}
           activated := ds.bridged.transport.activated
           suspendTransition := .none } := by
       unfold stepPci stepPciWriteCommon
-      simp only [PCI_COMMON_STATUS, hSt, hTO, hTA, Bool.and_self]
+      simp only [pciCommonRegisterABI, hSt, hTO, hTA, Bool.and_self]
       rw [hVal]
       simp [hFok, hDok]
     have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
@@ -3053,8 +3057,9 @@ theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
           activated := ds.bridged.transport.activated
           suspendTransition := .none } := by
       unfold stepMmio stepMmioWrite
-      have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ 112) := by decide
-      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, MMIO_REG_STATUS, hNotCfg, show (BitVec.ofNat 32 STATUS_INIT_FEATURES_OK.toNat).toNat = STATUS_INIT_FEATURES_OK.toNat by decide, hSt, hTO, hTA, Bool.and_self]
+      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, mmioRegisterABI,
+        show (BitVec.ofNat 32 STATUS_INIT_FEATURES_OK.toNat).toNat = STATUS_INIT_FEATURES_OK.toNat by decide,
+        hSt, hTO, hTA, Bool.and_self]
       rw [hVal]
       simp [hFok, hDok]
     have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
@@ -3074,7 +3079,7 @@ theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
          none) := by
       unfold stepMmioBridged
       rw [hStep]
-      simp [hNotQ, MMIO_REG_STATUS, MMIO_REG_QUEUE_READY, MMIO_REG_QUEUE_NOTIFY, hMod, hNe0]
+      simp [hNotQ, mmioRegisterABI, hMod, hNe0]
     unfold stepMmioDevice
     simp [hPhNe, hSt, hMod, hPO, hPA, hBrEq, hNe0]
   · intro tOut kOut hRes hNotOk

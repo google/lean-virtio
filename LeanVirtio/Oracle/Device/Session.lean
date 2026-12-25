@@ -204,41 +204,18 @@ private def formatRangesColonCsv (rs : List GuestRange) : String :=
   if rs.isEmpty then "-"
   else String.intercalate "," (rs.map fun r => s!"{formatNatHex r.addr}:{formatNatHex r.len}")
 
-private def readU16LE (ba : ByteArray) (off : Nat) : Nat :=
-  if off + 2 ≤ ba.size then
-    (ba.get! off).toNat + ((ba.get! (off + 1)).toNat <<< 8)
-  else 0
-
-private def readU32LE (ba : ByteArray) (off : Nat) : Nat :=
-  if off + 4 ≤ ba.size then
-    (ba.get! off).toNat +
-    ((ba.get! (off + 1)).toNat <<< 8) +
-    ((ba.get! (off + 2)).toNat <<< 16) +
-    ((ba.get! (off + 3)).toNat <<< 24)
-  else 0
-
-private def readU64LE (ba : ByteArray) (off : Nat) : Nat :=
-  if off + 8 ≤ ba.size then
-    readU32LE ba off + (readU32LE ba (off + 4) <<< 32)
-  else 0
+/-- Decode complete slots, leaving a trailing partial slot to the caller's length check. -/
+private def decodeDescs {Desc : Type} (ba : ByteArray) (stride : Nat)
+    (decode : (bytes : List UInt8) → Option Desc) : List (Nat × Desc) :=
+  (List.range (ba.size / stride)).filterMap fun i =>
+    let off := i * stride
+    (decode (ba.extract off (off + stride)).toList).map (i, ·)
 
 private def decodeSplitDescs (ba : ByteArray) : List (Nat × SplitDesc) :=
-  let n := ba.size / 16
-  (List.range n).map fun i =>
-    let off := i * 16
-    (i, { addr  := BitVec.ofNat 64 (readU64LE ba off)
-          len   := BitVec.ofNat 32 (readU32LE ba (off + 8))
-          flags := BitVec.ofNat 16 (readU16LE ba (off + 12))
-          next  := BitVec.ofNat 16 (readU16LE ba (off + 14)) })
+  decodeDescs ba splitDescStride decodeSplitDescLE
 
 private def decodePackedDescs (ba : ByteArray) : List (Nat × PackedDesc) :=
-  let n := ba.size / 16
-  (List.range n).map fun i =>
-    let off := i * 16
-    (i, { addr  := BitVec.ofNat 64 (readU64LE ba off)
-          len   := BitVec.ofNat 32 (readU32LE ba (off + 8))
-          id    := BitVec.ofNat 16 (readU16LE ba (off + 12))
-          flags := BitVec.ofNat 16 (readU16LE ba (off + 14)) })
+  decodeDescs ba packedDescStride decodePackedDescLE
 
 private def decodeRingEventMode (rawFlags : Nat) : RingEventMode :=
   match rawFlags &&& 3 with
@@ -1536,7 +1513,7 @@ def dispatchDevSessionCommand (store : DevSessionStore) (line : String) :
               parseBoundedNat? avIdxS U16_MOD, parseBoundedNat? avHeadS U16_MOD,
               parseHexBytes? dirHex with
         | some did, some q, some avIdx, some avHead, some dirBa =>
-          if dirBa.size % 16 != 0 then (store, "ERR invalid_desc_bytes")
+          if dirBa.size % splitDescStride != 0 then (store, "ERR invalid_desc_bytes")
           else match store.find? did with
           | none => (store, "ERR unknown_device")
           | some dev =>
@@ -1550,7 +1527,7 @@ def dispatchDevSessionCommand (store : DevSessionStore) (line : String) :
               parseBoundedNat? avIdxS U16_MOD, parseBoundedNat? avHeadS U16_MOD,
               parseHexBytes? dirHex, parseHexBytes? indHex with
         | some did, some q, some avIdx, some avHead, some dirBa, some indBa =>
-          if dirBa.size % 16 != 0 || indBa.size % 16 != 0 then (store, "ERR invalid_desc_bytes")
+          if dirBa.size % splitDescStride != 0 || indBa.size % splitDescStride != 0 then (store, "ERR invalid_desc_bytes")
           else match store.find? did with
           | none => (store, "ERR unknown_device")
           | some dev =>
@@ -1566,7 +1543,7 @@ def dispatchDevSessionCommand (store : DevSessionStore) (line : String) :
       | [didS, qS, dirHex] =>
         match parseNatDecOrHex? didS, parseBoundedNat? qS U16_MOD, parseHexBytes? dirHex with
         | some did, some q, some dirBa =>
-          if dirBa.size % 16 != 0 then (store, "ERR invalid_desc_bytes")
+          if dirBa.size % packedDescStride != 0 then (store, "ERR invalid_desc_bytes")
           else match store.find? did with
           | none => (store, "ERR unknown_device")
           | some dev =>
@@ -1579,7 +1556,7 @@ def dispatchDevSessionCommand (store : DevSessionStore) (line : String) :
         match parseNatDecOrHex? didS, parseBoundedNat? qS U16_MOD,
               parseHexBytes? dirHex, parseHexBytes? indHex with
         | some did, some q, some dirBa, some indBa =>
-          if dirBa.size % 16 != 0 || indBa.size % 16 != 0 then (store, "ERR invalid_desc_bytes")
+          if dirBa.size % packedDescStride != 0 || indBa.size % packedDescStride != 0 then (store, "ERR invalid_desc_bytes")
           else match store.find? did with
           | none => (store, "ERR unknown_device")
           | some dev =>
@@ -1676,6 +1653,21 @@ private def runDevScript (cmds : List String) : List String :=
 
 /-- Built-in self-test verifying PCI/MMIO transport, Entropy, Console, and fail-closed errors. -/
 def runDevSessionSelfTest : IO UInt32 := do
+  -- Distinct words at offsets 12 and 14, followed by a partial slot.
+  let raw := ByteArray.mk #[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+  let split : SplitDesc :=
+    { addr := 0x0706050403020100, len := 0x0b0a0908, flags := 0x0d0c, next := 0x0f0e }
+  let packed : PackedDesc :=
+    { addr := 0x0706050403020100, len := 0x0b0a0908, id := 0x0d0c, flags := 0x0f0e }
+  if decodeSplitDescs raw != [(0, split)] || decodePackedDescs raw != [(0, packed)] then
+    IO.eprintln "Device session self-test failed: descriptor decoding"
+    return 1
+  let truncated := "000102030405060708090a0b0c0d0e"
+  if runDevScript [s!"DEV_POP_SPLIT 1 0 1 0 {truncated}", s!"DEV_POP_PACKED 1 0 {truncated}"] !=
+      ["ERR invalid_desc_bytes", "ERR invalid_desc_bytes"] then
+    IO.eprintln "Device session self-test failed: truncated descriptor acceptance"
+    return 1
+
   -- 1. PCI Entropy end-to-end bring-up + Split pop/complete + response bytes
   let entDescHex :=
     -- 16-byte SplitDesc: addr=0x20000 (LE), len=4, flags=2 (WRITE), next=0
