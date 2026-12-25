@@ -47,6 +47,7 @@ module
 
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
+import all LeanVirtio.Proofs.Virtqueue.Packed.Indirect
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 import all LeanVirtio.Spec.Basic
@@ -749,6 +750,7 @@ theorem packedDrvIndirectChain_accepted
   have hp_id : ptrDesc.id.toNat = bufferId :=
     Nat.mod_eq_of_lt hbid
   unfold packedChainSpecWithIndirect
+  dsimp +instances only [packedDescStride_eq]
   have hsz0 : (cfg.size == 0) = false := by simp; omega
   have hav_lt : ¬ ((packedPos cfg.size k).index ≥ cfg.size) := by
     rw [packedPos_index hsz]; exact Nat.not_le_of_gt (Nat.mod_lt _ hsz)
@@ -1598,7 +1600,7 @@ theorem packedDrvPublishIndirect_complete
   have hav_lt : w.drv.availCursor.index < w.dev.cfg.size := by
     rw [hinv.drv_avail_eq, packedPos_index hsz]; exact Nat.mod_lt _ hsz
   unfold packedDrvPublishIndirect
-  dsimp only
+  dsimp +instances only [packedDescStride_eq]
   have hind_len : (packedDrvBuildIndirectEntries readable writable).length =
       readable.length + writable.length := by
     unfold packedDrvBuildIndirectEntries; simp
@@ -2046,7 +2048,7 @@ private theorem packedPublishIndirect_preserves_inv
   let indReg : GuestRange := ⟨indTableAddr, 16 * entryCount⟩
   have hind_len : entryCount = readable.length + writable.length := by
     dsimp only [entryCount, indEntries, packedDrvBuildIndirectEntries]; simp
-  dsimp only at h
+  dsimp +instances only [packedDescStride_eq] at h
   by_cases hg1 : (!w.drv.cfg.features.indirectDesc || w.drv.cfg.size == 0 ||
       decide (w.drv.cfg.size > MAX_QUEUE_SIZE) || decide (w.drv.availCursor.index ≥ w.drv.cfg.size)) = true
   · rw [ite_eq_left hg1] at h; cases h

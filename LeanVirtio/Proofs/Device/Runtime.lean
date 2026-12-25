@@ -146,15 +146,16 @@ private theorem walkSplitChainWithIndirect_writable_covers
               · cases hOk
               · split at hOk
                 · cases hOk
-                · cases hInd : walkSplitIndirectTable pol ram cfg.features.inOrder (d.len.toNat / 16) indRd
-                      (min (fuel' + 1) (d.len.toNat / 16)) (step + 1) 0 seenWrite readAcc writeAcc totalBytes with
+                · cases hInd : walkSplitIndirectTable pol ram cfg.features.inOrder
+                      (d.len.toNat / splitDescStride) indRd (min (fuel' + 1) (d.len.toNat / splitDescStride))
+                      (step + 1) 0 seenWrite readAcc writeAcc totalBytes with
                   | error e => simp [hInd] at hOk
                   | ok indVc =>
                     simp only [hInd] at hOk
                     cases hOk
                     exact walkSplitIndirectTable_writable_covers pol ram cfg.features.inOrder
-                      (d.len.toNat / 16) indRd (min (fuel' + 1) (d.len.toNat / 16)) (step + 1) 0 seenWrite
-                      readAcc writeAcc totalBytes indVc hAcc hInd
+                      (d.len.toNat / splitDescStride) indRd (min (fuel' + 1) (d.len.toNat / splitDescStride))
+                      (step + 1) 0 seenWrite readAcc writeAcc totalBytes indVc hAcc hInd
         · split at hOk
           · cases hOk
           · by_cases hLen : d.len.toNat > 0
@@ -345,14 +346,15 @@ theorem packedChainSpecWithIndirect_writable_covers
                   · cases hOk
                   · split at hOk
                     · cases hOk
-                    · cases hInd : walkPackedIndirectTable pol ram (d.len.toNat / 16) indRd d.id
-                          (avail.stepOne cfg.size) d.toRange 1 0 (d.len.toNat / 16) false [] [] 0 with
+                    · cases hInd : walkPackedIndirectTable pol ram (d.len.toNat / packedDescStride)
+                          indRd d.id (avail.stepOne cfg.size) d.toRange 1 0
+                          (d.len.toNat / packedDescStride) false [] [] 0 with
                       | error e => simp [hInd] at hOk
                       | ok indVc =>
                         simp only [hInd] at hOk
                         cases hOk
-                        exact walkPackedIndirectTable_writable_covers pol ram (d.len.toNat / 16) indRd
-                          d.id (avail.stepOne cfg.size) d.toRange 1 0 (d.len.toNat / 16) false [] [] 0
+                        exact walkPackedIndirectTable_writable_covers pol ram (d.len.toNat / packedDescStride) indRd
+                          d.id (avail.stepOne cfg.size) d.toRange 1 0 (d.len.toNat / packedDescStride) false [] [] 0
                           vc (fun _ hw => by cases hw) hInd
           · exact walkPackedDirectChainNoIndirect_writable_covers pol cfg ram directRd cfg.size 0
               avail false [] [] 0 vc (fun _ hw => by cases hw) hOk

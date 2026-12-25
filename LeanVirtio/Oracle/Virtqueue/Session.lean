@@ -684,8 +684,8 @@ private def walkHasZeroLenBuffer
     | none => false
     | some d =>
       if d.isIndirect then
-        if cfg.features.indirectDesc && !d.hasNext && d.len.toNat > 0 && d.len.toNat % 16 == 0 then
-          let tableEntries := d.len.toNat / 16
+        if cfg.features.indirectDesc && !d.hasNext && d.len.toNat > 0 && d.len.toNat % splitDescStride == 0 then
+          let tableEntries := d.len.toNat / splitDescStride
           let rec walkInd : Nat → Nat → Bool
             | 0, _ => false
             | f + 1, i =>
@@ -728,12 +728,12 @@ private def walkSplitChainRelaxRw
             .error (.unnegotiatedIndirect step currIdx)
           else if d.hasNext then
             .error (.indirectWithNext step currIdx)
-          else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then
+          else if d.len.toNat == 0 || d.len.toNat % splitDescStride != 0 then
             .error (.invalidIndirectTableLen step currIdx d.len.toNat)
           else if !ram.validRange d.toRange then
             .error (.invalidIndirectTableRange step currIdx d.toRange)
           else
-            let tableEntries := d.len.toNat / 16
+            let tableEntries := d.len.toNat / splitDescStride
             let indFuel := min (fuel' + 1) tableEntries
             let rec walkInd (f : Nat) (stIdx : Nat) (i : Nat)
                 (rAcc wAcc : List GuestRange) (tot : Nat) :
@@ -844,8 +844,8 @@ def extractPermissiveWritable
         | none => acc
         | some d =>
           if d.isIndirect then
-            if cfg.features.indirectDesc && d.len.toNat > 0 && d.len.toNat % 16 == 0 && ram.validRange d.toRange then
-              let nEnt := d.len.toNat / 16
+            if cfg.features.indirectDesc && d.len.toNat > 0 && d.len.toNat % splitDescStride == 0 && ram.validRange d.toRange then
+              let nEnt := d.len.toNat / splitDescStride
               goInd (min (f + 1) nEnt) nEnt 0 acc
             else
               acc
@@ -894,8 +894,8 @@ private def walkPackedHasZeroLenBuffer
       | some d =>
         if !d.isAvailable cur.wrapCounter then false
         else if d.isIndirect then
-          if step == 0 && cfg.features.indirectDesc && !d.hasNext && d.len.toNat > 0 && d.len.toNat % 16 == 0 then
-            let nEnt := d.len.toNat / 16
+          if step == 0 && cfg.features.indirectDesc && !d.hasNext && d.len.toNat > 0 && d.len.toNat % packedDescStride == 0 then
+            let nEnt := d.len.toNat / packedDescStride
             let rec goInd : Nat → Nat → Bool
               | 0, _ => false
               | f + 1, i =>
@@ -935,10 +935,10 @@ private def walkPackedChainRelaxRw
           .error (.unnegotiatedIndirect 0 avail.index)
         else if d.hasNext then
           .error (.indirectInChainedList 0 avail.index)
-        else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then
+        else if d.len.toNat == 0 || d.len.toNat % packedDescStride != 0 then
           .error (.invalidIndirectTableLen 0 avail.index d.len.toNat)
         else
-          let tableEntries := d.len.toNat / 16
+          let tableEntries := d.len.toNat / packedDescStride
           if tableEntries > cfg.size then
             .error (.loopOrLimitExceeded tableEntries)
           else if !ram.validRange d.toRange then
@@ -1052,7 +1052,11 @@ def extractPermissivePackedChain
     else if d0.isIndirect then
       let indEntries := lookupPackedIndEntries indTables avail.index
       let indRd := oracleOfPackedList indEntries
-      let nEnt := if cfg.features.indirectDesc && d0.len > 0 && d0.len % 16 == 0 then min (d0.len.toNat / 16) cfg.size else 0
+      let len := d0.len.toNat
+      let nEnt :=
+        if cfg.features.indirectDesc && len > 0 && len % packedDescStride == 0 then
+          min (len / packedDescStride) cfg.size
+        else 0
       let rec goInd (rem : Nat) (i : Nat) (acc : List GuestRange) : List GuestRange :=
         match rem with
         | 0 => acc

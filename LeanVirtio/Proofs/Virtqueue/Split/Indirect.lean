@@ -38,8 +38,22 @@ namespace LeanVirtio.Strong
 
 open LeanVirtio
 
+private theorem splitDescStride_eq : splitDescStride = 16 := rfl
+
 @[simp]
 theorem encodeSplitDescLE_length (d : SplitDesc) : (encodeSplitDescLE d).length = 16 := rfl
+
+-- Verify that the codec and the named spans agree for every field, not just in total size.
+example (d : SplitDesc) :
+    let fieldBytes (field : SplitDescField) :=
+      let unique : splitDescLayout.HasUniqueField field := by cases field <;> decide
+      let span := splitDescLayout.fieldSpan field unique
+      ((encodeSplitDescLE d).drop span.offset).take span.width.bytes
+    fieldBytes .addr = encodeLE64 d.addr ∧
+    fieldBytes .len = encodeLE32 d.len ∧
+    fieldBytes .flags = encodeLE16 d.flags ∧
+    fieldBytes .next = encodeLE16 d.next :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 /-- Exact round-trip decoding theorem for 16-byte little-endian Split descriptors (§2.7.5). -/
 theorem decodeSplitDescLE_encodeSplitDescLE (d : SplitDesc) :
@@ -396,6 +410,7 @@ theorem walkSplitChainWithIndirect_ok_iff
   | succ fuel' ih =>
     intro step currIdx seenWrite readAcc writeAcc totalBytes vc
     unfold walkSplitChainWithIndirect
+    dsimp +instances only [splitDescStride_eq]
     by_cases hbnd : currIdx < cfg.size
     · rw [ite_eq_right (by omega)]
       cases hrd : directRd step currIdx with

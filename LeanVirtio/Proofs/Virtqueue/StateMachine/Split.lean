@@ -42,6 +42,7 @@ module
 
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
+import all LeanVirtio.Proofs.Virtqueue.Split.Indirect
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 import all LeanVirtio.Spec.Basic
@@ -781,6 +782,7 @@ theorem splitDrvIndirectChain_accepted
   | zero => rw [hszEq] at hhead_lt; omega
   | succ szPred =>
     unfold walkSplitChainWithIndirect
+    dsimp +instances only [splitDescStride_eq]
     rw [← hszEq, ite_eq_right (by omega)]
     have hrd0 : oracleOfSplitList [(headSlot, ptrDesc)] 0 headSlot = some ptrDesc := by
       unfold oracleOfSplitList; simp [List.find?]
@@ -1232,7 +1234,7 @@ theorem splitDrvPublishIndirect_complete
     have hhead_lt : headSlot < w.drv.cfg.size := by
       rw [hinv.cfg_eq]; exact hinv.free_bounds headSlot hhead_in
     unfold splitDrvPublishIndirect
-    dsimp only
+    dsimp +instances only [splitDescStride_eq]
     have hlen_eq : (readable.map (fun r => (r, false)) ++ writable.map (fun w => (w, true))).length =
         readable.length + writable.length := by simp
     rw [hlen_eq]
@@ -1706,7 +1708,7 @@ private theorem splitPublishIndirect_preserves_inv
   let entryCount := segs.length
   let indReg : GuestRange := ⟨indTableAddr, 16 * entryCount⟩
   have hent_eq : entryCount = readable.length + writable.length := by simp [entryCount, segs]
-  dsimp only at hpub
+  dsimp +instances only [splitDescStride_eq] at hpub
   by_cases hg1 : (!w.drv.cfg.features.indirectDesc || w.drv.cfg.size == 0 ||
       decide (w.drv.cfg.size > MAX_QUEUE_SIZE) || entryCount == 0 ||
       decide (entryCount > w.drv.cfg.size) ||
@@ -3605,6 +3607,7 @@ theorem readSplitDescAt_writeSpan_disjoint (mem : GuestByteMem)
     readSplitDescAt (writeSpan mem base vals) table idx =
       readSplitDescAt mem table idx := by
   unfold readSplitDescAt
+  dsimp only [splitDescStride_eq]
   rw [readBytesAt_writeSpan_disjoint mem base (table + 16 * idx) 16 vals hDisj]
 
 theorem readSplitDescAt_writeSpan_eq (mem : GuestByteMem)
@@ -3613,6 +3616,7 @@ theorem readSplitDescAt_writeSpan_eq (mem : GuestByteMem)
       (writeSpan mem (table + 16 * idx) (encodeSplitDescLE d)) table idx = some d := by
   have hLen : (encodeSplitDescLE d).length = 16 := rfl
   unfold readSplitDescAt
+  dsimp only [splitDescStride_eq]
   have hRead := readBytesAt_writeSpan_eq mem (table + 16 * idx) (encodeSplitDescLE d)
   rw [hLen] at hRead
   rw [hRead]
@@ -3633,46 +3637,63 @@ theorem disjoint_of_containsRange {super1 super2 sub1 sub2 : GuestRange}
       · right; right; left; omega
       · right; right; right; omega
 
+-- Independently pin the wire addresses for arbitrary queue sizes and slot indices.
+private theorem splitRingABI (cfg : VqConfig) :
+    availFlagsAddr cfg = cfg.availRingAddr ∧
+    availIdxAddr cfg = cfg.availRingAddr + 2 ∧
+    usedIdxAddr cfg = cfg.usedRingAddr + 2 ∧
+    (∀ (slot : Nat), availSlotAddr cfg slot = cfg.availRingAddr + 4 + 2 * slot) ∧
+    (∀ (slot : Nat), usedElemAddr cfg slot = cfg.usedRingAddr + 4 + 8 * slot) ∧
+    usedEventAddr cfg = cfg.availRingAddr + 4 + 2 * cfg.size ∧
+    availEventAddr cfg = cfg.usedRingAddr + 4 + 8 * cfg.size :=
+  ⟨rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, rfl, rfl⟩
+
+example :
+    let cfg : VqConfig :=
+      { size := 4, descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
+    availSlotAddr cfg 0 = 0x2004 ∧ availSlotAddr cfg 3 = 0x200a ∧ usedEventAddr cfg = 0x200c ∧
+    usedElemAddr cfg 0 = 0x3004 ∧ usedElemAddr cfg 3 = 0x301c ∧ availEventAddr cfg = 0x3024 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 theorem splitDescEntry_within (cfg : VqConfig) {idx : Nat}
     (hIdx : idx < cfg.size) :
     cfg.splitDescArea.containsRange ⟨cfg.descTableAddr + 16 * idx, 16⟩ := by
   unfold GuestRange.containsRange VqConfig.splitDescArea VqConfig.splitDescTableBytes
     VqConfig.descTableAddr
   right
-  dsimp only
+  dsimp only [splitDescStride_eq]
   exact ⟨by omega, by omega⟩
+
+private theorem splitAvailRingBytes_eq (cfg : VqConfig) :
+    cfg.splitAvailRingBytes = 6 + 2 * cfg.size := rfl
 
 theorem availFlags_within (cfg : VqConfig) :
     cfg.splitAvailArea.containsRange ⟨availFlagsAddr cfg, 2⟩ := by
-  unfold GuestRange.containsRange VqConfig.splitAvailArea
-    VqConfig.splitAvailRingBytes availFlagsAddr VqConfig.availRingAddr
+  simp only [GuestRange.containsRange, VqConfig.splitAvailArea,
+    splitAvailRingBytes_eq, splitRingABI, VqConfig.availRingAddr]
   right
-  dsimp only
   exact ⟨by omega, by omega⟩
 
 theorem availIdx_within (cfg : VqConfig) :
     cfg.splitAvailArea.containsRange ⟨availIdxAddr cfg, 2⟩ := by
-  unfold GuestRange.containsRange VqConfig.splitAvailArea
-    VqConfig.splitAvailRingBytes availIdxAddr VqConfig.availRingAddr
+  simp only [GuestRange.containsRange, VqConfig.splitAvailArea,
+    splitAvailRingBytes_eq, splitRingABI, VqConfig.availRingAddr]
   right
-  dsimp only
   exact ⟨by omega, by omega⟩
 
 theorem availSlot_within (cfg : VqConfig) {slot : Nat}
     (hSlot : slot < cfg.size) :
     cfg.splitAvailArea.containsRange ⟨availSlotAddr cfg slot, 2⟩ := by
-  unfold GuestRange.containsRange VqConfig.splitAvailArea
-    VqConfig.splitAvailRingBytes availSlotAddr VqConfig.availRingAddr
+  simp only [GuestRange.containsRange, VqConfig.splitAvailArea,
+    splitAvailRingBytes_eq, splitRingABI, VqConfig.availRingAddr]
   right
-  dsimp only
   exact ⟨by omega, by omega⟩
 
 theorem usedEvent_within (cfg : VqConfig) :
     cfg.splitAvailArea.containsRange ⟨usedEventAddr cfg, 2⟩ := by
-  unfold GuestRange.containsRange VqConfig.splitAvailArea
-    VqConfig.splitAvailRingBytes usedEventAddr VqConfig.availRingAddr
+  simp only [GuestRange.containsRange, VqConfig.splitAvailArea,
+    splitAvailRingBytes_eq, splitRingABI, VqConfig.availRingAddr]
   right
-  dsimp only
   exact ⟨by omega, by omega⟩
 
 theorem disjointChainSlots_symm {a b : ActiveChain}
@@ -3988,11 +4009,11 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
         usedIdx_eq := hInv.usedIdx_eq
         usedSlots_ok := hInv.usedSlots_ok
         unpopped_len := hInv.unpopped_len
-        availIdx_eq := by simpa [hCfgEq] using hAvailIdx'
-        availFlags_eq := by simpa [hCfgEq] using hAvailFlags'
-        usedEvent_eq := by simpa [hCfgEq] using hUsedEv'
-        slots_ok := by simpa [hCfgEq] using hSlots'
-        chains_trace := by simpa [DriverWorld.allActive, hCfgEq] using hChains'
+        availIdx_eq := by simpa [hCfgEq, splitDescStride_eq] using hAvailIdx'
+        availFlags_eq := by simpa [hCfgEq, splitDescStride_eq] using hAvailFlags'
+        usedEvent_eq := by simpa [hCfgEq, splitDescStride_eq] using hUsedEv'
+        slots_ok := by simpa [hCfgEq, splitDescStride_eq] using hSlots'
+        chains_trace := by simpa [DriverWorld.allActive, hCfgEq, splitDescStride_eq] using hChains'
         chains_oasis := hInv.chains_oasis }
   | stageAvailSlot headIdx hActLt =>
     have hCapLt : w.allActive.length < cfg.size := by
@@ -4009,15 +4030,15 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
       rfl
     have hAvIdxDisj : GuestRange.disjoint
         ⟨availSlotAddr cfg slot, 2⟩ ⟨availIdxAddr cfg, 2⟩ := by
-      unfold availSlotAddr availIdxAddr
+      simp only [splitRingABI]
       right; right; right; dsimp only; omega
     have hAvFlagsDisj : GuestRange.disjoint
         ⟨availSlotAddr cfg slot, 2⟩ ⟨availFlagsAddr cfg, 2⟩ := by
-      unfold availSlotAddr availFlagsAddr
+      simp only [splitRingABI]
       right; right; right; dsimp only; omega
     have hUsedEvDisj : GuestRange.disjoint
         ⟨availSlotAddr cfg slot, 2⟩ ⟨usedEventAddr cfg, 2⟩ := by
-      unfold availSlotAddr usedEventAddr
+      simp only [splitRingABI]
       right; right; left; dsimp only; omega
     have hAvailIdx' : readU16At (writeSpan w.mem (availSlotAddr cfg slot)
         (encodeLE16 headIdx)) (availIdxAddr cfg) =
@@ -4045,7 +4066,7 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
            ⟨availSlotAddr cfg slot, (encodeLE16 headIdx).length⟩
            ⟨availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size), 2⟩ := by
         rw [hLen]
-        unfold availSlotAddr
+        simp only [splitRingABI]
         rcases Nat.lt_or_gt_of_ne hNe with hLt | hGt
         · right; right; left; dsimp only; omega
         · right; right; right; dsimp only; omega
@@ -4137,11 +4158,11 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
       rw [readU16At_writeSpan_eq]
     have hAvFlagsDisj : GuestRange.disjoint
         ⟨availIdxAddr cfg, 2⟩ ⟨availFlagsAddr cfg, 2⟩ := by
-      unfold availIdxAddr availFlagsAddr
+      simp only [splitRingABI]
       right; right; right; dsimp only; omega
     have hUsedEvDisj : GuestRange.disjoint
         ⟨availIdxAddr cfg, 2⟩ ⟨usedEventAddr cfg, 2⟩ := by
-      unfold availIdxAddr usedEventAddr
+      simp only [splitRingABI]
       right; right; left; dsimp only; omega
     have hAvailFlags' : readU16At (writeSpan w.mem (availIdxAddr cfg)
         (encodeLE16 (w.drv.availIdxShadow + 1))) (availFlagsAddr cfg) =
@@ -4163,7 +4184,7 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
           ⟨availIdxAddr cfg, (encodeLE16 (w.drv.availIdxShadow + 1)).length⟩
           ⟨availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size), 2⟩ := by
         rw [hLen2]
-        unfold availIdxAddr availSlotAddr
+        simp only [splitRingABI]
         right; right; left; dsimp only; omega
       rw [readU16At_writeSpan_disjoint _ _ _ _ hDisjSlot]
       rw [List.length_append, List.length_singleton] at hj
@@ -4354,15 +4375,15 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
         rfl
       have hAvFlagsEvDisj : GuestRange.disjoint
           ⟨availFlagsAddr cfg, 2⟩ ⟨usedEventAddr cfg, 2⟩ := by
-        unfold availFlagsAddr usedEventAddr
+        simp only [splitRingABI]
         right; right; left; dsimp only; omega
       have hEvAvIdxDisj : GuestRange.disjoint
           ⟨usedEventAddr cfg, 2⟩ ⟨availIdxAddr cfg, 2⟩ := by
-        unfold usedEventAddr availIdxAddr
+        simp only [splitRingABI]
         right; right; right; dsimp only; omega
       have hFlagsAvIdxDisj : GuestRange.disjoint
           ⟨availFlagsAddr cfg, 2⟩ ⟨availIdxAddr cfg, 2⟩ := by
-        unfold availFlagsAddr availIdxAddr
+        simp only [splitRingABI]
         right; right; left; dsimp only; omega
       have hAvailIdx' : readU16At
           (writeSpan (writeSpan w.mem (availFlagsAddr cfg) (encodeLE16 flags))
@@ -4394,12 +4415,12 @@ theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
             ⟨usedEventAddr cfg, 2⟩
             ⟨availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size), 2⟩ := by
           have hLt := Nat.mod_lt (w.devNextAvail.toNat + j) hSizePos
-          unfold usedEventAddr availSlotAddr
+          simp only [splitRingABI]
           right; right; right; dsimp only; omega
         have hFlagsSlotDisj : GuestRange.disjoint
             ⟨availFlagsAddr cfg, 2⟩
             ⟨availSlotAddr cfg ((w.devNextAvail.toNat + j) % cfg.size), 2⟩ := by
-          unfold availFlagsAddr availSlotAddr
+          simp only [splitRingABI]
           right; right; left; dsimp only; omega
         rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLenEv]; exact hEvSlotDisj)]
         rw [readU16At_writeSpan_disjoint _ _ _ _ (by rw [hLenFlags]; exact hFlagsSlotDisj)]
