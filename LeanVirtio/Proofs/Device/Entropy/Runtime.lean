@@ -48,6 +48,7 @@ module
 public import LeanVirtio.Spec.Device.Entropy.Runtime
 public import LeanVirtio.Proofs.Device.Entropy.Protocol
 public import LeanVirtio.Proofs.Device.Runtime
+import all LeanVirtio.Proofs.Transport.Pci
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 
@@ -946,12 +947,12 @@ theorem T_entropy_pci_only_queue_0_exists
       simp [hFalse]
   refine ⟨?_, ?_, ?_⟩
   · simp [stepEntropyPci, stepPciDevice, stepPciBridged, stepPci, stepPciReadCommon,
-      PCI_COMMON_Q_SIZE, hLookupNone]
+      pciCommonRegisterABI, hLookupNone]
   · intro val
     simp [stepEntropyPci, stepPciDevice, stepPciBridged, stepPci, stepPciWriteCommon,
-      PCI_COMMON_Q_SIZE, PCI_COMMON_STATUS, hLookupNone]
+      pciCommonRegisterABI, hLookupNone]
   · simp [stepEntropyPci, stepPciDevice, stepPciBridged, stepPci, stepPciWriteCommon,
-      PCI_COMMON_Q_ENABLE, PCI_COMMON_STATUS, hLookupNone]
+      pciCommonRegisterABI, hLookupNone]
 
 /-- **§5.4.2 MMIO Single-Queue Existence Theorem**:
     Under `MmioDeviceInv (entropyProtocol entCfg) mmioCfg ds`, `queues.length = 1`, `deviceId = 4`,

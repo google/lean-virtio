@@ -38,6 +38,7 @@ module
 public import LeanVirtio.Spec.Device.Console.Runtime
 public import LeanVirtio.Proofs.Device.Console.Protocol
 public import LeanVirtio.Proofs.Device.Runtime
+import all LeanVirtio.Proofs.Transport.Pci
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 
@@ -454,7 +455,7 @@ theorem stepConsolePci_preserves_inv
                   exact hEmpty0
                 | ok _ =>
                   have hNotEn : (offset == PCI_COMMON_Q_ENABLE && width == 2 && val == 1) = false := by
-                    rw [hOff]; simp [PCI_COMMON_STATUS, PCI_COMMON_Q_ENABLE]
+                    rw [hOff]; simp [pciCommonRegisterABI]
                   simp only [hNotRst, hNotEn, Bool.false_eq_true, ↓reduceIte]
                   exact hEmpty0
             cases hRes : (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds
@@ -2733,7 +2734,7 @@ theorem stepConsolePci_preserves_consoleInv
                     (stepPciBridged pciCfg pol ds.bridged (.writeCommon PCI_COMMON_STATUS 1 val) memAvailIdx).2.1 =
                       .ok (stepPci pciCfg ds.bridged.transport (.writeCommon PCI_COMMON_STATUS 1 val)).state := by
                   unfold stepPci stepPciWriteCommon at hNowSt
-                  simp only [PCI_COMMON_STATUS] at hNowSt
+                  simp only [pciCommonRegisterABI] at hNowSt
                   cases hVal : validateStatusWrite ds.bridged.transport.status val
                       (deviceOfferedFeaturesValid .pci pciCfg.offeredFeatures pciCfg.featureDeps pciCfg.sriovCap &&
                        driverAcceptedFeaturesValid .pci pciCfg.offeredFeatures ds.bridged.transport.driverFeatures pciCfg.featureDeps pciCfg.sriovCap)
@@ -2754,11 +2755,11 @@ theorem stepConsolePci_preserves_consoleInv
                             activated := ds.bridged.transport.activated || statusHasBit nextStatus VIRTIO_STATUS_DRIVER_OK
                             suspendTransition := .none }) := by
                         unfold stepPci stepPciWriteCommon
-                        simp only [PCI_COMMON_STATUS]
+                        simp only [pciCommonRegisterABI]
                         rw [hVal]
                       have hNot0 : (val == 0) = false := beq_false_of_ne hVne
                       rw [hStep]
-                      simp [PCI_COMMON_STATUS, PCI_COMMON_Q_ENABLE, hNot0]
+                      simp [pciCommonRegisterABI, hNot0]
                       rfl
                     · exact absurd (hInv.1.2.1.1.2.1 (by rw [hF]; decide)) (by simp [hWas])
                 rw [hStFok.2.2]

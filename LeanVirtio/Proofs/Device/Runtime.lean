@@ -45,6 +45,7 @@ module
 public import LeanVirtio.Spec.Device.Runtime
 public import LeanVirtio.Proofs.Device.Framework
 public import LeanVirtio.Proofs.Transport.Runtime
+import all LeanVirtio.Proofs.Transport.Pci
 
 public section
 
@@ -2986,7 +2987,7 @@ theorem T_pciDevice_features_ok_onFeaturesLocked {σ : Type}
           activated := ds.bridged.transport.activated
           suspendTransition := .none } := by
       unfold stepPci stepPciWriteCommon
-      simp only [PCI_COMMON_STATUS, hSt, hTO, hTA, Bool.and_self]
+      simp only [pciCommonRegisterABI, hSt, hTO, hTA, Bool.and_self]
       rw [hVal]
       simp [hFok, hDok]
     have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide

@@ -18,7 +18,7 @@ limitations under the License.
 # Virtio Over PCI Bus Transport State Machine (§4.1)
 
 Formalizes the modern OASIS VIRTIO 1.4 PCI transport (`VIRTIO_F_VERSION_1`):
-- Common configuration structure registers (`0x00`..`0x3A`, §4.1.4.3)
+- Common configuration structure registers (`0x00`..`0x3E`, §4.1.4.3)
 - Independent 32-bit split reads/writes of 64-bit ring addresses (§4.1.3.1)
 - `queue_size`, `queue_enable` (with Phase 1a `layoutWF` validation), and
   `queue_reset` (`VIRTIO_F_RING_RESET`, §2.6.1, §4.1.4.3)
@@ -41,29 +41,127 @@ namespace LeanVirtio.Transport
 
 /-! ## 1. PCI Common Configuration Register Offsets & ISR Bits (§4.1.4.3, §4.1.4.5) -/
 
-def PCI_COMMON_DFSELECT : Nat := 0x00        -- le32 RW
-def PCI_COMMON_DF : Nat := 0x04              -- le32 R
-def PCI_COMMON_GFSELECT : Nat := 0x08        -- le32 RW
-def PCI_COMMON_GF : Nat := 0x0C              -- le32 RW
-def PCI_COMMON_MSIX_CONFIG : Nat := 0x10     -- le16 RW
-def PCI_COMMON_NUM_QUEUES : Nat := 0x12      -- le16 R
-def PCI_COMMON_STATUS : Nat := 0x14          -- u8   RW
-def PCI_COMMON_CFGGENERATION : Nat := 0x15   -- u8   R
-def PCI_COMMON_Q_SELECT : Nat := 0x16        -- le16 RW
-def PCI_COMMON_Q_SIZE : Nat := 0x18          -- le16 RW
-def PCI_COMMON_Q_MSIX : Nat := 0x1A          -- le16 RW
-def PCI_COMMON_Q_ENABLE : Nat := 0x1C        -- le16 RW
-def PCI_COMMON_Q_NOFF : Nat := 0x1E          -- le16 R
-def PCI_COMMON_Q_DESCLO : Nat := 0x20        -- le32 RW
-def PCI_COMMON_Q_DESCHI : Nat := 0x24        -- le32 RW
-def PCI_COMMON_Q_DRIVERLO : Nat := 0x28      -- le32 RW
-def PCI_COMMON_Q_DRIVERHI : Nat := 0x2C      -- le32 RW
-def PCI_COMMON_Q_DEVICELO : Nat := 0x30      -- le32 RW
-def PCI_COMMON_Q_DEVICEHI : Nat := 0x34      -- le32 RW
-def PCI_COMMON_Q_NOTIF_DATA : Nat := 0x38    -- le16 R (VIRTIO_F_NOTIF_CONFIG_DATA)
-def PCI_COMMON_Q_RESET : Nat := 0x3A         -- le16 RW (VIRTIO_F_RING_RESET)
-def PCI_COMMON_ADMIN_Q_IDX : Nat := 0x3C     -- le16 R (VIRTIO_F_ADMIN_VQ)
-def PCI_COMMON_ADMIN_Q_NUM : Nat := 0x3E     -- le16 R (VIRTIO_F_ADMIN_VQ)
+/-- Fields of `virtio_pci_common_cfg` (§4.1.4.3). -/
+inductive PciCommonField where
+  | deviceFeatureSelect
+  | deviceFeature
+  | driverFeatureSelect
+  | driverFeature
+  | configMsixVector
+  | numQueues
+  | deviceStatus
+  | configGeneration
+  | queueSelect
+  | queueSize
+  | queueMsixVector
+  | queueEnable
+  | queueNotifyOff
+  | queueDesc
+  | queueDriver
+  | queueDevice
+  | queueNotifConfigData
+  | queueReset
+  | adminQueueIndex
+  | adminQueueNum
+  deriving DecidableEq
+
+/-- Wire order of `virtio_pci_common_cfg`; feature negotiation does not change offsets. -/
+def pciCommonLayout : WireLayout PciCommonField :=
+  [.field .deviceFeatureSelect .le32,
+   .field .deviceFeature .le32,
+   .field .driverFeatureSelect .le32,
+   .field .driverFeature .le32,
+   .field .configMsixVector .le16,
+   .field .numQueues .le16,
+   .field .deviceStatus .u8,
+   .field .configGeneration .u8,
+   .field .queueSelect .le16,
+   .field .queueSize .le16,
+   .field .queueMsixVector .le16,
+   .field .queueEnable .le16,
+   .field .queueNotifyOff .le16,
+   .field .queueDesc .le64,
+   .field .queueDriver .le64,
+   .field .queueDevice .le64,
+   .field .queueNotifConfigData .le16,
+   .field .queueReset .le16,
+   .field .adminQueueIndex .le16,
+   .field .adminQueueNum .le16]
+
+@[match_pattern]
+def pciByteWidth : Nat := WireWidth.u8.bytes
+@[match_pattern]
+def pciWordWidth : Nat := WireWidth.le16.bytes
+@[match_pattern]
+def pciDwordWidth : Nat := WireWidth.le32.bytes
+
+@[match_pattern]
+def PCI_COMMON_DFSELECT : Nat :=
+  pciCommonLayout.offsetOf .deviceFeatureSelect (by decide) -- le32 RW
+@[match_pattern]
+def PCI_COMMON_DF : Nat :=
+  pciCommonLayout.offsetOf .deviceFeature (by decide) -- le32 R
+@[match_pattern]
+def PCI_COMMON_GFSELECT : Nat :=
+  pciCommonLayout.offsetOf .driverFeatureSelect (by decide) -- le32 RW
+@[match_pattern]
+def PCI_COMMON_GF : Nat :=
+  pciCommonLayout.offsetOf .driverFeature (by decide) -- le32 RW
+@[match_pattern]
+def PCI_COMMON_MSIX_CONFIG : Nat :=
+  pciCommonLayout.offsetOf .configMsixVector (by decide) -- le16 RW
+@[match_pattern]
+def PCI_COMMON_NUM_QUEUES : Nat :=
+  pciCommonLayout.offsetOf .numQueues (by decide) -- le16 R
+@[match_pattern]
+def PCI_COMMON_STATUS : Nat :=
+  pciCommonLayout.offsetOf .deviceStatus (by decide) -- u8   RW
+@[match_pattern]
+def PCI_COMMON_CFGGENERATION : Nat :=
+  pciCommonLayout.offsetOf .configGeneration (by decide) -- u8   R
+@[match_pattern]
+def PCI_COMMON_Q_SELECT : Nat :=
+  pciCommonLayout.offsetOf .queueSelect (by decide) -- le16 RW
+@[match_pattern]
+def PCI_COMMON_Q_SIZE : Nat :=
+  pciCommonLayout.offsetOf .queueSize (by decide) -- le16 RW
+@[match_pattern]
+def PCI_COMMON_Q_MSIX : Nat :=
+  pciCommonLayout.offsetOf .queueMsixVector (by decide) -- le16 RW
+@[match_pattern]
+def PCI_COMMON_Q_ENABLE : Nat :=
+  pciCommonLayout.offsetOf .queueEnable (by decide) -- le16 RW
+@[match_pattern]
+def PCI_COMMON_Q_NOFF : Nat :=
+  pciCommonLayout.offsetOf .queueNotifyOff (by decide) -- le16 R
+-- Each le64 queue address is accessed as independent low and high dwords (§4.1.3.1).
+@[match_pattern]
+def PCI_COMMON_Q_DESCLO : Nat :=
+  pciCommonLayout.offsetOf .queueDesc (by decide) -- le32 RW
+@[match_pattern]
+def PCI_COMMON_Q_DESCHI : Nat := PCI_COMMON_Q_DESCLO + pciDwordWidth -- le32 RW
+@[match_pattern]
+def PCI_COMMON_Q_DRIVERLO : Nat :=
+  pciCommonLayout.offsetOf .queueDriver (by decide) -- le32 RW
+@[match_pattern]
+def PCI_COMMON_Q_DRIVERHI : Nat := PCI_COMMON_Q_DRIVERLO + pciDwordWidth -- le32 RW
+@[match_pattern]
+def PCI_COMMON_Q_DEVICELO : Nat :=
+  pciCommonLayout.offsetOf .queueDevice (by decide) -- le32 RW
+@[match_pattern]
+def PCI_COMMON_Q_DEVICEHI : Nat := PCI_COMMON_Q_DEVICELO + pciDwordWidth -- le32 RW
+@[match_pattern]
+def PCI_COMMON_Q_NOTIF_DATA : Nat :=
+  pciCommonLayout.offsetOf .queueNotifConfigData (by decide) -- le16 R (VIRTIO_F_NOTIF_CONFIG_DATA)
+@[match_pattern]
+def PCI_COMMON_Q_RESET : Nat :=
+  pciCommonLayout.offsetOf .queueReset (by decide) -- le16 RW (VIRTIO_F_RING_RESET)
+@[match_pattern]
+def PCI_COMMON_ADMIN_Q_IDX : Nat :=
+  pciCommonLayout.offsetOf .adminQueueIndex (by decide) -- le16 R (VIRTIO_F_ADMIN_VQ)
+@[match_pattern]
+def PCI_COMMON_ADMIN_Q_NUM : Nat :=
+  pciCommonLayout.offsetOf .adminQueueNum (by decide) -- le16 R (VIRTIO_F_ADMIN_VQ)
 
 /-- ISR bit 0: Queue Interrupt (§4.1.4.5). -/
 def PCI_ISR_QUEUE : BitVec 8 := 1#8
@@ -384,41 +482,41 @@ def stepPciReadCommon (cfg : PciDeviceConfig) (st : PciState) (offset width : Na
     PciStepOutcome :=
   let selQ? := lookupPciQueue? cfg st st.queueSelect.toNat
   match offset, width with
-  | 0x00, 4 => .readOk st.deviceFeatureSelect.toNat st
-  | 0x04, 4 => .readOk (featureWord cfg.offeredFeatures st.deviceFeatureSelect.toNat).toNat st
-  | 0x08, 4 => .readOk st.driverFeatureSelect.toNat st
-  | 0x0C, 4 => .readOk (featureWord st.driverFeatures st.driverFeatureSelect.toNat).toNat st
-  | 0x10, 2 => .readOk st.configMsixVector.toNat st
-  | 0x12, 2 => .readOk st.queues.length st
-  | 0x14, 1 => .readOk st.status.toNat st
-  | 0x15, 1 => .readOk (st.configSpace.exposedGeneration) st
-  | 0x16, 2 => .readOk st.queueSelect.toNat st
-  | 0x18, 2 => .readOk (match selQ? with | some q => q.size | none => 0) st
-  | 0x1A, 2 => .readOk (match selQ? with | some q => q.msixVector.toNat | none => VIRTIO_MSI_NO_VECTOR.toNat) st
-  | 0x1C, 2 => .readOk (match selQ? with | some q => if q.enabled then 1 else 0 | none => 0) st
-  | 0x1E, 2 => .readOk (match selQ? with | some q => q.notifyOff.toNat | none => 0) st
-  | 0x20, 4 => .readOk (match selQ? with | some q => q.descLo.toNat | none => 0) st
-  | 0x24, 4 => .readOk (match selQ? with | some q => q.descHi.toNat | none => 0) st
-  | 0x28, 4 => .readOk (match selQ? with | some q => q.driverLo.toNat | none => 0) st
-  | 0x2C, 4 => .readOk (match selQ? with | some q => q.driverHi.toNat | none => 0) st
-  | 0x30, 4 => .readOk (match selQ? with | some q => q.deviceLo.toNat | none => 0) st
-  | 0x34, 4 => .readOk (match selQ? with | some q => q.deviceHi.toNat | none => 0) st
-  | 0x38, 2 =>
+  | PCI_COMMON_DFSELECT, pciDwordWidth => .readOk st.deviceFeatureSelect.toNat st
+  | PCI_COMMON_DF, pciDwordWidth => .readOk (featureWord cfg.offeredFeatures st.deviceFeatureSelect.toNat).toNat st
+  | PCI_COMMON_GFSELECT, pciDwordWidth => .readOk st.driverFeatureSelect.toNat st
+  | PCI_COMMON_GF, pciDwordWidth => .readOk (featureWord st.driverFeatures st.driverFeatureSelect.toNat).toNat st
+  | PCI_COMMON_MSIX_CONFIG, pciWordWidth => .readOk st.configMsixVector.toNat st
+  | PCI_COMMON_NUM_QUEUES, pciWordWidth => .readOk st.queues.length st
+  | PCI_COMMON_STATUS, pciByteWidth => .readOk st.status.toNat st
+  | PCI_COMMON_CFGGENERATION, pciByteWidth => .readOk (st.configSpace.exposedGeneration) st
+  | PCI_COMMON_Q_SELECT, pciWordWidth => .readOk st.queueSelect.toNat st
+  | PCI_COMMON_Q_SIZE, pciWordWidth => .readOk (match selQ? with | some q => q.size | none => 0) st
+  | PCI_COMMON_Q_MSIX, pciWordWidth => .readOk (match selQ? with | some q => q.msixVector.toNat | none => VIRTIO_MSI_NO_VECTOR.toNat) st
+  | PCI_COMMON_Q_ENABLE, pciWordWidth => .readOk (match selQ? with | some q => if q.enabled then 1 else 0 | none => 0) st
+  | PCI_COMMON_Q_NOFF, pciWordWidth => .readOk (match selQ? with | some q => q.notifyOff.toNat | none => 0) st
+  | PCI_COMMON_Q_DESCLO, pciDwordWidth => .readOk (match selQ? with | some q => q.descLo.toNat | none => 0) st
+  | PCI_COMMON_Q_DESCHI, pciDwordWidth => .readOk (match selQ? with | some q => q.descHi.toNat | none => 0) st
+  | PCI_COMMON_Q_DRIVERLO, pciDwordWidth => .readOk (match selQ? with | some q => q.driverLo.toNat | none => 0) st
+  | PCI_COMMON_Q_DRIVERHI, pciDwordWidth => .readOk (match selQ? with | some q => q.driverHi.toNat | none => 0) st
+  | PCI_COMMON_Q_DEVICELO, pciDwordWidth => .readOk (match selQ? with | some q => q.deviceLo.toNat | none => 0) st
+  | PCI_COMMON_Q_DEVICEHI, pciDwordWidth => .readOk (match selQ? with | some q => q.deviceHi.toNat | none => 0) st
+  | PCI_COMMON_Q_NOTIF_DATA, pciWordWidth =>
     if hasFeatureBit st.driverFeatures VIRTIO_F_NOTIF_CONFIG_DATA && st.featuresLocked then
       .readOk (match selQ? with | some q => q.notifConfigData.toNat | none => 0) st
     else
       .rejected (.invalidAccess offset width) st
-  | 0x3A, 2 =>
+  | PCI_COMMON_Q_RESET, pciWordWidth =>
     if hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET && st.featuresLocked then
       .readOk (match selQ? with | some q => if q.resetting then 1 else 0 | none => 0) st
     else
       .rejected (.invalidAccess offset width) st
-  | 0x3C, 2 =>
+  | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth =>
     if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then
       .readOk cfg.adminQueueIndex.toNat st
     else
       .rejected (.invalidAccess offset width) st
-  | 0x3E, 2 =>
+  | PCI_COMMON_ADMIN_Q_NUM, pciWordWidth =>
     if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then
       .readOk cfg.adminQueueNum.toNat st
     else
@@ -446,34 +544,37 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
   let sel := st.queueSelect.toNat
   match offset, width with
   -- Read-only registers (§4.1.4.3.2)
-  | 0x04, 4 | 0x12, 2 | 0x15, 1 | 0x1E, 2 | 0x38, 2 | 0x3C, 2 | 0x3E, 2 =>
+  | PCI_COMMON_DF, pciDwordWidth | PCI_COMMON_NUM_QUEUES, pciWordWidth
+  | PCI_COMMON_CFGGENERATION, pciByteWidth | PCI_COMMON_Q_NOFF, pciWordWidth
+  | PCI_COMMON_Q_NOTIF_DATA, pciWordWidth | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth
+  | PCI_COMMON_ADMIN_Q_NUM, pciWordWidth =>
     .rejected (.readOnlyRegister offset) st
   -- device_feature_select (le32, §3.4.1/§3.4.2: forbidden while SUSPEND is set)
-  | 0x00, 4 =>
+  | PCI_COMMON_DFSELECT, pciDwordWidth =>
     if statusHasBit st.status VIRTIO_STATUS_SUSPEND then
       .rejected (.configAccessNotAllowed st.status) st
     else
       .ok { st with deviceFeatureSelect := BitVec.ofNat 32 val }
   -- driver_feature_select (le32, §3.4.1/§3.4.2: forbidden while SUSPEND is set)
-  | 0x08, 4 =>
+  | PCI_COMMON_GFSELECT, pciDwordWidth =>
     if statusHasBit st.status VIRTIO_STATUS_SUSPEND then
       .rejected (.configAccessNotAllowed st.status) st
     else
       .ok { st with driverFeatureSelect := BitVec.ofNat 32 val }
   -- driver_feature (le32)
-  | 0x0C, 4 =>
+  | PCI_COMMON_GF, pciDwordWidth =>
     if !canWriteDriverFeatures st.status || st.featuresLocked then
       .rejected (.featureWriteNotAllowed st.status) st
     else
       .ok { st with driverFeatures := writeFeatureWord st.driverFeatures st.driverFeatureSelect.toNat (BitVec.ofNat 32 val) }
   -- config_msix_vector (le16, §3.4.1/§3.4.2: forbidden while SUSPEND is set)
-  | 0x10, 2 =>
+  | PCI_COMMON_MSIX_CONFIG, pciWordWidth =>
     if statusHasBit st.status VIRTIO_STATUS_SUSPEND then
       .rejected (.configAccessNotAllowed st.status) st
     else
       .ok { st with configMsixVector := mapMsixVector cfg (BitVec.ofNat 16 val) }
   -- device_status (u8)
-  | 0x14, 1 =>
+  | PCI_COMMON_STATUS, pciByteWidth =>
     let acceptable :=
       deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
       driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap
@@ -495,13 +596,13 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
     | .rejected err =>
       .rejected (.statusError err) st
   -- queue_select (le16, §3.4.1/§3.4.2: forbidden while SUSPEND is set)
-  | 0x16, 2 =>
+  | PCI_COMMON_Q_SELECT, pciWordWidth =>
     if statusHasBit st.status VIRTIO_STATUS_SUSPEND then
       .rejected (.configAccessNotAllowed st.status) st
     else
       .ok { st with queueSelect := BitVec.ofNat 16 val }
   -- queue_size (le16)
-  | 0x18, 2 =>
+  | PCI_COMMON_Q_SIZE, pciWordWidth =>
     match lookupPciQueue? cfg st sel with
     | none => .rejected (.invalidQueueSelect sel) st
     | some q =>
@@ -514,7 +615,7 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
       else
         .ok (updatePciQueue cfg st sel (fun slot => { slot with size := val }))
   -- queue_msix_vector (le16, §3.4.1/§3.4.2: forbidden while SUSPEND is set; requires maxSize > 0)
-  | 0x1A, 2 =>
+  | PCI_COMMON_Q_MSIX, pciWordWidth =>
     if statusHasBit st.status VIRTIO_STATUS_SUSPEND then
       .rejected (.configAccessNotAllowed st.status) st
     else
@@ -527,7 +628,7 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
           let mapped := mapMsixVector cfg (BitVec.ofNat 16 val)
           .ok (updatePciQueue cfg st sel (fun slot => { slot with msixVector := mapped }))
   -- queue_enable (le16)
-  | 0x1C, 2 =>
+  | PCI_COMMON_Q_ENABLE, pciWordWidth =>
     if val == 0 then
       -- §4.1.4.3.2: The driver MUST NOT write a 0 to queue_enable.
       .rejected (.queueEnableZeroForbidden sel) st
@@ -547,14 +648,14 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
           .ok (updatePciQueue cfg st sel (fun slot =>
             { slot with enabled := true, resetting := false }))
   -- Independent 32-bit split address writes (§4.1.3.1): staged without early validation
-  | 0x20, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with descLo := BitVec.ofNat 32 val })
-  | 0x24, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with descHi := BitVec.ofNat 32 val })
-  | 0x28, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with driverLo := BitVec.ofNat 32 val })
-  | 0x2C, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with driverHi := BitVec.ofNat 32 val })
-  | 0x30, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with deviceLo := BitVec.ofNat 32 val })
-  | 0x34, 4 => writePciQueueAddrHalf cfg st (fun slot => { slot with deviceHi := BitVec.ofNat 32 val })
+  | PCI_COMMON_Q_DESCLO, pciDwordWidth => writePciQueueAddrHalf cfg st (fun slot => { slot with descLo := BitVec.ofNat 32 val })
+  | PCI_COMMON_Q_DESCHI, pciDwordWidth => writePciQueueAddrHalf cfg st (fun slot => { slot with descHi := BitVec.ofNat 32 val })
+  | PCI_COMMON_Q_DRIVERLO, pciDwordWidth => writePciQueueAddrHalf cfg st (fun slot => { slot with driverLo := BitVec.ofNat 32 val })
+  | PCI_COMMON_Q_DRIVERHI, pciDwordWidth => writePciQueueAddrHalf cfg st (fun slot => { slot with driverHi := BitVec.ofNat 32 val })
+  | PCI_COMMON_Q_DEVICELO, pciDwordWidth => writePciQueueAddrHalf cfg st (fun slot => { slot with deviceLo := BitVec.ofNat 32 val })
+  | PCI_COMMON_Q_DEVICEHI, pciDwordWidth => writePciQueueAddrHalf cfg st (fun slot => { slot with deviceHi := BitVec.ofNat 32 val })
   -- queue_reset (le16, requires VIRTIO_F_RING_RESET, §2.6.1, §3.4, §4.1.4.3.1)
-  | 0x3A, 2 =>
+  | PCI_COMMON_Q_RESET, pciWordWidth =>
     if !hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET || !st.featuresLocked then
       .rejected .ringResetNotNegotiated st
     else if val != 1 then
@@ -604,9 +705,11 @@ def PciQueueEnableOk (cfg : PciDeviceConfig) (st : PciState) : Prop :=
 def pciCommonWriteCheck (cfg : PciDeviceConfig) (st : PciState) (offset width val : Nat) : Bool :=
   let sel := st.queueSelect.toNat
   match offset, width with
-  | 0x00, 4 | 0x08, 4 | 0x10, 2 | 0x16, 2 => !statusHasBit st.status VIRTIO_STATUS_SUSPEND
-  | 0x0C, 4 => canWriteDriverFeatures st.status && !st.featuresLocked
-  | 0x14, 1 =>
+  | PCI_COMMON_DFSELECT, pciDwordWidth | PCI_COMMON_GFSELECT, pciDwordWidth
+  | PCI_COMMON_MSIX_CONFIG, pciWordWidth | PCI_COMMON_Q_SELECT, pciWordWidth =>
+    !statusHasBit st.status VIRTIO_STATUS_SUSPEND
+  | PCI_COMMON_GF, pciDwordWidth => canWriteDriverFeatures st.status && !st.featuresLocked
+  | PCI_COMMON_STATUS, pciByteWidth =>
     let acceptable :=
       deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
       driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap
@@ -614,24 +717,26 @@ def pciCommonWriteCheck (cfg : PciDeviceConfig) (st : PciState) (offset width va
     match validateStatusWrite st.status val acceptable suspNeg with
     | .rejected _ => false -- §2.1: rejected status write fails legality check
     | _ => true -- §2.1, §2.4, §3.4: reset, forward step, suspend/resume request, failed latch, or FEATURES_OK rejection
-  | 0x18, 2 =>
+  | PCI_COMMON_Q_SIZE, pciWordWidth =>
     match lookupPciQueue? cfg st sel with
     | none => false
     | some q =>
       !q.enabled &&
       q.canMutateConfig st.status st.driverFeatures &&
       q.sizeValueValid st.driverFeatures val
-  | 0x1A, 2 =>
+  | PCI_COMMON_Q_MSIX, pciWordWidth =>
     !statusHasBit st.status VIRTIO_STATUS_SUSPEND &&
     match lookupPciQueue? cfg st sel with
     | some q => decide (0 < q.maxSize)
     | none => false
-  | 0x1C, 2 => (val == 1) && pciQueueEnableCheck cfg st
-  | 0x20, 4 | 0x24, 4 | 0x28, 4 | 0x2C, 4 | 0x30, 4 | 0x34, 4 =>
+  | PCI_COMMON_Q_ENABLE, pciWordWidth => (val == 1) && pciQueueEnableCheck cfg st
+  | PCI_COMMON_Q_DESCLO, pciDwordWidth | PCI_COMMON_Q_DESCHI, pciDwordWidth
+  | PCI_COMMON_Q_DRIVERLO, pciDwordWidth | PCI_COMMON_Q_DRIVERHI, pciDwordWidth
+  | PCI_COMMON_Q_DEVICELO, pciDwordWidth | PCI_COMMON_Q_DEVICEHI, pciDwordWidth =>
     match lookupPciQueue? cfg st sel with
     | none => false
     | some q => !q.enabled && q.canMutateConfig st.status st.driverFeatures
-  | 0x3A, 2 =>
+  | PCI_COMMON_Q_RESET, pciWordWidth =>
     hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&
     st.featuresLocked &&
     (val == 1) &&

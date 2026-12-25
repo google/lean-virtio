@@ -40,6 +40,7 @@ Proves:
 module
 
 public import LeanVirtio.Proofs.Transport.Pci
+import all LeanVirtio.Proofs.Transport.Pci
 public import LeanVirtio.Proofs.Transport.Mmio
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
@@ -1028,7 +1029,7 @@ theorem stepPciBridged_preserves_inv
         · simp only [hEnW, ↓reduceIte]
           simp only [Bool.and_eq_true, beq_iff_eq] at hEnW
           rcases hEnW with ⟨⟨rfl, rfl⟩, rfl⟩
-          simp only [stepPci, stepPciWriteCommon, PCI_COMMON_Q_ENABLE] at hOut
+          simp only [stepPci, stepPciWriteCommon, pciCommonRegisterABI] at hOut
           cases hq0 : lookupPciQueue? cfg bs.transport bs.transport.queueSelect.toNat with
           | none => simp [hq0] at hOut
           | some q0 =>
@@ -2052,7 +2053,7 @@ theorem bridged_pci_post_enable_preserves_activeQueue
       rcases hEnW with ⟨⟨rfl, rfl⟩, rfl⟩
       have hne : i ≠ bs.transport.queueSelect.toNat := by
         intro hEq; subst hEq
-        simp only [stepPci, stepPciWriteCommon, PCI_COMMON_Q_ENABLE, hq, hEn, ↓reduceIte] at hOut
+        simp only [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hq, hEn, ↓reduceIte] at hOut
         cases hOut
       cases lookupPciQueue? cfg t' bs.transport.queueSelect.toNat with
       | none => rfl
