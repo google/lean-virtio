@@ -310,4 +310,117 @@ abbrev GuestByteMem := Addr → UInt8
 def readBytesAt (mem : GuestByteMem) (base : Addr) (n : Nat) : List UInt8 :=
   (List.range n).map (fun i => mem (base + i))
 
+/-! ## Wire layouts -/
+
+universe u
+
+/-- Fixed-width wire types. Multi-byte values are little-endian. -/
+inductive WireWidth where
+  | u8
+  | le16
+  | le32
+  | le64
+
+/-- Width in bytes, independent of the host ABI. -/
+def WireWidth.bytes (width : WireWidth) : Nat :=
+  match width with
+  | .u8 => 1
+  | .le16 => 2
+  | .le32 => 4
+  | .le64 => 8
+
+/-- A named field or an explicit gap measured in 32-bit words. -/
+inductive WireLayout.Entry (Key : Type u) where
+  | field (key : Key) (width : WireWidth)
+  | reservedWords (words : Nat)
+
+/-- Entries in wire order, without implicit alignment or padding. -/
+abbrev WireLayout (Key : Type u) := List (WireLayout.Entry Key)
+
+namespace WireLayout
+
+variable {Key : Type u}
+
+/-- Bytes occupied by a field or a reserved span. -/
+def Entry.bytes (entry : Entry Key) : Nat :=
+  match entry with
+  | .field _ width => width.bytes
+  | .reservedWords words => words * WireWidth.le32.bytes
+
+/-- Total bytes, including explicit gaps. -/
+def size (layout : WireLayout Key) : Nat :=
+  match layout with
+  | [] => 0
+  | entry :: rest => entry.bytes + size rest
+
+/-- Wire position and type of a field. -/
+structure FieldSpan where
+  offset : Nat
+  width : WireWidth
+
+/-- A lookup is allowed only when the named field occurs exactly once. -/
+def HasUniqueField [DecidableEq Key] (layout : WireLayout Key) (key : Key) : Prop :=
+  (positions key layout 0).length = 1
+where
+  /-- Collect matches while carrying the byte size of the preceding entries. -/
+  positions (key : Key) (layout : WireLayout Key) (start : Nat) : List FieldSpan :=
+    match layout with
+    | [] => []
+    | entry :: rest =>
+      let tail := positions key rest (start + entry.bytes)
+      match entry with
+      | .field actual width => if key = actual then ⟨start, width⟩ :: tail else tail
+      | .reservedWords _ => tail
+
+instance [DecidableEq Key] (layout : WireLayout Key) (key : Key) :
+    Decidable (layout.HasUniqueField key) :=
+  inferInstanceAs (Decidable ((HasUniqueField.positions key layout 0).length = 1))
+
+/-- Span of the unique named field. -/
+def fieldSpan [DecidableEq Key] (layout : WireLayout Key) (key : Key)
+    (unique : layout.HasUniqueField key) : FieldSpan :=
+  (HasUniqueField.positions key layout 0).head (List.ne_nil_of_length_eq_add_one unique)
+
+/-- Byte offset of the unique named field. -/
+def offsetOf [DecidableEq Key] (layout : WireLayout Key) (key : Key)
+    (unique : layout.HasUniqueField key) : Nat :=
+  (fieldSpan layout key unique).offset
+
+/-- Byte width of the unique named field. -/
+def widthOf [DecidableEq Key] (layout : WireLayout Key) (key : Key)
+    (unique : layout.HasUniqueField key) : Nat :=
+  (fieldSpan layout key unique).width.bytes
+
+open HasUniqueField (positions)
+
+private theorem positions_append [DecidableEq Key] (key : Key) (before after : WireLayout Key)
+    (start : Nat) :
+    positions key (before ++ after) start =
+      positions key before start ++ positions key after (start + before.size) := by
+  induction before generalizing start with
+  | nil => simp [positions, size]
+  | cons entry before ih =>
+    have hstart : start + size (entry :: before) = start + entry.bytes + size before := by
+      rw [size, Nat.add_assoc]
+    cases entry with
+    | field actual width =>
+      simp only [List.cons_append, positions, hstart]
+      split <;> simp [ih]
+    | reservedWords words => simp [positions, ih, hstart]
+
+private theorem fieldSpan_prefix [DecidableEq Key] (key : Key) (width : WireWidth)
+    (before after : WireLayout Key)
+    (unique : HasUniqueField (before ++ .field key width :: after) key) :
+    fieldSpan (before ++ .field key width :: after) key unique = ⟨before.size, width⟩ := by
+  have found : ⟨before.size, width⟩ ∈ positions key (before ++ .field key width :: after) 0 := by
+    simp [positions_append, positions]
+  have selected : fieldSpan (before ++ .field key width :: after) key unique ∈
+      positions key (before ++ .field key width :: after) 0 :=
+    List.head_mem (List.ne_nil_of_length_eq_add_one unique)
+  obtain ⟨only, hOnly⟩ := List.length_eq_one_iff.mp unique
+  rw [hOnly] at found selected
+  exact (List.mem_singleton.mp selected).trans (List.mem_singleton.mp found).symm
+
+end WireLayout
+
 end LeanVirtio

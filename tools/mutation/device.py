@@ -629,17 +629,18 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         ),
     ),
     DeviceMutant(
-        "S29_ENT_CONSUME_DROP_LEN_BOUND",
+        "S29_ENT_CONSUME_IGNORE_USED_LEN",
         "conjunct_drop",
         "§5.4.6.1",
         "Entropy",
-        "Drop `reportedUsedLen ≤ writableBytes.length` check in `entropyDriverConsumeCheck`",
+        "Ignore `reportedUsedLen` prefix truncation in `entropyDriverConsumeBytes` (consume trailing unwritten bytes)",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Entropy/Protocol.lean",
-                "  decide (reportedUsedLen ≤ writableBytes.length) &&\n"
-                "  decide (received = writableBytes.take reportedUsedLen)",
-                "  decide (received = writableBytes.take reportedUsedLen)",
+                "def entropyDriverConsumeBytes (writableBytes : List UInt8) (reportedUsedLen : Nat) : List UInt8 :=\n"
+                "  writableBytes.take reportedUsedLen",
+                "def entropyDriverConsumeBytes (writableBytes : List UInt8) (_reportedUsedLen : Nat) : List UInt8 :=\n"
+                "  writableBytes",
             ),
         ),
     ),

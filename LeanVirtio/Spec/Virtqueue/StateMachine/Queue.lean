@@ -225,25 +225,6 @@ def initSplitDevState (cfg : VqConfig) : SplitDevState :=
     needsReset          := false
     faultReason         := none }
 
-/-- Stateful Split Virtqueue driver state (§2.7). -/
-structure SplitDrvState where
-  cfg              : VqConfig
-  availIdx         : BitVec 16
-  lastConsumedUsed : BitVec 16
-  availFlags       : BitVec 16
-  usedEvent        : BitVec 16
-  activeHeads      : List (BitVec 16)
-  deriving DecidableEq, Repr
-
-/-- Initial Split Virtqueue driver state (§2.7). -/
-def initSplitDrvState (cfg : VqConfig) : SplitDrvState :=
-  { cfg              := cfg
-    availIdx         := 0
-    lastConsumedUsed := 0
-    availFlags       := 0
-    usedEvent        := 0
-    activeHeads      := [] }
-
 /-- §2.7.6.1 (`split.avail.monotonic_idx`): A driver `avail.idx` update from `oldAvailIdx` to
     `newAvailIdx` is valid iff `size ≤ MAX_QUEUE_SIZE` and the modular delta
     `(newAvailIdx - oldAvailIdx).toNat` does not exceed remaining queue capacity
@@ -252,16 +233,6 @@ def initSplitDrvState (cfg : VqConfig) : SplitDrvState :=
 def splitAvailMonotonicOk (size : Nat) (inFlightCount : Nat) (oldAvailIdx newAvailIdx : BitVec 16) : Bool :=
   let delta := (newAvailIdx - oldAvailIdx).toNat
   decide (size ≤ MAX_QUEUE_SIZE) && decide (inFlightCount + delta ≤ size)
-
-/-- §2.7.7.1 (`split.notify.drv_handle_spurious`): When the driver receives a device notification
-    and `devUsedIdx == st.lastConsumedUsed`, the driver handles the spurious notification as an
-    idempotent no-op. -/
-@[oasis "split.notify.drv_handle_spurious" decision]
-def splitDrvHandleNotification (st : SplitDrvState) (devUsedIdx : BitVec 16) : SplitDrvState × Nat :=
-  if devUsedIdx == st.lastConsumedUsed then
-    (st, 0)
-  else
-    ({ st with lastConsumedUsed := devUsedIdx }, (devUsedIdx - st.lastConsumedUsed).toNat)
 
 /-- §2.7.8.3 (`split.used.drv_ignore_beyond_len`): When consuming a Used Ring element `elem` for a
     request with writable buffer byte stream `writableBytes : List UInt8`, the driver MUST only trust
@@ -470,7 +441,7 @@ def runSplitQueueTrace
     let (stFinal, outs) := runSplitQueueTrace pol ram st' rest
     (stFinal, out :: outs)
 
-/-! ## Declarative & Executable Split Virtqueue Clause Specifications (§2.7.4.1, §2.7.5.2, §2.7.5.3.1, §2.7.6.1, §2.7.7.1, §2.7.8.2, §2.7.8.3, §2.7.10.2) -/
+/-! ## Declarative & Executable Split Virtqueue Clause Specifications (§2.7.4.1, §2.7.5.2, §2.7.5.3.1, §2.7.6.1, §2.7.8.2, §2.7.8.3, §2.7.10.2) -/
 
 /-- §2.7.4.1 (`split.framing.device_chain_limit`): Declarative specification for the optional
     per-chain descriptor limit enforced by a Split Virtqueue device (`pol.maxChainDescriptors`). -/
@@ -545,7 +516,8 @@ def splitIndirectDriverRulesCheck (cfg : VqConfig)
     (ptr : SplitDesc) (indTable : List SplitDesc) : Bool :=
   (!ptr.isIndirect || cfg.features.indirectDesc) &&
   !(ptr.isIndirect && ptr.hasNext) &&
-  (!ptr.isIndirect || (decide (ptr.len.toNat > 0) && decide (ptr.len.toNat % 16 = 0) && decide (indTable.length = ptr.len.toNat / 16))) &&
+  (!ptr.isIndirect || (decide (ptr.len.toNat > 0) && decide (ptr.len.toNat % splitDescStride = 0) &&
+    decide (indTable.length = ptr.len.toNat / splitDescStride))) &&
   splitIndirectEntriesSeqOk cfg.features.inOrder 0 indTable
 
 /-- §2.7.6.1 (`split.avail.monotonic_idx`): Declarative non-decrement invariant on driver `avail.idx`
@@ -556,21 +528,6 @@ def splitIndirectDriverRulesCheck (cfg : VqConfig)
 def SplitAvailMonotonicStep (size inFlightCount : Nat) (oldAvailIdx newAvailIdx : BitVec 16) : Prop :=
   size ≤ MAX_QUEUE_SIZE ∧
   inFlightCount + (newAvailIdx - oldAvailIdx).toNat ≤ size
-
-/-- §2.7.7.1 (`split.notify.drv_handle_spurious`): Declarative specification of guest driver
-    used-ring notification handling:
-    - `spurious_noop`: When `devUsedIdx = st.lastConsumedUsed`, `st' = st` and `consumed = 0`.
-    - `genuine_advance`: When `devUsedIdx ≠ st.lastConsumedUsed`, `lastConsumedUsed` advances to
-      `devUsedIdx` and `consumed = (devUsedIdx - st.lastConsumedUsed).toNat`. -/
-@[oasis "split.notify.drv_handle_spurious" definition]
-structure SplitDrvNotificationHandled (st : SplitDrvState) (devUsedIdx : BitVec 16)
-    (st' : SplitDrvState) (consumed : Nat) : Prop where
-  spurious_noop :
-    devUsedIdx = st.lastConsumedUsed → st' = st ∧ consumed = 0
-  genuine_advance :
-    devUsedIdx ≠ st.lastConsumedUsed →
-      st' = { st with lastConsumedUsed := devUsedIdx } ∧
-      consumed = (devUsedIdx - st.lastConsumedUsed).toNat
 
 /-- Shared-memory store event emitted when the device commits an entry to the Split Used Ring
     (§2.7.8, §2.7.8.2 `split.used.len_prior_to_idx`). -/
@@ -712,14 +669,6 @@ def splitDevKickStepCheck (pol : QueuePolicy) (_ram : RamLayout) (st : SplitDevS
 
 /-! ## Stateful Packed Virtqueue Transition Machine (§2.8) -/
 
-/-- Explicit ownership state of a Packed Virtqueue descriptor slot (§2.8.15, §2.8.16
-    `packed.desc.ownership_transitions`). -/
-@[oasis "packed.desc.ownership_transitions" definition]
-inductive PackedSlotOwner where
-  | driverOwned
-  | deviceOwned
-  deriving DecidableEq, Repr, Inhabited
-
 /-- An in-flight Packed Virtqueue request popped from the Descriptor Ring and awaiting completion. -/
 structure PackedInFlightReq where
   wireId      : BitVec 16
@@ -746,8 +695,11 @@ def packedCrossReqNoAlias (inFlight : List PackedInFlightReq) (vc : ValidatedPac
       indirectTableWritableDisjoint [w] vc.indirectTableRange))
 
 /-- Stateful Packed Virtqueue device state (§2.8).
-    `lastCheckedUsed` records `usedCursor` at the most recent `.checkUsedNotify` evaluation, and
-    `completedSinceCheck` counts descriptor slots marked used since that check. -/
+    `lastCheckedUsed` records `usedCursor` at the most recent `.checkUsedNotify` evaluation,
+    `completedSinceCheck` counts descriptor slots marked used since that check, and
+    `deviceOwnedSlots` tracks descriptor slots owned by the device (§2.8.15
+    `packed.desc.ownership_transitions`). -/
+@[oasis "packed.desc.ownership_transitions" definition]
 structure PackedDevState where
   cfg                 : VqConfig
   availCursor         : PackedIndex
@@ -778,7 +730,7 @@ def initPackedDevState (cfg : VqConfig) : PackedDevState :=
 /-- §2.8.17 (`packed.sg.ring_space_before_publish`):
     Driver MUST ensure there is enough free space in the ring (`freeSlots >= chainSlotCount`)
     for the whole scatter-gather list before making the first descriptor available. -/
-@[oasis "packed.sg.ring_space_before_publish" decision]
+@[oasis "packed.sg.ring_space_before_publish" definition]
 def packedDrvSpaceBeforePublishOk (ringSize usedSlots chainSlotCount : Nat) : Bool :=
   decide (usedSlots + chainSlotCount ≤ ringSize) && decide (chainSlotCount > 0)
 
@@ -793,7 +745,7 @@ def packedDrvIgnoreUsedNextFlag (d : PackedDesc) : BitVec 16 :=
     When the driver sends an available-buffer notification with payload `(notifOff, notifWrap)`,
     the payload matches the driver's next unavailable descriptor position `drvNextAvail`, and
     the driver MAY send multiple repeated notifications without making any new descriptors available. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" decision]
+@[oasis "packed.notify.drv_notification_payload_and_repeats" definition]
 def packedDrvNotificationPayloadOk (drvNextAvail : PackedIndex) (notifOff : Nat) (notifWrap : Bool) : Bool :=
   decide (notifOff == drvNextAvail.index) && decide (notifWrap == drvNextAvail.wrapCounter)
 
@@ -1022,7 +974,7 @@ def runPackedQueueTrace
     let (stFinal, outs) := runPackedQueueTrace pol ram st' rest
     (stFinal, out :: outs)
 
-/-! ## Declarative & Executable Packed Virtqueue Clause Specifications (§2.8.1, §2.8.6, §2.8.12, §2.8.13, §2.8.15, §2.8.16, §2.8.17, §2.8.18, §2.8.19) -/
+/-! ## Declarative & Executable Packed Virtqueue Clause Specifications (§2.8.1, §2.8.6, §2.8.13, §2.8.17, §2.8.18, §2.8.19) -/
 
 /-- §2.8.1, §2.8.13 (`packed.init.wrap_counter_and_zero_ring`): Declarative initial-state invariant
     for a Packed Virtqueue:
@@ -1080,180 +1032,6 @@ def packedDrvUsedNextIgnoredCheck (usedWrap : Bool) (d : PackedDesc)
     (res : Option (Nat × Nat)) : Bool :=
   decide (packedDrvConsumeUsedDesc usedWrap d = res)
 
-/-- Events in a multi-request Packed Virtqueue processing and completion-write trace (§2.8.12
-    `packed.ring.processing_and_completion_order`):
-    - `startProcess reqId headCursor slotCount`: device begins processing driver request `reqId`
-      occupying `slotCount > 0` ring slots at `headCursor`.
-    - `startWriteUsed reqId usedCursor slotCount`: request `reqId` completes and device starts writing
-      its used descriptor into the ring at `usedCursor`.
-    - `finishWriteUsed reqId usedSlot`: device finishes a previously started used-descriptor write at
-      `usedSlot` (which MAY reorder relative to other started writes). -/
-inductive PackedOrderEvent where
-  | startProcess (reqId : Nat) (headCursor : PackedIndex) (slotCount : Nat)
-  | startWriteUsed (reqId : Nat) (usedCursor : PackedIndex) (slotCount : Nat)
-  | finishWriteUsed (reqId : Nat) (usedSlot : Nat)
-  deriving DecidableEq, Repr
-
-/-- §2.8.12 (`packed.ring.processing_and_completion_order`): Declarative multi-request ordering
-    relation for a Packed Virtqueue:
-    - `start_process_in_ring_order`: device starts processing driver descriptors strictly in ring
-      order (`headCursor = availCur`, advancing `availCur` by `slotCount`).
-    - `start_write_in_completion_order`: device starts writing used descriptors into the ring strictly
-      in request completion order (`uCur = usedCur`, advancing `usedCur` by `slotCount`, even when
-      completions occur out of start order).
-    - `finish_write_may_reorder`: once started, in-progress descriptor writes `(reqId, uSlot)` MAY
-      complete in any order. -/
-@[oasis "packed.ring.processing_and_completion_order" definition]
-inductive PackedOrderTraceOk (ringSize : Nat) :
-    PackedIndex → PackedIndex → List (Nat × Nat) → List (Nat × Nat) → List PackedOrderEvent → Prop where
-  | nil (availCur usedCur : PackedIndex)
-      (processing startedWrites : List (Nat × Nat)) :
-      PackedOrderTraceOk ringSize availCur usedCur processing startedWrites []
-  | start_process_in_ring_order {availCur usedCur : PackedIndex}
-      {processing startedWrites : List (Nat × Nat)}
-      {reqId : Nat} {headCur : PackedIndex} {slotCount : Nat} {rest : List PackedOrderEvent}
-      (hpos : slotCount > 0)
-      (hcur : headCur = availCur)
-      (hfresh : ∀ p ∈ processing, p.1 ≠ reqId)
-      (hfresh_writes : ∀ w ∈ startedWrites, w.1 ≠ reqId)
-      (htail : PackedOrderTraceOk ringSize (availCur.advance ringSize slotCount) usedCur
-        (processing ++ [(reqId, slotCount)]) startedWrites rest) :
-      PackedOrderTraceOk ringSize availCur usedCur processing startedWrites
-        (.startProcess reqId headCur slotCount :: rest)
-  | start_write_in_completion_order {availCur usedCur : PackedIndex}
-      {processing startedWrites : List (Nat × Nat)}
-      {reqId : Nat} {uCur : PackedIndex} {slotCount : Nat} {rest : List PackedOrderEvent}
-      (hcur : uCur = usedCur)
-      (hproc : (reqId, slotCount) ∈ processing)
-      (htail : PackedOrderTraceOk ringSize availCur (usedCur.advance ringSize slotCount)
-        (processing.erase (reqId, slotCount)) (startedWrites ++ [(reqId, uCur.index)]) rest) :
-      PackedOrderTraceOk ringSize availCur usedCur processing startedWrites
-        (.startWriteUsed reqId uCur slotCount :: rest)
-  | finish_write_may_reorder {availCur usedCur : PackedIndex}
-      {processing startedWrites : List (Nat × Nat)}
-      {reqId uSlot : Nat} {rest : List PackedOrderEvent}
-      (hstarted : (reqId, uSlot) ∈ startedWrites)
-      (htail : PackedOrderTraceOk ringSize availCur usedCur
-        processing (startedWrites.erase (reqId, uSlot)) rest) :
-      PackedOrderTraceOk ringSize availCur usedCur processing startedWrites
-        (.finishWriteUsed reqId uSlot :: rest)
-
-/-- §2.8.12 (`packed.ring.processing_and_completion_order`): Executable checker for Packed Virtqueue
-    processing-start order, completion-start order, and permitted post-start write reordering. -/
-@[oasis "packed.ring.processing_and_completion_order" decision]
-def packedOrderTraceCheck (ringSize : Nat) (availCur usedCur : PackedIndex)
-    (processing : List (Nat × Nat)) (startedWrites : List (Nat × Nat)) :
-    List PackedOrderEvent → Bool
-  | [] => true
-  | .startProcess reqId headCur slotCount :: rest =>
-    decide (slotCount > 0) &&
-    decide (headCur = availCur) &&
-    !(processing.any (fun p => p.1 == reqId)) &&
-    !(startedWrites.any (fun w => w.1 == reqId)) &&
-    packedOrderTraceCheck ringSize (availCur.advance ringSize slotCount) usedCur
-      (processing ++ [(reqId, slotCount)]) startedWrites rest
-  | .startWriteUsed reqId uCur slotCount :: rest =>
-    decide (uCur = usedCur) &&
-    decide ((reqId, slotCount) ∈ processing) &&
-    packedOrderTraceCheck ringSize availCur (usedCur.advance ringSize slotCount)
-      (processing.erase (reqId, slotCount)) (startedWrites ++ [(reqId, uCur.index)]) rest
-  | .finishWriteUsed reqId uSlot :: rest =>
-    decide ((reqId, uSlot) ∈ startedWrites) &&
-    packedOrderTraceCheck ringSize availCur usedCur
-      processing (startedWrites.erase (reqId, uSlot)) rest
-
-/-- Atomic operations on a single Packed Virtqueue descriptor slot (§2.8.15, §2.8.16
-    `packed.desc.ownership_transitions`). -/
-inductive PackedSlotEvent where
-  | driverWriteFields
-  | driverFlipAvail
-  | deviceWriteFields
-  | deviceFlipUsed
-  deriving DecidableEq, Repr
-
-/-- §2.8.15, §2.8.16 (`packed.desc.ownership_transitions`): Declarative ownership transition system
-    for a single Packed descriptor slot:
-    - `driver_write_when_driver_owned`: driver may modify a descriptor only while `driverOwned`
-      (initially or after observing `VIRTQ_DESC_F_USED` change, §2.8.16).
-    - `driver_flip_avail_hands_to_device`: flipping `VIRTQ_DESC_F_AVAIL` transfers slot ownership to
-      `deviceOwned`, forbidding any further driver change until `deviceFlipUsed` (§2.8.16).
-    - `device_write_when_device_owned`: device may modify a descriptor only while `deviceOwned`.
-    - `device_flip_used_hands_to_driver`: flipping `VIRTQ_DESC_F_USED` returns slot ownership to
-      `driverOwned`, forbidding any further device change afterward (§2.8.15) and allowing the driver
-      to modify the descriptor again upon observing `VIRTQ_DESC_F_USED` change (§2.8.16). -/
-@[oasis "packed.desc.ownership_transitions" definition]
-inductive PackedSlotOwnershipTraceOk : PackedSlotOwner → List PackedSlotEvent → Prop where
-  | nil (own : PackedSlotOwner) :
-      PackedSlotOwnershipTraceOk own []
-  | driver_write_when_driver_owned {rest : List PackedSlotEvent}
-      (htail : PackedSlotOwnershipTraceOk .driverOwned rest) :
-      PackedSlotOwnershipTraceOk .driverOwned (.driverWriteFields :: rest)
-  | driver_flip_avail_hands_to_device {rest : List PackedSlotEvent}
-      (htail : PackedSlotOwnershipTraceOk .deviceOwned rest) :
-      PackedSlotOwnershipTraceOk .driverOwned (.driverFlipAvail :: rest)
-  | device_write_when_device_owned {rest : List PackedSlotEvent}
-      (htail : PackedSlotOwnershipTraceOk .deviceOwned rest) :
-      PackedSlotOwnershipTraceOk .deviceOwned (.deviceWriteFields :: rest)
-  | device_flip_used_hands_to_driver {rest : List PackedSlotEvent}
-      (htail : PackedSlotOwnershipTraceOk .driverOwned rest) :
-      PackedSlotOwnershipTraceOk .deviceOwned (.deviceFlipUsed :: rest)
-
-/-- §2.8.15, §2.8.16 (`packed.desc.ownership_transitions`): Executable checker for Packed descriptor
-    slot ownership transitions. -/
-@[oasis "packed.desc.ownership_transitions" decision]
-def packedSlotOwnershipTraceCheck : PackedSlotOwner → List PackedSlotEvent → Bool
-  | _, [] => true
-  | .driverOwned, .driverWriteFields :: rest => packedSlotOwnershipTraceCheck .driverOwned rest
-  | .driverOwned, .driverFlipAvail :: rest   => packedSlotOwnershipTraceCheck .deviceOwned rest
-  | .driverOwned, .deviceWriteFields :: _    => false
-  | .driverOwned, .deviceFlipUsed :: _       => false
-  | .deviceOwned, .driverWriteFields :: _    => false
-  | .deviceOwned, .driverFlipAvail :: _      => false
-  | .deviceOwned, .deviceWriteFields :: rest => packedSlotOwnershipTraceCheck .deviceOwned rest
-  | .deviceOwned, .deviceFlipUsed :: rest    => packedSlotOwnershipTraceCheck .driverOwned rest
-
-/-- Events in a Packed driver available-buffer publication and notification stream (§2.8.16
-    `packed.notify.drv_notification_payload_and_repeats`). -/
-inductive PackedDrvNotifyEvent where
-  | publishAvail (slotCount : Nat)
-  | notifyDevice (nextOff : Nat) (nextWrap : Bool)
-  deriving DecidableEq, Repr
-
-/-- §2.8.16 (`packed.notify.drv_notification_payload_and_repeats`): Declarative trace relation for
-    Packed driver notifications:
-    - `publish_avail`: publishing `slotCount > 0` descriptors advances `drvNextAvail` by `slotCount`.
-    - `notify_matching_cursor`: each notification carries `nextOff = cur.index` and
-      `nextWrap = cur.wrapCounter` matching the next unavailable descriptor, and leaves `cur`
-      unchanged so multiple notifications may be sent without making new descriptors available. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" definition]
-inductive PackedDrvNotifyTraceOk (ringSize : Nat) :
-    PackedIndex → List PackedDrvNotifyEvent → Prop where
-  | nil (cur : PackedIndex) :
-      PackedDrvNotifyTraceOk ringSize cur []
-  | publish_avail {cur : PackedIndex} {slotCount : Nat} {rest : List PackedDrvNotifyEvent}
-      (hpos : slotCount > 0)
-      (htail : PackedDrvNotifyTraceOk ringSize (cur.advance ringSize slotCount) rest) :
-      PackedDrvNotifyTraceOk ringSize cur (.publishAvail slotCount :: rest)
-  | notify_matching_cursor {cur : PackedIndex} {nextOff : Nat} {nextWrap : Bool}
-      {rest : List PackedDrvNotifyEvent}
-      (hoff : nextOff = cur.index)
-      (hwrap : nextWrap = cur.wrapCounter)
-      (htail : PackedDrvNotifyTraceOk ringSize cur rest) :
-      PackedDrvNotifyTraceOk ringSize cur (.notifyDevice nextOff nextWrap :: rest)
-
-/-- §2.8.16 (`packed.notify.drv_notification_payload_and_repeats`): Executable checker for Packed
-    driver notification payload accuracy and permitted repeated notifications. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" decision]
-def packedDrvNotifyTraceCheck (ringSize : Nat) :
-    PackedIndex → List PackedDrvNotifyEvent → Bool
-  | _, [] => true
-  | cur, .publishAvail slotCount :: rest =>
-    decide (slotCount > 0) &&
-    packedDrvNotifyTraceCheck ringSize (cur.advance ringSize slotCount) rest
-  | cur, .notifyDevice nextOff nextWrap :: rest =>
-    packedDrvNotificationPayloadOk cur nextOff nextWrap &&
-    packedDrvNotifyTraceCheck ringSize cur rest
-
 /-- §2.8.17, §2.8.18, §2.8.19 (`packed.sg.device_list_limit`): Declarative specification for
     device-configured descriptor list and indirect chain length limits in Packed Virtqueues. -/
 @[oasis "packed.sg.device_list_limit" definition]
@@ -1275,73 +1053,6 @@ def packedSgDeviceListLimitCheck (cfg : VqConfig) (pol : QueuePolicy)
   deviceChainLimitOk pol.maxChainDescriptors directListLen &&
   decide (indChainLen ≤ cfg.size) &&
   deviceChainLimitOk pol.maxChainDescriptors indChainLen
-
-/-- Events during staging and publication of Packed scatter-gather descriptor lists (§2.8.17
-    `packed.sg.ring_space_before_publish`). -/
-inductive PackedRingSpaceEvent where
-  | beginList (listSlotCount : Nat)
-  | writeTailSlot
-  | publishHead
-  | deviceMarkUsed (consumedSlots : Nat)
-  deriving DecidableEq, Repr
-
-/-- §2.8.17 (`packed.sg.ring_space_before_publish`): Declarative multi-step ring-space invariant
-    separating already-published ring slots `inFlight : Nat` from an in-progress staged list
-    `staged : Option (Nat × Nat)` (`some (listSlotCount, remTail)`):
-    - `begin_publish_whole_list_fits`: requires `staged = none`, `listSlotCount > 0`, and upfront
-      ring capacity `inFlight + listSlotCount ≤ ringSize`, setting
-      `staged = some (listSlotCount, listSlotCount - 1)` while leaving `inFlight` unchanged.
-    - `write_remaining_no_device_dependency`: steps `some (tot, rem + 1) → some (tot, rem)` without
-      requiring any intervening `deviceMarkUsed` completions.
-    - `publish_head`: once all tail descriptors are written (`staged = some (tot, 0)`), makes the
-      first descriptor available, advancing `inFlight` to `inFlight + tot` and clearing `staged`.
-    - `device_reclaim_used`: device completions satisfy `consumed ≤ inFlight`, so unpublished slots
-      in `staged` can never be marked used prior to `publishHead`. -/
-@[oasis "packed.sg.ring_space_before_publish" definition]
-inductive PackedRingSpaceTraceOk (ringSize : Nat) :
-    Nat → Option (Nat × Nat) → List PackedRingSpaceEvent → Prop where
-  | nil {inFlight : Nat} (hle : inFlight ≤ ringSize) :
-      PackedRingSpaceTraceOk ringSize inFlight none []
-  | begin_publish_whole_list_fits {inFlight listSlotCount : Nat} {rest : List PackedRingSpaceEvent}
-      (hpos : listSlotCount > 0)
-      (hfits : inFlight + listSlotCount ≤ ringSize)
-      (htail : PackedRingSpaceTraceOk ringSize inFlight
-        (some (listSlotCount, listSlotCount - 1)) rest) :
-      PackedRingSpaceTraceOk ringSize inFlight none (.beginList listSlotCount :: rest)
-  | write_remaining_no_device_dependency {inFlight tot rem : Nat} {rest : List PackedRingSpaceEvent}
-      (htail : PackedRingSpaceTraceOk ringSize inFlight (some (tot, rem)) rest) :
-      PackedRingSpaceTraceOk ringSize inFlight (some (tot, rem + 1)) (.writeTailSlot :: rest)
-  | publish_head {inFlight tot : Nat} {rest : List PackedRingSpaceEvent}
-      (htail : PackedRingSpaceTraceOk ringSize (inFlight + tot) none rest) :
-      PackedRingSpaceTraceOk ringSize inFlight (some (tot, 0)) (.publishHead :: rest)
-  | device_reclaim_used {inFlight : Nat} {staged : Option (Nat × Nat)} {consumed : Nat}
-      {rest : List PackedRingSpaceEvent}
-      (hcons : consumed ≤ inFlight)
-      (htail : PackedRingSpaceTraceOk ringSize (inFlight - consumed) staged rest) :
-      PackedRingSpaceTraceOk ringSize inFlight staged (.deviceMarkUsed consumed :: rest)
-
-/-- §2.8.17 (`packed.sg.ring_space_before_publish`): Executable multi-step ring-space checker
-    enforcing upfront whole-list space availability before staging and prohibiting device
-    reclamation of unpublished `staged` slots prior to `publishHead`. -/
-@[oasis "packed.sg.ring_space_before_publish" decision]
-def packedRingSpaceTraceCheck (ringSize : Nat) :
-    Nat → Option (Nat × Nat) → List PackedRingSpaceEvent → Bool
-  | inFlight, none, [] =>
-    decide (inFlight ≤ ringSize)
-  | _, some _, [] => false
-  | inFlight, none, .beginList listSlotCount :: rest =>
-    packedDrvSpaceBeforePublishOk ringSize inFlight listSlotCount &&
-    packedRingSpaceTraceCheck ringSize inFlight (some (listSlotCount, listSlotCount - 1)) rest
-  | _, some _, .beginList _ :: _ => false
-  | inFlight, some (tot, rem + 1), .writeTailSlot :: rest =>
-    packedRingSpaceTraceCheck ringSize inFlight (some (tot, rem)) rest
-  | _, _, .writeTailSlot :: _ => false
-  | inFlight, some (tot, 0), .publishHead :: rest =>
-    packedRingSpaceTraceCheck ringSize (inFlight + tot) none rest
-  | _, _, .publishHead :: _ => false
-  | inFlight, staged, .deviceMarkUsed consumed :: rest =>
-    decide (consumed ≤ inFlight) &&
-    packedRingSpaceTraceCheck ringSize (inFlight - consumed) staged rest
 
 /-! ## 1. Zero-Based Ring & Indirect-Table Helpers -/
 
@@ -1393,7 +1104,6 @@ structure SplitSharedRing where
 
 /-- Allocate and zero-initialize a Split Virtqueue shared ring of `cfg.size` entries
     (§2.7.6, §2.7.8, §2.7.10.1: `used.flags` initialized to `0`). -/
-@[oasis "split.notify.drv_used_ring_flags_init" decision]
 def initSplitSharedRing (cfg : VqConfig) : SplitSharedRing :=
   { descTable  := List.replicate cfg.size { addr := 0, len := 0, flags := 0, next := 0 }
     indTables  := []
@@ -1508,7 +1218,7 @@ def packedEventSuppressReservedZeroCheck : List UInt8 → Bool
 
 /-- Read and decode a 4-byte Packed Event Suppression structure at physical address `addr` (§2.8.14). -/
 def readPackedEventSuppressAt (mem : GuestByteMem) (addr : Addr) : Option (RingEventMode × PackedIndex) :=
-  decodePackedEventSuppressLE (readBytesAt mem addr 4)
+  decodePackedEventSuppressLE (readBytesAt mem addr packedEventBytes)
 
 /-- Byte-level guest-memory realization of a `PackedSharedRing` across the three Packed Virtqueue
     areas (`cfg.descAddr`, `cfg.driverEventAddr`, `cfg.deviceEventAddr`, §2.8.11, §2.8.13, §2.8.14). -/

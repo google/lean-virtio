@@ -31,12 +31,39 @@ module
 public import LeanVirtio.Proofs.Lifecycle
 import LeanVirtio.Proofs.Virtqueue.Split.Layout
 import LeanVirtio.Proofs.Virtqueue.Packed.Layout
+meta import LeanVirtio.Spec.Transport.Pci
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 
 public section
 
 namespace LeanVirtio.Transport
+
+-- Normalize concrete offsets without unfolding layout lookup in subsequent proofs.
+private theorem pciCommonRegisterABI :
+    PCI_COMMON_DFSELECT = 0x00 ∧
+    PCI_COMMON_DF = 0x04 ∧
+    PCI_COMMON_GFSELECT = 0x08 ∧
+    PCI_COMMON_GF = 0x0C ∧
+    PCI_COMMON_MSIX_CONFIG = 0x10 ∧
+    PCI_COMMON_NUM_QUEUES = 0x12 ∧
+    PCI_COMMON_STATUS = 0x14 ∧
+    PCI_COMMON_CFGGENERATION = 0x15 ∧
+    PCI_COMMON_Q_SELECT = 0x16 ∧
+    PCI_COMMON_Q_SIZE = 0x18 ∧
+    PCI_COMMON_Q_MSIX = 0x1A ∧
+    PCI_COMMON_Q_ENABLE = 0x1C ∧
+    PCI_COMMON_Q_NOFF = 0x1E ∧
+    PCI_COMMON_Q_DESCLO = 0x20 ∧
+    PCI_COMMON_Q_DESCHI = 0x24 ∧
+    PCI_COMMON_Q_DRIVERLO = 0x28 ∧
+    PCI_COMMON_Q_DRIVERHI = 0x2C ∧
+    PCI_COMMON_Q_DEVICELO = 0x30 ∧
+    PCI_COMMON_Q_DEVICEHI = 0x34 ∧
+    PCI_COMMON_Q_NOTIF_DATA = 0x38 ∧
+    PCI_COMMON_Q_RESET = 0x3A ∧
+    PCI_COMMON_ADMIN_Q_IDX = 0x3C ∧
+    PCI_COMMON_ADMIN_Q_NUM = 0x3E := by decide
 
 /-! ## 1. Inductive Safety & Conformance Invariant (`PciInv`) -/
 
@@ -293,7 +320,7 @@ theorem T_pci_reset_complete (cfg : PciDeviceConfig) (st : PciState) :
       q.msixVector = VIRTIO_MSI_NO_VECTOR) := by
   have hStep : stepPci cfg st (.writeCommon PCI_COMMON_STATUS 1 0) =
       .ok (resetPciState cfg st.configSpace) := by
-    simp [stepPci, stepPciWriteCommon, PCI_COMMON_STATUS, validateStatusWrite_zero_always_resets]
+    simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, validateStatusWrite_zero_always_resets]
   refine ⟨hStep, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp [hStep, PciStepOutcome.state, resetPciState, initPciState]
   · simp [hStep, PciStepOutcome.state, resetPciState, initPciState]
@@ -401,7 +428,7 @@ theorem T_pci_split_write_order_independent
         congr 1
         exact hListComm st.adminQueues (st.queueSelect.toNat - cfg.adminQueueIndex.toNat)
       · simp only [hAdm, hlt, Bool.false_eq_true, ↓reduceIte]
-  dsimp only [runPciTrace, List.foldl, PCI_COMMON_Q_DESCLO, PCI_COMMON_Q_DESCHI]
+  simp only [runPciTrace, List.foldl, pciCommonRegisterABI]
   simp only [stepPci, stepPciWriteCommon, writePciQueueAddrHalf]
   simp only [PciStepOutcome.state, hq, hNotEn, hMut, hSel,
     updatePciQueue_status, updatePciQueue_driverFeatures,
@@ -426,7 +453,7 @@ theorem T_pci_enable_implies_phase1a_layoutWF
         (q.toVqConfig st'.driverFeatures).packedWF cfg.ram = true
       else
         (q.toVqConfig st'.driverFeatures).splitWF cfg.ram = true) := by
-  simp only [stepPci, stepPciWriteCommon, PCI_COMMON_Q_ENABLE] at hOk
+  simp only [stepPci, stepPciWriteCommon, pciCommonRegisterABI] at hOk
   cases hq : lookupPciQueue? cfg st st.queueSelect.toNat with
   | none => simp [hq] at hOk
   | some q0 =>
@@ -509,16 +536,14 @@ theorem T_pci_post_enable_immutable
   rcases hReg with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
                    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
     simp [stepPci, stepPciWriteCommon, writePciQueueAddrHalf,
-      PCI_COMMON_Q_SIZE, PCI_COMMON_Q_DESCLO, PCI_COMMON_Q_DESCHI,
-      PCI_COMMON_Q_DRIVERLO, PCI_COMMON_Q_DRIVERHI, PCI_COMMON_Q_DEVICELO,
-      PCI_COMMON_Q_DEVICEHI, hq, hEn]
+      pciCommonRegisterABI, hq, hEn]
 
 /-- **Target Theorem 3b (PCI `queue_enable = 0` Prohibition, §4.1.4.3.2)**:
     Writing `0` to `queue_enable` is ALWAYS rejected from any state. -/
 theorem T_pci_queue_enable_zero_rejected (cfg : PciDeviceConfig) (st : PciState) :
     stepPci cfg st (.writeCommon PCI_COMMON_Q_ENABLE 2 0) =
       .rejected (.queueEnableZeroForbidden st.queueSelect.toNat) st := by
-  simp [stepPci, stepPciWriteCommon, PCI_COMMON_Q_ENABLE]
+  simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI]
 
 /-! ## 5. Trace-Level Inductive Preservation (`PciInv`) & Resize Bounds -/
 
@@ -949,7 +974,7 @@ theorem T_pci_queue_reset_requires_feature
     (hNoFeat : hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = false) :
     stepPci cfg st (.writeCommon PCI_COMMON_Q_RESET 2 val) =
       .rejected .ringResetNotNegotiated st := by
-  simp [stepPci, stepPciWriteCommon, PCI_COMMON_Q_RESET, hNoFeat]
+  simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hNoFeat]
 
 /-! ## 6. Bidirectional `exec ↔ decl` Equivalences & OASIS §4.1 Corner-Case Proofs -/
 
@@ -993,8 +1018,8 @@ theorem stepPci_queueEnable_ok_iff (cfg : PciDeviceConfig) (st : PciState) :
     (∃ st', stepPci cfg st (.writeCommon PCI_COMMON_Q_ENABLE 2 1) = .ok st') ↔
       PciQueueEnableOk cfg st := by
   rw [← pciQueueEnableCheck_iff]
-  unfold stepPci stepPciWriteCommon pciQueueEnableCheck PCI_COMMON_Q_ENABLE
-  dsimp only
+  unfold stepPci stepPciWriteCommon pciQueueEnableCheck
+  simp only [pciCommonRegisterABI]
   cases hq : lookupPciQueue? cfg st st.queueSelect.toNat with
   | none => simp
   | some q =>
@@ -1032,10 +1057,7 @@ theorem pciCommonWriteCheck_iff
     exact Bool.eq_iff_iff.mpr (hA.trans hAccIff.symm)
   unfold pciCommonWriteCheck PciCommonWriteValid
   dsimp only
-  unfold PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG PCI_COMMON_Q_SELECT
-    PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX PCI_COMMON_Q_ENABLE
-    PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO PCI_COMMON_Q_DRIVERHI
-    PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET
+  simp only [pciCommonRegisterABI]
   split
   · simp
   · simp
@@ -1159,13 +1181,11 @@ theorem T_pci_admin_vq_bounds_and_readonly
   · intro h; have := (h rfl).1; omega
   · intro h; have := (h rfl).2; simp [U16_MOD] at this
   · intro hFeat hLock
-    simp [stepPci, stepPciReadCommon, PCI_COMMON_ADMIN_Q_IDX, PCI_COMMON_ADMIN_Q_NUM, hFeat, hLock]
+    simp [stepPci, stepPciReadCommon, pciCommonRegisterABI, hFeat, hLock]
   · intro hNoFeat
-    simp [stepPci, stepPciReadCommon, PCI_COMMON_ADMIN_Q_IDX, PCI_COMMON_ADMIN_Q_NUM, hNoFeat]
+    simp [stepPci, stepPciReadCommon, pciCommonRegisterABI, hNoFeat]
   · intro val
-    simp [stepPci, stepPciWriteCommon, PCI_COMMON_DF, PCI_COMMON_NUM_QUEUES,
-      PCI_COMMON_CFGGENERATION, PCI_COMMON_Q_NOFF, PCI_COMMON_Q_NOTIF_DATA,
-      PCI_COMMON_ADMIN_Q_IDX, PCI_COMMON_ADMIN_Q_NUM]
+    simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI]
 
 /-- **Shared Doorbell Disambiguation (`notifyOffMultiplier == 0`, §4.1.4.4, §4.1.5.2)**:
     When `cfg.notifyOffMultiplier.toNat = 0`, every available queue (`q.maxSize > 0`) shares the exact
@@ -1228,45 +1248,27 @@ theorem T_pci_declarative_consequences
   · intro h; have := h.offset_aligned; simp at this
   · intro h; have := h.queue_offsets_fit 1 (by simp); simp at this
   · intro val h; unfold PciCommonWriteValid at h
-    unfold PCI_COMMON_DF PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
-      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
-      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
-      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    simp only [pciCommonRegisterABI] at h
     omega
   · intro val h; unfold PciCommonWriteValid at h
-    unfold PCI_COMMON_ADMIN_Q_IDX PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
-      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
-      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
-      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    simp only [pciCommonRegisterABI] at h
     omega
   · intro h; unfold PciCommonWriteValid at h
-    unfold PCI_COMMON_Q_ENABLE PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
-      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
-      PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
-      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    simp only [pciCommonRegisterABI] at h
     omega
   · intro h; unfold PciCommonWriteValid at h
-    unfold PCI_COMMON_Q_ENABLE PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
-      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
-      PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
-      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    simp only [pciCommonRegisterABI] at h
     omega
   · intro q hq hEn val
     have hLkp := lookupPciQueue?_of_queues cfg st hq
     refine ⟨?_, ?_, ?_⟩
     · intro h; unfold PciCommonWriteValid at h
-      unfold PCI_COMMON_Q_SIZE PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
-        PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_MSIX
-        PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
-        PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+      simp only [pciCommonRegisterABI] at h
       rcases h with h1 | h2 | h3 | h4 | h5 | h6 | ⟨_, _, q', hq', hEn', _⟩ | h8 | h9 | h10 | h11
       all_goals try omega
       rw [hLkp] at hq'; cases hq'; simp [hEn] at hEn'
     · intro h; unfold PciCommonWriteValid at h
-      unfold PCI_COMMON_Q_DESCLO PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
-        PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
-        PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
-        PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+      simp only [pciCommonRegisterABI] at h
       rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | ⟨_, _, q', hq', hEn', _⟩ | h11
       all_goals try omega
       rw [hLkp] at hq'; cases hq'; simp [hEn] at hEn'
@@ -1289,41 +1291,26 @@ theorem T_pci_declarative_consequences
     · simp [deliverPciQueueIrq, hNoMsix]
     · simp [deliverPciConfigIrq, hNoMsix]
   · intro hNoRst val h; unfold PciCommonWriteValid at h
-    unfold PCI_COMMON_Q_RESET PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
-      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
-      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
-      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI at h
+    simp only [pciCommonRegisterABI] at h
     rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | h10 | ⟨_, _, hRst, _⟩
     all_goals try omega
     simp [hNoRst] at hRst
   · intro hUnl val h; unfold PciCommonWriteValid at h
-    unfold PCI_COMMON_Q_RESET PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
-      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
-      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
-      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI at h
+    simp only [pciCommonRegisterABI] at h
     rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | h10 | ⟨_, _, _, hLock, _⟩
     all_goals try omega
     simp [hUnl] at hLock
   · intro val hNe h; unfold PciCommonWriteValid at h
-    unfold PCI_COMMON_Q_RESET PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
-      PCI_COMMON_Q_SELECT PCI_COMMON_GF PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
-      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
-      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI at h
+    simp only [pciCommonRegisterABI] at h
     rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | h10 | ⟨_, _, _, _, hVal, _⟩
     all_goals try omega
   · intro hLocked val h; unfold PciCommonWriteValid at h
-    unfold PCI_COMMON_GF PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
-      PCI_COMMON_Q_SELECT PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
-      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
-      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    simp only [pciCommonRegisterABI] at h
     rcases h with h1 | h2 | h3 | h4 | ⟨_, _, _, hUnl⟩ | h6 | h7 | h8 | h9 | h10 | h11
     all_goals try omega
     simp [hLocked] at hUnl
   · intro hNoWr val h; unfold PciCommonWriteValid at h
-    unfold PCI_COMMON_GF PCI_COMMON_DFSELECT PCI_COMMON_GFSELECT PCI_COMMON_MSIX_CONFIG
-      PCI_COMMON_Q_SELECT PCI_COMMON_STATUS PCI_COMMON_Q_SIZE PCI_COMMON_Q_MSIX
-      PCI_COMMON_Q_ENABLE PCI_COMMON_Q_DESCLO PCI_COMMON_Q_DESCHI PCI_COMMON_Q_DRIVERLO
-      PCI_COMMON_Q_DRIVERHI PCI_COMMON_Q_DEVICELO PCI_COMMON_Q_DEVICEHI PCI_COMMON_Q_RESET at h
+    simp only [pciCommonRegisterABI] at h
     rcases h with h1 | h2 | h3 | h4 | ⟨_, _, hWr, _⟩ | h6 | h7 | h8 | h9 | h10 | h11
     all_goals try omega
     simp [hNoWr] at hWr
@@ -1359,11 +1346,11 @@ theorem T_pci_suspend_blocks_config_write_and_notify
   · simp [stepPci, hNoCfg]
   · simp [stepPci, hNotLive]
   · intro hNotDrain; simp [stepPci, hNotLive, hNotDrain]
-  · simp [stepPci, stepPciWriteCommon, PCI_COMMON_DFSELECT, hSusp]
-  · simp [stepPci, stepPciWriteCommon, PCI_COMMON_GFSELECT, hSusp]
-  · simp [stepPci, stepPciWriteCommon, PCI_COMMON_MSIX_CONFIG, hSusp]
-  · simp [stepPci, stepPciWriteCommon, PCI_COMMON_Q_SELECT, hSusp]
-  · simp [stepPci, stepPciWriteCommon, PCI_COMMON_Q_MSIX, hSusp]
+  · simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hSusp]
+  · simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hSusp]
+  · simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hSusp]
+  · simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hSusp]
+  · simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hSusp]
   · simp [stepPci, hNoRstSt]
 
 /-- §3.4.2 (`AMB-22`): On PCI, a `deviceUpdateConfig` while suspended (`STATUS_SUSPENDED`)
@@ -1405,7 +1392,7 @@ theorem T_pci_suspend_defers_config_irq_until_resume
       (deliverPciConfigIrq cfg s).deferredConfigChange = s.deferredConfigChange ∧
       (deliverPciConfigIrq cfg s).pendingConfigSpace = s.pendingConfigSpace := by
     intro s; unfold deliverPciConfigIrq; repeat (first | exact ⟨rfl, rfl, rfl, rfl⟩ | split)
-  simp only [stepPci, stepPciWriteCommon, PCI_COMMON_STATUS, PciStepOutcome.state,
+  simp only [stepPci, stepPciWriteCommon, pciCommonRegisterABI, PciStepOutcome.state,
     hSusp, hDef, hUpd, hLocked, hFeat, hValRes, Option.getD_some,
     Bool.true_and, beq_self_eq_true, ↓reduceIte]
   exact ⟨trivial, trivial, trivial, trivial, trivial, trivial,
@@ -1454,7 +1441,7 @@ theorem T_pci_suspending_defers_config_irq_until_resume
       (deliverPciConfigIrq cfg s).deferredConfigChange = s.deferredConfigChange ∧
       (deliverPciConfigIrq cfg s).pendingConfigSpace = s.pendingConfigSpace := by
     intro s; unfold deliverPciConfigIrq; repeat (first | exact ⟨rfl, rfl, rfl, rfl⟩ | split)
-  simp only [stepPci, stepPciWriteCommon, PCI_COMMON_STATUS, PciStepOutcome.state,
+  simp only [stepPci, stepPciWriteCommon, pciCommonRegisterABI, PciStepOutcome.state,
     hStatus, hTrans, hDef, hUpd, hLocked, hFeat, hValRes, Option.getD_some,
     Bool.true_and, beq_self_eq_true, ↓reduceIte]
   exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
@@ -1598,7 +1585,7 @@ theorem T_stepPci_suspend_rejected_unnegotiated_or_preinit
     ∃ err, stepPci cfg st (.writeCommon PCI_COMMON_STATUS 1 (st.status ||| VIRTIO_STATUS_SUSPEND).toNat) =
       .rejected err st := by
   unfold stepPci stepPciWriteCommon
-  dsimp only [PCI_COMMON_STATUS]
+  simp only [pciCommonRegisterABI]
   rcases hCase with ⟨hDok, hNoF⟩ | hPre
   · have hVal : ∀ b, validateStatusWrite STATUS_INIT_DRIVER_OK
         (STATUS_INIT_DRIVER_OK ||| VIRTIO_STATUS_SUSPEND).toNat b false =
@@ -1614,6 +1601,86 @@ theorem T_stepPci_suspend_rejected_unnegotiated_or_preinit
       (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) hPre
     simp only [hErr]
     exact ⟨.statusError err, rfl⟩
+
+/-! ## PCI Common Configuration ABI Checks -/
+
+#guard pciCommonLayout.map (·.bytes) == [4, 4, 4, 4, 2, 2, 1, 1, 2, 2, 2, 2, 2, 8, 8, 8, 2, 2, 2, 2]
+#guard pciCommonLayout.size == 0x40
+
+private def pciAbiConfig : PciDeviceConfig :=
+  { offeredFeatures := 0x12345FFFFEEDBEEF, queueMaxSizes := [32, 64], ram := { ranges := [] },
+    configSpaceSize := 0, adminQueueIndex := 64#16, adminQueueNum := 2#16 }
+
+private def pciAbiState : PciState :=
+  { (initPciState pciAbiConfig) with
+    status := STATUS_INIT_FEATURES_OK
+    deviceFeatureSelect := 1#32
+    driverFeatures := 0x381FEEDBEEF
+    featuresLocked := true
+    configMsixVector := 13#16
+    configSpace := { configGeneration := 5#8 }
+    queueSelect := 1#16
+    queues := [QueueSlotConfig.initFor .pci 0 32,
+      { maxSize := 64, size := 16, msixVector := 11#16, notifyOff := 29#16,
+        descLo := 0x12345678#32, descHi := 0xABCDEF00#32,
+        driverLo := 0x11111111#32, driverHi := 0x22222222#32,
+        deviceLo := 0x33333333#32, deviceHi := 0x44444444#32, notifConfigData := 31#16 }] }
+
+private def pciAbiRejectsAccess (st : PciState) (offset width : Nat) : Bool :=
+  decide (stepPciReadCommon pciAbiConfig st offset width = .rejected (.invalidAccess offset width) st) &&
+  decide (stepPciWriteCommon pciAbiConfig st offset width 1 = .rejected (.invalidAccess offset width) st) &&
+  !pciCommonWriteCheck pciAbiConfig st offset width 1
+
+-- Literal byte offsets and access widths, independent of the derived layout.
+#guard
+  let reads : List (Nat × Nat × Nat) :=
+    [(0x00, 4, 1), (0x04, 4, 0x12345FFF), (0x08, 4, 0), (0x0C, 4, 0xFEEDBEEF),
+     (0x10, 2, 13), (0x12, 2, 2), (0x14, 1, 11), (0x15, 1, 5),
+     (0x16, 2, 1), (0x18, 2, 16), (0x1A, 2, 11), (0x1C, 2, 0), (0x1E, 2, 29),
+     (0x20, 4, 0x12345678), (0x24, 4, 0xABCDEF00), (0x28, 4, 0x11111111),
+     (0x2C, 4, 0x22222222), (0x30, 4, 0x33333333), (0x34, 4, 0x44444444),
+     (0x38, 2, 31), (0x3A, 2, 0), (0x3C, 2, 64), (0x3E, 2, 2)]
+  reads.all fun (offset, width, expected) =>
+    decide (stepPciReadCommon pciAbiConfig pciAbiState offset width = .readOk expected pciAbiState) &&
+    ([1, 2, 4, 8].filter (· != width)).all (pciAbiRejectsAccess pciAbiState offset)
+
+#guard [0x01, 0x21, 0x3F, 0x40].all fun offset =>
+  [1, 2, 4, 8].all (pciAbiRejectsAccess pciAbiState offset)
+
+#guard
+  let readOnly : List (Nat × Nat) := [(0x04, 4), (0x12, 2), (0x15, 1), (0x1E, 2),
+    (0x38, 2), (0x3C, 2), (0x3E, 2)]
+  readOnly.all fun (offset, width) =>
+    decide (stepPciWriteCommon pciAbiConfig pciAbiState offset width 1 =
+      .rejected (.readOnlyRegister offset) pciAbiState) &&
+    !pciCommonWriteCheck pciAbiConfig pciAbiState offset width 1
+
+-- Writes for each half change only their own field, without waiting for the other half.
+#guard
+  let val : BitVec 32 := 0xDEADBEEF#32
+  let writes : List (Nat × ((slot : QueueSlotConfig) → QueueSlotConfig)) :=
+    [(0x20, fun slot => { slot with descLo := val }), (0x24, fun slot => { slot with descHi := val }),
+     (0x28, fun slot => { slot with driverLo := val }), (0x2C, fun slot => { slot with driverHi := val }),
+     (0x30, fun slot => { slot with deviceLo := val }), (0x34, fun slot => { slot with deviceHi := val })]
+  writes.all fun (offset, update) =>
+    let next := { pciAbiState with queues := pciAbiState.queues.modify 1 update }
+    pciCommonWriteCheck pciAbiConfig pciAbiState offset 4 val.toNat &&
+    decide (stepPciWriteCommon pciAbiConfig pciAbiState offset 4 val.toNat = .ok next) &&
+    decide (stepPciReadCommon pciAbiConfig next offset 4 = .readOk val.toNat next)
+
+-- Feature bits without completed negotiation (or offered but not accepted) do not expose the optional fields.
+#guard
+  [{ pciAbiState with featuresLocked := false }, { pciAbiState with driverFeatures := 0 }].all fun st =>
+    ([0x38, 0x3A, 0x3C, 0x3E].all fun offset =>
+      decide (stepPciReadCommon pciAbiConfig st offset 2 = .rejected (.invalidAccess offset 2) st)) &&
+    decide (stepPciWriteCommon pciAbiConfig st 0x3A 2 1 = .rejected .ringResetNotNegotiated st) &&
+    !pciCommonWriteCheck pciAbiConfig st 0x3A 2 1
+
+#guard
+  let next := { pciAbiState with queues := pciAbiState.queues.modify 1 (fun q => { q with resetting := true }) }
+  pciCommonWriteCheck pciAbiConfig pciAbiState 0x3A 2 1 &&
+  decide (stepPciWriteCommon pciAbiConfig pciAbiState 0x3A 2 1 = .ok next) &&
+  decide (stepPciReadCommon pciAbiConfig next 0x3A 2 = .readOk 1 next)
 
 /-! ## OASIS Traceability Bindings -/
 

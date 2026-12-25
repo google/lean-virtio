@@ -1294,6 +1294,52 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
                 f"Expected R4 (Conditions) to reject interpretation feature_gate smuggling, got: {errs2}",
             )
 
+    def test_shared_required_sentence_counted_once_conservatively(self) -> None:
+        errs, payload = check_trace.verify_all(
+            lean_root=LEAN_VIRTIO_DIR, oasis_dir=self.oasis_dir,
+            sentences_path=self.sentences_path, requirements_path=self.requirements_path,
+            export_path=self.export_path,
+        )
+        self.assertEqual(errs, [])
+        c = payload["counts"]
+        sent_disp = c["required_sentences_by_disposition"]
+        self.assertEqual(sum(sent_disp.values()), c["oasis_required_covered"])
+        self.assertEqual(c["oasis_required_covered"], c["oasis_required_total"])
+        reqs = {r["id"]: r for r in payload["requirements"]}
+        for gid in (
+            "split.desc.no_read_writable", "packed.desc.no_read_writable",
+            "split.used.drv_should_ignore_beyond_len", "mmio.irq.used_bit_each_active_queue",
+        ):
+            self.assertEqual(reqs[gid]["disposition"], "gap")
+        gap_sids = {
+            s["id"] for r in payload["requirements"] if r["disposition"] == "gap"
+            for s in r["sentences"] if s.get("required")
+        }
+        self.assertEqual(sent_disp["gap"], len(gap_sids))
+        required_gap_obligations = {
+            ("packed-ring.tex:dev-packed-virtqueues#0eacbb6d", "device", "must"),
+            ("packed-ring.tex:drv-the-virtqueue-descriptor-table#7da8a681", "driver", "must_not"),
+            ("content.tex:drv-device-suspend#b8d99226", "driver", "must"),
+            ("transport-pci.tex:drv-common-configuration-structure-layout#d04b82ca", "driver", "must"),
+            ("device-types/console/description.tex:drv-multiport-device-operation#7449596e", "driver", "must"),
+        }
+        gap_obligations = {
+            (s["id"], r["actor"], r["modality"])
+            for r in payload["requirements"] if r["disposition"] == "gap"
+            for s in r["sentences"] if s.get("required")
+        }
+        self.assertTrue(
+            required_gap_obligations <= gap_obligations,
+            f"Missing gap obligations: {sorted(required_gap_obligations - gap_obligations)}",
+        )
+        self.assertFalse(any(
+            a.get("oasis_span") == "SHOULD ignore this data"
+            for a in reqs["split.used.drv_ignore_beyond_len"]["alignment"]
+        ))
+        irq_sid = reqs["mmio.irq.used_bit_each_active_queue"]["sentences"][0]["id"]
+        status_sids = [s["id"] for s in reqs["mmio.irq.status_ack_and_reset_clear"]["sentences"]]
+        self.assertNotIn(irq_sid, status_sids)
+
 
 if __name__ == "__main__":
     unittest.main()

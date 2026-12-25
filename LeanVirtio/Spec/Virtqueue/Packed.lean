@@ -61,6 +61,30 @@ structure PackedDesc where
   flags : BitVec 16
   deriving DecidableEq, Repr, Inhabited
 
+/-- Fields of `struct pvirtq_desc` (§2.8.13). -/
+inductive PackedDescField where
+  | addr
+  | len
+  | id
+  | flags
+  deriving DecidableEq
+
+def packedDescLayout : WireLayout PackedDescField :=
+  [.field .addr .le64, .field .len .le32, .field .id .le16, .field .flags .le16]
+
+abbrev packedDescStride : Nat := packedDescLayout.size
+
+/-- Words of `struct pvirtq_event_suppress` (§2.8.14). -/
+inductive PackedEventField where
+  | desc
+  | flags
+  deriving DecidableEq
+
+def packedEventLayout : WireLayout PackedEventField :=
+  [.field .desc .le16, .field .flags .le16]
+
+abbrev packedEventBytes : Nat := packedEventLayout.size
+
 namespace PackedDesc
 
 def hasNext (d : PackedDesc) : Bool := (d.flags &&& VIRTQ_DESC_F_NEXT) != 0#16
@@ -158,17 +182,17 @@ abbrev deviceEventAddr (cfg : VqConfig) : Nat := cfg.deviceAreaAddr
 /-- Guest physical range occupied by the Packed Descriptor Ring (`16 * size` bytes, §2.8, §2.8.13). -/
 @[oasis "packed.layout.alignment_and_size" definition]
 def packedDescArea (cfg : VqConfig) : GuestRange :=
-  ⟨cfg.descAddr, 16 * cfg.size⟩
+  ⟨cfg.descAddr, packedDescStride * cfg.size⟩
 
 /-- Guest physical range occupied by the Packed Driver Event Suppression structure (`4` bytes, §2.8.10.1). -/
 @[oasis "packed.layout.alignment_and_size" definition]
 def packedDriverArea (cfg : VqConfig) : GuestRange :=
-  ⟨cfg.driverAreaAddr, 4⟩
+  ⟨cfg.driverAreaAddr, packedEventBytes⟩
 
 /-- Guest physical range occupied by the Packed Device Event Suppression structure (`4` bytes, §2.8.10.1). -/
 @[oasis "packed.layout.alignment_and_size" definition]
 def packedDeviceArea (cfg : VqConfig) : GuestRange :=
-  ⟨cfg.deviceAreaAddr, 4⟩
+  ⟨cfg.deviceAreaAddr, packedEventBytes⟩
 
 /-- Pairwise disjointness of the Packed Descriptor Ring, Driver Event Suppression structure,
     and Device Event Suppression structure in guest physical memory (§2.8, §2.8.10.1, §2.8.11;
@@ -422,7 +446,7 @@ def packedChainView (cfg : VqConfig) (cur : PackedIndex) (bufferId : BitVec 16) 
   nextAvail := cur.advance cfg.size ds.length
   stepsVisited := ds.length
 
-/-- Decode a 16-byte little-endian slice into a Packed Virtqueue descriptor (`struct virtq_packed_desc`, §2.8.15):
+/-- Decode a 16-byte little-endian slice into a Packed Virtqueue descriptor (`struct pvirtq_desc`, §2.8.13):
     `le64 addr; le32 len; le16 id; le16 flags;`. -/
 def decodePackedDescLE : List UInt8 → Option PackedDesc
   | [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] =>
@@ -434,13 +458,13 @@ def decodePackedDescLE : List UInt8 → Option PackedDesc
     }
   | _ => none
 
-/-- Encode a Packed Virtqueue descriptor into 16 little-endian bytes (§2.8.15). -/
+/-- Encode a Packed Virtqueue descriptor into 16 little-endian bytes (§2.8.13). -/
 def encodePackedDescLE (d : PackedDesc) : List UInt8 :=
   encodeLE64 d.addr ++ encodeLE32 d.len ++ encodeLE16 d.id ++ encodeLE16 d.flags
 
 /-- Decode the `idx`-th 16-byte Packed descriptor from a table at `tableAddr` in `mem`. -/
 def readPackedDescAt (mem : GuestByteMem) (tableAddr : Addr) (idx : Nat) : Option PackedDesc :=
-  decodePackedDescLE (readBytesAt mem (tableAddr + 16 * idx) 16)
+  decodePackedDescLE (readBytesAt mem (tableAddr + packedDescStride * idx) packedDescStride)
 
 /-! ## 1-Level `VIRTIO_F_INDIRECT_DESC` Packed Chain Specification (§2.8.7, §2.8.19) -/
 
@@ -631,10 +655,10 @@ def packedChainSpecWithIndirect
           .error (.unnegotiatedIndirect 0 avail.index)
         else if d.hasNext then
           .error (.indirectInChainedList 0 avail.index)
-        else if d.len.toNat == 0 || d.len.toNat % 16 != 0 then
+        else if d.len.toNat == 0 || d.len.toNat % packedDescStride != 0 then
           .error (.invalidIndirectTableLen 0 avail.index d.len.toNat)
         else
-          let tableEntries := d.len.toNat / 16
+          let tableEntries := d.len.toNat / packedDescStride
           if tableEntries > cfg.size then
             .error (.loopOrLimitExceeded tableEntries)
           else if !ram.validRange d.toRange then

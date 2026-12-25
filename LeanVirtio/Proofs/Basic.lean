@@ -23,6 +23,7 @@ module
 
 public import LeanVirtio.Spec.Basic
 import all LeanVirtio.Spec.Basic
+meta import LeanVirtio.Spec.Basic
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 
@@ -269,3 +270,51 @@ theorem encodeLE64_decodeLE64 (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
   rfl
 
 end LeanVirtio.Strong
+
+namespace LeanVirtio.WireLayout
+
+/-! ## Wire layout checks -/
+
+private inductive TestKey where
+  | first
+  | middle
+  | last
+  | absent
+  deriving DecidableEq
+
+private def empty : WireLayout TestKey := []
+private def mixed : WireLayout TestKey :=
+  [.field .first .u8, .field .middle .le16, .field .last .le32]
+private def gapped : WireLayout TestKey :=
+  [.field .first .u8, .reservedWords 2, .field .middle .le16, .field .last .le32]
+private def widened : WireLayout TestKey :=
+  [.field .first .u8, .field .middle .le64, .field .last .le32]
+private def duplicate : WireLayout TestKey :=
+  [.field .first .u8, .reservedWords 1, .field .first .le16]
+
+#guard empty.size == 0
+#guard mixed.size == 7 && mixed.offsetOf .first (by decide) == 0 &&
+  mixed.offsetOf .middle (by decide) == 1 && mixed.offsetOf .last (by decide) == 3
+#guard gapped.size == 15 && gapped.offsetOf .middle (by decide) == 9 &&
+  gapped.offsetOf .last (by decide) == 11
+#guard widened.size == 13 && widened.offsetOf .first (by decide) == 0 &&
+  widened.offsetOf .middle (by decide) == 1 && widened.offsetOf .last (by decide) == 9
+#guard mixed.widthOf .middle (by decide) == 2 && widened.widthOf .middle (by decide) == 8
+
+/--
+error: Tactic `decide` proved that the proposition
+  mixed.HasUniqueField TestKey.absent
+is false
+-/
+#guard_msgs in
+example : Nat := mixed.offsetOf .absent (by decide)
+
+/--
+error: Tactic `decide` proved that the proposition
+  duplicate.HasUniqueField TestKey.first
+is false
+-/
+#guard_msgs in
+example : Nat := duplicate.offsetOf .first (by decide)
+
+end LeanVirtio.WireLayout

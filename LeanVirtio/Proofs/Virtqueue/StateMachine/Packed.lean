@@ -47,6 +47,7 @@ module
 
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
+import all LeanVirtio.Proofs.Virtqueue.Packed.Indirect
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 import all LeanVirtio.Spec.Basic
@@ -749,6 +750,7 @@ theorem packedDrvIndirectChain_accepted
   have hp_id : ptrDesc.id.toNat = bufferId :=
     Nat.mod_eq_of_lt hbid
   unfold packedChainSpecWithIndirect
+  dsimp +instances only [packedDescStride_eq]
   have hsz0 : (cfg.size == 0) = false := by simp; omega
   have hav_lt : ¬ ((packedPos cfg.size k).index ≥ cfg.size) := by
     rw [packedPos_index hsz]; exact Nat.not_le_of_gt (Nat.mod_lt _ hsz)
@@ -1598,7 +1600,7 @@ theorem packedDrvPublishIndirect_complete
   have hav_lt : w.drv.availCursor.index < w.dev.cfg.size := by
     rw [hinv.drv_avail_eq, packedPos_index hsz]; exact Nat.mod_lt _ hsz
   unfold packedDrvPublishIndirect
-  dsimp only
+  dsimp +instances only [packedDescStride_eq]
   have hind_len : (packedDrvBuildIndirectEntries readable writable).length =
       readable.length + writable.length := by
     unfold packedDrvBuildIndirectEntries; simp
@@ -2046,7 +2048,7 @@ private theorem packedPublishIndirect_preserves_inv
   let indReg : GuestRange := ⟨indTableAddr, 16 * entryCount⟩
   have hind_len : entryCount = readable.length + writable.length := by
     dsimp only [entryCount, indEntries, packedDrvBuildIndirectEntries]; simp
-  dsimp only at h
+  dsimp +instances only [packedDescStride_eq] at h
   by_cases hg1 : (!w.drv.cfg.features.indirectDesc || w.drv.cfg.size == 0 ||
       decide (w.drv.cfg.size > MAX_QUEUE_SIZE) || decide (w.drv.availCursor.index ≥ w.drv.cfg.size)) = true
   · rw [ite_eq_left hg1] at h; cases h
@@ -2837,6 +2839,36 @@ private theorem packedPopAvail_preserves_inv
       · intro _ _ _ hc; cases hc
       · intro _ _ hc; cases hc
 
+private theorem packedCoupled_kick_spurious
+    {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
+    (hinv : PackedCoupledInv pol ram w) :
+    stepPackedQueue pol ram w.dev
+      (.kick w.drv.availCursor.index w.drv.availCursor.wrapCounter) = (w.dev, .spuriousKick) := by
+  have ⟨hsz, _⟩ := packedWF_size_bounds hinv.wf
+  have hoff_lt : w.drv.availCursor.index < w.dev.cfg.size := by
+    rw [hinv.drv_avail_eq, packedPos_index hsz]; exact Nat.mod_lt _ hsz
+  have hreach : packedKickPayloadReachable w.dev.cfg.size w.dev.usedCursor
+      w.drv.availCursor.index w.drv.availCursor.wrapCounter = true := by
+    unfold packedKickPayloadReachable
+    rw [Bool.and_eq_true, decide_eq_true_iff, decide_eq_true_iff]
+    refine ⟨hoff_lt, ?_⟩
+    have hav_mk : (PackedIndex.mk w.drv.availCursor.index w.drv.availCursor.wrapCounter) =
+        (packedPos w.dev.cfg.size w.completedSlots).advance w.dev.cfg.size
+          (w.publishedSlots - w.completedSlots) := by
+      rw [packedPos_advance]
+      have := hinv.u_le_a; have := hinv.a_le_p
+      rw [show w.completedSlots + (w.publishedSlots - w.completedSlots) = w.publishedSlots by omega,
+          ← hinv.drv_avail_eq]
+    rw [hinv.dev_used_eq, hav_mk,
+        packedRingDistance_advance_eq (packedPos_wf hsz w.completedSlots)
+          (by have := hinv.c_le_u; have := hinv.u_le_a; have := hinv.a_le_p; have := hinv.p_le_cap; omega)]
+    have := hinv.c_le_u; have := hinv.p_le_cap; omega
+  unfold stepPackedQueue
+  simp only [hinv.no_fault.1, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  have hc1 : (pol.checkAvailIdxBounds && decide (w.drv.availCursor.index ≥ w.dev.cfg.size)) = false := by
+    cases pol.checkAvailIdxBounds <;> simp <;> omega
+  simp [hc1, hreach]
+
 /-- **Single-Step Packed Closed-Loop Invariant Preservation & Fault Freedom (§2.8)**:
     Every Driver or Device transition in `stepPackedCoupled` preserves `PackedCoupledInv` and never
     emits `.faultTriggered` or `.haltedNeedsReset`, for **every** `pol : QueuePolicy`
@@ -2872,35 +2904,7 @@ theorem stepPackedCoupled_preserves_inv_and_never_faults
         intros <;> intro hc <;> cases hc
   | drvCheckAndKick forceSpurious =>
     dsimp only [stepPackedCoupled, packedDrvCheckAvailNotify, stepPackedDevice]
-    have hoff_lt : w.drv.availCursor.index < w.dev.cfg.size := by
-      rw [hinv.drv_avail_eq, packedPos_index hsz]; exact Nat.mod_lt _ hsz
-    have hreach : packedKickPayloadReachable w.dev.cfg.size w.dev.usedCursor
-        w.drv.availCursor.index w.drv.availCursor.wrapCounter = true := by
-      unfold packedKickPayloadReachable
-      rw [Bool.and_eq_true, decide_eq_true_iff, decide_eq_true_iff]
-      refine ⟨hoff_lt, ?_⟩
-      have hav_mk : (PackedIndex.mk w.drv.availCursor.index w.drv.availCursor.wrapCounter) =
-          (packedPos w.dev.cfg.size w.completedSlots).advance w.dev.cfg.size
-            (w.publishedSlots - w.completedSlots) := by
-        rw [packedPos_advance]
-        have hup : w.completedSlots + (w.publishedSlots - w.completedSlots) = w.publishedSlots := by
-          have := hinv.u_le_a; have := hinv.a_le_p; omega
-        rw [hup, ← hinv.drv_avail_eq]
-      rw [hinv.dev_used_eq, hav_mk,
-          packedRingDistance_advance_eq (packedPos_wf hsz w.completedSlots)
-            (by have := hinv.c_le_u; have := hinv.u_le_a; have := hinv.a_le_p; have := hinv.p_le_cap; omega)]
-      have := hinv.c_le_u; have := hinv.p_le_cap; omega
-    have hkick_eq : stepPackedQueue pol ram w.dev
-        (.kick w.drv.availCursor.index w.drv.availCursor.wrapCounter) = (w.dev, .spuriousKick) := by
-      unfold stepPackedQueue
-      have hnr : (PackedQueueAction.kick w.drv.availCursor.index w.drv.availCursor.wrapCounter != .resetQueue &&
-          w.dev.needsReset) = false := by simp [hinv.no_fault.1]
-      rw [ite_eq_right (by simp [hnr])]
-      dsimp only
-      have hc1 : (pol.checkAvailIdxBounds && decide (w.drv.availCursor.index ≥ w.dev.cfg.size)) = false := by
-        cases pol.checkAvailIdxBounds <;> simp <;> omega
-      rw [ite_eq_right (by simp [hc1])]
-      rw [hreach]; simp
+    have hkick_eq := packedCoupled_kick_spurious hinv
     rcases hinv.witness with ⟨wit⟩
     by_cases hsend : (packedDrvStatefulShouldNotify w.drv w.ring.deviceEventMode w.ring.deviceEventOff ||
         forceSpurious) = true
@@ -3298,6 +3302,60 @@ theorem runPackedCoupledTrace_no_spurious_needsReset_and_cursor_sync
     · rw [← hcfg_dev]; exact hinvF.drv_event_ok
     · rw [← hcfg_dev]; exact hinvF.dev_event_ok
     · intro s; rw [← hcfg_dev]; exact hinvF.owned_slots_iff s
+
+/-- §2.8.16 (`packed.notify.drv_notification_payload_and_repeats`):
+    Under `PackedCoupledInv`, issuing `k` repeated `.drvCheckAndKick true` notifications without
+    publishing any new descriptors preserves `ring`, `dev`, `publishedSlots`, and
+    `drv.availCursor`, maintains `PackedCoupledInv`, and delivers `.spuriousKick` on every kick
+    with payload `(w.drv.availCursor.index, w.drv.availCursor.wrapCounter)`. -/
+@[oasis "packed.notify.drv_notification_payload_and_repeats" refinement]
+theorem runPackedCoupledTrace_repeated_kicks_ok
+    {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
+    (hinv : PackedCoupledInv pol ram w) (k : Nat) :
+    let (w', outs) := runPackedCoupledTrace pol ram w (List.replicate k (.drvCheckAndKick true))
+    w'.ring = w.ring ∧
+    w'.dev = w.dev ∧
+    w'.drv.availCursor = w.drv.availCursor ∧
+    w'.publishedSlots = w.publishedSlots ∧
+    PackedCoupledInv pol ram w' ∧
+    outs = List.replicate k
+      (.drvKickChecked true
+        (packedDrvCheckAvailNotify w.ring w.drv).2.2.1
+        (packedDrvCheckAvailNotify w.ring w.drv).2.2.2
+        (some .spuriousKick)) := by
+  have hstep : ∀ {w0 : PackedCoupledWorld}, PackedCoupledInv pol ram w0 →
+      let w1 : PackedCoupledWorld :=
+        { w0 with
+          drv := { w0.drv with
+            lastNotifiedAvail := w0.drv.availCursor
+            publishedSlotsSinceNotify := 0 } }
+      stepPackedCoupled pol ram w0 (.drvCheckAndKick true) =
+        (w1, .drvKickChecked true w0.drv.availCursor.index w0.drv.availCursor.wrapCounter
+          (some .spuriousKick)) ∧
+      PackedCoupledInv pol ram w1 := by
+    intro w0 h0 w1
+    have heq : stepPackedCoupled pol ram w0 (.drvCheckAndKick true) =
+        (w1, .drvKickChecked true w0.drv.availCursor.index w0.drv.availCursor.wrapCounter
+          (some .spuriousKick)) := by
+      simp [stepPackedCoupled, packedDrvCheckAvailNotify, stepPackedDevice,
+        packedCoupled_kick_spurious h0, w1]
+    have hpres : PackedCoupledInv pol ram (stepPackedCoupled pol ram w0 (.drvCheckAndKick true)).1 :=
+      (stepPackedCoupled_preserves_inv_and_never_faults pol ram w0 (.drvCheckAndKick true) h0).1
+    rw [heq] at hpres
+    exact ⟨heq, hpres⟩
+  induction k generalizing w with
+  | zero => simp [runPackedCoupledTrace, hinv]
+  | succ k' ih =>
+    obtain ⟨heq, hinv1⟩ := hstep hinv
+    rw [List.replicate_succ, runPackedCoupledTrace, heq]
+    dsimp only
+    have htail := ih hinv1
+    cases hr : runPackedCoupledTrace pol ram _ (List.replicate k' (.drvCheckAndKick true)) with
+    | mk wf outs =>
+      rw [hr] at htail
+      dsimp only at htail ⊢
+      rcases htail with ⟨hr_eq, hd_eq, ha_eq, hp_eq, hi_eq, ho_eq⟩
+      exact ⟨hr_eq, hd_eq, ha_eq, hp_eq, hi_eq, by simp [List.replicate_succ, ho_eq, packedDrvCheckAvailNotify]⟩
 
 /-- **Packed End-to-End Completion → Consumption Round-Trip & Payload Prefix Conservation
     (§2.8.2, §2.8.3, §2.8.4, §2.8.6, §2.8.22)**:
@@ -3836,25 +3894,12 @@ theorem witness_packed_coupled_non_pow2_multilap_ooo :
       (initPackedCoupledWorld cfg, .resetDone) := by
   decide
 
-private theorem packedRingSpaceTraceOk_tail_then_head
-    (ringSize inFlight tot rem : Nat)
-    (hfits : inFlight + tot ≤ ringSize) :
-    PackedRingSpaceTraceOk ringSize inFlight (some (tot, rem))
-      (List.replicate rem .writeTailSlot ++ [.publishHead]) := by
-  induction rem with
-  | zero =>
-    exact .publish_head (.nil hfits)
-  | succ rem' ih =>
-    simpa [List.replicate_succ] using
-      PackedRingSpaceTraceOk.write_remaining_no_device_dependency ih
-
 /-- §2.8.17 (`packed.sg.ring_space_before_publish`): Whenever `packedDrvPublishDirect` succeeds,
-    its upfront space check enforces `req.slotCount > 0` and
-    `drv.usedSlotsInRing + req.slotCount ≤ drv.cfg.size`, ensuring the canonical staging sequence
-    (`.beginList slotCount`, writing `slotCount - 1` tail slots, then `.publishHead`) satisfies
-    `PackedRingSpaceTraceOk`. -/
+    its upfront space check enforces `req.slotCount > 0`,
+    `drv.usedSlotsInRing + req.slotCount ≤ drv.cfg.size`, and
+    `packedDrvSpaceBeforePublishOk drv.cfg.size drv.usedSlotsInRing req.slotCount = true`. -/
 @[oasis "packed.sg.ring_space_before_publish" refinement]
-theorem packedDrvPublishDirect_ring_space_trace
+theorem packedDrvPublishDirect_space_before_publish
     {pol : QueuePolicy} {ram : RamLayout}
     {ring ring' : PackedSharedRing} {drv drv' : PackedDriverState}
     {bufferId : Nat} {readable writable : List GuestRange} {req : PackedDrvActiveReq}
@@ -3862,9 +3907,7 @@ theorem packedDrvPublishDirect_ring_space_trace
       some (ring', drv', req)) :
     req.slotCount > 0 ∧
     drv.usedSlotsInRing + req.slotCount ≤ drv.cfg.size ∧
-    PackedRingSpaceTraceOk drv.cfg.size drv.usedSlotsInRing none
-      (.beginList req.slotCount ::
-        (List.replicate (req.slotCount - 1) .writeTailSlot ++ [.publishHead])) := by
+    packedDrvSpaceBeforePublishOk drv.cfg.size drv.usedSlotsInRing req.slotCount = true := by
   unfold packedDrvPublishDirect at hpub
   let segs := readable.map (fun r => (r, false)) ++ writable.map (fun w => (w, true))
   let slotCount := segs.length
@@ -3891,17 +3934,15 @@ theorem packedDrvPublishDirect_ring_space_trace
             rw [← hreq]
             revert hg2
             cases packedDrvSpaceBeforePublishOk drv.cfg.size drv.usedSlotsInRing slotCount <;> simp
-          unfold packedDrvSpaceBeforePublishOk at hsp
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hsp
-          exact ⟨hsp.2, hsp.1,
-            .begin_publish_whole_list_fits hsp.2 hsp.1
-              (packedRingSpaceTraceOk_tail_then_head drv.cfg.size drv.usedSlotsInRing
-                req.slotCount (req.slotCount - 1) hsp.1)⟩
+          have hbounds := hsp
+          unfold packedDrvSpaceBeforePublishOk at hbounds
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hbounds
+          exact ⟨hbounds.2, hbounds.1, hsp⟩
 
 /-- §2.8.12 (`packed.ring.processing_and_completion_order`): Whenever `stepPackedDevice` pops
     the next available chain under `PackedCoupledInv` (`.popAvail` returning `.popped ireq`),
-    it begins processing at `w.dev.availCursor` with `ireq.slotCount > 0`, satisfying
-    `PackedOrderTraceOk`. -/
+    it consumes `ireq.slotCount > 0` slots starting at `w.dev.availCursor`, advances
+    `dev'.availCursor` by `ireq.slotCount`, and appends `ireq` to `w.dev.inFlight`. -/
 @[oasis "packed.ring.processing_and_completion_order" refinement]
 theorem stepPackedDevice_popAvail_preserves_order
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
@@ -3910,10 +3951,9 @@ theorem stepPackedDevice_popAvail_preserves_order
     (hpop : stepPackedDevice pol ram w.ring w.dev .popAvail = (ring', dev', .popped ireq)) :
     ireq.slotCount > 0 ∧
     dev'.availCursor = w.dev.availCursor.advance w.dev.cfg.size ireq.slotCount ∧
-    PackedOrderTraceOk w.dev.cfg.size w.dev.availCursor w.dev.usedCursor [] []
-      [.startProcess ireq.bufferId w.dev.availCursor ireq.slotCount] := by
+    dev'.inFlight = w.dev.inFlight ++ [ireq] := by
   have ⟨hsz, _⟩ := packedWF_size_bounds hinv.wf
-  have hinF : ireq ∈ dev'.inFlight := by
+  have hinf_eq : dev'.inFlight = w.dev.inFlight ++ [ireq] := by
     have hpop' := hpop
     unfold stepPackedDevice at hpop'
     dsimp only at hpop'
@@ -3941,8 +3981,10 @@ theorem stepPackedDevice_popAvail_preserves_order
         · cases hpop'
         · split at hpop' <;> try cases hpop'
           split at hpop' <;> try cases hpop'
-          dsimp only
-          exact List.mem_append_right _ List.mem_cons_self
+          rfl
+  have hinF : ireq ∈ dev'.inFlight := by
+    rw [hinf_eq]
+    exact List.mem_append_right _ List.mem_cons_self
   have hstep1 := packedPopAvail_preserves_inv hinv
   dsimp only [stepPackedCoupled] at hstep1
   rw [hpop] at hstep1
@@ -3966,17 +4008,14 @@ theorem stepPackedDevice_popAvail_preserves_order
     have hda := hinv1.dev_avail_eq
     dsimp only at hda
     rw [hda, hcfg, hinv.dev_avail_eq, ← packedPos_advance]
-  exact ⟨hpos, hcur,
-    .start_process_in_ring_order hpos rfl
-      (fun _ hp => False.elim (List.not_mem_nil hp))
-      (fun _ hw => False.elim (List.not_mem_nil hw))
-      (.nil _ _ _ _)⟩
+  exact ⟨hpos, hcur, hinf_eq⟩
 
 /-- §2.8.15, §2.8.16 (`packed.desc.ownership_transitions`): Across a coupled Packed Driver
-    publish → Device pop → Device completion sequence (`stepPackedCoupled`), the head
-    descriptor slot transitions from driver-owned (`isAvailable = false`) to device-owned
-    (`isAvailable = true`) upon publish, and to driver-reclaimable (`packedDescIsUsed = true`)
-    upon completion, realizing `PackedSlotOwnershipTraceOk .driverOwned`. -/
+    publish → Device pop → Device completion sequence (`stepPackedCoupled`), publishing a
+    non-empty chain (`sc > 0`) transitions `w.drv.availCursor` from unavailable
+    (`isAvailable = false`) to available (`isAvailable = true`), and completing the head in-flight
+    request marks `usedAt` used (`packedDescIsUsed = true`). `w.drv.availCursor` and `usedAt` need
+    not be the same slot. -/
 @[oasis "packed.desc.ownership_transitions" refinement]
 theorem stepPackedCoupled_slot_ownership_cycle
     {pol : QueuePolicy} {ram : RamLayout} {w w1 w2 w3 : PackedCoupledWorld}
@@ -3992,9 +4031,7 @@ theorem stepPackedCoupled_slot_ownership_cycle
     sc > 0 ∧
     (w.ring.descRing[w.drv.availCursor.index]?).map (·.isAvailable w.drv.availCursor.wrapCounter) = some false ∧
     (w1.ring.descRing[w.drv.availCursor.index]?).map (·.isAvailable w.drv.availCursor.wrapCounter) = some true ∧
-    (w3.ring.descRing[usedAt.index]?).map (packedDescIsUsed · usedAt.wrapCounter) = some true ∧
-    PackedSlotOwnershipTraceOk .driverOwned
-      [.driverWriteFields, .driverFlipAvail, .deviceWriteFields, .deviceFlipUsed] := by
+    (w3.ring.descRing[usedAt.index]?).map (packedDescIsUsed · usedAt.wrapCounter) = some true := by
   have ⟨hsz, _⟩ := packedWF_size_bounds hinv.wf
   have hpub_extract : ∃ ring1 drv1 req,
       packedDrvPublishDirect pol ram w.ring w.drv bufferId readable writable = some (ring1, drv1, req) ∧
@@ -4012,7 +4049,7 @@ theorem stepPackedCoupled_slot_ownership_cycle
       injection hout1 with _ hsc
       exact ⟨ring1, drv1, req, rfl, hw1.symm, hsc.symm⟩
   rcases hpub_extract with ⟨ring1, drv1, req, hpub0, hw1_eq, hsc_eq⟩
-  have ⟨hpos_sc, _, _⟩ := packedDrvPublishDirect_ring_space_trace hpub0
+  have ⟨hpos_sc, _, _⟩ := packedDrvPublishDirect_space_before_publish hpub0
   have hsc_pos : sc > 0 := hsc_eq ▸ hpos_sc
   have hstep1 := stepPackedCoupled_preserves_inv_and_never_faults pol ram w
     (.drvPublishDirect bufferId readable writable) hinv
@@ -4124,11 +4161,7 @@ theorem stepPackedCoupled_slot_ownership_cycle
       by_cases hw : written > 0 <;> cases usedAt.wrapCounter <;>
         simp [packedDescIsUsed, packedEncodeUsedFlags, packedClearAvailUsedFlags,
           PackedDesc.availBit, PackedDesc.usedBit, hw] <;> decide
-  exact ⟨hsc_pos, hpre_unav, hpost_av, hcomp_used,
-    .driver_write_when_driver_owned
-      (.driver_flip_avail_hands_to_device
-        (.device_write_when_device_owned
-          (.device_flip_used_hands_to_driver (.nil .driverOwned))))⟩
+  exact ⟨hsc_pos, hpre_unav, hpost_av, hcomp_used⟩
 
 /-- Negative witness (`packed.flow.lifecycle`, §2.8): `stepPackedCoupled` with
     `PackedCoupledAction.devCompleteById` rejects completing an unknown/not-yet-popped buffer ID

@@ -227,7 +227,7 @@ def splitDrvPublishIndirect
     (readable writable : List GuestRange) : Option (SplitSharedRing × SplitDriverState × SplitDrvActiveReq) :=
   let segs := readable.map (fun r => (r, false)) ++ writable.map (fun w => (w, true))
   let entryCount := segs.length
-  let indReg : GuestRange := ⟨indTableAddr, 16 * entryCount⟩
+  let indReg : GuestRange := ⟨indTableAddr, splitDescStride * entryCount⟩
   if !drv.cfg.features.indirectDesc || drv.cfg.size == 0 || drv.cfg.size > MAX_QUEUE_SIZE ||
       entryCount == 0 || entryCount > drv.cfg.size || drv.activeReqs.length >= drv.cfg.size then
     none
@@ -243,7 +243,7 @@ def splitDrvPublishIndirect
       else
         let ptrDesc : SplitDesc := {
           addr  := BitVec.ofNat 64 indTableAddr
-          len   := BitVec.ofNat 32 (16 * entryCount)
+          len   := BitVec.ofNat 32 (splitDescStride * entryCount)
           flags := VIRTQ_DESC_F_INDIRECT
           next  := 0
         }
@@ -598,7 +598,7 @@ def packedDrvPublishIndirect
     Option (PackedSharedRing × PackedDriverState × PackedDrvActiveReq) :=
   let indEntries := packedDrvBuildIndirectEntries readable writable
   let entryCount := indEntries.length
-  let indReg : GuestRange := ⟨indTableAddr, 16 * entryCount⟩
+  let indReg : GuestRange := ⟨indTableAddr, packedDescStride * entryCount⟩
   if !drv.cfg.features.indirectDesc || drv.cfg.size == 0 || drv.cfg.size > MAX_QUEUE_SIZE ||
       drv.availCursor.index >= drv.cfg.size then
     none
@@ -614,7 +614,7 @@ def packedDrvPublishIndirect
   else
     let ptrDesc : PackedDesc := {
       addr  := BitVec.ofNat 64 indTableAddr
-      len   := BitVec.ofNat 32 (16 * entryCount)
+      len   := BitVec.ofNat 32 (packedDescStride * entryCount)
       id    := BitVec.ofNat 16 bufferId
       flags := packedEncodeAvailFlags VIRTQ_DESC_F_INDIRECT drv.availCursor.wrapCounter
     }
@@ -664,6 +664,7 @@ def packedDrvStatefulShouldNotify
 
 /-- Evaluate Packed Driver available-buffer notification suppression and construct the normative
     `(next_off, next_wrap)` notification payload matching `drv.availCursor` (§2.8.16). -/
+@[oasis "packed.notify.drv_notification_payload_and_repeats" decision]
 def packedDrvCheckAvailNotify
     (ring : PackedSharedRing) (drv : PackedDriverState) :
     PackedDriverState × Bool × Nat × Bool :=
@@ -791,31 +792,31 @@ def packedDrvConsumeUsedInOrder
 
 /-- Address of `avail.flags` (`availRingAddr`, §2.7.6). -/
 def availFlagsAddr (cfg : VqConfig) : Nat :=
-  cfg.availRingAddr
+  cfg.availRingAddr + splitRingHeaderLayout.offsetOf .flags (by decide)
 
 /-- Address of `avail.idx` (`availRingAddr + 2`, §2.7.6). -/
 def availIdxAddr (cfg : VqConfig) : Nat :=
-  cfg.availRingAddr + 2
+  cfg.availRingAddr + splitRingHeaderLayout.offsetOf .idx (by decide)
 
 /-- Address of `avail.ring[i]` (`availRingAddr + 4 + 2 * i`, §2.7.6). -/
 def availSlotAddr (cfg : VqConfig) (i : Nat) : Nat :=
-  cfg.availRingAddr + 4 + 2 * i
+  cfg.availRingAddr + splitRingHeaderLayout.size + splitAvailEntryStride * i
 
 /-- Address of `used_event` (`availRingAddr + 4 + 2 * size`, §2.7.6). -/
 def usedEventAddr (cfg : VqConfig) : Nat :=
-  cfg.availRingAddr + 4 + 2 * cfg.size
+  availSlotAddr cfg cfg.size
 
 /-- Address of `used.idx` (`usedRingAddr + 2`, §2.7.8). -/
 def usedIdxAddr (cfg : VqConfig) : Nat :=
-  cfg.usedRingAddr + 2
+  cfg.usedRingAddr + splitRingHeaderLayout.offsetOf .idx (by decide)
 
 /-- Address of `used.ring[slot]` (`usedRingAddr + 4 + 8 * slot`, §2.7.8). -/
 def usedElemAddr (cfg : VqConfig) (slot : Nat) : Nat :=
-  cfg.usedRingAddr + 4 + 8 * slot
+  cfg.usedRingAddr + splitRingHeaderLayout.size + splitUsedElemStride * slot
 
 /-- Address of `avail_event` (`usedRingAddr + 4 + 8 * size`, §2.7.8). -/
 def availEventAddr (cfg : VqConfig) : Nat :=
-  cfg.usedRingAddr + 4 + 8 * cfg.size
+  usedElemAddr cfg cfg.size
 
 /-- Pairwise disjointness of the three split virtqueue areas (`desc`, `avail`, `used`). -/
 def AreasDisjoint (cfg : VqConfig) : Prop :=
@@ -886,15 +887,6 @@ structure DriverWorld where
 def DriverWorld.allActive (w : DriverWorld) : List ActiveChain :=
   w.unpopped ++ w.inFlight ++ w.completed
 
-/-- Project `DriverWorld`'s `(ring, drv)` pair to the summary `SplitDrvState`. -/
-def DriverWorld.toSplitDrvState (w : DriverWorld) : SplitDrvState :=
-  { cfg              := w.drv.cfg
-    availIdx         := w.drv.availIdxShadow
-    lastConsumedUsed := w.drv.lastSeenUsed
-    availFlags       := w.ring.availFlags
-    usedEvent        := w.ring.usedEvent
-    activeHeads      := w.drv.activeReqs.map (·.headIdx) }
-
 /-- Clean initial `DriverWorld` for a freshly activated split queue with `nextAvail = 0`,
     initialized via `initSplitSharedRing` and `initSplitDriverState`. -/
 def DriverWorld.init (mem : GuestByteMem) (cfg : VqConfig) : DriverWorld :=
@@ -956,7 +948,7 @@ inductive DriverStep (ram : RamLayout) :
       (∀ ac ∈ w.allActive, idx ∉ ac.trace.map Prod.fst) →
       DriverStep ram w
         { w with
-          mem := writeSpan w.mem (w.drv.cfg.descTableAddr + 16 * idx)
+          mem := writeSpan w.mem (w.drv.cfg.descTableAddr + splitDescStride * idx)
             (encodeSplitDescLE d)
           ring := { w.ring with descTable := w.ring.descTable.set idx d } }
   /-- Stage a head index into the driver's next unexposed `avail.ring` slot

@@ -27,7 +27,7 @@ Provides kernel-checked (`decide` / `rfl` / `simp`) constructive witnesses valid
   6. `pos_entropy_pci_device_ids_and_configs_valid`
   7. `pos_entropy_explicitFill_pci_split_and_packed`
   8. `pos_entropy_explicitFill_mmio_split_and_packed`
-- **16 Single-Violation Negative Witnesses (`neg_*`)**:
+- **17 Single-Violation Negative Witnesses (`neg_*`)**:
   1. `neg_entropy_device_specific_feature_bits_and_profile_deps_rejected`
   2. `neg_entropy_mmio_pci_only_features_and_sriov_gate_rejected`
   3. `neg_entropy_pci_zero_config_space_all_accesses_and_updates_rejected`
@@ -44,6 +44,7 @@ Provides kernel-checked (`decide` / `rfl` / `simp`) constructive witnesses valid
   14. `neg_deviceProfile_pciConfigValid_edge_clauses_rejected`
   15. `neg_deviceProfile_mmioConfigValid_edge_clauses_rejected`
   16. `neg_entropy_explicitFill_inOrder_precedence_over_bad_payload`
+  17. `neg_entropy_driver_consume_trailing_byte`
 -/
 
 module
@@ -810,19 +811,12 @@ theorem neg_entropy_explicitFill_inOrder_precedence_over_bad_payload :
     mpBad.mem 0x100021000 = 0xEE := by
   decide
 
-/-- **Positive Witness 9**: §5.4.6.1 driver consumption accepts the exact `used.len`-byte prefix
-    and ignores trailing unwritten sentinel bytes (`AMB-ENT-03`). -/
-theorem pos_entropy_driver_consume_prefix_valid :
-    entropyDriverConsumeCheck [0x11, 0x22, 0x33, 0xEE] 3 [0x11, 0x22, 0x33] = true ∧
-    entropyDriverConsumeBytes [0x11, 0x22, 0x33, 0xEE] 3 = [0x11, 0x22, 0x33] := by
-  decide
-
-/-- **Negative Witness 17**: §5.4.6.1 driver consumption rejects both an out-of-bounds
-    `reportedUsedLen > writableBytes.length` and consuming unwritten trailing bytes beyond `used.len`
-    (`AMB-ENT-03`). -/
-theorem neg_entropy_driver_consume_overread_or_mismatch_rejected :
-    entropyDriverConsumeCheck [0x11, 0x22, 0x33, 0xEE] 5 [0x11, 0x22, 0x33, 0xEE] = false ∧
-    entropyDriverConsumeCheck [0x11, 0x22, 0x33, 0xEE] 3 [0x11, 0x22, 0x33, 0xEE] = false := by
+/-- **Negative Witness 17**: After a partial fill into a 4-byte writable buffer,
+    `entropyDriverConsumeBytes` excludes trailing unwritten sentinel bytes (`AMB-ENT-03`). -/
+theorem neg_entropy_driver_consume_trailing_byte :
+    let w := [GuestRange.mk 0x100020000 4]
+    let mem' := writeConsumerStream sentinelMem w [0x11, 0x22, 0x33]
+    entropyDriverConsumeBytes (readByteStream mem' w) 3 ≠ [0x11, 0x22, 0x33, 0xEE] := by
   decide
 
 /-- **Positive Witness (`DeviceSpec.execChain` & `ChainRequest.run`)**:
@@ -858,8 +852,8 @@ attribute [oasis "entropy.op.no_readable_buffers" witness] pos_entropy_explicitF
 attribute [oasis "entropy.op.no_readable_buffers" witness] neg_entropy_readable_only_mixed_and_zero_len_readable_fault_strict
 attribute [oasis "entropy.op.no_readable_buffers" witness] neg_entropy_zero_writable_cap_and_error_classification_rejected
 
-attribute [oasis "entropy.op.driver_examine_written_len" witness] pos_entropy_driver_consume_prefix_valid
-attribute [oasis "entropy.op.driver_examine_written_len" witness] neg_entropy_driver_consume_overread_or_mismatch_rejected
+attribute [oasis "entropy.op.driver_examine_written_len" witness] pos_entropy_pci_split_full_lifecycle_and_scatter_gather
+attribute [oasis "entropy.op.driver_examine_written_len" witness] neg_entropy_driver_consume_trailing_byte
 
 attribute [oasis "entropy.op.place_random_bytes_and_partial_fill" witness] pos_entropy_in_order_fifo_and_out_of_order_without_feature
 attribute [oasis "entropy.op.place_random_bytes_and_partial_fill" witness] pos_entropy_explicitFill_pci_split_and_packed

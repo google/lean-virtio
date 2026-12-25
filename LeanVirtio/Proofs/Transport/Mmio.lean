@@ -30,6 +30,7 @@ Proves all Phase 2 target theorems for the VirtIO MMIO transport:
 module
 
 public import LeanVirtio.Proofs.Lifecycle
+meta import LeanVirtio.Spec.Transport.Mmio
 import LeanVirtio.Proofs.Virtqueue.Split.Layout
 import LeanVirtio.Proofs.Virtqueue.Packed.Layout
 public meta import LeanVirtio.Trace.Attr
@@ -38,6 +39,39 @@ import all LeanVirtio.Trace.Attr
 public section
 
 namespace LeanVirtio.Transport
+
+-- Literal §4.2.2 ABI check, also used to reduce concrete offsets in proofs.
+private theorem mmioRegisterABI :
+    MMIO_REG_MAGIC_VALUE = 0x000 ∧
+    MMIO_REG_VERSION = 0x004 ∧
+    MMIO_REG_DEVICE_ID = 0x008 ∧
+    MMIO_REG_VENDOR_ID = 0x00C ∧
+    MMIO_REG_DEVICE_FEATURES = 0x010 ∧
+    MMIO_REG_DEVICE_FEATURES_SEL = 0x014 ∧
+    MMIO_REG_DRIVER_FEATURES = 0x020 ∧
+    MMIO_REG_DRIVER_FEATURES_SEL = 0x024 ∧
+    MMIO_REG_QUEUE_SEL = 0x030 ∧
+    MMIO_REG_QUEUE_SIZE_MAX = 0x034 ∧
+    MMIO_REG_QUEUE_SIZE = 0x038 ∧
+    MMIO_REG_QUEUE_READY = 0x044 ∧
+    MMIO_REG_QUEUE_NOTIFY = 0x050 ∧
+    MMIO_REG_INTERRUPT_STATUS = 0x060 ∧
+    MMIO_REG_INTERRUPT_ACK = 0x064 ∧
+    MMIO_REG_STATUS = 0x070 ∧
+    MMIO_REG_QUEUE_DESC_LOW = 0x080 ∧
+    MMIO_REG_QUEUE_DESC_HIGH = 0x084 ∧
+    MMIO_REG_QUEUE_DRIVER_LOW = 0x090 ∧
+    MMIO_REG_QUEUE_DRIVER_HIGH = 0x094 ∧
+    MMIO_REG_QUEUE_DEVICE_LOW = 0x0A0 ∧
+    MMIO_REG_QUEUE_DEVICE_HIGH = 0x0A4 ∧
+    MMIO_REG_SHM_SEL = 0x0AC ∧
+    MMIO_REG_SHM_LEN_LOW = 0x0B0 ∧
+    MMIO_REG_SHM_LEN_HIGH = 0x0B4 ∧
+    MMIO_REG_SHM_BASE_LOW = 0x0B8 ∧
+    MMIO_REG_SHM_BASE_HIGH = 0x0BC ∧
+    MMIO_REG_QUEUE_RESET = 0x0C0 ∧
+    MMIO_REG_CONFIG_GENERATION = 0x0FC ∧
+    MMIO_REG_CONFIG_BASE = 0x100 := by decide
 
 /-! ## 1. Inductive Safety & Conformance Invariant (`MmioInv`) -/
 
@@ -97,7 +131,7 @@ theorem T_mmio_reset_complete (cfg : MmioDeviceConfig) (st : MmioState)
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   have hStep : stepMmio cfg st (.writeReg MMIO_REG_STATUS 4 0) =
       .ok (resetMmioState cfg st.configSpace) := by
-    simp [stepMmio, stepMmioWrite, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, hDevF,
+    simp [stepMmio, stepMmioWrite, mmioRegisterABI, hDevF,
       validateStatusWrite_zero_always_resets]
   refine ⟨hStep, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp [hStep, MmioStepOutcome.state, resetMmioState, initMmioState]
@@ -154,8 +188,7 @@ theorem T_mmio_no_32bit_truncation_queue_size
     · have hGt : ¬ (val ≤ q.maxSize) := by omega
       simp [hGt]
     · simp [hMax]
-  simp [stepMmio, stepMmioWrite, MMIO_REG_QUEUE_SIZE, MMIO_REG_CONFIG_BASE,
-    hDevF, hq, hNotEn, hMut, hWord, hBad]
+  simp [stepMmio, stepMmioWrite, mmioRegisterABI, hDevF, hq, hNotEn, hMut, hWord, hBad]
 
 /-- **32-Bit Truncation Protection on `Status` (§4.2.2)**:
     Writing any non-zero 32-bit value `val` with `256 ≤ val < 2^32` (for instance `0x100`)
@@ -171,7 +204,7 @@ theorem T_mmio_no_32bit_truncation_status
     rw [BitVec.toNat_ofNat]
     exact Nat.mod_eq_of_lt hU32
   have hNe0 : (val == 0) = false := beq_false_of_ne (by omega)
-  simp [stepMmio, stepMmioWrite, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, validateStatusWrite,
+  simp [stepMmio, stepMmioWrite, mmioRegisterABI, validateStatusWrite,
     hDevF, hWord, hNe0, hGe]
 
 /-- **32-Bit Truncation Protection on `QueueSel` (§4.2.2)**:
@@ -191,8 +224,8 @@ theorem T_mmio_no_32bit_truncation_queue_sel
     exact Nat.mod_eq_of_lt hU32
   have hNone : st.queues[sel]? = none := List.getElem?_eq_none hOob
   dsimp only [runMmioTrace, List.foldl]
-  simp [stepMmio, stepMmioWrite, stepMmioRead, MMIO_REG_QUEUE_SEL, MMIO_REG_QUEUE_SIZE_MAX,
-    MMIO_REG_CONFIG_BASE, MmioStepOutcome.state, hDevF, hNotSusp, hWord, hNone]
+  simp [stepMmio, stepMmioWrite, stepMmioRead, mmioRegisterABI, MmioStepOutcome.state,
+    hDevF, hNotSusp, hWord, hNone]
 
 /-! ## 3. Target Theorem 2: Split-Write Order Independence & Activation Soundness -/
 
@@ -240,8 +273,8 @@ theorem T_mmio_split_write_order_independent
       | zero => simp [updateListAt]
       | succ n => simp [updateListAt, ih]
   dsimp only [runMmioTrace, List.foldl]
-  simp only [stepMmio, stepMmioWrite, writeMmioQueueAddrHalf, MMIO_REG_QUEUE_DESC_LOW,
-    MMIO_REG_QUEUE_DESC_HIGH, MMIO_REG_CONFIG_BASE, MmioStepOutcome.state, hDevF,
+  simp only [stepMmio, stepMmioWrite, writeMmioQueueAddrHalf, mmioRegisterABI,
+    MmioStepOutcome.state, hDevF,
     show ¬(128 ≥ 256) by decide, show ¬(132 ≥ 256) by decide,
     show (4 != 4 || 128 % 4 != 0) = false by decide,
     hq, hNotEn, hMut, hMutLo, hMutHi, hGet1, hGet2,
@@ -266,7 +299,7 @@ theorem T_mmio_enable_implies_phase1a_layoutWF
         (q.toVqConfig st'.driverFeatures).packedWF cfg.ram = true
       else
         (q.toVqConfig st'.driverFeatures).splitWF cfg.ram = true) := by
-  simp only [stepMmio, stepMmioWrite, MMIO_REG_QUEUE_READY, MMIO_REG_CONFIG_BASE] at hOk
+  simp only [stepMmio, stepMmioWrite, mmioRegisterABI] at hOk
   by_cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = true
   · simp [hPh] at hOk
   · simp only [hPh, Bool.false_eq_true, ↓reduceIte] at hOk
@@ -353,9 +386,7 @@ theorem T_mmio_post_enable_immutable
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   rcases hReg with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp [stepMmio, stepMmioWrite, writeMmioQueueAddrHalf, hDevF,
-      MMIO_REG_QUEUE_SIZE, MMIO_REG_QUEUE_DESC_LOW, MMIO_REG_QUEUE_DESC_HIGH,
-      MMIO_REG_QUEUE_DRIVER_LOW, MMIO_REG_QUEUE_DRIVER_HIGH, MMIO_REG_QUEUE_DEVICE_LOW,
-      MMIO_REG_QUEUE_DEVICE_HIGH, MMIO_REG_CONFIG_BASE, hq, hEn]
+      mmioRegisterABI, hq, hEn]
 
 /-! ## 5. Trace-Level Inductive Preservation (`MmioInv`) & Resize Bounds -/
 
@@ -775,8 +806,8 @@ theorem stepMmio_queueReady_ok_iff (cfg : MmioDeviceConfig) (st : MmioState) :
     (∃ st', stepMmio cfg st (.writeReg MMIO_REG_QUEUE_READY 4 1) = .ok st') ↔
       MmioQueueEnableOk cfg st := by
   rw [← mmioQueueEnableCheck_iff]
-  unfold stepMmio stepMmioWrite mmioQueueEnableCheck MMIO_REG_QUEUE_READY MMIO_REG_CONFIG_BASE
-  dsimp only
+  unfold stepMmio stepMmioWrite mmioQueueEnableCheck
+  simp only [mmioRegisterABI]
   by_cases hPh : cfg.deviceId = MMIO_DEVICE_ID_PLACEHOLDER
   · simp [hPh]
   · have hPhF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hPh
@@ -840,18 +871,17 @@ theorem mmioProbe_and_placeholder_consequences
   refine ⟨⟨.bad_magic (by decide), .bad_version (by decide), .placeholder_zero_id, .valid_id (by decide)⟩, ?_⟩
   intro hZero
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simp [stepMmio, stepMmioRead, hZero, MMIO_REG_MAGIC_VALUE, MMIO_REG_VERSION, MMIO_REG_DEVICE_ID]
-  · simp [stepMmio, stepMmioRead, hZero, MMIO_REG_MAGIC_VALUE, MMIO_REG_VERSION, MMIO_REG_DEVICE_ID]
-  · simp [stepMmio, stepMmioRead, hZero, MMIO_REG_MAGIC_VALUE, MMIO_REG_VERSION, MMIO_REG_DEVICE_ID,
-      MMIO_DEVICE_ID_PLACEHOLDER]
+  · simp [stepMmio, stepMmioRead, hZero, mmioRegisterABI]
+  · simp [stepMmio, stepMmioRead, hZero, mmioRegisterABI]
+  · simp [stepMmio, stepMmioRead, hZero, mmioRegisterABI, MMIO_DEVICE_ID_PLACEHOLDER]
   · intro off w h1 h2 h3
     simp [stepMmio, stepMmioRead, hZero, beq_false_of_ne h1, beq_false_of_ne h2, beq_false_of_ne h3]
   · intro off w val
     simp [stepMmio, stepMmioWrite, hZero]
   · intro h; unfold MmioDriverAccessOk at h
-    simp [hZero, MMIO_REG_VENDOR_ID, MMIO_REG_MAGIC_VALUE, MMIO_REG_VERSION, MMIO_REG_DEVICE_ID] at h
+    simp [hZero, mmioRegisterABI] at h
   · intro h; unfold MmioDriverAccessOk at h
-    simp [hZero, MMIO_REG_STATUS, MMIO_REG_MAGIC_VALUE, MMIO_REG_VERSION, MMIO_REG_DEVICE_ID] at h
+    simp [hZero, mmioRegisterABI] at h
   · intro off w h; unfold MmioDriverAccessOk at h
     simp [hZero] at h
   · intro h; exact h.1 hZero
@@ -899,22 +929,20 @@ theorem mmio_shm_discovery_and_sentinel_sound
     · simp [hlt, show i - 32 < 32 by omega, show 32 + (i - 32) = i by omega]
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro id
-    simp [stepMmio, stepMmioWrite, hDevF, hNotSusp, MMIO_REG_SHM_SEL, MMIO_REG_CONFIG_BASE]
-  · simp [stepMmio, stepMmioRead, hDevF, MMIO_REG_SHM_SEL, MMIO_REG_CONFIG_BASE]
+    simp [stepMmio, stepMmioWrite, hDevF, hNotSusp, mmioRegisterABI]
+  · simp [stepMmio, stepMmioRead, hDevF, mmioRegisterABI]
   · intro val
-    simp [stepMmio, stepMmioWrite, hDevF, MMIO_REG_SHM_LEN_LOW, MMIO_REG_SHM_LEN_HIGH,
-      MMIO_REG_SHM_BASE_LOW, MMIO_REG_SHM_BASE_HIGH, MMIO_REG_CONFIG_BASE]
+    simp [stepMmio, stepMmioWrite, hDevF, mmioRegisterABI]
   · intro base len hSome
     refine ⟨base.extractLsb' 0 32, base.extractLsb' 32 32,
       len.extractLsb' 0 32, len.extractLsb' 32 32,
       ?_, ?_, ?_, ?_, hReassemble base, hReassemble len⟩
-    · simp [stepMmio, stepMmioRead, hDevF, hSome, MMIO_REG_SHM_BASE_LOW, MMIO_REG_CONFIG_BASE]
-    · simp [stepMmio, stepMmioRead, hDevF, hSome, MMIO_REG_SHM_BASE_HIGH, MMIO_REG_CONFIG_BASE]
-    · simp [stepMmio, stepMmioRead, hDevF, hSome, MMIO_REG_SHM_LEN_LOW, MMIO_REG_CONFIG_BASE]
-    · simp [stepMmio, stepMmioRead, hDevF, hSome, MMIO_REG_SHM_LEN_HIGH, MMIO_REG_CONFIG_BASE]
+    · simp [stepMmio, stepMmioRead, hDevF, hSome, mmioRegisterABI]
+    · simp [stepMmio, stepMmioRead, hDevF, hSome, mmioRegisterABI]
+    · simp [stepMmio, stepMmioRead, hDevF, hSome, mmioRegisterABI]
+    · simp [stepMmio, stepMmioRead, hDevF, hSome, mmioRegisterABI]
   · intro hNone
-    simp [stepMmio, stepMmioRead, hDevF, hNone, MMIO_REG_SHM_LEN_LOW, MMIO_REG_SHM_LEN_HIGH,
-      MMIO_REG_SHM_BASE_LOW, MMIO_REG_SHM_BASE_HIGH, MMIO_REG_CONFIG_BASE]
+    simp [stepMmio, stepMmioRead, hDevF, hNone, mmioRegisterABI]
 
 /-- **MMIO Selector-Before-Access, Directionality & Selective W1C `InterruptACK` Consequences (§4.2.2, §4.2.2.2, §4.2.3.4)**:
     1. `MmioDriverAccessOk` forbids reading `DeviceFeatures` before writing `DeviceFeaturesSel`,
@@ -961,62 +989,37 @@ theorem T_mmio_selector_direction_and_selective_w1c
   · intro hF hOk; have := hOk.2.2.1.2 rfl rfl; simp [hF] at this
   · intro sel
     refine ⟨{ st with deviceFeatureSelect := BitVec.ofNat 32 sel, deviceFeaturesSelWritten := true }, ?_, rfl, ?_⟩
-    · simp [stepMmio, stepMmioWrite, hDevF, hNotSusp, MMIO_REG_DEVICE_FEATURES_SEL, MMIO_REG_CONFIG_BASE]
+    · simp [stepMmio, stepMmioWrite, hDevF, hNotSusp, mmioRegisterABI]
     · unfold MmioDriverAccessOk MmioDriverSelectorWritten
-      simp [hDev, MMIO_REG_DEVICE_FEATURES]
+      simp [hDev, mmioRegisterABI]
   · intro sel
     refine ⟨{ st with driverFeatureSelect := BitVec.ofNat 32 sel, driverFeaturesSelWritten := true }, ?_, rfl, ?_⟩
-    · simp [stepMmio, stepMmioWrite, hDevF, hNotSusp, MMIO_REG_DRIVER_FEATURES_SEL, MMIO_REG_CONFIG_BASE]
+    · simp [stepMmio, stepMmioWrite, hDevF, hNotSusp, mmioRegisterABI]
     · unfold MmioDriverAccessOk MmioDriverSelectorWritten
-      simp [hDev, hNotSusp, MMIO_REG_DRIVER_FEATURES]
+      simp [hDev, hNotSusp, mmioRegisterABI]
   · intro h; unfold MmioDriverAccessOk at h
-    simp [hDev, MMIO_REG_QUEUE_SEL, MMIO_REG_MAGIC_VALUE, MMIO_REG_VERSION, MMIO_REG_DEVICE_ID,
-      MMIO_REG_VENDOR_ID, MMIO_REG_DEVICE_FEATURES, MMIO_REG_QUEUE_SIZE_MAX, MMIO_REG_QUEUE_READY,
-      MMIO_REG_INTERRUPT_STATUS, MMIO_REG_STATUS, MMIO_REG_SHM_LEN_LOW, MMIO_REG_SHM_LEN_HIGH,
-      MMIO_REG_SHM_BASE_LOW, MMIO_REG_SHM_BASE_HIGH, MMIO_REG_CONFIG_GENERATION, MMIO_REG_QUEUE_RESET] at h
+    simp [hDev, mmioRegisterABI] at h
   · intro h; unfold MmioDriverAccessOk at h
-    simp [hDev, MMIO_REG_SHM_SEL, MMIO_REG_MAGIC_VALUE, MMIO_REG_VERSION, MMIO_REG_DEVICE_ID,
-      MMIO_REG_VENDOR_ID, MMIO_REG_DEVICE_FEATURES, MMIO_REG_QUEUE_SIZE_MAX, MMIO_REG_QUEUE_READY,
-      MMIO_REG_INTERRUPT_STATUS, MMIO_REG_STATUS, MMIO_REG_SHM_LEN_LOW, MMIO_REG_SHM_LEN_HIGH,
-      MMIO_REG_SHM_BASE_LOW, MMIO_REG_SHM_BASE_HIGH, MMIO_REG_CONFIG_GENERATION, MMIO_REG_QUEUE_RESET] at h
+    simp [hDev, mmioRegisterABI] at h
   · intro h; unfold MmioDriverAccessOk at h
-    simp [hDev, MMIO_REG_MAGIC_VALUE, MMIO_REG_DEVICE_FEATURES_SEL, MMIO_REG_DRIVER_FEATURES,
-      MMIO_REG_DRIVER_FEATURES_SEL, MMIO_REG_QUEUE_SEL, MMIO_REG_QUEUE_SIZE, MMIO_REG_QUEUE_READY,
-      MMIO_REG_QUEUE_NOTIFY, MMIO_REG_INTERRUPT_ACK, MMIO_REG_STATUS, MMIO_REG_QUEUE_DESC_LOW,
-      MMIO_REG_QUEUE_DESC_HIGH, MMIO_REG_QUEUE_DRIVER_LOW, MMIO_REG_QUEUE_DRIVER_HIGH,
-      MMIO_REG_QUEUE_DEVICE_LOW, MMIO_REG_QUEUE_DEVICE_HIGH, MMIO_REG_SHM_SEL, MMIO_REG_QUEUE_RESET] at h
+    simp [hDev, mmioRegisterABI] at h
   · intro h; unfold MmioDriverAccessOk at h
-    simp [hDev, MMIO_REG_SHM_LEN_LOW, MMIO_REG_DEVICE_FEATURES_SEL, MMIO_REG_DRIVER_FEATURES,
-      MMIO_REG_DRIVER_FEATURES_SEL, MMIO_REG_QUEUE_SEL, MMIO_REG_QUEUE_SIZE, MMIO_REG_QUEUE_READY,
-      MMIO_REG_QUEUE_NOTIFY, MMIO_REG_INTERRUPT_ACK, MMIO_REG_STATUS, MMIO_REG_QUEUE_DESC_LOW,
-      MMIO_REG_QUEUE_DESC_HIGH, MMIO_REG_QUEUE_DRIVER_LOW, MMIO_REG_QUEUE_DRIVER_HIGH,
-      MMIO_REG_QUEUE_DEVICE_LOW, MMIO_REG_QUEUE_DEVICE_HIGH, MMIO_REG_SHM_SEL, MMIO_REG_QUEUE_RESET] at h
+    simp [hDev, mmioRegisterABI] at h
   · intro h; unfold MmioDriverAccessOk at h
-    simp [hDev, MMIO_REG_CONFIG_GENERATION, MMIO_REG_DEVICE_FEATURES_SEL, MMIO_REG_DRIVER_FEATURES,
-      MMIO_REG_DRIVER_FEATURES_SEL, MMIO_REG_QUEUE_SEL, MMIO_REG_QUEUE_SIZE, MMIO_REG_QUEUE_READY,
-      MMIO_REG_QUEUE_NOTIFY, MMIO_REG_INTERRUPT_ACK, MMIO_REG_STATUS, MMIO_REG_QUEUE_DESC_LOW,
-      MMIO_REG_QUEUE_DESC_HIGH, MMIO_REG_QUEUE_DRIVER_LOW, MMIO_REG_QUEUE_DRIVER_HIGH,
-      MMIO_REG_QUEUE_DEVICE_LOW, MMIO_REG_QUEUE_DEVICE_HIGH, MMIO_REG_SHM_SEL, MMIO_REG_QUEUE_RESET] at h
+    simp [hDev, mmioRegisterABI] at h
   · intro h; have := h.1; omega
   · intro hNoRst
     constructor
     · intro h; unfold MmioDriverAccessOk at h
-      simp [hDev, hNoRst, MMIO_REG_QUEUE_RESET, MMIO_REG_MAGIC_VALUE, MMIO_REG_VERSION, MMIO_REG_DEVICE_ID,
-        MMIO_REG_VENDOR_ID, MMIO_REG_DEVICE_FEATURES, MMIO_REG_QUEUE_SIZE_MAX, MMIO_REG_QUEUE_READY,
-        MMIO_REG_INTERRUPT_STATUS, MMIO_REG_STATUS, MMIO_REG_SHM_LEN_LOW, MMIO_REG_SHM_LEN_HIGH,
-        MMIO_REG_SHM_BASE_LOW, MMIO_REG_SHM_BASE_HIGH, MMIO_REG_CONFIG_GENERATION] at h
+      simp [hDev, hNoRst, mmioRegisterABI] at h
     · intro h; unfold MmioDriverAccessOk at h
-      simp [hDev, hNoRst, MMIO_REG_QUEUE_RESET, MMIO_REG_DEVICE_FEATURES_SEL, MMIO_REG_DRIVER_FEATURES,
-        MMIO_REG_DRIVER_FEATURES_SEL, MMIO_REG_QUEUE_SEL, MMIO_REG_QUEUE_SIZE, MMIO_REG_QUEUE_READY,
-        MMIO_REG_QUEUE_NOTIFY, MMIO_REG_INTERRUPT_ACK, MMIO_REG_STATUS, MMIO_REG_QUEUE_DESC_LOW,
-        MMIO_REG_QUEUE_DESC_HIGH, MMIO_REG_QUEUE_DRIVER_LOW, MMIO_REG_QUEUE_DRIVER_HIGH,
-        MMIO_REG_QUEUE_DEVICE_LOW, MMIO_REG_QUEUE_DEVICE_HIGH, MMIO_REG_SHM_SEL] at h
-  · simp [stepMmio, stepMmioRead, hDevF, MMIO_REG_INTERRUPT_STATUS, MMIO_REG_CONFIG_BASE]
+      simp [hDev, hNoRst, mmioRegisterABI] at h
+  · simp [stepMmio, stepMmioRead, hDevF, mmioRegisterABI]
   · intro hBoth
     constructor
-    · simp [stepMmio, stepMmioWrite, hDevF, hBoth, MMIO_REG_INTERRUPT_ACK, MMIO_REG_CONFIG_BASE,
+    · simp [stepMmio, stepMmioWrite, hDevF, hBoth, mmioRegisterABI,
         MMIO_INT_USED_BUFFER, MMIO_INT_CONFIG_CHANGE, MMIO_INT_KNOWN_MASK]
-    · simp [stepMmio, stepMmioWrite, hDevF, hBoth, MMIO_REG_INTERRUPT_ACK, MMIO_REG_CONFIG_BASE,
+    · simp [stepMmio, stepMmioWrite, hDevF, hBoth, mmioRegisterABI,
         MMIO_INT_USED_BUFFER, MMIO_INT_CONFIG_CHANGE, MMIO_INT_KNOWN_MASK]
 
 
@@ -1055,13 +1058,13 @@ theorem T_mmio_suspend_blocks_config_write_and_notify
   have hNoRstSt : canResetQueueStatus st.status = false := by
     simp [canResetQueueStatus, hSusp]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simp [stepMmio, stepMmioWrite, MMIO_REG_CONFIG_BASE, hDevF, hNoCfg]
-  · simp [stepMmio, stepMmioWrite, MMIO_REG_QUEUE_NOTIFY, MMIO_REG_CONFIG_BASE, hDevF, hNotLive]
+  · simp [stepMmio, stepMmioWrite, mmioRegisterABI, hDevF, hNoCfg]
+  · simp [stepMmio, stepMmioWrite, mmioRegisterABI, hDevF, hNotLive]
   · intro hNotDrain; simp [stepMmio, hNotLive, hNotDrain]
-  · simp [stepMmio, stepMmioWrite, MMIO_REG_DEVICE_FEATURES_SEL, MMIO_REG_CONFIG_BASE, hDevF, hSusp]
-  · simp [stepMmio, stepMmioWrite, MMIO_REG_DRIVER_FEATURES_SEL, MMIO_REG_CONFIG_BASE, hDevF, hSusp]
-  · simp [stepMmio, stepMmioWrite, MMIO_REG_QUEUE_SEL, MMIO_REG_CONFIG_BASE, hDevF, hSusp]
-  · simp [stepMmio, stepMmioWrite, MMIO_REG_SHM_SEL, MMIO_REG_CONFIG_BASE, hDevF, hSusp]
+  · simp [stepMmio, stepMmioWrite, mmioRegisterABI, hDevF, hSusp]
+  · simp [stepMmio, stepMmioWrite, mmioRegisterABI, hDevF, hSusp]
+  · simp [stepMmio, stepMmioWrite, mmioRegisterABI, hDevF, hSusp]
+  · simp [stepMmio, stepMmioWrite, mmioRegisterABI, hDevF, hSusp]
   · simp [stepMmio, hNoRstSt]
 
 /-- §3.4.2 (`AMB-22`): On MMIO, a `deviceUpdateConfig` while suspended (`STATUS_SUSPENDED`)
@@ -1094,7 +1097,7 @@ theorem T_mmio_suspend_defers_config_irq_until_resume
   have hWord : (BitVec.ofNat 32 STATUS_SUSPENDING.toNat).toNat = STATUS_SUSPENDING.toNat := by decide
   have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING.toNat b true =
       .resumeRequested STATUS_SUSPENDING := fun b => by cases b <;> decide
-  simp only [stepMmio, stepMmioWrite, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, MmioStepOutcome.state,
+  simp only [stepMmio, stepMmioWrite, mmioRegisterABI, MmioStepOutcome.state,
     hDevF, hSusp, hDef, hUpd, hWord, hLocked, hFeat, hValRes,
     show ¬(112 ≥ 256) by decide, show (4 != 4 || 112 % 4 != 0) = false by decide,
     Bool.and_true, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
@@ -1135,7 +1138,7 @@ theorem T_mmio_suspending_defers_config_irq_until_resume
   have hWord : (BitVec.ofNat 32 STATUS_SUSPENDING.toNat).toNat = STATUS_SUSPENDING.toNat := by decide
   have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING.toNat b true =
       .resumeRequested STATUS_SUSPENDING := fun b => by cases b <;> decide
-  simp only [stepMmio, stepMmioWrite, MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE, MmioStepOutcome.state,
+  simp only [stepMmio, stepMmioWrite, mmioRegisterABI, MmioStepOutcome.state,
     hDevF, hStatus, hTrans, hDef, hUpd, hWord, hLocked, hFeat, hValRes,
     show ¬(112 ≥ 256) by decide, show (4 != 4 || 112 % 4 != 0) = false by decide,
     Bool.and_true, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
@@ -1206,7 +1209,7 @@ theorem T_stepMmio_suspend_rejected_unnegotiated_or_preinit
     ∃ err, stepMmio cfg st (.writeReg MMIO_REG_STATUS 4 (st.status ||| VIRTIO_STATUS_SUSPEND).toNat) =
       .rejected err st := by
   unfold stepMmio stepMmioWrite
-  dsimp only [MMIO_REG_STATUS, MMIO_REG_CONFIG_BASE]
+  simp only [mmioRegisterABI]
   rcases hCase with ⟨hDok, hNoF⟩ | hPre
   · have hWord : (BitVec.ofNat 32 (STATUS_INIT_DRIVER_OK ||| VIRTIO_STATUS_SUSPEND).toNat).toNat =
         (STATUS_INIT_DRIVER_OK ||| VIRTIO_STATUS_SUSPEND).toNat := by decide
@@ -1229,6 +1232,68 @@ theorem T_stepMmio_suspend_rejected_unnegotiated_or_preinit
       show ¬(112 ≥ 256) by decide, show (4 != 4 || 112 % 4 != 0) = false by decide,
       Bool.false_eq_true, ↓reduceIte]
     split <;> exact ⟨_, rfl⟩
+
+/-! ## MMIO ABI checks against the literal register table (§4.2.2) -/
+
+private def mmioControlAddresses : List Nat :=
+  [MMIO_REG_MAGIC_VALUE, MMIO_REG_VERSION, MMIO_REG_DEVICE_ID,
+   MMIO_REG_VENDOR_ID, MMIO_REG_DEVICE_FEATURES, MMIO_REG_DEVICE_FEATURES_SEL,
+   MMIO_REG_DRIVER_FEATURES, MMIO_REG_DRIVER_FEATURES_SEL, MMIO_REG_QUEUE_SEL,
+   MMIO_REG_QUEUE_SIZE_MAX, MMIO_REG_QUEUE_SIZE, MMIO_REG_QUEUE_READY,
+   MMIO_REG_QUEUE_NOTIFY, MMIO_REG_INTERRUPT_STATUS, MMIO_REG_INTERRUPT_ACK,
+   MMIO_REG_STATUS, MMIO_REG_QUEUE_DESC_LOW, MMIO_REG_QUEUE_DESC_HIGH,
+   MMIO_REG_QUEUE_DRIVER_LOW, MMIO_REG_QUEUE_DRIVER_HIGH, MMIO_REG_QUEUE_DEVICE_LOW,
+   MMIO_REG_QUEUE_DEVICE_HIGH, MMIO_REG_SHM_SEL, MMIO_REG_SHM_LEN_LOW,
+   MMIO_REG_SHM_LEN_HIGH, MMIO_REG_SHM_BASE_LOW, MMIO_REG_SHM_BASE_HIGH,
+   MMIO_REG_QUEUE_RESET, MMIO_REG_CONFIG_GENERATION]
+
+private def mmioAbiCfg : MmioDeviceConfig :=
+  { offeredFeatures := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_RING_RESET
+    queueMaxSizes := [8]
+    configSpaceSize := 1
+    ram := { ranges := [] } }
+
+#guard
+  let st := initMmioState mmioAbiCfg
+  let addresses := mmioControlAddresses
+  let holes := ((List.range 64).map (· * 4)).filter (fun off => !addresses.contains off)
+  holes.all (fun off =>
+    decide (stepMmioRead mmioAbiCfg st off 4 = .rejected (.unknownRegister off) st) &&
+    decide (stepMmioWrite mmioAbiCfg st off 4 0 = .rejected (.unknownRegister off) st)) &&
+  addresses.all (fun off => [1, 2, 8].all (fun width =>
+    let rejected := MmioStepOutcome.rejected (.invalidControlWidthOrAlign off width) st
+    decide (stepMmioRead mmioAbiCfg st off width = rejected) &&
+    decide (stepMmioWrite mmioAbiCfg st off width 0 = rejected))) &&
+  decide (stepMmioRead mmioAbiCfg st 0x091 4 = .rejected (.invalidControlWidthOrAlign 0x091 4) st) &&
+  decide (stepMmioWrite mmioAbiCfg st 0x091 4 0 = .rejected (.invalidControlWidthOrAlign 0x091 4) st)
+
+#guard
+  let st := { (initMmioState mmioAbiCfg) with configSpace :=
+    { deviceConfig := [0x5A], configGeneration := 7 } }
+  decide (stepMmioRead mmioAbiCfg st 0x0FC 4 = .readOk 7 st) &&
+  decide (stepMmioRead mmioAbiCfg st 0x100 1 = .readOk 0x5A st)
+
+#guard
+  let q := QueueSlotConfig.initFor .mmio 0 8
+  let st := { (initMmioState mmioAbiCfg) with status := STATUS_INIT_FEATURES_OK, queues := [q] }
+  decide (stepMmioWrite mmioAbiCfg st 0x080 4 11 = .ok { st with queues := [{ q with descLo := 11 }] }) &&
+  decide (stepMmioWrite mmioAbiCfg st 0x084 4 22 = .ok { st with queues := [{ q with descHi := 22 }] }) &&
+  decide (stepMmioWrite mmioAbiCfg st 0x090 4 33 = .ok { st with queues := [{ q with driverLo := 33 }] }) &&
+  decide (stepMmioWrite mmioAbiCfg st 0x094 4 44 = .ok { st with queues := [{ q with driverHi := 44 }] }) &&
+  decide (stepMmioWrite mmioAbiCfg st 0x0A0 4 55 = .ok { st with queues := [{ q with deviceLo := 55 }] }) &&
+  decide (stepMmioWrite mmioAbiCfg st 0x0A4 4 66 = .ok { st with queues := [{ q with deviceHi := 66 }] })
+
+#guard
+  let initial := initMmioState mmioAbiCfg
+  let selected := { initial with driverFeatures := mmioAbiCfg.offeredFeatures, status := STATUS_INIT_DRIVER }
+  let accepted := { selected with featuresLocked := true, status := STATUS_INIT_FEATURES_OK }
+  let reset := { accepted with queues := [{ QueueSlotConfig.initFor .mmio 0 8 with resetting := true }] }
+  [initial, selected].all (fun st =>
+    decide (stepMmioRead mmioAbiCfg st 0x0C0 4 = .rejected .ringResetNotNegotiated st) &&
+    decide (stepMmioWrite mmioAbiCfg st 0x0C0 4 1 = .rejected .ringResetNotNegotiated st)) &&
+  decide (stepMmioRead mmioAbiCfg accepted 0x0C0 4 = .readOk 0 accepted) &&
+  decide (stepMmioWrite mmioAbiCfg accepted 0x0C0 4 1 = .ok reset) &&
+  decide (stepMmioRead mmioAbiCfg reset 0x0C0 4 = .readOk 1 reset)
 
 /-! ## OASIS Traceability Bindings -/
 

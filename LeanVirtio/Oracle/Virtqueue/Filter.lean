@@ -317,8 +317,8 @@ def inspectIndirectSplitChainAux
             hasMultiRegionIndirectTable :=
               acc.hasMultiRegionIndirectTable || (d.len.toNat > 0 && !inSingleRamRegion ram d.toRange)
           }
-          if d.len.toNat > 0 && d.len.toNat % 16 == 0 then
-            inspectIndirectSplitTableAux ram indRd (d.len.toNat / 16) cfg.size (step + 1) 0 acc1
+          if d.len.toNat > 0 && d.len.toNat % splitDescStride == 0 then
+            inspectIndirectSplitTableAux ram indRd (d.len.toNat / splitDescStride) cfg.size (step + 1) 0 acc1
           else
             acc1
         else
@@ -374,8 +374,9 @@ def inspectPackedChainAux
             hasMultiRegionIndirectTable :=
               acc.hasMultiRegionIndirectTable || (d.len.toNat > 0 && !inSingleRamRegion ram d.toRange)
           }
-          if d.len.toNat > 0 && d.len.toNat % 16 == 0 then
-            inspectPackedIndirectTableAux ram indRd (d.len.toNat / 16) (d.len.toNat / 16) 0 acc1
+          if d.len.toNat > 0 && d.len.toNat % packedDescStride == 0 then
+            let n := d.len.toNat / packedDescStride
+            inspectPackedIndirectTableAux ram indRd n n 0 acc1
           else
             acc1
         else

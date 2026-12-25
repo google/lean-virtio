@@ -100,73 +100,129 @@ DEVICE_SIDE_SPEC_REASONS = {
 # Transport register tables
 # ---------------------------------------------------------------------------
 
+# BEGIN GENERATED WIRE OFFSETS (LeanVirtio/Tools/WireOffsets.lean)
+PCI_COMMON_DFSELECT = 0x0
+PCI_COMMON_DF = 0x4
+PCI_COMMON_GFSELECT = 0x8
+PCI_COMMON_GF = 0xc
+PCI_COMMON_MSIX_CONFIG = 0x10
+PCI_COMMON_NUM_QUEUES = 0x12
+PCI_COMMON_STATUS = 0x14
+PCI_COMMON_CFGGENERATION = 0x15
+PCI_COMMON_Q_SELECT = 0x16
+PCI_COMMON_Q_SIZE = 0x18
+PCI_COMMON_Q_MSIX = 0x1a
+PCI_COMMON_Q_ENABLE = 0x1c
+PCI_COMMON_Q_NOFF = 0x1e
+PCI_COMMON_Q_DESCLO = 0x20
+PCI_COMMON_Q_DESCHI = 0x24
+PCI_COMMON_Q_DRIVERLO = 0x28
+PCI_COMMON_Q_DRIVERHI = 0x2c
+PCI_COMMON_Q_DEVICELO = 0x30
+PCI_COMMON_Q_DEVICEHI = 0x34
+PCI_COMMON_Q_NOTIF_DATA = 0x38
+PCI_COMMON_Q_RESET = 0x3a
+PCI_COMMON_ADMIN_Q_IDX = 0x3c
+PCI_COMMON_ADMIN_Q_NUM = 0x3e
+MMIO_REG_MAGIC_VALUE = 0x0
+MMIO_REG_VERSION = 0x4
+MMIO_REG_DEVICE_ID = 0x8
+MMIO_REG_VENDOR_ID = 0xc
+MMIO_REG_DEVICE_FEATURES = 0x10
+MMIO_REG_DEVICE_FEATURES_SEL = 0x14
+MMIO_REG_DRIVER_FEATURES = 0x20
+MMIO_REG_DRIVER_FEATURES_SEL = 0x24
+MMIO_REG_QUEUE_SEL = 0x30
+MMIO_REG_QUEUE_SIZE_MAX = 0x34
+MMIO_REG_QUEUE_SIZE = 0x38
+MMIO_REG_QUEUE_READY = 0x44
+MMIO_REG_QUEUE_NOTIFY = 0x50
+MMIO_REG_INTERRUPT_STATUS = 0x60
+MMIO_REG_INTERRUPT_ACK = 0x64
+MMIO_REG_STATUS = 0x70
+MMIO_REG_QUEUE_DESC_LOW = 0x80
+MMIO_REG_QUEUE_DESC_HIGH = 0x84
+MMIO_REG_QUEUE_DRIVER_LOW = 0x90
+MMIO_REG_QUEUE_DRIVER_HIGH = 0x94
+MMIO_REG_QUEUE_DEVICE_LOW = 0xa0
+MMIO_REG_QUEUE_DEVICE_HIGH = 0xa4
+MMIO_REG_SHM_SEL = 0xac
+MMIO_REG_SHM_LEN_LOW = 0xb0
+MMIO_REG_SHM_LEN_HIGH = 0xb4
+MMIO_REG_SHM_BASE_LOW = 0xb8
+MMIO_REG_SHM_BASE_HIGH = 0xbc
+MMIO_REG_QUEUE_RESET = 0xc0
+MMIO_REG_CONFIG_GENERATION = 0xfc
+MMIO_REG_CONFIG_BASE = 0x100
+# END GENERATED WIRE OFFSETS
+
 # PCI common configuration (§4.1.4.3): offset -> (field name, requirement id,
 # value-checked?). Value checks are restricted to registers whose read value
 # is fully determined by the transport model and the trace header.
 PCI_COMMON_REGS: dict[int, tuple[str, str, bool]] = {
-    0x00: ("device_feature_select", "pci.common.feature_selectors", True),
-    0x04: ("device_feature", "pci.common.feature_selectors", True),
-    0x08: ("driver_feature_select", "pci.common.feature_selectors", True),
-    0x0C: ("driver_feature", "pci.common.feature_selectors", True),
-    0x10: ("config_msix_vector", "pci.msix.vector_mapping_and_delivery", True),
-    0x12: ("num_queues", "pci.common.readonly_fields", True),
-    0x14: ("device_status", "lifecycle.status.monotonic_init", True),
-    0x15: ("config_generation", "config.generation.device_bump_on_change", True),
-    0x16: ("queue_select", "pci.common.queue_size_and_enable", True),
-    0x18: ("queue_size", "pci.common.queue_size_and_enable", True),
-    0x1A: ("queue_msix_vector", "pci.msix.vector_mapping_and_delivery", True),
-    0x1C: ("queue_enable", "pci.common.queue_size_and_enable", True),
-    0x1E: ("queue_notify_off", "pci.notify.cap_layout", False),
-    0x20: ("queue_desc_lo", "pci.common.queue_size_and_enable", True),
-    0x24: ("queue_desc_hi", "pci.common.queue_size_and_enable", True),
-    0x28: ("queue_driver_lo", "pci.common.queue_size_and_enable", True),
-    0x2C: ("queue_driver_hi", "pci.common.queue_size_and_enable", True),
-    0x30: ("queue_device_lo", "pci.common.queue_size_and_enable", True),
-    0x34: ("queue_device_hi", "pci.common.queue_size_and_enable", True),
-    0x38: ("queue_notify_data", "pci.notify.width_and_payload_data", False),
+    PCI_COMMON_DFSELECT: ("device_feature_select", "pci.common.feature_selectors", True),
+    PCI_COMMON_DF: ("device_feature", "pci.common.feature_selectors", True),
+    PCI_COMMON_GFSELECT: ("driver_feature_select", "pci.common.feature_selectors", True),
+    PCI_COMMON_GF: ("driver_feature", "pci.common.feature_selectors", True),
+    PCI_COMMON_MSIX_CONFIG: ("config_msix_vector", "pci.msix.vector_mapping_and_delivery", True),
+    PCI_COMMON_NUM_QUEUES: ("num_queues", "pci.common.readonly_fields", True),
+    PCI_COMMON_STATUS: ("device_status", "lifecycle.status.monotonic_init", True),
+    PCI_COMMON_CFGGENERATION: ("config_generation", "config.generation.device_bump_on_change", True),
+    PCI_COMMON_Q_SELECT: ("queue_select", "pci.common.queue_size_and_enable", True),
+    PCI_COMMON_Q_SIZE: ("queue_size", "pci.common.queue_size_and_enable", True),
+    PCI_COMMON_Q_MSIX: ("queue_msix_vector", "pci.msix.vector_mapping_and_delivery", True),
+    PCI_COMMON_Q_ENABLE: ("queue_enable", "pci.common.queue_size_and_enable", True),
+    PCI_COMMON_Q_NOFF: ("queue_notify_off", "pci.notify.cap_layout", False),
+    PCI_COMMON_Q_DESCLO: ("queue_desc_lo", "pci.common.queue_size_and_enable", True),
+    PCI_COMMON_Q_DESCHI: ("queue_desc_hi", "pci.common.queue_size_and_enable", True),
+    PCI_COMMON_Q_DRIVERLO: ("queue_driver_lo", "pci.common.queue_size_and_enable", True),
+    PCI_COMMON_Q_DRIVERHI: ("queue_driver_hi", "pci.common.queue_size_and_enable", True),
+    PCI_COMMON_Q_DEVICELO: ("queue_device_lo", "pci.common.queue_size_and_enable", True),
+    PCI_COMMON_Q_DEVICEHI: ("queue_device_hi", "pci.common.queue_size_and_enable", True),
+    PCI_COMMON_Q_NOTIF_DATA: ("queue_notify_data", "pci.notify.width_and_payload_data", False),
     # VIRTIO_F_RING_RESET (bit 40, §2.6.1, §4.1.4.3): reads 1 while a queue reset is in
     # progress (until the device reports `queue_reset_done`), 0 otherwise.
-    0x3A: ("queue_reset", "pci.common.queue_reset", True),
+    PCI_COMMON_Q_RESET: ("queue_reset", "pci.common.queue_reset", True),
     # VIRTIO_F_ADMIN_VQ (bit 41): device-specific values, replayed for access legality.
-    0x3C: ("admin_queue_index", "pci.common.admin_vq_bounds", False),
-    0x3E: ("admin_queue_num", "pci.common.admin_vq_bounds", False),
+    PCI_COMMON_ADMIN_Q_IDX: ("admin_queue_index", "pci.common.admin_vq_bounds", False),
+    PCI_COMMON_ADMIN_Q_NUM: ("admin_queue_num", "pci.common.admin_vq_bounds", False),
 }
 
 # MMIO register block (§4.2.2): offset -> (name, requirement id, value-checked?).
 MMIO_REGS: dict[int, tuple[str, str, bool]] = {
-    0x000: ("MagicValue", "mmio.probe.magic_version_and_placeholder", True),
-    0x004: ("Version", "mmio.probe.magic_version_and_placeholder", True),
-    0x008: ("DeviceID", "mmio.probe.magic_version_and_placeholder", True),
-    0x00C: ("VendorID", "mmio.probe.magic_version_and_placeholder", False),
-    0x010: ("DeviceFeatures", "mmio.regs.width_align_direction_and_selectors", True),
-    0x014: ("DeviceFeaturesSel", "mmio.regs.width_align_direction_and_selectors", False),
-    0x020: ("DriverFeatures", "mmio.regs.width_align_direction_and_selectors", False),
-    0x024: ("DriverFeaturesSel", "mmio.regs.width_align_direction_and_selectors", False),
-    0x030: ("QueueSel", "mmio.queue.size_ready_and_post_enable_immutability", False),
-    0x034: ("QueueNumMax", "mmio.queue.size_ready_and_post_enable_immutability", True),
-    0x038: ("QueueNum", "mmio.queue.size_ready_and_post_enable_immutability", False),
-    0x044: ("QueueReady", "mmio.queue.size_ready_and_post_enable_immutability", True),
-    0x050: ("QueueNotify", "lifecycle.notify.no_before_driver_ok", False),
-    0x060: ("InterruptStatus", "mmio.irq.status_ack_and_reset_clear", True),
-    0x064: ("InterruptACK", "mmio.irq.status_ack_and_reset_clear", False),
-    0x070: ("Status", "lifecycle.status.monotonic_init", True),
-    0x080: ("QueueDescLow", "mmio.queue.size_ready_and_post_enable_immutability", False),
-    0x084: ("QueueDescHigh", "mmio.queue.size_ready_and_post_enable_immutability", False),
-    0x090: ("QueueDriverLow", "mmio.queue.size_ready_and_post_enable_immutability", False),
-    0x094: ("QueueDriverHigh", "mmio.queue.size_ready_and_post_enable_immutability", False),
-    0x0A0: ("QueueDeviceLow", "mmio.queue.size_ready_and_post_enable_immutability", False),
-    0x0A4: ("QueueDeviceHigh", "mmio.queue.size_ready_and_post_enable_immutability", False),
+    MMIO_REG_MAGIC_VALUE: ("MagicValue", "mmio.probe.magic_version_and_placeholder", True),
+    MMIO_REG_VERSION: ("Version", "mmio.probe.magic_version_and_placeholder", True),
+    MMIO_REG_DEVICE_ID: ("DeviceID", "mmio.probe.magic_version_and_placeholder", True),
+    MMIO_REG_VENDOR_ID: ("VendorID", "mmio.probe.magic_version_and_placeholder", False),
+    MMIO_REG_DEVICE_FEATURES: ("DeviceFeatures", "mmio.regs.width_align_direction_and_selectors", True),
+    MMIO_REG_DEVICE_FEATURES_SEL: ("DeviceFeaturesSel", "mmio.regs.width_align_direction_and_selectors", False),
+    MMIO_REG_DRIVER_FEATURES: ("DriverFeatures", "mmio.regs.width_align_direction_and_selectors", False),
+    MMIO_REG_DRIVER_FEATURES_SEL: ("DriverFeaturesSel", "mmio.regs.width_align_direction_and_selectors", False),
+    MMIO_REG_QUEUE_SEL: ("QueueSel", "mmio.queue.size_ready_and_post_enable_immutability", False),
+    MMIO_REG_QUEUE_SIZE_MAX: ("QueueNumMax", "mmio.queue.size_ready_and_post_enable_immutability", True),
+    MMIO_REG_QUEUE_SIZE: ("QueueNum", "mmio.queue.size_ready_and_post_enable_immutability", False),
+    MMIO_REG_QUEUE_READY: ("QueueReady", "mmio.queue.size_ready_and_post_enable_immutability", True),
+    MMIO_REG_QUEUE_NOTIFY: ("QueueNotify", "lifecycle.notify.no_before_driver_ok", False),
+    MMIO_REG_INTERRUPT_STATUS: ("InterruptStatus", "mmio.irq.status_ack_and_reset_clear", True),
+    MMIO_REG_INTERRUPT_ACK: ("InterruptACK", "mmio.irq.status_ack_and_reset_clear", False),
+    MMIO_REG_STATUS: ("Status", "lifecycle.status.monotonic_init", True),
+    MMIO_REG_QUEUE_DESC_LOW: ("QueueDescLow", "mmio.queue.size_ready_and_post_enable_immutability", False),
+    MMIO_REG_QUEUE_DESC_HIGH: ("QueueDescHigh", "mmio.queue.size_ready_and_post_enable_immutability", False),
+    MMIO_REG_QUEUE_DRIVER_LOW: ("QueueDriverLow", "mmio.queue.size_ready_and_post_enable_immutability", False),
+    MMIO_REG_QUEUE_DRIVER_HIGH: ("QueueDriverHigh", "mmio.queue.size_ready_and_post_enable_immutability", False),
+    MMIO_REG_QUEUE_DEVICE_LOW: ("QueueDeviceLow", "mmio.queue.size_ready_and_post_enable_immutability", False),
+    MMIO_REG_QUEUE_DEVICE_HIGH: ("QueueDeviceHigh", "mmio.queue.size_ready_and_post_enable_immutability", False),
     # Shared memory discovery (§4.2.2): SHMSel selects a region; the four read-only
     # registers return its length / base, or 0xFFFFFFFF (-1) for a non-existent region.
     # The transport model takes the regions from header `mmio.shm_regions`.
-    0x0AC: ("SHMSel", "mmio.regs.width_align_direction_and_selectors", False),
-    0x0B0: ("SHMLenLow", "mmio.regs.width_align_direction_and_selectors", True),
-    0x0B4: ("SHMLenHigh", "mmio.regs.width_align_direction_and_selectors", True),
-    0x0B8: ("SHMBaseLow", "mmio.regs.width_align_direction_and_selectors", True),
-    0x0BC: ("SHMBaseHigh", "mmio.regs.width_align_direction_and_selectors", True),
+    MMIO_REG_SHM_SEL: ("SHMSel", "mmio.regs.width_align_direction_and_selectors", False),
+    MMIO_REG_SHM_LEN_LOW: ("SHMLenLow", "mmio.regs.width_align_direction_and_selectors", True),
+    MMIO_REG_SHM_LEN_HIGH: ("SHMLenHigh", "mmio.regs.width_align_direction_and_selectors", True),
+    MMIO_REG_SHM_BASE_LOW: ("SHMBaseLow", "mmio.regs.width_align_direction_and_selectors", True),
+    MMIO_REG_SHM_BASE_HIGH: ("SHMBaseHigh", "mmio.regs.width_align_direction_and_selectors", True),
     # VIRTIO_F_RING_RESET (bit 40, §2.6.1, §4.2.2): QueueReset.
-    0x0C0: ("QueueReset", "mmio.queue.reset_and_reenable", True),
-    0x0FC: ("ConfigGeneration", "config.generation.device_bump_on_change", True),
+    MMIO_REG_QUEUE_RESET: ("QueueReset", "mmio.queue.reset_and_reenable", True),
+    MMIO_REG_CONFIG_GENERATION: ("ConfigGeneration", "config.generation.device_bump_on_change", True),
 }
 
 # Transport model rejection tags (`E:<TAG>`) -> requirement id (best-effort hint;
@@ -1508,7 +1564,7 @@ class Auditor:
             return "device_config", "config.access.width_alignment_and_bounds", False
         if space == "notify":
             return "notify", "pci.notify.width_and_payload_data", False
-        if off >= 0x100:
+        if off >= MMIO_REG_CONFIG_BASE:
             return "device_config", "config.access.width_alignment_and_bounds", False
         name, req, cmp_ = MMIO_REGS.get(off, (None, None, False))
         return name, req, cmp_
@@ -1549,11 +1605,12 @@ class Auditor:
             compare=cmp_ and d["dir"] == "r" and v is not None,
             feat_sel=self.dev_feat_sel, drv_feat_sel=self.drv_feat_sel,
             written=v if d["dir"] == "w" else None))
-        status_off = 0x14 if self.hdr.transport == "pci" else 0x070
+        status_off = PCI_COMMON_STATUS if self.hdr.transport == "pci" else MMIO_REG_STATUS
         status_w = self._status_width()
         if d["dir"] == "w" and space in ("common", "mmio"):
-            gate_offs = ((0x14, 0x1C, 0x3A) if self.hdr.transport == "pci"
-                         else (0x070, 0x044, 0x0C0))
+            gate_offs = ((PCI_COMMON_STATUS, PCI_COMMON_Q_ENABLE, PCI_COMMON_Q_RESET)
+                         if self.hdr.transport == "pci"
+                         else (MMIO_REG_STATUS, MMIO_REG_QUEUE_READY, MMIO_REG_QUEUE_RESET))
             if off in gate_offs:
                 self._gate_dirty = True
             if off == status_off and w == status_w:

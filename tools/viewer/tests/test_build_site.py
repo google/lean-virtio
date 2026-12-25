@@ -32,6 +32,13 @@ import build_site  # noqa: E402
 
 TAG_RE = re.compile(r"<[^>]+>")
 SCRIPT_RE = re.compile(r"<script\b[^>]*>.*?</script>", re.S)
+EXPECTED_WALKTHROUGH_DEFECTS = (
+    "LeanVirtio.Strong.oasis_defect_12_split_sec_2_7_14_inverted_loop",
+    "LeanVirtio.Strong.oasis_defect_13a_packed_sec_2_8_21_1_wrap_cursor_stuck",
+    "LeanVirtio.Strong.oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync",
+    "LeanVirtio.Strong.oasis_defect_15_packed_desc_event_multislot_skip_loses_wakeup",
+    "LeanVirtio.Strong.oasis_defect_16_split_in_order_batch_skips_point_used_event",
+)
 
 
 def strip_tags(rendered: str) -> str:
@@ -605,7 +612,19 @@ class TestViewerBuild(unittest.TestCase):
 
         # OASIS walkthrough defect counterexamples appear with kernel-checked tables for all defects.
         defect_decls = [d for f in flows for d in (f.get("roles") or {}).get("ambiguity", [])]
-        self.assertGreaterEqual(len(defect_decls), 6)
+        self.assertEqual(tuple(sorted(d["name"] for d in defect_decls)), EXPECTED_WALKTHROUGH_DEFECTS)
+        supply_bufs = next(f for f in flows if f["id"] == "packed.flow.supply_buffers")
+        self.assertEqual(
+            supply_bufs["unit_status"]["packed-ring.tex:implementation-example#cbe62bf2"]["unaligned"]["status"],
+            "not-modelled",
+        )
+        self.assertFalse(
+            any(
+                a["sentence_id"] == "packed-ring.tex:implementation-example#cbe62bf2"
+                for a in supply_bufs["alignment"]
+            )
+        )
+        self.assertNotIn("oasis_defect_14_packed_sec_2_8_21_3_last_slot_violates_ownership", text)
         flows_section = text.split('id="view-flows"', 1)[1].split('id="view-oasis"', 1)[0]
         for d in defect_decls:
             box_m = re.search(
@@ -798,7 +817,7 @@ class TestViewerBuild(unittest.TestCase):
         self.assertNotIn("✓ requires", text)
         self.assertEqual(text.count('class="ev-pill coarse"'), 0)
 
-        # 7. Ambiguities overhaul: explicit declarations, oasis_issue_slug, linked_flows, 6 walkthrough defects, related_flows.
+        # 7. Ambiguities overhaul: explicit declarations, oasis_issue_slug, linked_flows, 5 walkthrough defects, related_flows.
         for amb_id, amb in sorted(self.trace["ambiguities"].items()):
             block_m = re.search(
                 rf'<div class="sec-block" id="amb-{amb_id.lower()}"[^>]*>(.*?)(?=<div class="sec-block\b|\Z)',
@@ -838,7 +857,7 @@ class TestViewerBuild(unittest.TestCase):
         # Dedicated Walkthrough Specification Defects section & TOC group.
         self.assertIn("Walkthrough Specification Defects", ambs_section)
         wt_cards = re.findall(r'<div class="sec-block amb-defect-card" id="(amb-defect-[^"]+)"[^>]*data-amb-defect="([^"]+)"', ambs_section)
-        self.assertEqual(len(wt_cards), 6)
+        self.assertEqual(tuple(sorted(dname for _, dname in wt_cards)), EXPECTED_WALKTHROUGH_DEFECTS)
         for daid, dname in wt_cards:
             card_m = re.search(rf'<div class="sec-block amb-defect-card" id="{re.escape(daid)}"[^>]*>(.*?)(?=<div class="sec-block\b|\Z)', ambs_section, re.S)
             self.assertIsNotNone(card_m, dname)
@@ -1014,7 +1033,11 @@ class TestViewerBuild(unittest.TestCase):
         self.assertEqual(len(by_k.get("req", [])), len(self.trace["requirements"]))
         self.assertEqual(len(by_k.get("flow", [])), len(self.trace["flows"]))
         self.assertEqual(len(by_k.get("amb", [])), len(self.trace["ambiguities"]))
-        self.assertEqual(len(by_k.get("defect", [])), 6)
+        self.assertEqual(len(by_k.get("defect", [])), len(EXPECTED_WALKTHROUGH_DEFECTS))
+        self.assertEqual(
+            tuple(sorted(it["id"] for it in by_k.get("defect", []))),
+            tuple(sorted(d.rsplit(".", 1)[-1] for d in EXPECTED_WALKTHROUGH_DEFECTS)),
+        )
         self.assertGreaterEqual(len(by_k.get("sec", [])), len(book["nodes"]))
 
     def test_domain_registry_and_ch5_coverage_guards_fail_closed(self) -> None:

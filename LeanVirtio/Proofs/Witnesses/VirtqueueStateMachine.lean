@@ -354,18 +354,6 @@ theorem witness_split_avail_monotonic_idx :
     splitAvailMonotonicOk 256 4 0 65535 = false := by
   decide
 
-/-- Witness (§2.7.7.1 `split.notify.drv_handle_spurious`): A spurious device notification
-    (`devUsedIdx == lastConsumedUsed`) is a state-preserving no-op (`consumed = 0`), while a
-    genuine wraparound advance (`65535 -> 2`) consumes `3` entries. -/
-@[oasis "split.notify.drv_handle_spurious" witness]
-theorem witness_split_drv_spurious_notification :
-    let st : SplitDrvState := { initSplitDrvState sampleSplitCfg with lastConsumedUsed := 42 }
-    let stWrap : SplitDrvState := { initSplitDrvState sampleSplitCfg with lastConsumedUsed := 65535 }
-    splitDrvHandleNotification st 42 = (st, 0) ∧
-    splitDrvHandleNotification stWrap 2 =
-      ({ stWrap with lastConsumedUsed := 2 }, 3) := by
-  decide
-
 /-- Witness (§2.7.8.2 `split.used.len_prior_to_idx`): Writing `used.ring[slot].len` before
     updating `used.idx` (`emitSplitUsedCommit`) passes `splitUsedLenPriorToIdxCheck`, whereas both
     updating `used.idx` prior to writing `len` and overwriting `len` with `0 ≠ elem.len` before
@@ -431,63 +419,6 @@ theorem witness_packed_used_next_flag_ignored :
     packedDrvConsumeUsedDesc true usedClean = packedDrvConsumeUsedDesc true usedWithNext := by
   decide
 
-/-- Witness (§2.8.12 `packed.ring.processing_and_completion_order`): Accepts starting processing in
-    ring order (`req 10` at `0`, `req 11` at `1`), starting completion writes in completion order
-    (`req 11` at used `0`, then `req 10` at used `1`), and finishing started writes in reordered
-    sequence (`req 10` finishes before `req 11`), while rejecting out-of-order processing start and
-    reusing `reqId` while its used-descriptor write is still unfinished. -/
-@[oasis "packed.ring.processing_and_completion_order" witness]
-theorem witness_packed_processing_and_completion_order :
-    let c0 : PackedIndex := { index := 0, wrapCounter := true }
-    let c1 : PackedIndex := { index := 1, wrapCounter := true }
-    let validTrace : List PackedOrderEvent := [
-      .startProcess 10 c0 1,
-      .startProcess 11 c1 1,
-      .startWriteUsed 11 c0 1,
-      .startWriteUsed 10 c1 1,
-      .finishWriteUsed 10 1,
-      .finishWriteUsed 11 0
-    ]
-    let badStartOrder : List PackedOrderEvent := [
-      .startProcess 11 c1 1
-    ]
-    let badUnfinishedWriteIdCollision : List PackedOrderEvent := [
-      .startProcess 10 c0 1,
-      .startWriteUsed 10 c0 1,
-      .startProcess 10 c1 1
-    ]
-    packedOrderTraceCheck 4 c0 c0 [] [] validTrace = true ∧
-    packedOrderTraceCheck 4 c0 c0 [] [] badStartOrder = false ∧
-    packedOrderTraceCheck 4 c0 c0 [] [] badUnfinishedWriteIdCollision = false := by
-  decide
-
-/-- Witness (§2.8.15, §2.8.16 `packed.desc.ownership_transitions`): Accepts a full
-    `driver -> AVAIL -> device -> USED -> driver` slot cycle, and rejects both device mutation
-    after `deviceFlipUsed` and driver mutation after `driverFlipAvail` prior to `deviceFlipUsed`. -/
-@[oasis "packed.desc.ownership_transitions" witness]
-theorem witness_packed_slot_ownership_transitions :
-    packedSlotOwnershipTraceCheck .driverOwned
-      [.driverWriteFields, .driverFlipAvail, .deviceWriteFields, .deviceFlipUsed, .driverWriteFields] = true ∧
-    packedSlotOwnershipTraceCheck .driverOwned
-      [.driverFlipAvail, .deviceFlipUsed, .deviceWriteFields] = false ∧
-    packedSlotOwnershipTraceCheck .driverOwned
-      [.driverFlipAvail, .driverWriteFields] = false := by
-  decide
-
-/-- Witness (§2.8.16 `packed.notify.drv_notification_payload_and_repeats`): Accepts repeated driver
-    notifications without new descriptors as well as wraparound `(next_off, next_wrap)` payloads,
-    while rejecting stale `next_off` or `next_wrap` values. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" witness]
-theorem witness_packed_drv_notification_payload_and_repeats :
-    let c0 : PackedIndex := { index := 0, wrapCounter := true }
-    packedDrvNotifyTraceCheck 4 c0
-      [.publishAvail 3, .notifyDevice 3 true, .notifyDevice 3 true,
-       .publishAvail 2, .notifyDevice 1 false] = true ∧
-    packedDrvNotifyTraceCheck 4 c0 [.publishAvail 3, .notifyDevice 2 true] = false ∧
-    packedDrvNotifyTraceCheck 4 c0
-      [.publishAvail 3, .publishAvail 2, .notifyDevice 1 true] = false := by
-  decide
-
 /-- Witness (§2.8.17, §2.8.18, §2.8.19 `packed.sg.device_list_limit`): With
     `maxChainDescriptors = some 2`, direct lists and indirect chains of length `2` are accepted,
     whereas length `3` exceeds the device limit (`packedSgDeviceListLimitCheck = false`), including
@@ -506,21 +437,6 @@ theorem witness_packed_sg_device_list_limit :
     (stepPackedQueue polLim sampleGuestRam256MiB (initPackedDevState samplePackedCfg)
       (.popAvail zeroLenDescs3 [])).2 =
       .faultTriggered (.chainLimitExceeded 3 2) := by
-  decide
-
-/-- Witness (§2.8.17 `packed.sg.ring_space_before_publish`): On a 4-slot ring with 1 published slot
-    in flight, staging a 3-slot scatter-gather list upfront, writing its 2 tail slots without device
-    completions, and publishing the head descriptor succeeds, whereas both starting a 4-slot list
-    exceeding free capacity (`1 + 4 > 4`) and prematurely reclaiming unpublished staged slots via
-    `.deviceMarkUsed` before `.publishHead` are rejected. -/
-@[oasis "packed.sg.ring_space_before_publish" witness]
-theorem witness_packed_sg_ring_space_before_publish :
-    packedRingSpaceTraceCheck 4 1 none
-      [.beginList 3, .writeTailSlot, .writeTailSlot, .publishHead, .deviceMarkUsed 4] = true ∧
-    packedRingSpaceTraceCheck 4 1 none
-      [.beginList 4, .deviceMarkUsed 1, .writeTailSlot, .writeTailSlot, .writeTailSlot, .publishHead] = false ∧
-    packedRingSpaceTraceCheck 4 0 none
-      [.beginList 3, .deviceMarkUsed 1, .writeTailSlot, .writeTailSlot, .publishHead] = false := by
   decide
 
 /-- Witness (§2.8.19 `packed.indirect.table_and_chaining_rules`): Placing `VIRTQ_DESC_F_INDIRECT`

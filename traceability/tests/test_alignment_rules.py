@@ -156,11 +156,33 @@ class TestAlignmentRules(unittest.TestCase):
         self.assertGreaterEqual(len(wit.get("trace_steps", [])), 15)
         self.assertEqual(wit["trace_steps"][0]["side"], "driver")
         defect_decls = [d for f in flows for d in f["roles"].get("ambiguity", [])]
-        self.assertGreaterEqual(len(defect_decls), 6)
+        expected_vq_defects = [
+            "LeanVirtio.Strong.oasis_defect_12_split_sec_2_7_14_inverted_loop",
+            "LeanVirtio.Strong.oasis_defect_13a_packed_sec_2_8_21_1_wrap_cursor_stuck",
+            "LeanVirtio.Strong.oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync",
+            "LeanVirtio.Strong.oasis_defect_15_packed_desc_event_multislot_skip_loses_wakeup",
+            "LeanVirtio.Strong.oasis_defect_16_split_in_order_batch_skips_point_used_event",
+        ]
+        self.assertEqual(sorted(d["name"] for d in defect_decls), expected_vq_defects)
         vq_defect_decls = [
             d for f in flows if f.get("layer") == "virtqueue" for d in f["roles"].get("ambiguity", [])
         ]
-        self.assertEqual(len(vq_defect_decls), 6)
+        self.assertEqual(sorted(d["name"] for d in vq_defect_decls), expected_vq_defects)
+        supply_bufs = by_id["packed.flow.supply_buffers"]
+        self.assertEqual(
+            supply_bufs["unit_status"]["packed-ring.tex:implementation-example#cbe62bf2"]["state"],
+            "declared",
+        )
+        self.assertEqual(
+            supply_bufs["unit_status"]["packed-ring.tex:implementation-example#cbe62bf2"]["unaligned"]["status"],
+            "not-modelled",
+        )
+        self.assertFalse(
+            any(
+                a["sentence_id"] == "packed-ring.tex:implementation-example#cbe62bf2"
+                for a in supply_bufs["alignment"]
+            )
+        )
         for d in defect_decls:
             self.assertTrue(d.get("have_bindings") or d.get("eq_rows"), d["name"])
 

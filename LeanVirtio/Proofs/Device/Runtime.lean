@@ -45,6 +45,8 @@ module
 public import LeanVirtio.Spec.Device.Runtime
 public import LeanVirtio.Proofs.Device.Contract
 public import LeanVirtio.Proofs.Transport.Runtime
+import all LeanVirtio.Proofs.Transport.Pci
+import all LeanVirtio.Proofs.Transport.Mmio
 
 public section
 
@@ -146,15 +148,16 @@ private theorem walkSplitChainWithIndirect_writable_covers
               · cases hOk
               · split at hOk
                 · cases hOk
-                · cases hInd : walkSplitIndirectTable pol ram cfg.features.inOrder (d.len.toNat / 16) indRd
-                      (min (fuel' + 1) (d.len.toNat / 16)) (step + 1) 0 seenWrite readAcc writeAcc totalBytes with
+                · cases hInd : walkSplitIndirectTable pol ram cfg.features.inOrder
+                      (d.len.toNat / splitDescStride) indRd (min (fuel' + 1) (d.len.toNat / splitDescStride))
+                      (step + 1) 0 seenWrite readAcc writeAcc totalBytes with
                   | error e => simp [hInd] at hOk
                   | ok indVc =>
                     simp only [hInd] at hOk
                     cases hOk
                     exact walkSplitIndirectTable_writable_covers pol ram cfg.features.inOrder
-                      (d.len.toNat / 16) indRd (min (fuel' + 1) (d.len.toNat / 16)) (step + 1) 0 seenWrite
-                      readAcc writeAcc totalBytes indVc hAcc hInd
+                      (d.len.toNat / splitDescStride) indRd (min (fuel' + 1) (d.len.toNat / splitDescStride))
+                      (step + 1) 0 seenWrite readAcc writeAcc totalBytes indVc hAcc hInd
         · split at hOk
           · cases hOk
           · by_cases hLen : d.len.toNat > 0
@@ -345,14 +348,15 @@ theorem packedChainSpecWithIndirect_writable_covers
                   · cases hOk
                   · split at hOk
                     · cases hOk
-                    · cases hInd : walkPackedIndirectTable pol ram (d.len.toNat / 16) indRd d.id
-                          (avail.stepOne cfg.size) d.toRange 1 0 (d.len.toNat / 16) false [] [] 0 with
+                    · cases hInd : walkPackedIndirectTable pol ram (d.len.toNat / packedDescStride)
+                          indRd d.id (avail.stepOne cfg.size) d.toRange 1 0
+                          (d.len.toNat / packedDescStride) false [] [] 0 with
                       | error e => simp [hInd] at hOk
                       | ok indVc =>
                         simp only [hInd] at hOk
                         cases hOk
-                        exact walkPackedIndirectTable_writable_covers pol ram (d.len.toNat / 16) indRd
-                          d.id (avail.stepOne cfg.size) d.toRange 1 0 (d.len.toNat / 16) false [] [] 0
+                        exact walkPackedIndirectTable_writable_covers pol ram (d.len.toNat / packedDescStride) indRd
+                          d.id (avail.stepOne cfg.size) d.toRange 1 0 (d.len.toNat / packedDescStride) false [] [] 0
                           vc (fun _ hw => by cases hw) hInd
           · exact walkPackedDirectChainNoIndirect_writable_covers pol cfg ram directRd cfg.size 0
               avail false [] [] 0 vc (fun _ hw => by cases hw) hOk
@@ -1686,7 +1690,7 @@ private theorem stepPciBridged_featuresOk_preserves_queues
       .featuresOkRejected STATUS_INIT_DRIVER := fun b2 => by cases b2 <;> decide
   have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
   unfold stepPciBridged stepPci stepPciWriteCommon
-  simp only [PCI_COMMON_STATUS, hSt]
+  simp only [pciCommonRegisterABI, hSt]
   cases hB : (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
       driverAcceptedFeaturesValid .pci cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps cfg.sriovCap)
   · simp [hRej]
@@ -1704,7 +1708,7 @@ private theorem stepMmioBridged_featuresOk_preserves_queues
       .advanced STATUS_INIT_FEATURES_OK := fun b2 => by cases b2 <;> decide
   have hRej : ∀ b2, validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat false b2 =
       .featuresOkRejected STATUS_INIT_DRIVER := fun b2 => by cases b2 <;> decide
-  have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ 112) := by decide
+  have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ MMIO_REG_STATUS) := by decide
   have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
   have hNotQ : isMmioQueueConfigOffset MMIO_REG_STATUS = false := by decide
   have hNotReady : (MMIO_REG_STATUS == MMIO_REG_QUEUE_READY) = false := by decide
@@ -1717,7 +1721,7 @@ private theorem stepMmioBridged_featuresOk_preserves_queues
   · cases hB : (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
         driverAcceptedFeaturesValid .mmio cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps)
     · unfold stepMmioBridged stepMmio stepMmioWrite
-      simp [hPh, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB, hRej]
+      simp [hPh, mmioRegisterABI, hBv, hSt, hB, hRej]
     · have hStep : stepMmio cfg bs.transport (.writeReg MMIO_REG_STATUS 4 val) =
           .ok { bs.transport with
             status := STATUS_INIT_FEATURES_OK
@@ -1726,7 +1730,7 @@ private theorem stepMmioBridged_featuresOk_preserves_queues
             suspendTransition := .none } := by
         unfold stepMmio stepMmioWrite
         have hFok : statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_FEATURES_OK = true := by decide
-        simp only [hPh, Bool.false_eq_true, ↓reduceIte, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB]
+        simp only [hPh, Bool.false_eq_true, ↓reduceIte, mmioRegisterABI, hBv, hSt, hB]
         rw [hAdv]
         simp [hFok]
       unfold stepMmioBridged
@@ -3558,7 +3562,7 @@ theorem T_pciDevice_features_ok_onFeaturesLocked {σ : Type}
           activated := ds.bridged.transport.activated
           suspendTransition := .none } := by
       unfold stepPci stepPciWriteCommon
-      simp only [PCI_COMMON_STATUS, hSt, hTO, hTA, Bool.and_self]
+      simp only [pciCommonRegisterABI, hSt, hTO, hTA, Bool.and_self]
       rw [hVal]
       simp [hFok, hDok]
     have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
@@ -3632,8 +3636,9 @@ theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
           activated := ds.bridged.transport.activated
           suspendTransition := .none } := by
       unfold stepMmio stepMmioWrite
-      have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ 112) := by decide
-      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, MMIO_REG_STATUS, hNotCfg, show (BitVec.ofNat 32 STATUS_INIT_FEATURES_OK.toNat).toNat = STATUS_INIT_FEATURES_OK.toNat by decide, hSt, hTO, hTA, Bool.and_self]
+      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, mmioRegisterABI,
+        show (BitVec.ofNat 32 STATUS_INIT_FEATURES_OK.toNat).toNat = STATUS_INIT_FEATURES_OK.toNat by decide,
+        hSt, hTO, hTA, Bool.and_self]
       rw [hVal]
       simp [hFok, hDok]
     have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
@@ -3653,7 +3658,7 @@ theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
          none) := by
       unfold stepMmioBridged
       rw [hStep]
-      simp [hNotQ, MMIO_REG_STATUS, MMIO_REG_QUEUE_READY, MMIO_REG_QUEUE_NOTIFY, hMod, hNe0]
+      simp [hNotQ, mmioRegisterABI, hMod, hNe0]
     have hNotCfg : ¬ (MMIO_REG_CONFIG_BASE ≤ MMIO_REG_STATUS) := by decide
     unfold stepMmioDevice
     simp only [hNotCfg, hPhNe, hSt, hMod, hPO, hPA, hBrEq, hNe0, beq_self_eq_true,
@@ -4228,7 +4233,7 @@ private theorem stepPciBridged_featuresOk_non_ok_unchanged
       .featuresOkRejected STATUS_INIT_DRIVER := fun b2 => by cases b2 <;> decide
   have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
   unfold stepPciBridged stepPci stepPciWriteCommon at hNotOk ⊢
-  simp only [PCI_COMMON_STATUS, hSt] at hNotOk ⊢
+  simp only [pciCommonRegisterABI, hSt] at hNotOk ⊢
   cases hB : (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
       driverAcceptedFeaturesValid .pci cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps cfg.sriovCap) with
   | false =>
@@ -4250,7 +4255,7 @@ private theorem stepPciBridged_featuresOk_ok_df
       .featuresOkRejected STATUS_INIT_DRIVER := fun b2 => by cases b2 <;> decide
   have hNe0 : (STATUS_INIT_FEATURES_OK.toNat == 0) = false := by decide
   unfold stepPciBridged stepPci stepPciWriteCommon at hOk ⊢
-  simp only [PCI_COMMON_STATUS, hSt] at hOk ⊢
+  simp only [pciCommonRegisterABI, hSt] at hOk ⊢
   cases hB : (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
       driverAcceptedFeaturesValid .pci cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps cfg.sriovCap) with
   | false => simp [hB, hRej] at hOk
@@ -4776,7 +4781,7 @@ private theorem stepMmioBridged_featuresOk_non_ok_unchanged
       driverAcceptedFeaturesValid .mmio cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps) with
   | false =>
     unfold stepMmioBridged stepMmio stepMmioWrite
-    simp [hPhF, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB, hRej]
+    simp [hPhF, mmioRegisterABI, hBv, hSt, hB, hRej]
   | true =>
     have hStep : stepMmio cfg bs.transport (.writeReg MMIO_REG_STATUS 4 val) =
         .ok { bs.transport with
@@ -4785,7 +4790,7 @@ private theorem stepMmioBridged_featuresOk_non_ok_unchanged
           activated := bs.transport.activated || statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_DRIVER_OK
           suspendTransition := .none } := by
       unfold stepMmio stepMmioWrite
-      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB]
+      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, mmioRegisterABI, hBv, hSt, hB]
       rw [hAdv]
       simp [hFokBit]
     unfold stepMmioBridged at hNotOk
@@ -4820,7 +4825,7 @@ private theorem stepMmioBridged_featuresOk_ok_df
       driverAcceptedFeaturesValid .mmio cfg.offeredFeatures bs.transport.driverFeatures cfg.featureDeps) with
   | false =>
     unfold stepMmioBridged stepMmio stepMmioWrite at hOk
-    simp [hPhF, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB, hRej] at hOk
+    simp [hPhF, mmioRegisterABI, hBv, hSt, hB, hRej] at hOk
   | true =>
     have hStep : stepMmio cfg bs.transport (.writeReg MMIO_REG_STATUS 4 val) =
         .ok { bs.transport with
@@ -4829,7 +4834,7 @@ private theorem stepMmioBridged_featuresOk_ok_df
           activated := bs.transport.activated || statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_DRIVER_OK
           suspendTransition := .none } := by
       unfold stepMmio stepMmioWrite
-      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, MMIO_REG_STATUS, hNotCfg, hBv, hSt, hB]
+      simp only [hPhF, Bool.false_eq_true, ↓reduceIte, mmioRegisterABI, hBv, hSt, hB]
       rw [hAdv]
       simp [hFokBit]
     unfold stepMmioBridged
@@ -4894,11 +4899,10 @@ theorem stepMmioDevice_preserves_certified_inv {Cfg St : Type}
               (offset - MMIO_REG_CONFIG_BASE) width val with
           | delegateTransport =>
             have hNotStatus : (offset == MMIO_REG_STATUS) = false := by
-              apply beq_false_of_ne; unfold MMIO_REG_CONFIG_BASE MMIO_REG_STATUS at *; omega
+              apply beq_false_of_ne; simp only [mmioRegisterABI] at *; omega
             have hNotQ : isMmioQueueConfigOffset offset = false := by
-              unfold isMmioQueueConfigOffset MMIO_REG_CONFIG_BASE MMIO_REG_QUEUE_SIZE
-                MMIO_REG_QUEUE_DESC_LOW MMIO_REG_QUEUE_DESC_HIGH MMIO_REG_QUEUE_DRIVER_LOW
-                MMIO_REG_QUEUE_DRIVER_HIGH MMIO_REG_QUEUE_DEVICE_LOW MMIO_REG_QUEUE_DEVICE_HIGH at *
+              unfold isMmioQueueConfigOffset
+              simp only [mmioRegisterABI] at *
               have hGt : offset ≥ 256 := hCfgOff
               simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
               repeat (first | constructor | omega)
@@ -5008,7 +5012,7 @@ theorem stepMmioDevice_preserves_certified_inv {Cfg St : Type}
                       simpa [BitVec.toNat_ofNat, U32_MOD] using hMod0
                     have hV : ∀ b1 b2, validateStatusWrite ds.bridged.transport.status 0 b1 b2 = .reset :=
                       fun b1 b2 => by unfold validateStatusWrite; simp
-                    simp [hPh, MMIO_REG_STATUS, hNotC, hMod0, hBv0, hV, resetMmioState, initMmioState]
+                    simp [hPh, mmioRegisterABI, hMod0, hBv0, hV, resetMmioState, initMmioState]
                 first
                 | exact (hCert.reset_sound cfg ds.devState hCfg hCInv).1
                 | exact ProtocolReachable.reset hReach
@@ -6485,7 +6489,7 @@ theorem T_device_mmio_config_write_suspended_rejected {σ : Type}
       (offset - MMIO_REG_CONFIG_BASE) width val with
   | delegateTransport =>
     have hNotStatus : (offset == MMIO_REG_STATUS) = false := by
-      apply beq_false_of_ne; unfold MMIO_REG_CONFIG_BASE MMIO_REG_STATUS at *; omega
+      apply beq_false_of_ne; simp only [mmioRegisterABI] at *; omega
     cases hPh : (mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) <;>
       simp [hNotStatus, stepMmioBridged, stepMmio, stepMmioWrite, hCfgOff, hCant, hPh]
   | handled _ newBytes? =>
@@ -6652,7 +6656,7 @@ theorem T_device_mmio_features_ok_locks_and_narrows {Cfg St : Type}
         activated := ds.bridged.transport.activated || statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_DRIVER_OK
         suspendTransition := .none } := by
     unfold stepMmio stepMmioWrite
-    simp only [hPhF, Bool.false_eq_true, ↓reduceIte, MMIO_REG_STATUS, hNotCfg112, hBv, hSt, hTO, hTA, Bool.and_self]
+    simp only [hPhF, Bool.false_eq_true, ↓reduceIte, mmioRegisterABI, hBv, hSt, hTO, hTA, Bool.and_self]
     rw [hAdv]
     simp [hFokBit]
   have hBrOk : ∃ t', (stepMmioBridged mmioCfg pol ds.bridged

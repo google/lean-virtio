@@ -210,7 +210,7 @@ theorem pos_console_emerg_write_pre_init_pci_and_mmio :
     let p0 := initConsolePciState conCfg pciCfg sentinelMem
     let m0 := initConsoleMmioState conCfg mmioCfg sentinelMem
     let (p1, rp) := stepConsolePciEmergWrite pciCfg p0 CONSOLE_CFG_OFF_EMERG_WR 4 0x12340041
-    let (m1, rm) := stepConsoleMmioEmergWrite mmioCfg m0 CONSOLE_CFG_OFF_EMERG_WR 1 0x0000005A
+    let (m1, rm) := stepConsoleMmioEmergWrite mmioCfg m0 CONSOLE_CFG_OFF_EMERG_WR 4 0x0000005A
     p0.bridged.transport.status = 0 ∧
     rp = .written 0x41 ∧
     p1.devState.emergLog = [0x41] ∧
@@ -343,7 +343,8 @@ theorem neg_console_emerg_write_without_feature_or_bad_offset_rejected :
     (stepConsolePciEmergWrite pciNoEmerg p0 CONSOLE_CFG_OFF_EMERG_WR 4 0x41).2 = .rejectedFeatureNotOffered ∧
     (stepConsoleMmioEmergWrite mmioNoEmerg m0 CONSOLE_CFG_OFF_EMERG_WR 4 0x41).2 = .rejectedFeatureNotOffered ∧
     (stepConsolePciEmergWrite pciEmerg p1 CONSOLE_CFG_OFF_COLS 4 0x41).2 = .rejectedBadAccess 0 4 ∧
-    (stepConsolePciEmergWrite pciEmerg p1 CONSOLE_CFG_OFF_EMERG_WR 2 0x41).2 = .rejectedBadAccess 8 2 := by
+    (stepConsolePciEmergWrite pciEmerg p1 CONSOLE_CFG_OFF_EMERG_WR 1 0x41).2 = .rejectedBadAccess CONSOLE_CFG_OFF_EMERG_WR 1 ∧
+    (stepConsolePciEmergWrite pciEmerg p1 CONSOLE_CFG_OFF_EMERG_WR 2 0x41).2 = .rejectedBadAccess CONSOLE_CFG_OFF_EMERG_WR 2 := by
   decide
 
 /-- **Negative Witness 6 (`AMB-CON-04`, `AMB-CON-05`)**: Zero-writable-capacity `receiveq`
@@ -457,7 +458,7 @@ theorem pos_console_single_port_driver_fallback_and_integrated_emerg_wr :
       (consolePciInitActs extra 1 [0, 1])
     -- Post-FEATURES_OK integrated emerg_wr via stepConsolePci
     let (dsE1, rE1) := stepConsolePci conCfg pciCfg witnessPol dsLive
-      (.transport (.writeDeviceConfig CONSOLE_CFG_OFF_EMERG_WR 1 0x42))
+      (.transport (.writeDeviceConfig CONSOLE_CFG_OFF_EMERG_WR 4 0x42))
     -- Port 0 RX succeeds in single-port fallback mode
     let dRx : SplitDesc := { addr := 0x100020000, len := 4, flags := VIRTQ_DESC_F_WRITE, next := 0 }
     let (dsRx, resRx) := stepConsolePci conCfg pciCfg witnessPol dsE1
@@ -544,7 +545,7 @@ theorem neg_console_mmio_ro_config_and_placeholder_emerg_rejected :
     mRo.bridged.transport.configSpace = m0.bridged.transport.configSpace ∧
     rPhHelper = .rejectedPlaceholderDevice ∧
     rPhStep = .transportStep (.rejected .placeholderDevice mPh0.bridged.transport) none := by
-  decide
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- **Negative Host-Action & Config Witness 14 (§5.3.2, §5.3.4, §5.3.6.2)**:
     1. `consolePciConfigValid` and `consoleMmioConfigValid` reject `maxNrPorts = 0` and `U32_MOD`.
