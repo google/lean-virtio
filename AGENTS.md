@@ -1,3 +1,9 @@
+# Specification fidelity
+
+When adding, changing, or reviewing a formalized OASIS requirement, use
+[spec-fidelity-check](.agents/skills/spec-fidelity-check/SKILL.md) to compare
+observable behavior with the pinned specification in both directions.
+
 # Public theorems
 
 Public theorems should capture OASIS VIRTIO requirements, not properties of
