@@ -3125,6 +3125,55 @@ class TestSpecBookNavigation(unittest.TestCase):
         self.assertNotIn('id="view-overview"', page)
         self.assertNotIn('class="stack-atlas"', page)
 
+    def test_shared_sentence_siblings_and_modality_separation(self) -> None:
+        shared_sent = {
+            "id": "content.tex:drv-device-configuration-space#23e66168",
+            "section_label": "§2.5.1",
+            "section_title": "Driver Requirements",
+            "unit_kind": "prose",
+            "required": True,
+            "context": "",
+            "text": "Drivers MUST NOT assume atomicity: drivers SHOULD read like so:",
+        }
+        r_must = {
+            "id": "config.generation.atomic_snapshot_retry",
+            "domain": "config",
+            "layer": "transport",
+            "primary_section": "§2.5.1",
+            "title": "No atomic assumption",
+            "actor": "driver",
+            "modality": "must_not",
+            "disposition": "formalized",
+            "sentences": [shared_sent],
+            "roles": {},
+            "alignment": [],
+            "evidence": {},
+        }
+        r_should = {
+            "id": "config.generation.bracket_and_retry",
+            "domain": "config",
+            "layer": "transport",
+            "primary_section": "§2.5.1",
+            "title": "Bracket and retry",
+            "actor": "driver",
+            "modality": "should",
+            "disposition": "gap",
+            "rationale": "Unassessed retry loop.",
+            "sentences": [shared_sent],
+            "roles": {},
+            "alignment": [],
+            "evidence": {},
+        }
+        ctx = build_site.RenderCtx({"symbol_index": {}, "requirements": [r_must, r_should]})
+        card = build_site.render_requirement_card(r_must, ctx)
+        self.assertIn('data-modality="must_not"', card)
+        self.assertIn('data-disp="formalized"', card)
+        self.assertIn("requirement strength, separate from disposition", card)
+        self.assertIn("verification status, separate from modality", card)
+        self.assertIn('<span class="lbl">Shared sentence</span>', card)
+        self.assertIn("config.generation.bracket_and_retry (should)", card)
+        self.assertIn('badge disp-gap', card)
+
 
 if __name__ == "__main__":
     unittest.main()

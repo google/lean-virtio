@@ -254,13 +254,13 @@ def pciConfigIrqWillDeliver (cfg : PciDeviceConfig) (st : PciState) : Bool :=
 
 /-- True iff `offset` is an MMIO per-queue layout register (`QueueSize` or `Queue{Desc,Driver,Device}{Low,High}`). -/
 def isMmioQueueConfigOffset (offset : Nat) : Bool :=
-  offset == MMIO_REG_QUEUE_SIZE ||
-  offset == MMIO_REG_QUEUE_DESC_LOW ||
-  offset == MMIO_REG_QUEUE_DESC_HIGH ||
-  offset == MMIO_REG_QUEUE_DRIVER_LOW ||
-  offset == MMIO_REG_QUEUE_DRIVER_HIGH ||
-  offset == MMIO_REG_QUEUE_DEVICE_LOW ||
-  offset == MMIO_REG_QUEUE_DEVICE_HIGH
+  offset == mmioOffset .queueSize ||
+  offset == mmioOffset .queueDescLow ||
+  offset == mmioOffset .queueDescHigh ||
+  offset == mmioOffset .queueDriverLow ||
+  offset == mmioOffset .queueDriverHigh ||
+  offset == mmioOffset .queueDeviceLow ||
+  offset == mmioOffset .queueDeviceHigh
 
 /-! ## 3. Bridged PCI Transport + Phase 1a Virtqueue Runtime -/
 
@@ -352,9 +352,9 @@ def stepPciBridged
   | .ok t' =>
     match act with
     | .writeCommon offset width val =>
-      if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
+      if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then
         ({ transport := t', activeQueues := [] }, .ok t', none)
-      else if offset == PCI_COMMON_Q_ENABLE && width == 2 && val == 1 then
+      else if offset == pciCommonOffset .queueEnable && width == 2 && val == 1 then
         let qIdx := bs.transport.queueSelect.toNat
         match lookupPciQueue? cfg t' qIdx with
         | some q =>
@@ -531,9 +531,9 @@ def stepMmioBridged
     match act with
     | .writeReg offset width val =>
       let word := val % U32_MOD
-      if offset == MMIO_REG_STATUS && width == 4 && word == 0 then
+      if offset == mmioOffset .status && width == 4 && word == 0 then
         ({ transport := t', activeQueues := [] }, .ok t', none)
-      else if offset == MMIO_REG_QUEUE_READY && width == 4 && word == 1 then
+      else if offset == mmioOffset .queueReady && width == 4 && word == 1 then
         let qIdx := bs.transport.queueSelect.toNat
         match t'.queues[qIdx]? with
         | some q =>
@@ -550,12 +550,12 @@ def stepMmioBridged
           ({ transport := t', activeQueues := upsertActiveQueue bs.activeQueues qIdx aq }, .ok t', none)
         | none =>
           ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)
-      else if offset == MMIO_REG_QUEUE_READY && width == 4 && word == 0 then
+      else if offset == mmioOffset .queueReady && width == 4 && word == 0 then
         -- §4.2.2.2: QueueReady = 0 pauses execution without wiping active cursors
         ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)
       else if isMmioQueueConfigOffset offset && width == 4 then
         ({ transport := t', activeQueues := eraseActiveQueue bs.activeQueues bs.transport.queueSelect.toNat }, .ok t', none)
-      else if offset == MMIO_REG_QUEUE_NOTIFY && width == 4 then
+      else if offset == mmioOffset .queueNotify && width == 4 then
         let notifData := hasFeatureBit t'.driverFeatures VIRTIO_F_NOTIFICATION_DATA
         let qIdx := if notifData then (decodeDriverNotify32 (BitVec.ofNat 32 word)).vqId.toNat else word
         let bsMid : MmioBridgedState := { transport := t', activeQueues := bs.activeQueues }

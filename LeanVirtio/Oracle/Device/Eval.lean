@@ -818,7 +818,7 @@ def evalDeviceCommandM (kind : DeviceCommandKind) (args : List String) : ParseM 
           emergWr := BitVec.ofNat 32 emergWr }
       let cfgBytes := encodeConsoleConfig cfgStruct
       let rtOk := decodeConsoleConfig? cfgBytes == some cfgStruct
-      let emergAllowed := consoleEmergWriteAllowed offered CONSOLE_CFG_OFF_EMERG_WR 4
+      let emergAllowed := consoleEmergWriteAllowed offered (consoleConfigLayout.offsetOf .emergWr (by decide)) 4
       let emergByte := consoleEmergWrByte (BitVec.ofNat 32 emergWr)
       .ok s!"RES|{devId}|{numQueues}|{cfgSize}|{b2s devFeatOk}|{b2s drvFeatOk}|{b2s bothOk}|{fmtHexBytes cfgBytes}|{b2s rtOk}|{b2s emergAllowed}|{fmtHexBytes [emergByte]}"
 

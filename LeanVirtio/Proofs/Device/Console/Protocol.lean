@@ -118,7 +118,7 @@ theorem T_console_pci_device_ids :
     CONSOLE_PCI_TRANSITIONAL_DEVICE_ID = 0x1003 ∧
     CONSOLE_MIN_QUEUES = 2 ∧
     CONSOLE_CONFIG_SPACE_SIZE = 12 ∧
-    CONSOLE_CFG_OFF_MAX_NR_PORTS = 4 ∧
+    consoleConfigLayout.offsetOf .maxNrPorts (by decide) = 4 ∧
     CONSOLE_RESIZE_PAYLOAD_SIZE = 4 ∧
     consoleProfile.deviceId = 3 ∧
     consoleProfile.minQueues = 2 ∧
@@ -345,13 +345,13 @@ theorem T_console_queue_indices_in_bounds (maxNrPorts p : Nat)
 /-- §5.3.4: The bytes at each `virtio_console_config` field encode that field's value. -/
 theorem T_console_config_field_slices (c : ConsoleConfigSpace) :
     let bytes := encodeConsoleConfig c
-    (bytes.drop CONSOLE_CFG_OFF_COLS).take (consoleConfigLayout.widthOf .cols (by decide)) =
+    (bytes.drop (consoleConfigLayout.offsetOf .cols (by decide))).take (consoleConfigLayout.widthOf .cols (by decide)) =
       encodeLE16 c.cols ∧
-    (bytes.drop CONSOLE_CFG_OFF_ROWS).take (consoleConfigLayout.widthOf .rows (by decide)) =
+    (bytes.drop (consoleConfigLayout.offsetOf .rows (by decide))).take (consoleConfigLayout.widthOf .rows (by decide)) =
       encodeLE16 c.rows ∧
-    (bytes.drop CONSOLE_CFG_OFF_MAX_NR_PORTS).take
+    (bytes.drop (consoleConfigLayout.offsetOf .maxNrPorts (by decide))).take
       (consoleConfigLayout.widthOf .maxNrPorts (by decide)) = encodeLE32 c.maxNrPorts ∧
-    (bytes.drop CONSOLE_CFG_OFF_EMERG_WR).take
+    (bytes.drop (consoleConfigLayout.offsetOf .emergWr (by decide))).take
       (consoleConfigLayout.widthOf .emergWr (by decide)) = encodeLE32 c.emergWr :=
   ⟨rfl, rfl, rfl, rfl⟩
 

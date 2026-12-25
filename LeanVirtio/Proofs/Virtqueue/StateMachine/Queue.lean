@@ -2223,6 +2223,26 @@ theorem splitDrvConsumeUsedBytes_suffix_invariant (elem : UsedElem)
   unfold splitDrvConsumeUsedBytes
   rw [List.take_append_of_le_length hlen, List.take_append_of_le_length hlen]
 
+/-- §2.7.8.3 (`split.used.drv_ignore_beyond_len`): `splitDrvConsumeUsedBytes` satisfies
+    mandatory observational suffix independence (`SplitDrvUsedSuffixIndependent`). -/
+@[oasis "split.used.drv_ignore_beyond_len" refinement]
+theorem splitDrvConsumeUsedBytes_suffixIndependent :
+    SplitDrvUsedSuffixIndependent splitDrvConsumeUsedBytes := by
+  intro _ _ _ _ hpre
+  exact hpre
+
+/-- Negative witness (§2.7.8.3 `split.used.drv_ignore_beyond_len`):
+    returning one trailing byte beyond `elem.len.toNat` violates `SplitDrvUsedSuffixIndependent`
+    on same-capacity buffers `[10, 20, 30, 99, 88]` and `[10, 20, 30, 0, 1]`. -/
+@[oasis "split.used.drv_ignore_beyond_len" witness]
+theorem neg_split_drv_assumes_trailing_byte :
+    ¬ SplitDrvUsedSuffixIndependent
+      (fun (elem : UsedElem) (bytes : List UInt8) => bytes.take (elem.len.toNat + 1)) := by
+  intro h
+  have heq := h { id := 0, len := 3 } [10, 20, 30, 99, 88] [10, 20, 30, 0, 1]
+    (by decide) (by decide)
+  exact (by decide : ([10, 20, 30, 99] : List UInt8) ≠ [10, 20, 30, 0]) heq
+
 /-- §2.7.10.2 (`split.notify.dev_handle_spurious`): Bidirectional `iff` equivalence between
     executable `splitDevKickStepCheck` and declarative `SplitDevSpuriousKickHandled`. -/
 @[oasis "split.notify.dev_handle_spurious" refinement]

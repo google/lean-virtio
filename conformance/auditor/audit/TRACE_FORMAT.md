@@ -373,8 +373,8 @@ sessions that never open. The auditor recovers like this:
 
 ### 6.3 Used-buffer notification findings
 
-`missed_must_irq` and `spurious_must_not_irq` queue findings cite the ring's
-used-buffer notification requirement:
+`missed_must_irq` queue findings cite the ring's used-buffer notification
+requirement:
 
 - `packed.notify.event_suppression_protocol` (clause 35, §2.8.10) on a packed ring;
 - `split.notify.dev_used_event_idx` (clause 20, §2.7.7.2) on a split ring with
@@ -386,6 +386,15 @@ requirement. The oracle verdict's own `clauses` still list the consumer-contract
 clause 63, whose catalog section is §2.7.8.2. Every queue finding carries `event_idx`
 (bit 29 of the features its session was opened with), so `lv_explain` and `scorecard.py`
 apply the same rule without guessing; see `conformance/auditor/explain/SCORECARD_FORMAT.md` §3.
+
+`spurious_must_not_irq` is only emitted when zero descriptors were completed since the
+previous check (`completedSinceCheck == 0`, not active suppression). The auditor reports it
+as the oracle no-progress contract `queue.contract.spurious_irq_without_completion`
+(no `requirement`, `primary_clause` or `section`), leaving the raw verdict `clauses`
+(including clause 63) unchanged. `lv_explain` emits a `contract` citation (`unmapped`)
+with no OASIS sentence quote, and `scorecard.py` marks clause 63 violated without marking
+any notification requirement (`*.should_not`, `MUST`, or `packed.notify.*`) or OASIS
+sentence violated.
 
 ### 6.4 Zero-length descriptor policy findings
 
@@ -406,12 +415,15 @@ finding under `unattributed_findings`, never as a violated requirement.
 ### 6.5 Notifications under suppression (`--note-should-not`)
 
 While the driver suppresses used-buffer notifications, the oracle obligation is `may`:
-OASIS says the device SHOULD NOT notify, and the driver MUST handle spurious
-notifications. Such a step conforms, so by default nothing is reported. With
-`lv_audit.py audit --note-should-not`, every conformant step that completed buffers and
+Split OASIS §2.7.7.2 says the device `SHOULD NOT` notify, while Packed §2.8.10 describes
+suppression without an explicit `SHOULD NOT`. In both cases the driver `MUST` handle
+spurious notifications. Such a step conforms, so by default nothing is reported.
+With `lv_audit.py audit --note-should-not`, every conformant step that completed buffers and
 notified (`irq: true`) under an active suppression state adds a finding with
 severity `note` (never an error; the verdict and exit code do not change), reason
-`notification_under_suppression`, the ring's notification requirement (§6.3) and a
+`notification_under_suppression`, the corresponding requirement
+(`split.notify.dev_used_no_event_idx.should_not`, `split.notify.dev_used_event_idx.should_not`,
+or `packed.notify.event_suppression_protocol`), `primary_clause` from §6.3, and a
 `suppression` string naming the state:
 
 - split, no `VIRTIO_F_EVENT_IDX`: `avail_flags` has `VIRTQ_AVAIL_F_NO_INTERRUPT` set;

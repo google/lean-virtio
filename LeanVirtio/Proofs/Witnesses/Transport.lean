@@ -69,30 +69,30 @@ set_option maxRecDepth 4096 in
     MSI-X delivery, `DEVICE_NEEDS_RESET` config IRQ, and clean reset recovery. -/
 theorem pos_pci_split_full_lifecycle_and_reset_recovery :
     let acts : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 0
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 0).toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1).toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
-      , .writeCommon PCI_COMMON_MSIX_CONFIG 2 0
-      , .writeCommon PCI_COMMON_Q_SELECT 2 0
-      , .writeCommon PCI_COMMON_Q_SIZE 2 16
-      , .writeCommon PCI_COMMON_Q_MSIX 2 1
-      , .writeCommon PCI_COMMON_Q_DESCHI 4 1
-      , .writeCommon PCI_COMMON_Q_DESCLO 4 0x1000
-      , .writeCommon PCI_COMMON_Q_DRIVERLO 4 0x2000
-      , .writeCommon PCI_COMMON_Q_DRIVERHI 4 1
-      , .writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000
-      , .writeCommon PCI_COMMON_Q_DEVICEHI 4 1
-      , .writeCommon PCI_COMMON_Q_ENABLE 2 1
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 0
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessSplitFeatures 0).toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon (pciCommonOffset .configMsixVector) 2 0
+      , .writeCommon (pciCommonOffset .queueSelect) 2 0
+      , .writeCommon (pciCommonOffset .queueSize) 2 16
+      , .writeCommon (pciCommonOffset .queueMsixVector) 2 1
+      , .writeCommon (pciHighOffset .queueDesc) 4 1
+      , .writeCommon (pciCommonOffset .queueDesc) 4 0x1000
+      , .writeCommon (pciCommonOffset .queueDriver) 4 0x2000
+      , .writeCommon (pciHighOffset .queueDriver) 4 1
+      , .writeCommon (pciCommonOffset .queueDevice) 4 0x3000
+      , .writeCommon (pciHighOffset .queueDevice) 4 1
+      , .writeCommon (pciCommonOffset .queueEnable) 2 1
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat
       , .notifyQueue 2 0
       , .deviceSignalUsed 0
       , .deviceSignalNeedsReset ]
     let res := runPciTrace witnessPciCfg (initPciState witnessPciCfg) acts
-    let afterReset := stepPci witnessPciCfg res.1 (.writeCommon PCI_COMMON_STATUS 1 0)
+    let afterReset := stepPci witnessPciCfg res.1 (.writeCommon (pciCommonOffset .deviceStatus) 1 0)
     res.1.status = (STATUS_INIT_DRIVER_OK ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET) ∧
     res.1.msixDelivered = [1, 0] ∧
     (res.1.queues[0]?.map QueueSlotConfig.enabled = some true) ∧
@@ -107,31 +107,31 @@ set_option maxRecDepth 4096 in
     single-queue reset, reconfiguration to size `100`, and re-enable. -/
 theorem pos_pci_packed_non_pow2_and_ring_reset :
     let acts : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessPackedResetFeatures 1).toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
-      , .writeCommon PCI_COMMON_Q_SELECT 2 1
-      , .writeCommon PCI_COMMON_Q_SIZE 2 300
-      , .writeCommon PCI_COMMON_Q_DESCLO 4 0x1000
-      , .writeCommon PCI_COMMON_Q_DESCHI 4 1
-      , .writeCommon PCI_COMMON_Q_DRIVERLO 4 0x4000
-      , .writeCommon PCI_COMMON_Q_DRIVERHI 4 1
-      , .writeCommon PCI_COMMON_Q_DEVICELO 4 0x5000
-      , .writeCommon PCI_COMMON_Q_DEVICEHI 4 1
-      , .writeCommon PCI_COMMON_Q_ENABLE 2 1
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
-      , .writeCommon PCI_COMMON_Q_RESET 2 1
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessPackedResetFeatures 1).toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon (pciCommonOffset .queueSelect) 2 1
+      , .writeCommon (pciCommonOffset .queueSize) 2 300
+      , .writeCommon (pciCommonOffset .queueDesc) 4 0x1000
+      , .writeCommon (pciHighOffset .queueDesc) 4 1
+      , .writeCommon (pciCommonOffset .queueDriver) 4 0x4000
+      , .writeCommon (pciHighOffset .queueDriver) 4 1
+      , .writeCommon (pciCommonOffset .queueDevice) 4 0x5000
+      , .writeCommon (pciHighOffset .queueDevice) 4 1
+      , .writeCommon (pciCommonOffset .queueEnable) 2 1
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat
+      , .writeCommon (pciCommonOffset .queueReset) 2 1
       , .completeQueueReset 1
-      , .writeCommon PCI_COMMON_Q_SIZE 2 100
-      , .writeCommon PCI_COMMON_Q_DESCLO 4 0x8000
-      , .writeCommon PCI_COMMON_Q_DESCHI 4 1
-      , .writeCommon PCI_COMMON_Q_DRIVERLO 4 0xA000
-      , .writeCommon PCI_COMMON_Q_DRIVERHI 4 1
-      , .writeCommon PCI_COMMON_Q_DEVICELO 4 0xB000
-      , .writeCommon PCI_COMMON_Q_DEVICEHI 4 1
-      , .writeCommon PCI_COMMON_Q_ENABLE 2 1 ]
+      , .writeCommon (pciCommonOffset .queueSize) 2 100
+      , .writeCommon (pciCommonOffset .queueDesc) 4 0x8000
+      , .writeCommon (pciHighOffset .queueDesc) 4 1
+      , .writeCommon (pciCommonOffset .queueDriver) 4 0xA000
+      , .writeCommon (pciHighOffset .queueDriver) 4 1
+      , .writeCommon (pciCommonOffset .queueDevice) 4 0xB000
+      , .writeCommon (pciHighOffset .queueDevice) 4 1
+      , .writeCommon (pciCommonOffset .queueEnable) 2 1 ]
     let res := runPciTrace witnessPciCfg (initPciState witnessPciCfg) acts
     res.1.status = STATUS_INIT_DRIVER_OK ∧
     (res.1.queues[1]?.map QueueSlotConfig.enabled = some true) ∧
@@ -142,26 +142,26 @@ set_option maxRecDepth 4096 in
 /-- Positive witness: MMIO Split queue full lifecycle above 4 GiB + `InterruptACK` + full reset. -/
 theorem pos_mmio_split_full_lifecycle_and_reset :
     let acts : List MmioAction :=
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
-      , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 0
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 0).toNat
-      , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 1).toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat
-      , .writeReg MMIO_REG_QUEUE_SEL 4 0
-      , .writeReg MMIO_REG_QUEUE_SIZE 4 16
-      , .writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x1000
-      , .writeReg MMIO_REG_QUEUE_DESC_HIGH 4 1
-      , .writeReg MMIO_REG_QUEUE_DRIVER_LOW 4 0x2000
-      , .writeReg MMIO_REG_QUEUE_DRIVER_HIGH 4 1
-      , .writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x3000
-      , .writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 1
-      , .writeReg MMIO_REG_QUEUE_READY 4 1
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat
-      , .writeReg MMIO_REG_QUEUE_NOTIFY 4 0
+      [ .writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat
+      , .writeReg (mmioOffset .driverFeaturesSel) 4 0
+      , .writeReg (mmioOffset .driverFeatures) 4 (featureWord witnessSplitFeatures 0).toNat
+      , .writeReg (mmioOffset .driverFeaturesSel) 4 1
+      , .writeReg (mmioOffset .driverFeatures) 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat
+      , .writeReg (mmioOffset .queueSel) 4 0
+      , .writeReg (mmioOffset .queueSize) 4 16
+      , .writeReg (mmioOffset .queueDescLow) 4 0x1000
+      , .writeReg (mmioOffset .queueDescHigh) 4 1
+      , .writeReg (mmioOffset .queueDriverLow) 4 0x2000
+      , .writeReg (mmioOffset .queueDriverHigh) 4 1
+      , .writeReg (mmioOffset .queueDeviceLow) 4 0x3000
+      , .writeReg (mmioOffset .queueDeviceHigh) 4 1
+      , .writeReg (mmioOffset .queueReady) 4 1
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER_OK.toNat
+      , .writeReg (mmioOffset .queueNotify) 4 0
       , .deviceSignalUsed 0
-      , .writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_USED_BUFFER.toNat ]
+      , .writeReg (mmioOffset .interruptAck) 4 MMIO_INT_USED_BUFFER.toNat ]
     let res := runMmioTrace witnessMmioCfg (initMmioState witnessMmioCfg) acts
     res.1.status = STATUS_INIT_DRIVER_OK ∧
     res.1.interruptStatus = 0 ∧
@@ -173,20 +173,20 @@ theorem pos_mmio_split_full_lifecycle_and_reset :
     outside `witnessRam`) is rejected on `queue_enable = 1`. -/
 theorem neg_pci_partial_split_write_rejected_on_enable :
     let setup : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1).toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
-      , .writeCommon PCI_COMMON_Q_SELECT 2 0
-      , .writeCommon PCI_COMMON_Q_SIZE 2 16
-      , .writeCommon PCI_COMMON_Q_DESCLO 4 0x1000
-      , .writeCommon PCI_COMMON_Q_DRIVERLO 4 0x2000
-      , .writeCommon PCI_COMMON_Q_DRIVERHI 4 1
-      , .writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000
-      , .writeCommon PCI_COMMON_Q_DEVICEHI 4 1 ]
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon (pciCommonOffset .queueSelect) 2 0
+      , .writeCommon (pciCommonOffset .queueSize) 2 16
+      , .writeCommon (pciCommonOffset .queueDesc) 4 0x1000
+      , .writeCommon (pciCommonOffset .queueDriver) 4 0x2000
+      , .writeCommon (pciHighOffset .queueDriver) 4 1
+      , .writeCommon (pciCommonOffset .queueDevice) 4 0x3000
+      , .writeCommon (pciHighOffset .queueDevice) 4 1 ]
     let st := (runPciTrace witnessPciCfg (initPciState witnessPciCfg) setup).1
-    stepPci witnessPciCfg st (.writeCommon PCI_COMMON_Q_ENABLE 2 1) =
+    stepPci witnessPciCfg st (.writeCommon (pciCommonOffset .queueEnable) 2 1) =
       .rejected (.queueLayoutInvalid 0) st := by
   decide
 
@@ -194,16 +194,16 @@ theorem neg_pci_partial_split_write_rejected_on_enable :
     are strictly rejected instead of silently truncating to `16` or `0`. -/
 theorem neg_mmio_32bit_truncation_attacks_rejected :
     let setup : List MmioAction :=
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
-      , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 1).toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat
-      , .writeReg MMIO_REG_QUEUE_SEL 4 0 ]
+      [ .writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat
+      , .writeReg (mmioOffset .driverFeaturesSel) 4 1
+      , .writeReg (mmioOffset .driverFeatures) 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat
+      , .writeReg (mmioOffset .queueSel) 4 0 ]
     let st := (runMmioTrace witnessMmioCfg (initMmioState witnessMmioCfg) setup).1
-    stepMmio witnessMmioCfg st (.writeReg MMIO_REG_QUEUE_SIZE 4 0x10010) =
+    stepMmio witnessMmioCfg st (.writeReg (mmioOffset .queueSize) 4 0x10010) =
       .rejected (.invalidQueueSize 0 0x10010) st ∧
-    stepMmio witnessMmioCfg st (.writeReg MMIO_REG_STATUS 4 0x100) =
+    stepMmio witnessMmioCfg st (.writeReg (mmioOffset .status) 4 0x100) =
       .rejected (.statusError (.undefinedBits 0x100)) st := by
   decide
 
@@ -211,26 +211,26 @@ theorem neg_mmio_32bit_truncation_attacks_rejected :
     are all rejected on an enabled queue. -/
 theorem neg_pci_active_queue_mutation_and_disable_rejected :
     let setup : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1).toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
-      , .writeCommon PCI_COMMON_Q_SELECT 2 0
-      , .writeCommon PCI_COMMON_Q_SIZE 2 16
-      , .writeCommon PCI_COMMON_Q_DESCLO 4 0x1000
-      , .writeCommon PCI_COMMON_Q_DESCHI 4 1
-      , .writeCommon PCI_COMMON_Q_DRIVERLO 4 0x2000
-      , .writeCommon PCI_COMMON_Q_DRIVERHI 4 1
-      , .writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000
-      , .writeCommon PCI_COMMON_Q_DEVICEHI 4 1
-      , .writeCommon PCI_COMMON_Q_ENABLE 2 1 ]
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon (pciCommonOffset .queueSelect) 2 0
+      , .writeCommon (pciCommonOffset .queueSize) 2 16
+      , .writeCommon (pciCommonOffset .queueDesc) 4 0x1000
+      , .writeCommon (pciHighOffset .queueDesc) 4 1
+      , .writeCommon (pciCommonOffset .queueDriver) 4 0x2000
+      , .writeCommon (pciHighOffset .queueDriver) 4 1
+      , .writeCommon (pciCommonOffset .queueDevice) 4 0x3000
+      , .writeCommon (pciHighOffset .queueDevice) 4 1
+      , .writeCommon (pciCommonOffset .queueEnable) 2 1 ]
     let st := (runPciTrace witnessPciCfg (initPciState witnessPciCfg) setup).1
-    stepPci witnessPciCfg st (.writeCommon PCI_COMMON_Q_SIZE 2 8) =
+    stepPci witnessPciCfg st (.writeCommon (pciCommonOffset .queueSize) 2 8) =
       .rejected (.queueAlreadyEnabled 0) st ∧
-    stepPci witnessPciCfg st (.writeCommon PCI_COMMON_Q_DESCLO 4 0x4000) =
+    stepPci witnessPciCfg st (.writeCommon (pciCommonOffset .queueDesc) 4 0x4000) =
       .rejected (.queueAlreadyEnabled 0) st ∧
-    stepPci witnessPciCfg st (.writeCommon PCI_COMMON_Q_ENABLE 2 0) =
+    stepPci witnessPciCfg st (.writeCommon (pciCommonOffset .queueEnable) 2 0) =
       .rejected (.queueEnableZeroForbidden 0) st := by
   decide
 
@@ -238,17 +238,17 @@ theorem neg_pci_active_queue_mutation_and_disable_rejected :
     negotiating PCI-only `VIRTIO_F_SR_IOV` on MMIO are all rejected. -/
 theorem neg_lifecycle_feature_lock_and_mmio_sriov_rejected :
     let setup : List MmioAction :=
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
-      , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord witnessSplitFeatures 1).toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat ]
+      [ .writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat
+      , .writeReg (mmioOffset .driverFeaturesSel) 4 1
+      , .writeReg (mmioOffset .driverFeatures) 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat ]
     let st := (runMmioTrace witnessMmioCfg (initMmioState witnessMmioCfg) setup).1
     let badMmioCfg : MmioDeviceConfig :=
       { witnessMmioCfg with offeredFeatures := witnessSplitFeatures ||| featureBit VIRTIO_F_SR_IOV }
-    stepMmio witnessMmioCfg st (.writeReg MMIO_REG_DRIVER_FEATURES 4 0) =
+    stepMmio witnessMmioCfg st (.writeReg (mmioOffset .driverFeatures) 4 0) =
       .rejected (.featureWriteNotAllowed STATUS_INIT_FEATURES_OK) st ∧
-    stepMmio witnessMmioCfg st (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat) =
+    stepMmio witnessMmioCfg st (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat) =
       .rejected (.statusError (.clearedBit STATUS_INIT_FEATURES_OK STATUS_INIT_DRIVER)) st ∧
     deviceOfferedFeaturesValid .mmio badMmioCfg.offeredFeatures [] = false := by
   decide
@@ -257,14 +257,14 @@ theorem neg_lifecycle_feature_lock_and_mmio_sriov_rejected :
     driver notification before `DRIVER_OK` rejected on both PCI and MMIO. -/
 theorem neg_split_non_pow2_and_early_notify_rejected :
     let setup : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord witnessSplitFeatures 1).toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
-      , .writeCommon PCI_COMMON_Q_SELECT 2 1 ]
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessSplitFeatures 1).toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon (pciCommonOffset .queueSelect) 2 1 ]
     let st := (runPciTrace witnessPciCfg (initPciState witnessPciCfg) setup).1
-    stepPci witnessPciCfg st (.writeCommon PCI_COMMON_Q_SIZE 2 300) =
+    stepPci witnessPciCfg st (.writeCommon (pciCommonOffset .queueSize) 2 300) =
       .rejected (.invalidQueueSize 1 300) st ∧
     stepPci witnessPciCfg st (.notifyQueue 2 0) =
       .rejected (.notifyBeforeDriverOk STATUS_INIT_FEATURES_OK) st := by
@@ -358,23 +358,23 @@ theorem pos_pci_admin_vq_shared_doorbell_and_notify_combos :
         adminQueueIndex     := 2
         adminQueueNum       := 1 }
     let setup : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat ]
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat ]
     let st := (runPciTrace cfg (initPciState cfg) setup).1
     let stAdmEnabled := (runPciTrace cfg st
-      [ .writeCommon PCI_COMMON_Q_SELECT 2 2
-      , .writeCommon PCI_COMMON_Q_SIZE 2 8
-      , .writeCommon PCI_COMMON_Q_DESCLO 4 0x1000
-      , .writeCommon PCI_COMMON_Q_DESCHI 4 1
-      , .writeCommon PCI_COMMON_Q_DRIVERLO 4 0x2000
-      , .writeCommon PCI_COMMON_Q_DRIVERHI 4 1
-      , .writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000
-      , .writeCommon PCI_COMMON_Q_DEVICEHI 4 1
-      , .writeCommon PCI_COMMON_Q_ENABLE 2 1
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat ]).1
+      [ .writeCommon (pciCommonOffset .queueSelect) 2 2
+      , .writeCommon (pciCommonOffset .queueSize) 2 8
+      , .writeCommon (pciCommonOffset .queueDesc) 4 0x1000
+      , .writeCommon (pciHighOffset .queueDesc) 4 1
+      , .writeCommon (pciCommonOffset .queueDriver) 4 0x2000
+      , .writeCommon (pciHighOffset .queueDriver) 4 1
+      , .writeCommon (pciCommonOffset .queueDevice) 4 0x3000
+      , .writeCommon (pciHighOffset .queueDevice) 4 1
+      , .writeCommon (pciCommonOffset .queueEnable) 2 1
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat ]).1
     let stNoCfg := { st with driverFeatures := featureBit VIRTIO_F_VERSION_1 }
     let stCfgDistinct :=
       { st with
@@ -383,9 +383,9 @@ theorem pos_pci_admin_vq_shared_doorbell_and_notify_combos :
           , { QueueSlotConfig.initFor .pci 1 32 with notifyOff := 7, notifConfigData := 0x2222 } ] }
     pciAdminVqConfigValid true cfg.queueMaxSizes.length cfg.adminQueueIndex.toNat cfg.adminQueueNum.toNat = true ∧
     pciNotifyCapWF true cfg.notifyCapOffset.toNat cfg.notifyCapLength.toNat cfg.notifyOffMultiplier.toNat [0, 7] = true ∧
-    stepPci cfg st (.readCommon PCI_COMMON_ADMIN_Q_IDX 2) = .readOk 2 st ∧
-    stepPci cfg st (.readCommon PCI_COMMON_ADMIN_Q_NUM 2) = .readOk 1 st ∧
-    stepPci cfg stAdmEnabled (.readCommon PCI_COMMON_Q_ENABLE 2) = .readOk 1 stAdmEnabled ∧
+    stepPci cfg st (.readCommon (pciCommonOffset .adminQueueIndex) 2) = .readOk 2 st ∧
+    stepPci cfg st (.readCommon (pciCommonOffset .adminQueueNum) 2) = .readOk 1 st ∧
+    stepPci cfg stAdmEnabled (.readCommon (pciCommonOffset .queueEnable) 2) = .readOk 1 stAdmEnabled ∧
     (stepPci cfg stAdmEnabled (.notifyQueue 4 (encodePackedNotify32 2 0 true).toNat) = .ok stAdmEnabled) ∧
     (resolvePciNotifyTargetQueue cfg stNoCfg 0x100 2 0).map Prod.fst = some 0 ∧
     (resolvePciNotifyTargetQueue cfg stNoCfg 0x100 2 1).map Prod.fst = some 1 ∧
@@ -409,21 +409,21 @@ theorem pos_mmio_probe_shm_selector_and_selective_w1c :
     let cfg : MmioDeviceConfig :=
       { witnessMmioCfg with shmRegions := [(shmBase, shmLen)] }
     let st0 := initMmioState cfg
-    let st1 := (stepMmio cfg st0 (.writeReg MMIO_REG_DEVICE_FEATURES_SEL 4 1)).state
-    let st2 := (stepMmio cfg st1 (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)).state
-    let stShm0 := (stepMmio cfg st2 (.writeReg MMIO_REG_SHM_SEL 4 0)).state
-    let stShmMiss := (stepMmio cfg st2 (.writeReg MMIO_REG_SHM_SEL 4 5)).state
+    let st1 := (stepMmio cfg st0 (.writeReg (mmioOffset .deviceFeaturesSel) 4 1)).state
+    let st2 := (stepMmio cfg st1 (.writeReg (mmioOffset .driverFeaturesSel) 4 1)).state
+    let stShm0 := (stepMmio cfg st2 (.writeReg (mmioOffset .shmSel) 4 0)).state
+    let stShmMiss := (stepMmio cfg st2 (.writeReg (mmioOffset .shmSel) 4 5)).state
     let stBothIrq := { st2 with interruptStatus := MMIO_INT_USED_BUFFER ||| MMIO_INT_CONFIG_CHANGE }
     mmioProbeDevice MMIO_MAGIC_VALUE_CONST MMIO_VERSION_MODERN cfg.deviceId = .validDevice 2 ∧
-    mmioDriverAccessCheck cfg st1 false MMIO_REG_DEVICE_FEATURES 4 = true ∧
-    mmioDriverAccessCheck cfg st2 true MMIO_REG_DRIVER_FEATURES 4 = true ∧
-    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_BASE_LOW 4) = .readOk (shmBase.toNat % U32_MOD) stShm0 ∧
-    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk (shmBase.toNat / U32_MOD) stShm0 ∧
-    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk (shmLen.toNat % U32_MOD) stShm0 ∧
-    stepMmio cfg stShm0 (.readReg MMIO_REG_SHM_LEN_HIGH 4) = .readOk (shmLen.toNat / U32_MOD) stShm0 ∧
-    stepMmio cfg stShmMiss (.readReg MMIO_REG_SHM_LEN_LOW 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat stShmMiss ∧
-    stepMmio cfg stShmMiss (.readReg MMIO_REG_SHM_BASE_HIGH 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat stShmMiss ∧
-    (stepMmio cfg stBothIrq (.writeReg MMIO_REG_INTERRUPT_ACK 4 MMIO_INT_USED_BUFFER.toNat)).state.interruptStatus =
+    mmioDriverAccessCheck cfg st1 false (mmioOffset .deviceFeatures) 4 = true ∧
+    mmioDriverAccessCheck cfg st2 true (mmioOffset .driverFeatures) 4 = true ∧
+    stepMmio cfg stShm0 (.readReg (mmioOffset .shmBaseLow) 4) = .readOk (shmBase.toNat % U32_MOD) stShm0 ∧
+    stepMmio cfg stShm0 (.readReg (mmioOffset .shmBaseHigh) 4) = .readOk (shmBase.toNat / U32_MOD) stShm0 ∧
+    stepMmio cfg stShm0 (.readReg (mmioOffset .shmLenLow) 4) = .readOk (shmLen.toNat % U32_MOD) stShm0 ∧
+    stepMmio cfg stShm0 (.readReg (mmioOffset .shmLenHigh) 4) = .readOk (shmLen.toNat / U32_MOD) stShm0 ∧
+    stepMmio cfg stShmMiss (.readReg (mmioOffset .shmLenLow) 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat stShmMiss ∧
+    stepMmio cfg stShmMiss (.readReg (mmioOffset .shmBaseHigh) 4) = .readOk MMIO_SHM_UNIMPLEMENTED_WORD.toNat stShmMiss ∧
+    (stepMmio cfg stBothIrq (.writeReg (mmioOffset .interruptAck) 4 MMIO_INT_USED_BUFFER.toNat)).state.interruptStatus =
       MMIO_INT_CONFIG_CHANGE := by
   decide
 
@@ -447,6 +447,228 @@ theorem pos_config_u64_snapshot_retry_recovery :
     readConfigU64Snapshot .mmio witnessTornConfigTrace 0 2 0 = some (0x33333333 + 0x44444444 * U32_MOD, 4, 7) := by
   decide
 
+/-! ## Configuration-Generation MUST/SHOULD Split & Fidelity Witnesses (§2.5.1, §4.1.4.3.1, §4.2.2.1) -/
+
+@[expose] def alwaysChangingConfigTrace {kind : TransportKind} (t : StepIdx) : ConfigSpaceState kind :=
+  { deviceConfig := encodeLE64 (BitVec.ofNat 64 t), configGeneration := BitVec.ofNat kind.generationWidth t }
+
+@[expose] def abaConfigTrace {kind : TransportKind} (t : StepIdx) : ConfigSpaceState kind :=
+  let v := if t = 0 ∨ t = 1 ∨ t = 3 then 0 else 1
+  { deviceConfig := encodeLE32 (BitVec.ofNat 32 v) ++ encodeLE32 (BitVec.ofNat 32 v)
+    configGeneration := BitVec.ofNat kind.generationWidth (if t ≤ 1 then 0 else t - 1) }
+
+/-- Unchecked reader that takes individual data reads with no generation check. -/
+@[expose] def uncheckedConfigReader : ConfigReader.Reader :=
+  fun reqs _fuel => ConfigReader.readConfigSeqProg reqs [] ConfigReader.ConfigReaderProg.done
+
+/-- Reader emitting §2.5.1 brackets but ignoring a generation mismatch. -/
+@[expose] def badBracketConfigReader : ConfigReader.Reader :=
+  fun reqs _fuel =>
+    .readGen fun _ =>
+      ConfigReader.readConfigSeqProg reqs [] fun
+        | none => .done none
+        | some vals => .readGen fun _ => .done (some vals)
+
+/-- Double-data-read reader without generation checks: accepts when two consecutive reads match. -/
+@[expose] def doubleDataConfigReader : ConfigReader.Reader :=
+  fun reqs _fuel =>
+    ConfigReader.readConfigSeqProg reqs [] fun
+      | none => .done none
+      | some vals1 =>
+        ConfigReader.readConfigSeqProg reqs [] fun
+          | none => .done none
+          | some vals2 =>
+            if vals1 == vals2 then .done (some vals1) else .done none
+
+private theorem twoStepTrace_mono {kind : TransportKind} (snapOld snapNew : ConfigSpaceState kind)
+    (hOld : snapOld.configGeneration = 0) (hNew : snapNew.configGeneration = 1) :
+    MonotonicConfigTrace (fun t : StepIdx => if t ≤ 1 then snapOld else snapNew)
+      (fun t : StepIdx => if t ≤ 1 then 0 else 1) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro t; split
+    · simpa using hOld
+    · simpa using hNew
+  · intro t1 t2 hle; dsimp only [StepIdx] at *; split <;> split <;> omega
+  · intro t1 t2 hle hne
+    dsimp only [StepIdx] at hne hle ⊢
+    by_cases h1 : t1 ≤ 1 <;> by_cases h2 : t2 ≤ 1
+    · simp [h1, h2] at hne
+    · simp [h1, h2]
+    · exact absurd (Nat.le_trans hle h2) h1
+    · simp [h1, h2] at hne
+
+/-- Positive witness: `readConfigSnapshotLoopRun` satisfies `StrictConformance` on both PCI and
+    MMIO, retries after a torn attempt to accept the clean snapshot, and stops with `none` on an
+    exhausted bounded trace instead of accepting mismatched data (§2.5.1). -/
+theorem pos_config_reader_retry_and_bounded_stop :
+    ConfigReader.StrictConformance .pci ConfigReader.readConfigSnapshotLoopRun ∧
+    ConfigReader.StrictConformance .mmio ConfigReader.readConfigSnapshotLoopRun ∧
+    (ConfigReader.runReader (@witnessTornConfigTrace .pci) 0 0
+      (ConfigReader.readConfigSnapshotLoopRun [(0, 4), (4, 4)] 2)).2 =
+        some ([0x33333333, 0x44444444], 4, 7) ∧
+    (ConfigReader.runReader (@alwaysChangingConfigTrace .pci) 0 0
+      (ConfigReader.readConfigSnapshotLoopRun [(0, 4), (4, 4)] 2)).2 = none := by
+  refine ⟨ConfigReader.readConfigSnapshotLoopRun_strict_conformance .pci,
+    ConfigReader.readConfigSnapshotLoopRun_strict_conformance .mmio, ?_, ?_⟩
+  · decide
+  · decide
+
+/-- Positive mandatory-only witness: `extraGenCheckReader` satisfies `MustConformance`
+    over all admissible histories and retries to return `some` on `witnessTornConfigTrace`. -/
+theorem pos_extra_gen_reader_mandatory (kind : TransportKind) :
+    ConfigReader.MustConformance kind extraGenCheckReader ∧
+    (ConfigReader.runReader (@witnessTornConfigTrace .pci) 0 0
+      (extraGenCheckReader [(0, 4), (4, 4)] 2)).2 =
+        some ([0x33333333, 0x44444444], 5, 9) :=
+  ⟨extraGenCheckReader_mandatory kind, by decide⟩
+
+/-- Negative recommendation witness: `extraGenCheckReader` fails `ShouldConformance` because
+    it reads generation twice before data reads instead of following the §2.5.1 bracket sequence. -/
+theorem neg_extra_gen_reader_not_recommended (kind : TransportKind) :
+    ¬ ConfigReader.ShouldConformance kind extraGenCheckReader := by
+  intro hRec
+  have hBr := hRec (@witnessTornConfigTrace kind) [(0, 4), (4, 4)] 1 0
+  have hRun : ConfigReader.runReader (@witnessTornConfigTrace kind) 0 0
+      (extraGenCheckReader [(0, 4), (4, 4)] 1) =
+      ([.readGen 0 0, .readGen 1 0, .readData 2 0 4 0x33333333,
+        .readData 3 4 4 0x44444444, .readGen 4 1],
+       none) := by
+    cases kind <;> decide
+  rw [hRun] at hBr
+  dsimp only at hBr
+  generalize hOps : ([ConfigReader.ConfigReadOp.readGen 0 0, .readGen 1 0,
+    .readData 2 0 4 0x33333333, .readData 3 4 4 0x44444444, .readGen 4 1]) = ops at hBr
+  generalize hResEq : (none : Option (List Nat × StepIdx × StepIdx)) = res at hBr
+  cases hBr with
+  | empty => cases hOps
+  | readError _ _ goodPrefix _ _ _ dataOps vals _ hData _ =>
+    cases goodPrefix with
+    | nil => cases dataOps <;> simp [ConfigReader.dataOpsMatchAt] at hData hOps
+    | cons _ _ =>
+      cases dataOps with
+      | nil => simp [ConfigReader.dataOpsMatchAt] at hData
+      | cons d _ => cases d <;> simp [ConfigReader.dataOpsMatchAt] at hData hOps
+  | accept => cases hResEq
+  | retry _ _ _ dataOps vals _ _ hData _ _ =>
+    cases dataOps with
+    | nil => simp [ConfigReader.dataOpsMatchAt] at hData
+    | cons d _ => cases d <;> simp [ConfigReader.dataOpsMatchAt] at hData hOps
+
+/-- Negative witness: an unchecked reader that takes separate reads without checking generation
+    fails both `MustConformance` and `ShouldConformance` on a torn monotonic history. -/
+theorem neg_unchecked_reader_fails_mandatory (kind : TransportKind) :
+    ¬ ConfigReader.MustConformance kind uncheckedConfigReader ∧
+    ¬ ConfigReader.ShouldConformance kind uncheckedConfigReader := by
+  let snapOld : ConfigSpaceState kind :=
+    { deviceConfig := encodeLE64 (BitVec.ofNat 64 (2 + 1 * U32_MOD)), configGeneration := 0 }
+  let snapNew : ConfigSpaceState kind :=
+    { deviceConfig := encodeLE64 (BitVec.ofNat 64 (4 + 3 * U32_MOD)), configGeneration := 1 }
+  let trace : StepIdx → ConfigSpaceState kind := fun t => if t ≤ 1 then snapOld else snapNew
+  let ticks : StepIdx → Nat := fun t => if t ≤ 1 then 0 else 1
+  have hMono : MonotonicConfigTrace trace ticks := twoStepTrace_mono snapOld snapNew rfl rfl
+  constructor
+  · intro hMand
+    have hRes := (hMand trace ticks [(0, 4), (4, 4)] 1 1 hMono [2, 3] 1 2
+      (by cases kind <;> decide)).2.2 (by cases kind <;> simp [ticks, TransportKind.generationWidth])
+    rcases hRes with ⟨tSnap, _, _, hSnap⟩
+    dsimp only [trace] at hSnap
+    split at hSnap <;> cases kind
+    all_goals
+      simp [snapOld, snapNew, readConfigSeqAt, ConfigSpaceState.readLE?,
+        ConfigSpaceState.accessValid, encodeLE64, encodeLE32, encodeLE16, decodeLE32] at hSnap
+      exact absurd hSnap (by decide)
+  · intro hRec
+    have hBr := hRec trace [(0, 4), (4, 4)] 1 1
+    have hOps : ConfigReader.runReader trace 1 1 (uncheckedConfigReader [(0, 4), (4, 4)] 1) =
+        ([.readData 1 0 4 2, .readData 2 4 4 3], some ([2, 3], 1, 2)) := by
+      cases kind <;> decide
+    rw [hOps] at hBr
+    cases hBr
+
+/-- Negative witness: a reader emitting §2.5.1 brackets that ignores a generation mismatch fails
+    both `MustConformance` and `ShouldConformance`. -/
+theorem neg_bad_bracket_reader_fails_both (kind : TransportKind) :
+    ¬ ConfigReader.MustConformance kind badBracketConfigReader ∧
+    ¬ ConfigReader.ShouldConformance kind badBracketConfigReader := by
+  let snapOld : ConfigSpaceState kind :=
+    { deviceConfig := encodeLE64 (BitVec.ofNat 64 (2 + 1 * U32_MOD)), configGeneration := 0 }
+  let snapNew : ConfigSpaceState kind :=
+    { deviceConfig := encodeLE64 (BitVec.ofNat 64 (4 + 3 * U32_MOD)), configGeneration := 1 }
+  let trace : StepIdx → ConfigSpaceState kind := fun t => if t ≤ 1 then snapOld else snapNew
+  let ticks : StepIdx → Nat := fun t => if t ≤ 1 then 0 else 1
+  have hMono : MonotonicConfigTrace trace ticks := twoStepTrace_mono snapOld snapNew rfl rfl
+  constructor
+  · intro hMand
+    have hRes := (hMand trace ticks [(0, 4), (4, 4)] 1 0 hMono [2, 3] 0 3
+      (by cases kind <;> decide)).2.2 (by cases kind <;> simp [ticks, TransportKind.generationWidth])
+    rcases hRes with ⟨tSnap, _, _, hSnap⟩
+    dsimp only [trace] at hSnap
+    split at hSnap <;> cases kind
+    all_goals
+      simp [snapOld, snapNew, readConfigSeqAt, ConfigSpaceState.readLE?,
+        ConfigSpaceState.accessValid, encodeLE64, encodeLE32, encodeLE16, decodeLE32] at hSnap
+      exact absurd hSnap (by decide)
+  · intro hRec
+    have hBr := hRec trace [(0, 4), (4, 4)] 1 0
+    have hRun : ConfigReader.runReader trace 0 0 (badBracketConfigReader [(0, 4), (4, 4)] 1) =
+        ([.readGen 0 0, .readData 1 0 4 2, .readData 2 4 4 3, .readGen 3 1],
+         some ([2, 3], 0, 3)) := by
+      cases kind <;> decide
+    rw [hRun] at hBr
+    dsimp only at hBr
+    generalize hOps : ([ConfigReader.ConfigReadOp.readGen 0 0, .readData 1 0 4 2,
+      .readData 2 4 4 3, .readGen 3 1]) = ops at hBr
+    generalize hResEq : (some ([2, 3], 0, 3) : Option (List Nat × StepIdx × StepIdx)) = res at hBr
+    cases hBr with
+    | empty => cases hOps
+    | readError => cases hResEq
+    | accept _ gB gA dataOps _ hData hMatch =>
+      have hLen : dataOps.length = 2 := by
+        have hEqLen := congrArg List.length hOps
+        simp at hEqLen
+        omega
+      rcases dataOps with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at hLen
+      simp at hOps
+      obtain ⟨rfl, _, _, rfl⟩ := hOps
+      unfold ConfigSnapshotConsistent at hMatch
+      omega
+    | retry _ _ _ dataOps vals rest _ hData _ hRest =>
+      rcases dataOps with _ | ⟨d1, _ | ⟨d2, _ | _⟩⟩
+      · simp [ConfigReader.dataOpsMatchAt] at hData
+      · cases d1 with
+        | readGen _ _ =>
+          cases vals <;> simp [ConfigReader.dataOpsMatchAt] at hData
+        | readData _ _ _ _ =>
+          rcases vals with _ | ⟨_, _ | _⟩ <;> simp [ConfigReader.dataOpsMatchAt] at hData
+      · simp at hOps
+        obtain ⟨_, _, _, _, rfl⟩ := hOps
+        cases hRest
+        cases hResEq
+      · simp at hOps
+
+/-- Negative witness: double-reading data without `config_generation` is defeated by an ABA
+    monotonic history (`ticks`: 0 → 1 → 2 → 3) and thus fails `MustConformance`. -/
+theorem neg_double_data_reader_fails_mandatory (kind : TransportKind) :
+    ¬ ConfigReader.MustConformance kind doubleDataConfigReader := by
+  let ticks : StepIdx → Nat := fun t => if t ≤ 1 then 0 else t - 1
+  have hMono : MonotonicConfigTrace (@abaConfigTrace kind) ticks := by
+    refine ⟨?_, ?_, ?_⟩
+    · intro t; rfl
+    · intro t1 t2 hle; dsimp [ticks, StepIdx] at *; split <;> split <;> omega
+    · intro t1 t2 hle hne
+      dsimp [abaConfigTrace, ticks, StepIdx] at hne hle ⊢
+      split at hne <;> split at hne <;> first | exact absurd rfl hne | (split <;> split <;> omega)
+  intro hMand
+  have hRes := (hMand (@abaConfigTrace kind) ticks [(0, 4), (4, 4)] 1 1 hMono [0, 1] 1 4
+    (by cases kind <;> decide)).2.2 (by cases kind <;> simp [ticks, TransportKind.generationWidth])
+  rcases hRes with ⟨tSnap, _, _, hSnap⟩
+  dsimp only [abaConfigTrace] at hSnap
+  split at hSnap <;> cases kind
+  all_goals
+    simp [readConfigSeqAt, ConfigSpaceState.readLE?,
+      ConfigSpaceState.accessValid, encodeLE32, encodeLE16, decodeLE32] at hSnap
+    exact absurd hSnap (by decide)
+
 /-- Negative witness 6: PCI device with `sriovCap = false` rejects `VIRTIO_F_SR_IOV`, and
     single-violation feature checks reject missing `VIRTIO_F_VERSION_1`, unoffered bits, and
     unsatisfied feature dependencies (§2.2, §6). -/
@@ -455,14 +677,14 @@ theorem neg_pci_no_sriov_cap_and_feature_violations :
     let cfgNoSriov : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := withSriov, sriovCap := false }
     let setup : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord withSriov 1).toNat ]
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord withSriov 1).toNat ]
     let st := (runPciTrace cfgNoSriov (initPciState cfgNoSriov) setup).1
     deviceOfferedFeaturesValid .pci withSriov [] false = false ∧
     driverAcceptedFeaturesValid .pci withSriov withSriov [] false = false ∧
-    stepPci cfgNoSriov st (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat) =
+    stepPci cfgNoSriov st (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat) =
       .featuresRejected st ∧
     deviceOfferedFeaturesValid .pci 0 [] true = false ∧
     driverAcceptedFeaturesValid .pci (featureBit VIRTIO_F_VERSION_1)
@@ -485,10 +707,10 @@ theorem neg_pci_admin_vq_and_shared_doorbell_rejected :
           , { QueueSlotConfig.initFor .pci 1 16 with notifConfigData := 7 } ] }
     pciAdminVqConfigValid true 2 1 1 = false ∧
     pciAdminVqConfigValid true 2 0xFFFF 2 = false ∧
-    stepPci cfg st0 (.readCommon PCI_COMMON_ADMIN_Q_IDX 2) = .rejected (.invalidAccess PCI_COMMON_ADMIN_Q_IDX 2) st0 ∧
-    stepPci cfg st0 (.readCommon PCI_COMMON_ADMIN_Q_NUM 2) = .rejected (.invalidAccess PCI_COMMON_ADMIN_Q_NUM 2) st0 ∧
-    stepPci cfg st0 (.writeCommon PCI_COMMON_ADMIN_Q_IDX 2 2) = .rejected (.readOnlyRegister PCI_COMMON_ADMIN_Q_IDX) st0 ∧
-    stepPci cfg st0 (.writeCommon PCI_COMMON_ADMIN_Q_NUM 2 1) = .rejected (.readOnlyRegister PCI_COMMON_ADMIN_Q_NUM) st0 ∧
+    stepPci cfg st0 (.readCommon (pciCommonOffset .adminQueueIndex) 2) = .rejected (.invalidAccess (pciCommonOffset .adminQueueIndex) 2) st0 ∧
+    stepPci cfg st0 (.readCommon (pciCommonOffset .adminQueueNum) 2) = .rejected (.invalidAccess (pciCommonOffset .adminQueueNum) 2) st0 ∧
+    stepPci cfg st0 (.writeCommon (pciCommonOffset .adminQueueIndex) 2 2) = .rejected (.readOnlyRegister (pciCommonOffset .adminQueueIndex)) st0 ∧
+    stepPci cfg st0 (.writeCommon (pciCommonOffset .adminQueueNum) 2 1) = .rejected (.readOnlyRegister (pciCommonOffset .adminQueueNum)) st0 ∧
     resolvePciNotifyTargetQueue cfg st0 0x110 2 0 = none ∧
     resolvePciNotifyTargetQueue cfg stAmb 0x100 4 7 = none := by
   decide
@@ -499,28 +721,28 @@ theorem neg_mmio_placeholder_device_id_zero_aborts :
     let phCfg : MmioDeviceConfig := { witnessMmioCfg with deviceId := 0 }
     let st := initMmioState phCfg
     mmioProbeDevice MMIO_MAGIC_VALUE_CONST MMIO_VERSION_MODERN 0 = .placeholderAbortNoError ∧
-    stepMmio phCfg st (.readReg MMIO_REG_MAGIC_VALUE 4) = .readOk MMIO_MAGIC_VALUE_CONST.toNat st ∧
-    stepMmio phCfg st (.readReg MMIO_REG_VERSION 4) = .readOk MMIO_VERSION_MODERN.toNat st ∧
-    stepMmio phCfg st (.readReg MMIO_REG_DEVICE_ID 4) = .readOk 0 st ∧
-    stepMmio phCfg st (.readReg MMIO_REG_VENDOR_ID 4) = .rejected .placeholderDevice st ∧
-    stepMmio phCfg st (.readReg MMIO_REG_STATUS 4) = .rejected .placeholderDevice st ∧
-    stepMmio phCfg st (.readReg MMIO_REG_CONFIG_BASE 1) = .rejected .placeholderDevice st ∧
-    stepMmio phCfg st (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat) = .rejected .placeholderDevice st ∧
-    stepMmio phCfg st (.writeReg MMIO_REG_CONFIG_BASE 4 0) = .rejected .placeholderDevice st := by
+    stepMmio phCfg st (.readReg (mmioOffset .magicValue) 4) = .readOk MMIO_MAGIC_VALUE_CONST.toNat st ∧
+    stepMmio phCfg st (.readReg (mmioOffset .version) 4) = .readOk MMIO_VERSION_MODERN.toNat st ∧
+    stepMmio phCfg st (.readReg (mmioOffset .deviceId) 4) = .readOk 0 st ∧
+    stepMmio phCfg st (.readReg (mmioOffset .vendorId) 4) = .rejected .placeholderDevice st ∧
+    stepMmio phCfg st (.readReg (mmioOffset .status) 4) = .rejected .placeholderDevice st ∧
+    stepMmio phCfg st (.readReg mmioRegisterLayout.size 1) = .rejected .placeholderDevice st ∧
+    stepMmio phCfg st (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat) = .rejected .placeholderDevice st ∧
+    stepMmio phCfg st (.writeReg mmioRegisterLayout.size 4 0) = .rejected .placeholderDevice st := by
   decide
 
 /-- Negative witness 9: MMIO selector-before-access omission, `SHM*` direction violations,
     torn single-pass `config_generation` snapshot rejection, and MMIO `NOTIF_CONFIG_DATA` ban. -/
 theorem neg_mmio_selector_shm_torn_config_and_notify_rejected :
     let st0 := initMmioState witnessMmioCfg
-    mmioDriverAccessCheck witnessMmioCfg st0 false MMIO_REG_DEVICE_FEATURES 4 = false ∧
-    mmioDriverAccessCheck witnessMmioCfg st0 true MMIO_REG_DRIVER_FEATURES 4 = false ∧
-    stepMmio witnessMmioCfg st0 (.readReg MMIO_REG_SHM_SEL 4) =
-      .rejected (.readFromWriteOnlyRegister MMIO_REG_SHM_SEL) st0 ∧
-    stepMmio witnessMmioCfg st0 (.writeReg MMIO_REG_SHM_LEN_LOW 4 0) =
-      .rejected (.writeToReadOnlyRegister MMIO_REG_SHM_LEN_LOW) st0 ∧
-    stepMmio witnessMmioCfg st0 (.writeReg MMIO_REG_SHM_BASE_LOW 4 0) =
-      .rejected (.writeToReadOnlyRegister MMIO_REG_SHM_BASE_LOW) st0 ∧
+    mmioDriverAccessCheck witnessMmioCfg st0 false (mmioOffset .deviceFeatures) 4 = false ∧
+    mmioDriverAccessCheck witnessMmioCfg st0 true (mmioOffset .driverFeatures) 4 = false ∧
+    stepMmio witnessMmioCfg st0 (.readReg (mmioOffset .shmSel) 4) =
+      .rejected (.readFromWriteOnlyRegister (mmioOffset .shmSel)) st0 ∧
+    stepMmio witnessMmioCfg st0 (.writeReg (mmioOffset .shmLenLow) 4 0) =
+      .rejected (.writeToReadOnlyRegister (mmioOffset .shmLenLow)) st0 ∧
+    stepMmio witnessMmioCfg st0 (.writeReg (mmioOffset .shmBaseLow) 4 0) =
+      .rejected (.writeToReadOnlyRegister (mmioOffset .shmBaseLow)) st0 ∧
     readConfigU64Snapshot .pci witnessTornConfigTrace 0 1 0 = none ∧
     readConfigU64Snapshot .mmio witnessTornConfigTrace 0 1 0 = none ∧
     decodeDriverNotify .mmio false true false 0 0 4 0 = .error .notifConfigDataUnsupportedOnMmio := by
@@ -568,75 +790,75 @@ theorem pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq :
     let pcfg : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := feats, msixEnabled := false, msixTableSize := 0 }
     let pActs : List PciAction :=
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
-      , .writeCommon PCI_COMMON_Q_SELECT 2 0
-      , .writeCommon PCI_COMMON_Q_SIZE 2 8
-      , .writeCommon PCI_COMMON_Q_DESCLO 4 0x1000
-      , .writeCommon PCI_COMMON_Q_DESCHI 4 1
-      , .writeCommon PCI_COMMON_Q_DRIVERLO 4 0x2000
-      , .writeCommon PCI_COMMON_Q_DRIVERHI 4 1
-      , .writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000
-      , .writeCommon PCI_COMMON_Q_DEVICEHI 4 1
-      , .writeCommon PCI_COMMON_Q_ENABLE 2 1
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon (pciCommonOffset .queueSelect) 2 0
+      , .writeCommon (pciCommonOffset .queueSize) 2 8
+      , .writeCommon (pciCommonOffset .queueDesc) 4 0x1000
+      , .writeCommon (pciHighOffset .queueDesc) 4 1
+      , .writeCommon (pciCommonOffset .queueDriver) 4 0x2000
+      , .writeCommon (pciHighOffset .queueDriver) 4 1
+      , .writeCommon (pciCommonOffset .queueDevice) 4 0x3000
+      , .writeCommon (pciHighOffset .queueDevice) 4 1
+      , .writeCommon (pciCommonOffset .queueEnable) 2 1
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat
       , .deviceSignalUsed 0
       , .deviceCompleteSuspend true
       , .deviceUpdateConfig 0 [0x42]
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteResume true ]
     let pRes := runPciTrace pcfg (initPciState pcfg) pActs
     let pSuspendingRes := runPciTrace pcfg (initPciState pcfg)
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat
       , .deviceUpdateConfig 0 [0x43]
       , .deviceCompleteSuspend true
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteResume true ]
     let mcfg : MmioDeviceConfig := { witnessMmioCfg with offeredFeatures := feats }
     let mActs : List MmioAction :=
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
-      , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1).toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat
-      , .writeReg MMIO_REG_QUEUE_SEL 4 0
-      , .writeReg MMIO_REG_QUEUE_SIZE 4 8
-      , .writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x1000
-      , .writeReg MMIO_REG_QUEUE_DESC_HIGH 4 1
-      , .writeReg MMIO_REG_QUEUE_DRIVER_LOW 4 0x2000
-      , .writeReg MMIO_REG_QUEUE_DRIVER_HIGH 4 1
-      , .writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x3000
-      , .writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 1
-      , .writeReg MMIO_REG_QUEUE_READY 4 1
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat
+      [ .writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat
+      , .writeReg (mmioOffset .driverFeaturesSel) 4 1
+      , .writeReg (mmioOffset .driverFeatures) 4 (featureWord feats 1).toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat
+      , .writeReg (mmioOffset .queueSel) 4 0
+      , .writeReg (mmioOffset .queueSize) 4 8
+      , .writeReg (mmioOffset .queueDescLow) 4 0x1000
+      , .writeReg (mmioOffset .queueDescHigh) 4 1
+      , .writeReg (mmioOffset .queueDriverLow) 4 0x2000
+      , .writeReg (mmioOffset .queueDriverHigh) 4 1
+      , .writeReg (mmioOffset .queueDeviceLow) 4 0x3000
+      , .writeReg (mmioOffset .queueDeviceHigh) 4 1
+      , .writeReg (mmioOffset .queueReady) 4 1
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER_OK.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_SUSPENDING.toNat
       , .deviceSignalUsed 0
       , .deviceCompleteSuspend true
       , .deviceUpdateConfig 0 [0x42]
-      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_SUSPENDING.toNat
       , .deviceCompleteResume true ]
     let mRes := runMmioTrace mcfg (initMmioState mcfg) mActs
     let mSuspendingRes := runMmioTrace mcfg (initMmioState mcfg)
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
-      , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1).toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat
+      [ .writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat
+      , .writeReg (mmioOffset .driverFeaturesSel) 4 1
+      , .writeReg (mmioOffset .driverFeatures) 4 (featureWord feats 1).toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER_OK.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_SUSPENDING.toNat
       , .deviceUpdateConfig 0 [0x43]
       , .deviceCompleteSuspend true
-      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_SUSPENDING.toNat
       , .deviceCompleteResume true ]
     driverAcceptedFeaturesValid .pci witnessAll13ReservedFeatures witnessAll13ReservedFeatures [] true = true ∧
     driverAcceptedFeaturesValid .mmio feats feats [] false = true ∧
@@ -690,13 +912,13 @@ theorem neg_suspend_driver_and_device_quiescence :
     let pcfg : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := feats, msixEnabled := false, msixTableSize := 0 }
     let stPciSusp := (runPciTrace pcfg (initPciState pcfg)
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteSuspend true ]).1
     let stPciCfgWhileSusp := (stepPci pcfg stPciSusp (.deviceUpdateConfig 0 [0x99])).state
     stepPci pcfg stPciSusp (.writeDeviceConfig 0 1 0x55) =
@@ -726,21 +948,21 @@ theorem neg_suspend_completion_not_pending_and_failure_needs_reset :
       , .writeStatus STATUS_INIT_FEATURES_OK.toNat
       , .writeStatus STATUS_INIT_DRIVER_OK.toNat ]).1
     let stPciLive := (runPciTrace pcfg (initPciState pcfg)
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat ]).1
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat ]).1
     let stPciSusp := (runPciTrace pcfg stPciLive
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteSuspend true ]).1
     let stPciSuspFail := (runPciTrace pcfg stPciLive
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat
       , .deviceUpdateConfig 0 [0x77]
       , .deviceCompleteSuspend false ]).1
     let stPciResFail := (runPciTrace pcfg stPciSusp
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteResume false ]).1
     stepLifecycle lcfg stLifeLive (.deviceCompleteSuspend true) =
       .rejected (.suspendTransitionNotPending STATUS_INIT_DRIVER_OK) stLifeLive ∧
@@ -764,36 +986,36 @@ theorem neg_suspend_blocks_selectors_msix_and_queue_reset :
     let mcfg : MmioDeviceConfig :=
       { witnessMmioCfg with offeredFeatures := feats }
     let stPciSusp := (runPciTrace pcfg (initPciState pcfg)
-      [ .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon PCI_COMMON_GFSELECT 4 1
-      , .writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat
-      , .writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat
+      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
+      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat
+      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat
       , .deviceCompleteSuspend true ]).1
     let stMmioSusp := (runMmioTrace mcfg (initMmioState mcfg)
-      [ .writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat
-      , .writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1
-      , .writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1).toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat
-      , .writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat
+      [ .writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat
+      , .writeReg (mmioOffset .driverFeaturesSel) 4 1
+      , .writeReg (mmioOffset .driverFeatures) 4 (featureWord feats 1).toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER_OK.toNat
+      , .writeReg (mmioOffset .status) 4 STATUS_SUSPENDING.toNat
       , .deviceCompleteSuspend true ]).1
-    stepPci pcfg stPciSusp (.writeCommon PCI_COMMON_Q_SELECT 2 0) =
+    stepPci pcfg stPciSusp (.writeCommon (pciCommonOffset .queueSelect) 2 0) =
       .rejected (.configAccessNotAllowed STATUS_SUSPENDED) stPciSusp ∧
-    stepPci pcfg stPciSusp (.writeCommon PCI_COMMON_MSIX_CONFIG 2 0) =
+    stepPci pcfg stPciSusp (.writeCommon (pciCommonOffset .configMsixVector) 2 0) =
       .rejected (.configAccessNotAllowed STATUS_SUSPENDED) stPciSusp ∧
-    stepPci pcfg stPciSusp (.writeCommon PCI_COMMON_Q_RESET 2 1) =
+    stepPci pcfg stPciSusp (.writeCommon (pciCommonOffset .queueReset) 2 1) =
       .rejected (.queueConfigNotAllowed 0 STATUS_SUSPENDED) stPciSusp ∧
     stepPci pcfg stPciSusp (.completeQueueReset 0) =
       .rejected (.queueConfigNotAllowed 0 STATUS_SUSPENDED) stPciSusp ∧
-    stepMmio mcfg stMmioSusp (.writeReg MMIO_REG_QUEUE_SEL 4 0) =
+    stepMmio mcfg stMmioSusp (.writeReg (mmioOffset .queueSel) 4 0) =
       .rejected (.configAccessNotAllowed STATUS_SUSPENDED) stMmioSusp ∧
-    stepMmio mcfg stMmioSusp (.writeReg MMIO_REG_SHM_SEL 4 0) =
+    stepMmio mcfg stMmioSusp (.writeReg (mmioOffset .shmSel) 4 0) =
       .rejected (.configAccessNotAllowed STATUS_SUSPENDED) stMmioSusp ∧
-    stepMmio mcfg stMmioSusp (.writeReg MMIO_REG_QUEUE_RESET 4 1) =
+    stepMmio mcfg stMmioSusp (.writeReg (mmioOffset .queueReset) 4 1) =
       .rejected (.queueConfigNotAllowed 0 STATUS_SUSPENDED) stMmioSusp ∧
     stepMmio mcfg stMmioSusp (.completeQueueReset 0) =
       .rejected (.queueConfigNotAllowed 0 STATUS_SUSPENDED) stMmioSusp := by
@@ -837,8 +1059,16 @@ attribute [oasis "lifecycle.features.notif_config_data_transport_scope" witness]
 attribute [oasis "lifecycle.features.vq_feature_projection" witness] pos_lifecycle_runTrace_and_all_12_features_both_polarities
 attribute [oasis "lifecycle.reset.device_zero_and_quiesce" witness] pos_lifecycle_runTrace_and_all_12_features_both_polarities
 attribute [oasis "lifecycle.reset.device_zero_and_quiesce" witness] neg_lifecycle_feature_lock_and_mmio_sriov_rejected
-attribute [oasis "config.generation.atomic_snapshot_retry" witness] pos_config_u64_snapshot_retry_recovery
-attribute [oasis "config.generation.atomic_snapshot_retry" witness] neg_mmio_selector_shm_torn_config_and_notify_rejected
+attribute [oasis "config.generation.atomic_snapshot_retry" witness] pos_config_reader_retry_and_bounded_stop
+attribute [oasis "config.generation.atomic_snapshot_retry" witness] pos_extra_gen_reader_mandatory
+attribute [oasis "config.generation.atomic_snapshot_retry" witness] neg_unchecked_reader_fails_mandatory
+attribute [oasis "config.generation.atomic_snapshot_retry" witness] neg_bad_bracket_reader_fails_both
+attribute [oasis "config.generation.atomic_snapshot_retry" witness] neg_double_data_reader_fails_mandatory
+attribute [oasis "config.generation.bracket_and_retry" witness] pos_config_u64_snapshot_retry_recovery
+attribute [oasis "config.generation.bracket_and_retry" witness] pos_config_reader_retry_and_bounded_stop
+attribute [oasis "config.generation.bracket_and_retry" witness] neg_mmio_selector_shm_torn_config_and_notify_rejected
+attribute [oasis "config.generation.bracket_and_retry" witness] neg_extra_gen_reader_not_recommended
+attribute [oasis "config.generation.bracket_and_retry" witness] neg_bad_bracket_reader_fails_both
 attribute [oasis "config.generation.device_bump_on_change" witness] pos_config_u64_snapshot_retry_recovery
 attribute [oasis "config.generation.device_bump_on_change" witness] neg_mmio_selector_shm_torn_config_and_notify_rejected
 attribute [oasis "config.access.width_alignment_and_bounds" witness] pos_config_u64_snapshot_retry_recovery

@@ -143,8 +143,8 @@ linked_requirements = [
   "pci.common.admin_vq_bounds",
 ]
 declarations = [
-  "LeanVirtio.Transport.PCI_COMMON_ADMIN_Q_IDX",
-  "LeanVirtio.Transport.PCI_COMMON_ADMIN_Q_NUM",
+  "LeanVirtio.Transport.PciCommonField.adminQueueIndex",
+  "LeanVirtio.Transport.PciCommonField.adminQueueNum",
   "LeanVirtio.Transport.PciCommonWriteValid",
   "LeanVirtio.Transport.stepPciWriteCommon",
   "LeanVirtio.Transport.T_pci_admin_vq_bounds_and_readonly",
@@ -161,7 +161,7 @@ oasis_issue_slug = "24-transport-editorial-errata-queue-size-and-mmio-typos"
 summary = "Three errata in OASIS VIRTIO 1.4 misstate which queue-size field is re-configured after virtqueue reset and introduce two MMIO text typos (including misspelling `QueueDriverLow`)."
 spec_gap = "Three concrete text defects exist in the OASIS source: (1) §2.6.1.2.1 requires the device to observe any driver-changed queue configuration 'like the maximum queue size', whereas the maximum queue size (`QueueSizeMax` on MMIO / reset `queue_size` on PCI) is a read-only device capability and only the driver-selected `queue size` is configurable; (2) §4.2.2 misspells `QueueDriverLow` (`0x090`) as `QueueDriverlLow`; and (3) §4.2.2.1 contains a stray capitalized `'The'` after a comma (`', The device MUST'`)."
 impact = "Implementers reading §2.6.1.2.1 literally might attempt to make the device's maximum queue size mutable on reset, breaking queue capacity bounds; automated code generators or register-table parsers matching §4.2.2 verbatim can fail on the `QueueDriverlLow` typo."
-resolution = "Per-queue reset preserves the device's static read-only maximum queue size while resetting the driver-configurable queue size and ring addresses (`QueueSlotConfig.resetQueueOnly`), and the MMIO register map uses the canonical `QueueDriverLow` offset `0x090` (`MMIO_REG_QUEUE_DRIVER_LOW`)."
+resolution = "Per-queue reset preserves the device's static read-only maximum queue size while resetting the driver-configurable queue size and ring addresses (`QueueSlotConfig.resetQueueOnly`), and the MMIO register map uses the canonical `QueueDriverLow` offset `0x090` (`mmioOffset .queueDriverLow`)."
 linked_requirements = [
   "bridge.queue.reenable_new_config",
   "mmio.regs.width_align_direction_and_selectors",
@@ -170,7 +170,7 @@ linked_requirements = [
 declarations = [
   "LeanVirtio.Transport.QueueSlotConfig.resetQueueOnly",
   "LeanVirtio.Transport.QueueSlotConfig.maxSize",
-  "LeanVirtio.Transport.MMIO_REG_QUEUE_DRIVER_LOW",
+  "LeanVirtio.Transport.MmioRegister.queueDriverLow",
   "LeanVirtio.Transport.MmioDriverAccessOk",
 ]
 linked_flows = [
@@ -215,6 +215,7 @@ linked_requirements = [
   "lifecycle.suspend.driver_avoid_premature_or_unnegotiated_suspend",
   "lifecycle.suspend.device_preinit_and_unnegotiated_ignore",
   "lifecycle.suspend.device_quiescence_and_deferred_config_irq",
+  "lifecycle.suspend.device_ignore_config_writes_while_suspended",
 ]
 declarations = [
   "LeanVirtio.Transport.VIRTIO_STATUS_SUSPEND",
@@ -594,7 +595,7 @@ disposition = "formalized"
 sentence_ids = [
   "content.tex:drv-device-initialization#355eba1f",
 ]
-summary = "Both PCI `stepPci (.notifyQueue ...)` and MMIO `stepMmio (.writeReg MMIO_REG_QUEUE_NOTIFY ...)` reject driver available-buffer notifications with `.notifyBeforeDriverOk` whenever `isDeviceLive st.status = false`."
+summary = "Both PCI `stepPci (.notifyQueue ...)` and MMIO `stepMmio (.writeReg (mmioOffset .queueNotify) ...)` reject driver available-buffer notifications with `.notifyBeforeDriverOk` whenever `isDeviceLive st.status = false`."
 positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery", "LeanVirtio.Transport.pos_mmio_split_full_lifecycle_and_reset"]
 negative_witnesses = ["LeanVirtio.Transport.neg_split_non_pow2_and_early_notify_rejected"]
 
@@ -714,7 +715,7 @@ sentence_ids = [
   "content.tex:dev-feature-bits#239fe77e",
   "content.tex:dev-feature-bits#10d252c8",
 ]
-summary = "The device must offer only transport-supported, dependency-closed modern features (`DeviceOfferedFeaturesProp` <-> `deviceOfferedFeaturesValid`) and must leave `FEATURES_OK` clear (`.featuresOkRejected`) when the driver's accepted subset is invalid (while accepting valid subsets in the modeled FSM via `StatusWriteRel.advance_features_ok`). `allowedFeaturesMask` admits all device-specific slots `0..23`/`50..127`; per-device-type filtering lives in `DeviceProfile`."
+summary = "The device must offer only transport-supported, dependency-closed modern features (`DeviceOfferedFeaturesProp` <-> `deviceOfferedFeaturesValid`) and must leave `FEATURES_OK` clear (`.featuresOkRejected`) when the driver's accepted subset is invalid. `allowedFeaturesMask` admits all device-specific slots `0..23`/`50..127`; per-device-type filtering lives in `DeviceProfile`."
 positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
 negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations", "LeanVirtio.Transport.neg_lifecycle_feature_lock_and_mmio_sriov_rejected"]
 
@@ -735,6 +736,17 @@ sentence_id = "content.tex:dev-feature-bits#10d252c8"
 oasis_span = "reserved feature bits and feature bits reserved or not supported for the specific transport"
 lean_target = "LeanVirtio.Transport.DeviceOfferedFeaturesProp.transport_allowed"
 polarity = "direct"
+
+[[requirements]]
+id = "lifecycle.features.device_accept_valid_subset"
+title = "Device Should Accept Valid Feature Subsets (§2.2.2)"
+actor = "device"
+modality = "should"
+disposition = "gap"
+sentence_ids = [
+  "content.tex:dev-feature-bits#239fe77e",
+]
+rationale = "The reference transition `StatusWriteRel.advance_features_ok` accepts valid subsets. The mandatory fallback check does not independently assess whether a device refuses a valid subset while leaving `FEATURES_OK` clear."
 
 [[requirements]]
 id = "lifecycle.features.device_renegotiation_after_reset"
@@ -852,7 +864,7 @@ rationale = "DeviceOfferedFeaturesProp only forbids offering VIRTIO_F_SR_IOV wit
 id = "lifecycle.features.notif_config_data_transport_scope"
 title = "VIRTIO_F_NOTIF_CONFIG_DATA Scoped to PCI and Forbidden on MMIO"
 actor = "invariant"
-modality = "should"
+modality = "descriptive"
 disposition = "interpretation"
 feature_gate = "VIRTIO_F_NOTIF_CONFIG_DATA"
 ambiguity_ids = ["AMB-16"]
@@ -1068,6 +1080,27 @@ lean_target = "LeanVirtio.Transport.T_lifecycle_suspend_ignored_before_driver_ok
 polarity = "rejection-branch"
 
 [[requirements]]
+id = "lifecycle.suspend.device_ignore_config_writes_while_suspended"
+title = "Device Should Ignore Configuration Writes While Suspended (§3.4.2)"
+actor = "device"
+modality = "should"
+disposition = "interpretation"
+feature_gate = "VIRTIO_F_SUSPEND"
+ambiguity_ids = ["AMB-22"]
+oasis_issue_slug = "26-device-suspend-config-space-and-unnegotiated-clarification"
+sentence_ids = [
+  "content.tex:dev-device-suspend#eadf52f8",
+]
+summary = "The PCI and MMIO reference transitions reject device configuration writes without changing state when `SUSPEND` is set. This models ignoring the write, independently of the requirement to freeze visible configuration."
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-device-suspend#eadf52f8"
+oasis_span = "SHOULD ignore any write access to its Configuration Space while suspended"
+lean_target = "LeanVirtio.Transport.canWriteConfigSpace"
+polarity = "positive-guard"
+note = "blocks driver device-config writes while SUSPEND is set while permitting status writes"
+
+[[requirements]]
 id = "lifecycle.suspend.device_quiescence_and_deferred_config_irq"
 title = "Device Quiescence While Suspended and Deferred Configuration-Change Notification Until Resume (§3.4.2)"
 actor = "device"
@@ -1077,21 +1110,13 @@ feature_gate = "VIRTIO_F_SUSPEND"
 ambiguity_ids = ["AMB-22"]
 oasis_issue_slug = "26-device-suspend-config-space-and-unnegotiated-clarification"
 sentence_ids = [
-  "content.tex:dev-device-suspend#eadf52f8",
   "content.tex:dev-device-suspend#f6e44267",
   "content.tex:dev-device-suspend#fbb356c0",
   "content.tex:dev-device-suspend#3eab83c0",
 ]
-summary = "Resolving the AMB-22 contradiction between §3.4.2's blanket config-space modification ban and its deferred-notification clause: once `SUSPEND` is set, driver config/control writes (including selectors, MSI-X vectors, and `queue_reset`, except `device status` and MMIO `InterruptACK`) are blocked (`canWriteConfigSpace`, `canResetQueueStatus`), while once `STATUS_SUSPENDED` is presented all device virtqueue access and used-buffer notifications are blocked (`isDeviceLive`, `CanStepBridgedQueue`). Any asynchronous device-side configuration-space update during `.suspending`, `STATUS_SUSPENDED`, or `.resuming` (`isDeviceConfigChangeDeferred`) latches `deferredConfigChange := true` without sending a config-change notification until resume succeeds (`T_lifecycle_suspend_defers_config_change_until_resume`, `T_lifecycle_suspending_defers_config_change_until_resume`, `T_pci_suspend_defers_config_irq_until_resume`, `T_pci_suspending_defers_config_irq_until_resume`, `T_mmio_suspend_defers_config_irq_until_resume`, `T_mmio_suspending_defers_config_irq_until_resume`)."
+summary = "Resolving the AMB-22 contradiction between §3.4.2's blanket config-space modification ban and its deferred-notification clause: once `STATUS_SUSPENDED` is presented all device virtqueue access and used-buffer notifications are blocked (`isDeviceLive`, `CanStepBridgedQueue`). Any asynchronous device-side configuration-space update during `.suspending`, `STATUS_SUSPENDED`, or `.resuming` (`isDeviceConfigChangeDeferred`) latches `deferredConfigChange := true` without sending a config-change notification until resume succeeds (`T_lifecycle_suspend_defers_config_change_until_resume`, `T_lifecycle_suspending_defers_config_change_until_resume`, `T_pci_suspend_defers_config_irq_until_resume`, `T_pci_suspending_defers_config_irq_until_resume`, `T_mmio_suspend_defers_config_irq_until_resume`, `T_mmio_suspending_defers_config_irq_until_resume`)."
 positive_witnesses = ["LeanVirtio.Transport.pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq"]
 negative_witnesses = ["LeanVirtio.Transport.neg_suspend_driver_and_device_quiescence", "LeanVirtio.Transport.neg_suspend_blocks_selectors_msix_and_queue_reset"]
-
-[[requirements.alignments]]
-sentence_id = "content.tex:dev-device-suspend#eadf52f8"
-oasis_span = "SHOULD ignore any write access to its Configuration Space while suspended"
-lean_target = "LeanVirtio.Transport.canWriteConfigSpace"
-polarity = "positive-guard"
-note = "blocks driver device-config writes while SUSPEND is set while permitting status writes"
 
 [[requirements.alignments]]
 sentence_id = "content.tex:dev-device-suspend#f6e44267"
@@ -1244,27 +1269,54 @@ rationale = "Legacy and transitional pre-1.0 interfaces operating without `VIRTI
 
 [[requirements]]
 id = "config.generation.atomic_snapshot_retry"
-title = "Generation-Bracketed Atomic Multi-Word Configuration Space Read Protocol"
+title = "Do Not Assume Multi-Word or >32-Bit Config Reads Are Atomic"
 actor = "driver"
 modality = "must_not"
 disposition = "formalized"
 sentence_ids = [
   "content.tex:drv-device-configuration-space#23e66168",
 ]
-summary = "The reference multi-field and >32-bit configuration reader brackets reads with `config_generation` / `ConfigGeneration` checks (`ConfigSnapshotConsistent` <-> `configSnapshotConsistentCheck`) in `readConfigSnapshotLoop` / `readConfigU64Snapshot`, proved atomic over an abstract `MonotonicConfigTrace` under a `< 2^width` dirty-read bound (`readConfigSnapshotLoop_atomic_snapshot_sound`); it does not constrain arbitrary driver readers or prove `MonotonicConfigTrace` for `stepPci`/`stepMmio` traces."
-positive_witnesses = ["LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery"]
-negative_witnesses = ["LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected"]
+summary = "Drivers must not assume reads from >32-bit fields or multiple configuration fields are atomic. Machine-level `ConfigReader.MustConformance` executes sequential `ConfigReaderProg` readers via `runReader` over all admissible monotonic histories (blocking unlogged peeks, step gaps, and forged intervals, while imposing no read-count cap and claiming bounded snapshot safety only when `ticks tEnd - ticks tStart < 2^width` with no general anti-wrap guarantee), accepting `pos_extra_gen_reader_mandatory` and rejecting unchecked, bad-bracket, and ABA double-read readers."
+positive_witnesses = [
+  "LeanVirtio.Transport.pos_config_reader_retry_and_bounded_stop",
+  "LeanVirtio.Transport.pos_extra_gen_reader_mandatory",
+]
+negative_witnesses = [
+  "LeanVirtio.Transport.neg_unchecked_reader_fails_mandatory",
+  "LeanVirtio.Transport.neg_bad_bracket_reader_fails_both",
+  "LeanVirtio.Transport.neg_double_data_reader_fails_mandatory",
+]
 
 [[requirements.alignments]]
 sentence_id = "content.tex:drv-device-configuration-space#23e66168"
 oasis_span = "MUST NOT assume reads from fields greater than 32 bits wide are atomic"
-lean_target = "LeanVirtio.Transport.readConfigU64Snapshot"
+lean_target = "LeanVirtio.Transport.ConfigReader.MustConformance"
 polarity = "direct"
+
+[[requirements]]
+id = "config.generation.bracket_and_retry"
+title = "Generation-Bracketed Configuration Read and Retry Loop"
+actor = "driver"
+modality = "should"
+disposition = "formalized"
+sentence_ids = [
+  "content.tex:drv-device-configuration-space#23e66168",
+]
+summary = "Drivers SHOULD bracket configuration space reads with `config_generation` / `ConfigGeneration` reads, discarding mismatched attempts and retrying if continuing (`ConfigReader.ShouldConformance`, `ConfigReader.BracketAttempts`, `readConfigSnapshotLoopRun` -> `readConfigSnapshotLoop`, `readConfigU64Snapshot`). Strict conformance combines mandatory safety and this recommended protocol; alternative sound readers (`neg_extra_gen_reader_not_recommended`) satisfy mandatory safety without matching the loop."
+positive_witnesses = [
+  "LeanVirtio.Transport.pos_config_u64_snapshot_retry_recovery",
+  "LeanVirtio.Transport.pos_config_reader_retry_and_bounded_stop",
+]
+negative_witnesses = [
+  "LeanVirtio.Transport.neg_mmio_selector_shm_torn_config_and_notify_rejected",
+  "LeanVirtio.Transport.neg_extra_gen_reader_not_recommended",
+  "LeanVirtio.Transport.neg_bad_bracket_reader_fails_both",
+]
 
 [[requirements.alignments]]
 sentence_id = "content.tex:drv-device-configuration-space#23e66168"
-oasis_span = "read device configuration space fields like so"
-lean_target = "LeanVirtio.Transport.readConfigSnapshotLoop"
+oasis_span = "drivers SHOULD read device configuration space fields like so"
+lean_target = "LeanVirtio.Transport.ConfigReader.ShouldConformance"
 polarity = "direct"
 
 [[requirements]]
@@ -1642,13 +1694,14 @@ negative_witnesses = ["LeanVirtio.Transport.T_pci_queue_reset_requires_feature"]
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#bd765dd0"
 oasis_span = "reset the queue when 1 is written to queue_reset"
-lean_target = "LeanVirtio.Transport.PCI_COMMON_Q_RESET"
+lean_target = "LeanVirtio.Transport.PciCommonField.queueReset"
 polarity = "direct"
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#93a2dff8"
 oasis_span = "continue to present 1 in queue_reset as long as the queue reset is ongoing"
-lean_target = "LeanVirtio.Transport.PCI_COMMON_Q_RESET"
+lean_target = "LeanVirtio.Transport.pciCommonOffset"
+line_text = "(offset = pciCommonOffset .queueReset ∧ width = 2 ∧"
 in_decl = "LeanVirtio.Transport.PciCommonWriteValid"
 end_line_text = "∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧ 0 < q.maxSize)"
 polarity = "direct"
@@ -1747,7 +1800,8 @@ polarity = "direct"
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:drv-common-configuration-structure-layout#2fa1dd0e"
 oasis_span = "MUST NOT write the value 0 to queue_size"
-lean_target = "LeanVirtio.Transport.PCI_COMMON_Q_SIZE"
+lean_target = "LeanVirtio.Transport.pciCommonOffset"
+line_text = "(offset = pciCommonOffset .queueSize ∧ width = 2 ∧"
 in_decl = "LeanVirtio.Transport.PciCommonWriteValid"
 end_line_text = "(hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED = true ∨ isPowerOfTwo val = true)) ∨"
 polarity = "positive-guard"
@@ -2492,9 +2546,9 @@ negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_an
 [[requirements.alignments]]
 sentence_id = "transport-mmio.tex:virtqueue-configuration#f02cb0d4"
 oasis_span = "Write 0x1 to QueueReady"
-lean_target = "LeanVirtio.Transport.MMIO_REG_QUEUE_READY"
+lean_target = "LeanVirtio.Transport.mmioOffset"
 in_decl = "LeanVirtio.Transport.stepMmioBridged"
-line_text = "else if offset == MMIO_REG_QUEUE_READY && width == 4 && word == 1 then"
+line_text = "else if offset == mmioOffset .queueReady && width == 4 && word == 1 then"
 end_line_text = "({ transport := t', activeQueues := upsertActiveQueue bs.activeQueues qIdx aq }, .ok t', none)"
 polarity = "direct"
 
@@ -2522,7 +2576,7 @@ negative_witnesses = ["LeanVirtio.Transport.neg_bridged_single_violations_pci_an
 [[requirements.alignments]]
 sentence_id = "transport-mmio.tex:dev-mmio-device-register-layout#2ae89a2f"
 oasis_span = "reset the queue when 1 is written to QueueReset"
-lean_target = "LeanVirtio.Transport.MMIO_REG_QUEUE_RESET"
+lean_target = "LeanVirtio.Transport.MmioRegister.queueReset"
 polarity = "direct"
 
 [[requirements.alignments]]
@@ -2886,6 +2940,7 @@ theorems = [
 ]
 related_requirements = [
   "config.generation.atomic_snapshot_retry",
+  "config.generation.bracket_and_retry",
   "config.generation.device_bump_on_change",
   "config.access.width_alignment_and_bounds",
 ]
@@ -3263,7 +3318,7 @@ sentence_id = "transport-mmio.tex:virtqueue-configuration#85221ca7"
 oasis_span = "QueueDescLow/QueueDescHigh"
 lean_target = "LeanVirtio.Transport.QueueSlotConfig.descLo"
 in_decl = "LeanVirtio.Transport.stepMmioWrite"
-end_line_text = "| MMIO_REG_QUEUE_DEVICE_HIGH => writeMmioQueueAddrHalf st (fun slot => { slot with deviceHi := word })"
+end_line_text = "| mmioOffset .queueDeviceHigh => writeMmioQueueAddrHalf st (fun slot => { slot with deviceHi := word })"
 perspective = "driver-step"
 
 [[flows.alignments]]
@@ -3346,7 +3401,7 @@ note = "0x1 enables queue after layoutWF check; 0x0 pauses queue execution"
 
 [[flows.state_map]]
 oasis_term = "QueueNotify"
-lean = "LeanVirtio.Transport.MMIO_REG_QUEUE_NOTIFY"
+lean = "LeanVirtio.Transport.MmioRegister.queueNotify"
 note = "0x050 doorbell register carrying queue index or 32-bit notification data"
 
 [[flows]]
@@ -3488,7 +3543,8 @@ order_witness = "LeanVirtio.Transport.neg_bridged_single_violations_pci_and_mmio
 [[flows.alignments]]
 sentence_id = "content.tex:device-cleanup#0f9d1afb"
 oasis_span = "None of the virtqueues of a device are live once the device has been reset"
-lean_target = "LeanVirtio.Transport.PCI_COMMON_STATUS"
+lean_target = "LeanVirtio.Transport.pciCommonOffset"
+line_text = "if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then"
 in_decl = "LeanVirtio.Transport.stepPciBridged"
 end_line_text = "({ transport := t', activeQueues := [] }, .ok t', none)"
 perspective = "coupled-step"
@@ -3601,6 +3657,7 @@ related_requirements = [
   "lifecycle.suspend.driver_quiescence",
   "lifecycle.suspend.device_preinit_and_unnegotiated_ignore",
   "lifecycle.suspend.device_quiescence_and_deferred_config_irq",
+  "lifecycle.suspend.device_ignore_config_writes_while_suspended",
   "lifecycle.suspend.device_completion_or_needs_reset",
   "lifecycle.suspend.device_drain_before_suspended",
 ]

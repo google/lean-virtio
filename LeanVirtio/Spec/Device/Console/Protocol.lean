@@ -101,18 +101,6 @@ def consoleConfigLayout : WireLayout ConsoleConfigField :=
 /-- Size in bytes of `struct virtio_console_config` (§5.3.4). -/
 def CONSOLE_CONFIG_SPACE_SIZE : Nat := consoleConfigLayout.size
 
-/-- Byte offset of `le16 cols` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_COLS : Nat := consoleConfigLayout.offsetOf .cols (by decide)
-
-/-- Byte offset of `le16 rows` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_ROWS : Nat := consoleConfigLayout.offsetOf .rows (by decide)
-
-/-- Byte offset of `le32 max_nr_ports` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_MAX_NR_PORTS : Nat := consoleConfigLayout.offsetOf .maxNrPorts (by decide)
-
-/-- Byte offset of `le32 emerg_wr` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_EMERG_WR : Nat := consoleConfigLayout.offsetOf .emergWr (by decide)
-
 /-- Minimum regular virtqueue count for a Console Device (`receiveq(0)` + `transmitq(0)`, §5.3.2). -/
 def CONSOLE_MIN_QUEUES : Nat := 2
 
@@ -252,9 +240,10 @@ def consoleEmergWrByte (val : BitVec 32) : UInt8 :=
     is offered by the device, regardless of device initialization status or feature acknowledgement,
     for an aligned full-width write to the `le32 emerg_wr` field. -/
 def consoleEmergWriteAllowed (offeredFeatures : Nat) (offset width : Nat) : Bool :=
+  let field := consoleConfigLayout.fieldSpan .emergWr (by decide)
   hasFeatureBit offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE &&
-  offset == CONSOLE_CFG_OFF_EMERG_WR &&
-  width == consoleConfigLayout.widthOf .emergWr (by decide)
+  offset == field.offset &&
+  width == field.width.bytes
 
 /-! ## 5. §5.3.6.2 Multiport Control Protocol Messages & Event Codes -/
 

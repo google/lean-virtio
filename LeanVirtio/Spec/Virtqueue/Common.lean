@@ -119,4 +119,34 @@ def NotifyObligation.shouldSend : NotifyObligation → Bool
   | .shouldNotNotify => false
   | .mayNotify => false
 
+/-- Mandatory check for a notification obligation: fails only when `.mustNotify` is skipped. -/
+@[oasis "split.notify.dev_used_no_event_idx" definition,
+  oasis "split.notify.dev_used_event_idx" definition,
+  oasis "split.notify.drv_avail_no_event_idx" definition,
+  oasis "split.notify.drv_avail_event_idx" definition]
+def NotifyObligation.mustHold (o : NotifyObligation) (sent : Bool) : Prop :=
+  o = .mustNotify → sent = true
+
+/-- Recommended check for a notification obligation: fails only when `.shouldNotNotify` is sent. -/
+@[oasis "split.notify.dev_used_no_event_idx.should_not" definition,
+  oasis "split.notify.dev_used_event_idx.should_not" definition,
+  oasis "split.notify.drv_avail_no_event_idx.should_not" definition,
+  oasis "split.notify.drv_avail_event_idx.should_not" definition]
+def NotifyObligation.shouldHold (o : NotifyObligation) (sent : Bool) : Prop :=
+  o = .shouldNotNotify → sent = false
+
+/-- Executable check equivalent to `NotifyObligation.mustHold`. -/
+def NotifyObligation.mustCheck (o : NotifyObligation) (sent : Bool) : Bool :=
+  match o with
+  | .mustNotify => sent
+  | .shouldNotNotify => true
+  | .mayNotify => true
+
+/-- Executable check equivalent to `NotifyObligation.shouldHold`. -/
+def NotifyObligation.shouldCheck (o : NotifyObligation) (sent : Bool) : Bool :=
+  match o with
+  | .mustNotify => true
+  | .shouldNotNotify => !sent
+  | .mayNotify => true
+
 end LeanVirtio

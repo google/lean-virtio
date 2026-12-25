@@ -56,7 +56,7 @@ and MAY-only sentences never take `violated`.
 A violated requirement does not mark all of its violable sentences: only the ones its
 violations break. Each violation names them with lowercase `sentence_focus` phrases
 (from the lv_audit finding, else the default for its oracle reason,
-`lv_explain.REASON_FOCUS`; e.g. `spurious_must_not_irq` → "should not send a
+`lv_explain.REASON_FOCUS`; e.g. `missed_must_irq` → "must send a
 notification"). A sentence is marked when its text contains a phrase. If any violation of
 the requirement has no focus, or the phrases match nothing, every violable sentence of
 the requirement is marked, so a violation is never lost. The other sentences of the
@@ -226,8 +226,9 @@ Queue verdicts are records with `layer: "queue"` and carry the oracle `VERDICT` 
   3. **The consumer-contract clauses** (`consumer.contract.*`) count whenever they are
      present.
   4. **Unknown reasons** fall back to every non-empty slot.
-  5. **Used-buffer notification verdicts** (`missed_must_irq`, `spurious_must_not_irq`)
-     are disambiguated by reason, ring and `VIRTIO_F_EVENT_IDX`; see below.
+  5. **Used-buffer notification verdicts** (`missed_must_irq`) are disambiguated by
+     reason, ring and `VIRTIO_F_EVENT_IDX`; `spurious_must_not_irq` is attributed only to
+     the oracle no-progress contract clause 63 (see below).
 - **Exercised clauses** also include every violated clause, so a notification clause
   chosen by rule 5 counts as exercised even though no slot carries it.
 - **Driver violations.** Outcome `1` with reason `fault_latched_needs_reset` (where slot
@@ -253,16 +254,25 @@ Queue verdicts are records with `layer: "queue"` and carry the oracle `VERDICT` 
 The oracle records `missed_must_irq` and `spurious_must_not_irq` with the generic
 consumer-contract clause 63 (`consumer.contract.used_len_or_irq_violation`) in slot 3.
 Clause 63 has catalog section §2.7.8.2, the `used.len` section, and maps to no
-requirement. That slot held the ring's notification clause, which clause 63 overwrites.
-`lv_explain.notification_clause()` restores the notification requirement from the
-finding:
+requirement. For `missed_must_irq`, slot 3 held the ring's notification clause, which
+clause 63 overwrites. `lv_explain.notification_clause()` restores the notification
+requirement from the finding:
 
 | Ring | `VIRTIO_F_EVENT_IDX` (bit 29) | Violated clause | Requirement | OASIS |
 |---|---|---|---|---|
 | `packed` | any | 35 | `packed.notify.event_suppression_protocol` | §2.8.10 |
 | `split` | negotiated | 20 | `split.notify.dev_used_event_idx` | §2.7.7.2 |
 | `split` | not negotiated | 19 | `split.notify.dev_used_no_event_idx` | §2.7.7.2 |
-| `split` | unknown | 51 | none (`section`, candidates 19 and 20) | §2.7.7.2 |
+| `split` | unknown | 51 | none (`section`, §2.7.7.2 candidates) | §2.7.7.2 |
+
+For `spurious_must_not_irq`, the oracle checks `completedSinceCheck == 0` (zero new
+descriptor completions since the previous check), not active OASIS suppression.
+`notification_clause()` returns `None`, `violation_clauses()` keeps only clause 63,
+`explain()` emits a `contract` citation (`queue.contract.spurious_irq_without_completion`,
+`mapping: "unmapped"`, no OASIS sentence) ahead of clause 63, and the scorecard marks
+clause 63 `violated` (failing the scorecard) without marking any notification
+requirement (`*.should_not`, `MUST`, or `packed.notify.*`), `used.len` requirement, or
+OASIS sentence `violated`.
 
 - **Ring.** The finding's `ring` field. Without it, the ring is `packed` if a slot holds a
   packed-only clause (30..49, 55..61), else `split`.
@@ -272,7 +282,7 @@ finding:
   (17, 20, 26, 28, 50) or a non-EVENT_IDX slot (16, 19, 25, 27) decides. If none applies,
   the auditor cannot know, so clause 51 is cited at section level and no requirement is
   guessed.
-- **Result.** The notification clause comes first in `violation_clauses()`, followed by
+- **Result (`missed_must_irq`).** The notification clause comes first in `violation_clauses()`, followed by
   clause 63. `explain()` makes it the `primary` citation, with `exact` mapping, the
   verbatim §2.8.10 or §2.7.7.2 sentences and the `#req-…` viewer anchor. Clause 63 stays
   in `related` with role `violated`. The scorecard marks the notification clause and,
@@ -280,6 +290,10 @@ finding:
   `violated` in `queue_clauses`. The §2.7.8.2 `used.len` requirements are never marked.
   `lv_audit` applies the same rule to the finding's `rule_id`, `requirement`,
   `primary_clause` and `section`.
+- **Suppression notes (`--note-should-not`).** `severity: "note"` findings with reason
+  `notification_under_suppression` are skipped by the scorecard (not `unattributed_findings`):
+  they record a suppressed send, so they never mark `*.should_not` `conformant-exercised` or
+  double-count `packed.notify.event_suppression_protocol`.
 
 ### Actor rule
 

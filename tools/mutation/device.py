@@ -873,7 +873,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "          if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then\n"
+                "          if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then\n"
                 "            proto.onReset ds.devState",
                 "          if false then\n"
                 "            proto.onReset ds.devState",
@@ -967,7 +967,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "          if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then\n"
+                "          if offset == mmioOffset .status && width == 4 && val % U32_MOD == 0 then\n"
                 "            proto.onReset ds.devState",
                 "          if false then\n"
                 "            proto.onReset ds.devState",
@@ -1359,7 +1359,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Console/Runtime.lean",
-                "    else if offset < CONSOLE_CFG_OFF_EMERG_WR then\n"
+                "    else if offset < consoleConfigLayout.offsetOf .emergWr (by decide) then\n"
                 "      (ds, .transportStep (.rejected (.readOnlyRegister offset) ds.bridged.transport) none)",
                 "    else if false then\n"
                 "      (ds, .transportStep (.rejected (.readOnlyRegister offset) ds.bridged.transport) none)",
@@ -2405,7 +2405,7 @@ ORACLE_SCENARIO_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "          if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then\n"
+                "          if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then\n"
                 "            proto.onReset ds.devState",
                 "          if false then\n"
                 "            proto.onReset ds.devState",
@@ -2423,7 +2423,7 @@ ORACLE_SCENARIO_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "          if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then\n"
+                "          if offset == mmioOffset .status && width == 4 && val % U32_MOD == 0 then\n"
                 "            proto.onReset ds.devState",
                 "          if false then\n"
                 "            proto.onReset ds.devState",

@@ -63,7 +63,8 @@ python3 -B conformance/auditor/audit/lv_audit.py audit --format sarif --out audi
   clickable [Specification Viewer](https://google.github.io/lean-virtio/) links
   and populate SARIF `helpUri` (accepts `https://`, `http://`, or relative paths).
 - `--note-should-not`: emit `note` findings when a device notifies while the
-  driver suppressed notifications (OASIS `SHOULD NOT`; never changes exit code).
+  driver suppressed notifications (Split OASIS `SHOULD NOT`; Packed §2.8.10
+  has no explicit `SHOULD NOT`; never changes exit code).
 - `--strict-amb21`: treat feature bits 41/42 (`AMB-21`) as `error` (device offer)
   or `warning` (driver acceptance) instead of `note`.
 

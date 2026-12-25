@@ -79,46 +79,46 @@ set_option maxRecDepth 4096
 
 /-- PCI init sequence bringing queue 0 (Split, size 8, MSI-X config=0 queue=1) to `DRIVER_OK`. -/
 @[expose] def pciSplitInitActs (featLo featHi : Nat) (qSize : Nat := 8) : List PciDeviceAction :=
-  [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
-  , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
-  , .transport (.writeCommon PCI_COMMON_DFSELECT 4 0)
-  , .transport (.writeCommon PCI_COMMON_GFSELECT 4 0)
-  , .transport (.writeCommon PCI_COMMON_GF 4 featLo)
-  , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-  , .transport (.writeCommon PCI_COMMON_GF 4 featHi)
-  , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
-  , .transport (.writeCommon PCI_COMMON_MSIX_CONFIG 2 0)
-  , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
-  , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 qSize)
-  , .transport (.writeCommon PCI_COMMON_Q_MSIX 2 1)
-  , .transport (.writeCommon PCI_COMMON_Q_DESCLO 4 0x00001000)
-  , .transport (.writeCommon PCI_COMMON_Q_DESCHI 4 0x00000001)
-  , .transport (.writeCommon PCI_COMMON_Q_DRIVERLO 4 0x00002000)
-  , .transport (.writeCommon PCI_COMMON_Q_DRIVERHI 4 0x00000001)
-  , .transport (.writeCommon PCI_COMMON_Q_DEVICELO 4 0x00003000)
-  , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 0x00000001)
-  , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)
-  , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat) ]
+  [ .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
+  , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
+  , .transport (.writeCommon (pciCommonOffset .deviceFeatureSelect) 4 0)
+  , .transport (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 0)
+  , .transport (.writeCommon (pciCommonOffset .driverFeature) 4 featLo)
+  , .transport (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
+  , .transport (.writeCommon (pciCommonOffset .driverFeature) 4 featHi)
+  , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
+  , .transport (.writeCommon (pciCommonOffset .configMsixVector) 2 0)
+  , .transport (.writeCommon (pciCommonOffset .queueSelect) 2 0)
+  , .transport (.writeCommon (pciCommonOffset .queueSize) 2 qSize)
+  , .transport (.writeCommon (pciCommonOffset .queueMsixVector) 2 1)
+  , .transport (.writeCommon (pciCommonOffset .queueDesc) 4 0x00001000)
+  , .transport (.writeCommon (pciHighOffset .queueDesc) 4 0x00000001)
+  , .transport (.writeCommon (pciCommonOffset .queueDriver) 4 0x00002000)
+  , .transport (.writeCommon (pciHighOffset .queueDriver) 4 0x00000001)
+  , .transport (.writeCommon (pciCommonOffset .queueDevice) 4 0x00003000)
+  , .transport (.writeCommon (pciHighOffset .queueDevice) 4 0x00000001)
+  , .transport (.writeCommon (pciCommonOffset .queueEnable) 2 1)
+  , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat) ]
 
 /-- MMIO init sequence bringing queue 0 to `DRIVER_OK`. -/
 @[expose] def mmioInitActs (featLo featHi : Nat) (qSize : Nat := 8) : List MmioDeviceAction :=
-  [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat)
-  , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat)
-  , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 0)
-  , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 featLo)
-  , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)
-  , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 featHi)
-  , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat)
-  , .transport (.writeReg MMIO_REG_QUEUE_SEL 4 0)
-  , .transport (.writeReg MMIO_REG_QUEUE_SIZE 4 qSize)
-  , .transport (.writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x00001000)
-  , .transport (.writeReg MMIO_REG_QUEUE_DESC_HIGH 4 0x00000001)
-  , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_LOW 4 0x00002000)
-  , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_HIGH 4 0x00000001)
-  , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x00003000)
-  , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 0x00000001)
-  , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1)
-  , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat) ]
+  [ .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat)
+  , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat)
+  , .transport (.writeReg (mmioOffset .driverFeaturesSel) 4 0)
+  , .transport (.writeReg (mmioOffset .driverFeatures) 4 featLo)
+  , .transport (.writeReg (mmioOffset .driverFeaturesSel) 4 1)
+  , .transport (.writeReg (mmioOffset .driverFeatures) 4 featHi)
+  , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat)
+  , .transport (.writeReg (mmioOffset .queueSel) 4 0)
+  , .transport (.writeReg (mmioOffset .queueSize) 4 qSize)
+  , .transport (.writeReg (mmioOffset .queueDescLow) 4 0x00001000)
+  , .transport (.writeReg (mmioOffset .queueDescHigh) 4 0x00000001)
+  , .transport (.writeReg (mmioOffset .queueDriverLow) 4 0x00002000)
+  , .transport (.writeReg (mmioOffset .queueDriverHigh) 4 0x00000001)
+  , .transport (.writeReg (mmioOffset .queueDeviceLow) 4 0x00003000)
+  , .transport (.writeReg (mmioOffset .queueDeviceHigh) 4 0x00000001)
+  , .transport (.writeReg (mmioOffset .queueReady) 4 1)
+  , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER_OK.toNat) ]
 
 /-! ## Positive Witnesses (`pos_*`) -/
 
@@ -137,7 +137,7 @@ theorem pos_entropy_pci_split_full_lifecycle_and_scatter_gather :
     let writable := [GuestRange.mk 0x100020000 4, GuestRange.mk 0x100021000 8]
     let consumed := entropyDriverConsumeBytes (readByteStream dsServed.mem writable) 6
     let (dsReset, _) := stepEntropyPci entCfg pciCfg witnessPol dsServed
-      (.transport (.writeCommon PCI_COMMON_STATUS 1 0))
+      (.transport (.writeCommon (pciCommonOffset .deviceStatus) 1 0))
     entropyProfile.pciConfigValid pciCfg = true ∧
     isDeviceLive dsLive.bridged.transport.status = true ∧
     serveRes = .queueStep (.servedSplit { id := 0, len := 6 } 6 true) ∧
@@ -175,17 +175,17 @@ theorem pos_entropy_mmio_packed_indirect_and_ring_reset :
     let dPop : PackedDesc := { addr := 0x100022000#64, len := 4#32, id := 10#16, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
     let (ds2, rPop) := stepEntropyMmio entCfg mmioCfg witnessPol ds1 (.queue (.popPacked 0 [(1, dPop)] []))
     let resetActs : List MmioDeviceAction :=
-      [ .transport (.writeReg MMIO_REG_QUEUE_SEL 4 0)
-      , .transport (.writeReg MMIO_REG_QUEUE_RESET 4 1)
+      [ .transport (.writeReg (mmioOffset .queueSel) 4 0)
+      , .transport (.writeReg (mmioOffset .queueReset) 4 1)
       , .transport (.completeQueueReset 0)
-      , .transport (.writeReg MMIO_REG_QUEUE_SIZE 4 7)
-      , .transport (.writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x00001000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DESC_HIGH 4 0x00000001)
-      , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_LOW 4 0x00002000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_HIGH 4 0x00000001)
-      , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x00003000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 0x00000001)
-      , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1) ]
+      , .transport (.writeReg (mmioOffset .queueSize) 4 7)
+      , .transport (.writeReg (mmioOffset .queueDescLow) 4 0x00001000)
+      , .transport (.writeReg (mmioOffset .queueDescHigh) 4 0x00000001)
+      , .transport (.writeReg (mmioOffset .queueDriverLow) 4 0x00002000)
+      , .transport (.writeReg (mmioOffset .queueDriverHigh) 4 0x00000001)
+      , .transport (.writeReg (mmioOffset .queueDeviceLow) 4 0x00003000)
+      , .transport (.writeReg (mmioOffset .queueDeviceHigh) 4 0x00000001)
+      , .transport (.writeReg (mmioOffset .queueReady) 4 1) ]
     let (ds3, _) := runEntropyMmioTrace entCfg mmioCfg witnessPol ds2 resetActs
     let dPost : PackedDesc := { addr := 0x100023000#64, len := 4#32, id := 11#16, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_AVAIL }
     let (ds4, rPost) := stepEntropyMmio entCfg mmioCfg witnessPol ds3
@@ -262,11 +262,11 @@ theorem pos_entropy_device_reset_wipes_inflight_request :
     let (pLive, _) := runEntropyPciTrace entCfg pciCfg witnessPol
       (initEntropyPciState entCfg pciCfg sentinelMem) (pciSplitInitActs 0 1 8)
     let (pPop, _) := stepEntropyPci entCfg pciCfg witnessPol pLive (.queue (.popSplit 0 1 0 [(0, d0)] []))
-    let (pRst, _) := stepEntropyPci entCfg pciCfg witnessPol pPop (.transport (.writeCommon PCI_COMMON_STATUS 1 0))
+    let (pRst, _) := stepEntropyPci entCfg pciCfg witnessPol pPop (.transport (.writeCommon (pciCommonOffset .deviceStatus) 1 0))
     let (mLive, _) := runEntropyMmioTrace entCfg mmioCfg witnessPol
       (initEntropyMmioState entCfg mmioCfg sentinelMem) (mmioInitActs 0 1 8)
     let (mPop, _) := stepEntropyMmio entCfg mmioCfg witnessPol mLive (.queue (.popSplit 0 1 0 [(0, d0)] []))
-    let (mRst, _) := stepEntropyMmio entCfg mmioCfg witnessPol mPop (.transport (.writeReg MMIO_REG_STATUS 4 0))
+    let (mRst, _) := stepEntropyMmio entCfg mmioCfg witnessPol mPop (.transport (.writeReg (mmioOffset .status) 4 0))
     activeQueueInFlightCount pPop.bridged.activeQueues 0 = 1 ∧
     pRst.bridged.activeQueues = [] ∧
     activeQueueInFlightCount pRst.bridged.activeQueues 0 = 0 ∧
@@ -388,25 +388,25 @@ theorem neg_entropy_device_specific_feature_bits_and_profile_deps_rejected :
       { mkEntropyMmioConfig witnessRam 8 0 0 with offeredFeatures := v1 ||| featureBit 0 }
     let entCfg := witnessEntCfg none
     let pActs : List PciDeviceAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
-      , .transport (.writeCommon PCI_COMMON_GFSELECT 4 0)
-      , .transport (.writeCommon PCI_COMMON_GF 4 1)
-      , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 1) ]
+      [ .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
+      , .transport (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 0)
+      , .transport (.writeCommon (pciCommonOffset .driverFeature) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .driverFeature) 4 1) ]
     let (pPre, _) := runEntropyPciTrace entCfg badPciCfg witnessPol (initEntropyPciState entCfg badPciCfg sentinelMem) pActs
     let (_, pFok) := stepEntropyPci entCfg badPciCfg witnessPol pPre
-      (.transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat))
+      (.transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat))
     let mActs : List MmioDeviceAction :=
-      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 0)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 1)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 1) ]
+      [ .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat)
+      , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat)
+      , .transport (.writeReg (mmioOffset .driverFeaturesSel) 4 0)
+      , .transport (.writeReg (mmioOffset .driverFeatures) 4 1)
+      , .transport (.writeReg (mmioOffset .driverFeaturesSel) 4 1)
+      , .transport (.writeReg (mmioOffset .driverFeatures) 4 1) ]
     let (mPre, _) := runEntropyMmioTrace entCfg badMmioCfg witnessPol (initEntropyMmioState entCfg badMmioCfg sentinelMem) mActs
     let (_, mFok) := stepEntropyMmio entCfg badMmioCfg witnessPol mPre
-      (.transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat))
+      (.transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat))
     -- Custom profile with deviceFeatureDeps := [(1, 0)] rejects accepting bit 1 without bit 0
     let depProto : DeviceProtocol Unit :=
       { profile :=
@@ -418,15 +418,15 @@ theorem neg_entropy_device_specific_feature_bits_and_profile_deps_rejected :
     let depPciCfg : PciDeviceConfig :=
       { mkEntropyPciConfig witnessRam 8 0 false 0 false with offeredFeatures := v1 ||| featureBit 0 ||| featureBit 1 }
     let depActs : List PciDeviceAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
-      , .transport (.writeCommon PCI_COMMON_GFSELECT 4 0)
-      , .transport (.writeCommon PCI_COMMON_GF 4 (featureBit 1))
-      , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 1) ]
+      [ .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
+      , .transport (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 0)
+      , .transport (.writeCommon (pciCommonOffset .driverFeature) 4 (featureBit 1))
+      , .transport (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .driverFeature) 4 1) ]
     let (dPre, _) := runPciDeviceTrace depProto depPciCfg witnessPol (initPciDeviceState depProto depPciCfg sentinelMem) depActs
     let (_, dFok) := stepPciDevice depProto depPciCfg witnessPol dPre
-      (.transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat))
+      (.transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat))
     entropyOfferedFeaturesCheck .pci (v1 ||| featureBit 0) true = false ∧
     entropyOfferedFeaturesCheck .pci (v1 ||| featureBit 23) true = false ∧
     entropyOfferedFeaturesCheck .pci (v1 ||| featureBit 50) true = false ∧
@@ -481,12 +481,12 @@ theorem neg_entropy_mmio_zero_config_space_all_accesses_and_updates_rejected :
     let entCfg := witnessEntCfg none
     let (mLive, _) := runEntropyMmioTrace entCfg mmioCfg witnessPol
       (initEntropyMmioState entCfg mmioCfg sentinelMem) (mmioInitActs 0 1 8)
-    let (m1, rmRd) := stepEntropyMmio entCfg mmioCfg witnessPol mLive (.transport (.readReg MMIO_REG_CONFIG_BASE 1))
-    let (m2, rmWr) := stepEntropyMmio entCfg mmioCfg witnessPol mLive (.transport (.writeReg MMIO_REG_CONFIG_BASE 1 0))
+    let (m1, rmRd) := stepEntropyMmio entCfg mmioCfg witnessPol mLive (.transport (.readReg mmioRegisterLayout.size 1))
+    let (m2, rmWr) := stepEntropyMmio entCfg mmioCfg witnessPol mLive (.transport (.writeReg mmioRegisterLayout.size 1 0))
     let (m3, rmUp0) := stepEntropyMmio entCfg mmioCfg witnessPol mLive (.transport (.deviceUpdateConfig 0 []))
     let (m4, rmUp1) := stepEntropyMmio entCfg mmioCfg witnessPol mLive (.transport (.deviceUpdateConfig 0 [0x42]))
-    rmRd = .transportStep (.rejected (.configOutOfBounds MMIO_REG_CONFIG_BASE 1) mLive.bridged.transport) none ∧
-    rmWr = .transportStep (.rejected (.configOutOfBounds MMIO_REG_CONFIG_BASE 1) mLive.bridged.transport) none ∧
+    rmRd = .transportStep (.rejected (.configOutOfBounds mmioRegisterLayout.size 1) mLive.bridged.transport) none ∧
+    rmWr = .transportStep (.rejected (.configOutOfBounds mmioRegisterLayout.size 1) mLive.bridged.transport) none ∧
     rmUp0 = .transportStep (.rejected (.configOutOfBounds 0 0) mLive.bridged.transport) none ∧
     rmUp1 = .transportStep (.rejected (.configOutOfBounds 0 1) mLive.bridged.transport) none ∧
     m1.bridged.transport.configSpace.configGeneration = 0 ∧
@@ -504,14 +504,14 @@ theorem neg_entropy_queue_1_nonexistent_rejected :
     let entCfg := witnessEntCfg none
     let (pLive, _) := runEntropyPciTrace entCfg pciCfg witnessPol
       (initEntropyPciState entCfg pciCfg sentinelMem) (pciSplitInitActs 0 1 8)
-    let (pSel1, _) := stepEntropyPci entCfg pciCfg witnessPol pLive (.transport (.writeCommon PCI_COMMON_Q_SELECT 2 1))
-    let (_, pRdSz) := stepEntropyPci entCfg pciCfg witnessPol pSel1 (.transport (.readCommon PCI_COMMON_Q_SIZE 2))
-    let (_, pWrEn) := stepEntropyPci entCfg pciCfg witnessPol pSel1 (.transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1))
+    let (pSel1, _) := stepEntropyPci entCfg pciCfg witnessPol pLive (.transport (.writeCommon (pciCommonOffset .queueSelect) 2 1))
+    let (_, pRdSz) := stepEntropyPci entCfg pciCfg witnessPol pSel1 (.transport (.readCommon (pciCommonOffset .queueSize) 2))
+    let (_, pWrEn) := stepEntropyPci entCfg pciCfg witnessPol pSel1 (.transport (.writeCommon (pciCommonOffset .queueEnable) 2 1))
     let (mLive, _) := runEntropyMmioTrace entCfg mmioCfg witnessPol
       (initEntropyMmioState entCfg mmioCfg sentinelMem) (mmioInitActs 0 1 8)
-    let (mSel1, _) := stepEntropyMmio entCfg mmioCfg witnessPol mLive (.transport (.writeReg MMIO_REG_QUEUE_SEL 4 1))
-    let (_, mRdSz) := stepEntropyMmio entCfg mmioCfg witnessPol mSel1 (.transport (.readReg MMIO_REG_QUEUE_SIZE_MAX 4))
-    let (_, mWrRd) := stepEntropyMmio entCfg mmioCfg witnessPol mSel1 (.transport (.writeReg MMIO_REG_QUEUE_READY 4 1))
+    let (mSel1, _) := stepEntropyMmio entCfg mmioCfg witnessPol mLive (.transport (.writeReg (mmioOffset .queueSel) 4 1))
+    let (_, mRdSz) := stepEntropyMmio entCfg mmioCfg witnessPol mSel1 (.transport (.readReg (mmioOffset .queueSizeMax) 4))
+    let (_, mWrRd) := stepEntropyMmio entCfg mmioCfg witnessPol mSel1 (.transport (.writeReg (mmioOffset .queueReady) 4 1))
     pRdSz = .transportStep (.readOk 0 pSel1.bridged.transport) none ∧
     pWrEn = .transportStep (.rejected (.invalidQueueSelect 1) pSel1.bridged.transport) none ∧
     mRdSz = .transportStep (.readOk 0 mSel1.bridged.transport) none ∧
