@@ -3146,8 +3146,6 @@ attribute [oasis "pci.common.readonly_fields" refinement] pciCommonWriteCheck_if
 attribute [oasis "pci.common.readonly_fields" refinement] T_pci_admin_vq_bounds_and_readonly
 attribute [oasis "pci.common.readonly_fields" refinement] T_pci_declarative_consequences
 attribute [oasis "pci.common.admin_vq_bounds" refinement] pciAdminVqConfigValid_iff
-attribute [oasis "pci.common.admin_vq_bounds" refinement] T_pci_admin_vq_bounds_and_readonly
-attribute [oasis "pci.common.admin_vq_bounds" refinement] T_pci_declarative_consequences
 attribute [oasis "pci.notify.cap_layout" refinement] pciNotifyCapWF_iff
 attribute [oasis "pci.notify.cap_layout" refinement] resolvePciNotifyTargetQueue_shared_doorbell_zero_multiplier
 attribute [oasis "pci.notify.cap_layout" refinement] T_pci_declarative_consequences

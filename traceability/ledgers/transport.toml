@@ -1863,7 +1863,13 @@ negative_witnesses = ["LeanVirtio.Transport.neg_pci_admin_vq_and_shared_doorbell
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#253ed624"
 oasis_span = "admin_queue_index MUST be equal to, or bigger than num_queues"
-lean_target = "LeanVirtio.Transport.PciAdminVqConfigOk"
+lean_target = "LeanVirtio.Device.DeviceProfile.pci_admin_queue_index_ge_num_queues"
+polarity = "direct"
+
+[[requirements.alignments]]
+sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#253ed624"
+oasis_span = "admin_queue_num MUST be smaller than, or equal to 0x10000 - admin_queue_index"
+lean_target = "LeanVirtio.Device.DeviceProfile.pci_admin_queue_num_le_u16_sub_index"
 polarity = "direct"
 
 [[requirements.alignments]]
