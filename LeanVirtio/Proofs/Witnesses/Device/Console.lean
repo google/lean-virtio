@@ -51,6 +51,7 @@ module
 
 public import LeanVirtio.Proofs.Device.Console.Runtime
 public import LeanVirtio.Proofs.Witnesses.Device.Entropy
+meta import LeanVirtio.Spec.Device.Console.Protocol
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 
@@ -866,6 +867,48 @@ theorem neg_console_port_open_response :
   rw [← consoleUnansweredPorts_empty_iff]
   decide
 
+/-! ## Multiport driver machines (§5.3.6.2.2) -/
+
+open ConsoleMultiportDriver
+
+/-- Send the reply one round after receipt, even if another message has arrived. -/
+@[expose] def consoleReplyNextRound (previous receipt : Option (BitVec 32)) :
+    Option (BitVec 32) × List ConsoleControlMsg :=
+  (receipt, previous.toList.map fun pid => .portOpen pid true)
+
+-- A reply for the previous port does not settle the current receipt.
+#guard consoleUnansweredPorts (.receivedConsolePort 1 ::
+  replies consoleReplyNextRound none (fun i => some (BitVec.ofNat 32 i)) 1 1) == [1]
+#guard consoleUnansweredPorts (.receivedConsolePort 1 ::
+  replies consoleReplyNextRound none (fun i => some (BitVec.ofNat 32 i)) 1 2) == []
+
+theorem pos_console_driver_delayed_response (features : Nat) (ok : Bool) :
+    MustConformance features (fun _ => (none, [.deviceReady ok])) consoleReplyNextRound := by
+  rw [mustConformance_iff]
+  intro _
+  refine ⟨⟨ok, by simp⟩, ?_⟩
+  intro inputs i pid hRecv
+  refine ⟨i + 1, Nat.le_succ i, ?_⟩
+  cases i <;> simp [run, consoleReplyNextRound, hRecv]
+
+/-- Correct replies cannot make up for missing `DEVICE_READY`. -/
+theorem neg_console_driver_missing_ready :
+    ¬ MustConformance (featureBit VIRTIO_CONSOLE_F_MULTIPORT) (fun _ => (none, [])) consoleReplyNextRound := by
+  intro h
+  obtain ⟨⟨_, hReady⟩, _⟩ := h (by decide)
+  cases hReady
+
+/-- A driver that waits for an idle round can starve a receipt on a busy stream. -/
+theorem neg_console_driver_starves_response :
+    ¬ MustConformance (featureBit VIRTIO_CONSOLE_F_MULTIPORT)
+      (fun _ => (none, [.deviceReady true]))
+      (fun previous receipt => if receipt.isSome then (receipt, []) else consoleReplyNextRound previous receipt) := by
+  rw [mustConformance_iff]
+  intro h
+  obtain ⟨_, hReplies⟩ := h (by decide)
+  obtain ⟨j, _, hSent⟩ := hReplies (fun _ => some 0) 0 0 rfl
+  cases j <;> simp [run] at hSent
+
 /-! ## OASIS §5.3 Witness Traceability Bindings -/
 
 attribute [oasis "console.ports.one_or_more_and_queues" witness] pos_console_queue_index_mapping_single_and_multiport
@@ -917,6 +960,11 @@ attribute [oasis "console.multiport.device_remove_existing_only" witness] neg_co
 
 attribute [oasis "console.multiport.driver_device_ready" witness] pos_console_mmio_multiport_control_lifecycle_and_port1_io
 attribute [oasis "console.multiport.driver_device_ready" witness] neg_console_port_name_nul_and_malformed_control_rejected
+
+attribute [oasis "console.multiport.driver_sends_device_ready" witness] pos_console_driver_delayed_response
+attribute [oasis "console.multiport.driver_sends_device_ready" witness] neg_console_driver_missing_ready
+attribute [oasis "console.multiport.console_port_open_on_receipt" witness] pos_console_driver_delayed_response
+attribute [oasis "console.multiport.console_port_open_on_receipt" witness] neg_console_driver_starves_response
 
 attribute [oasis "console.multiport.console_port_open_response" witness] pos_console_port_open_response
 attribute [oasis "console.multiport.console_port_open_response" witness] neg_console_port_open_response

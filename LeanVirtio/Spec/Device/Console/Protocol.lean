@@ -402,6 +402,53 @@ def consoleUnansweredPorts (trace : List ConsolePortEvent) : List (BitVec 32) :=
     let unanswered := consoleUnansweredPorts rest
     if .sentPortOpen pid true ∈ rest then unanswered else pid :: unanswered
 
+/-! ### Mandatory multiport driver behavior (§5.3.6.2.2) -/
+
+namespace ConsoleMultiportDriver
+
+/-- Initialization returns driver state and messages sent after feature negotiation.
+    Both success and failure are valid `DEVICE_READY` values (§5.3.6.2). -/
+abbrev Init (State : Type) := (driverFeatures : Nat) → State × List ConsoleControlMsg
+
+/-- Each round delivers a `CONSOLE_PORT` ID or gives the driver a turn without a receipt.
+    The driver then sends zero or more messages. Unrelated inputs are outside this scope. -/
+abbrev Step (State : Type) := (state : State) → (receipt : Option (BitVec 32)) →
+  State × List ConsoleControlMsg
+
+abbrev Inputs := Nat → Option (BitVec 32)
+
+/-- State and transmissions at round `i`, running from initialization on the same input stream. -/
+def run {State : Type} (step : Step State) (initial : State) (inputs : Inputs) (i : Nat) :
+    State × List ConsoleControlMsg :=
+  match i with
+  | 0 => step initial (inputs 0)
+  | j + 1 =>
+    let (state, _) := run step initial inputs j
+    step state (inputs (j + 1))
+
+/-- Project the driver's `PORT_OPEN` transmissions over a finite response window.
+    Other receipts still drive the machine and each has its own response window. -/
+def replies {State : Type} (step : Step State) (initial : State) (inputs : Inputs)
+    (start count : Nat) : List ConsolePortEvent :=
+  (List.range count).flatMap fun offset =>
+    let (_, msgs) := run step initial inputs (start + offset)
+    msgs.filterMap fun msg =>
+      match msg with
+      | .portOpen pid opened => some (.sentPortOpen pid opened)
+      | _ => none -- §5.3.6.2.2: no other message can answer a console nomination
+
+/-- On every input stream, each receipt must eventually be answered. The window starts
+    after receipt, includes sends from that round, and has no fixed deadline (§5.3.6.2.2). -/
+def MustConformance {State : Type} (driverFeatures : Nat) (init : Init State) (step : Step State) : Prop :=
+  let (initial, initMsgs) := init driverFeatures
+  hasFeatureBit driverFeatures VIRTIO_CONSOLE_F_MULTIPORT = true →
+  (∃ ok, ConsoleControlMsg.deviceReady ok ∈ initMsgs) ∧
+  ∀ (inputs : Inputs) i pid, inputs i = some pid →
+    ∃ count, ConsolePortOpenResponse driverFeatures
+      (.receivedConsolePort pid :: replies step initial inputs i count)
+
+end ConsoleMultiportDriver
+
 /-- Encode a `ConsoleControlMsg` to its §5.3.6.2 wire byte sequence. -/
 def encodeConsoleControlMsg : ConsoleControlMsg → List UInt8
   | .deviceReady ok =>
@@ -1242,6 +1289,8 @@ attribute [oasis "console.multiport.driver_device_ready" definition] encodeConso
 attribute [oasis "console.multiport.driver_device_ready" definition] decodeConsoleControlMsg?
 attribute [oasis "console.multiport.driver_device_ready" definition] VIRTIO_CONSOLE_DEVICE_READY
 
+attribute [oasis "console.multiport.driver_sends_device_ready" definition] ConsoleMultiportDriver.MustConformance
+attribute [oasis "console.multiport.console_port_open_on_receipt" definition] ConsoleMultiportDriver.MustConformance
 attribute [oasis "console.multiport.console_port_open_response" definition] ConsolePortOpenResponse
 attribute [oasis "console.multiport.console_port_open_response" decision] consoleUnansweredPorts
 

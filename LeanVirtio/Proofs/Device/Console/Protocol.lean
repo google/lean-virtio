@@ -1268,6 +1268,67 @@ theorem consoleUnansweredPorts_empty_iff (driverFeatures : Nat) (trace : List Co
       | sentPortOpen => exact hr
       | receivedConsolePort pid => simp [consoleUnansweredPorts, h [] pid rest rfl, hr]
 
+namespace ConsoleMultiportDriver
+
+private theorem mem_replies_iff {State : Type} (step : Step State) (initial : State)
+    (inputs : Inputs) (start count : Nat) (e : ConsolePortEvent) :
+    e ∈ replies step initial inputs start count ↔
+      ∃ offset < count,
+        let (_, msgs) := run step initial inputs (start + offset)
+        ∃ pid opened, e = .sentPortOpen pid opened ∧ ConsoleControlMsg.portOpen pid opened ∈ msgs := by
+  simp only [replies, List.mem_flatMap, List.mem_range, List.mem_filterMap]
+  constructor
+  · rintro ⟨offset, hLt, msg, hMem, h⟩
+    cases msg <;> simp at h
+    exact ⟨offset, hLt, _, _, h.symm, hMem⟩
+  · rintro ⟨offset, hLt, pid, opened, rfl, hMem⟩
+    exact ⟨offset, hLt, .portOpen pid opened, hMem, rfl⟩
+
+/-- The two mandatory §5.3.6.2.2 messages in terms of actual driver output: `DEVICE_READY`
+    at initialization and a matching `PORT_OPEN(1)` after every receipt, even under continuous input. -/
+theorem mustConformance_iff {State : Type} (driverFeatures : Nat) (init : Init State) (step : Step State) :
+    MustConformance driverFeatures init step ↔
+      let (initial, initMsgs) := init driverFeatures
+      hasFeatureBit driverFeatures VIRTIO_CONSOLE_F_MULTIPORT = true →
+      (∃ ok, ConsoleControlMsg.deviceReady ok ∈ initMsgs) ∧
+      ∀ (inputs : Inputs) i pid, inputs i = some pid →
+        ∃ j ≥ i,
+          let (_, msgs) := run step initial inputs j
+          ConsoleControlMsg.portOpen pid true ∈ msgs := by
+  unfold MustConformance
+  obtain ⟨initial, initMsgs⟩ := init driverFeatures
+  apply forall_congr'
+  intro hMp
+  apply and_congr_right
+  intro _
+  constructor
+  · intro h inputs i pid hRecv
+    obtain ⟨count, hTrace⟩ := h inputs i pid hRecv
+    have hSent := hTrace hMp [] pid _ rfl
+    obtain ⟨offset, _, _, _, he, hMem⟩ := (mem_replies_iff ..).mp hSent
+    cases he
+    exact ⟨i + offset, Nat.le_add_right .., hMem⟩
+  · intro h inputs i pid hRecv
+    obtain ⟨j, hLe, hMem⟩ := h inputs i pid hRecv
+    obtain ⟨offset, rfl⟩ := Nat.exists_eq_add_of_le hLe
+    refine ⟨offset + 1, ?_⟩
+    intro _ before p after heq
+    cases before with
+    | nil =>
+      simp only [List.nil_append, List.cons.injEq, ConsolePortEvent.receivedConsolePort.injEq] at heq
+      obtain ⟨rfl, rfl⟩ := heq
+      exact (mem_replies_iff ..).mpr ⟨offset, Nat.lt_succ_self _, pid, true, rfl, hMem⟩
+    | cons hd tl =>
+      obtain ⟨_, hTail⟩ := List.cons.inj heq
+      have hOther : ConsolePortEvent.receivedConsolePort p ∈
+          replies step initial inputs i (offset + 1) := by
+        rw [hTail]
+        simp
+      obtain ⟨_, _, _, _, he, _⟩ := (mem_replies_iff ..).mp hOther
+      contradiction
+
+end ConsoleMultiportDriver
+
 /-! ## OASIS §5.3 Proof Traceability Bindings -/
 
 attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_pci_device_ids
@@ -1313,6 +1374,8 @@ attribute [oasis "console.multiport.device_remove_existing_only" refinement] T_c
 attribute [oasis "console.multiport.driver_device_ready" refinement] T_console_control_msg_roundtrip
 attribute [oasis "console.multiport.driver_device_ready" refinement] T_console_apply_driver_preserves_portLifecycleInv
 
+attribute [oasis "console.multiport.driver_sends_device_ready" refinement] ConsoleMultiportDriver.mustConformance_iff
+attribute [oasis "console.multiport.console_port_open_on_receipt" refinement] ConsoleMultiportDriver.mustConformance_iff
 attribute [oasis "console.multiport.console_port_open_response" refinement] consoleUnansweredPorts_empty_iff
 
 attribute [oasis "console.multiport.init_handshake_order" refinement] consoleDeviceControlEmitCheck_iff
