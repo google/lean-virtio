@@ -819,6 +819,19 @@ theorem neg_entropy_driver_consume_trailing_byte :
     entropyDriverConsumeBytes (readByteStream mem' w) 3 ≠ [0x11, 0x22, 0x33, 0xEE] := by
   decide
 
+/-- **Positive Witness (`DeviceSpec.execChain` & `ChainRequest.run`)**:
+    Unconditional reachability witness demonstrating that both `entropySpec.execChain` and
+    `ChainRequest.run` cleanly complete a valid §5.4 Entropy request and commit bytes into guest RAM. -/
+theorem pos_entropy_spec_execChain_and_chainRequest_run :
+    let cfg := witnessEntCfg none
+    let st0 := (entropySpec.protocol cfg).initState
+    let req : ChainRequest := ⟨sentinelMem, ENTROPY_REQUESTQ, [], [⟨0x1000, 4⟩]⟩
+    ∃ st1 mem1 st2 mem2,
+      entropySpec.execChain cfg st0 sentinelMem ENTROPY_REQUESTQ [] [⟨0x1000, 4⟩] =
+        .completed st1 mem1 4 ∧
+      req.run (entropySpec.protocol cfg) st0 = .completed st2 mem2 4 := by
+  exact ⟨_, _, _, _, rfl, rfl⟩
+
 /-! ## OASIS §5.4 Traceability Bindings (Constructive Witnesses) -/
 
 attribute [oasis "entropy.profile.id_and_single_requestq" witness] pos_entropy_pci_device_ids_and_configs_valid

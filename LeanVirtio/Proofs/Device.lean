@@ -24,6 +24,7 @@ Device Framework and OASIS VIRTIO 1.4 §5.4 Entropy Device.
 module
 
 public import LeanVirtio.Proofs.Device.Framework
+public import LeanVirtio.Proofs.Device.Contract
 public import LeanVirtio.Proofs.Device.Entropy.Protocol
 public import LeanVirtio.Proofs.Device.Console.Protocol
 public import LeanVirtio.Proofs.Device.Runtime

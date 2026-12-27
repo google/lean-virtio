@@ -13,7 +13,7 @@
 | **Read the spec side-by-side with Lean** | Open the interactive **[Specification Viewer](https://google.github.io/lean-virtio/)** in your browser | No |
 | **Audit a VIRTIO device or VMM** | Follow the [Offline Trace Auditor quickstart](conformance/auditor/README.md) | Build oracle once |
 | **Import the Lean 4 specification** | Add `lean_virtio` to `lakefile.toml` ([instructions below](#using-leanvirtio-as-a-lean-4-dependency)) | Yes |
-| **Contribute to specs, proofs, or tools** | Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/layout.md](docs/layout.md) | Yes |
+| **Contribute to specs, proofs, or tools** | Read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/layout.md](docs/layout.md), and the [Chapter 5 Device Guide](docs/device-spec-guide.md) | Yes |
 
 ## Repository Layout
 
@@ -22,7 +22,7 @@
 - [`traceability/`](traceability/README.md) — Sentence-level mapping between the pinned OASIS LaTeX spec and Lean declarations (`ledgers/*.toml`, extractor, and checker).
 - [`tests/`](tests/) — Oracle vector tests (`tests/oracle/`) and independent Python reference simulators (`tests/reference/`).
 - [`tools/`](tools/) — [Specification Viewer](tools/viewer/README.md) (`tools/viewer/`), [structural linter](tools/lint/README.md) (`tools/lint/`), and [spec mutation suites](tools/mutation/README.md) (`tools/mutation/`).
-- [`docs/`](docs/layout.md) — Repository architecture ([`layout.md`](docs/layout.md)) and OASIS section coverage map ([`oasis-coverage.md`](docs/oasis-coverage.md)).
+- [`docs/`](docs/layout.md) — Repository architecture ([`layout.md`](docs/layout.md)), Chapter 5 device authoring guide ([`device-spec-guide.md`](docs/device-spec-guide.md)), and OASIS section coverage map ([`oasis-coverage.md`](docs/oasis-coverage.md)).
 - `third_party/virtio-spec/` — Pinned upstream [OASIS VIRTIO 1.4](https://github.com/oasis-tcs/virtio-spec) specification git submodule.
 
 ## Quick Start (Build & Test)

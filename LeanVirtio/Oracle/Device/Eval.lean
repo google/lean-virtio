@@ -400,6 +400,7 @@ private def fmtDeviceQueueOutcome : DeviceQueueOutcome → String
   | .blockedQueueDisabled             => "D_BLOCKED_DISABLED"
   | .invalidQueueOrMode               => "D_INVALID"
   | .idle                             => "D_IDLE"
+  | .deferred                         => "D_DEFERRED"
   | .poppedSplit req                  => s!"D_POP_S:{req.headIdx.toNat}:{totalRangeBytes req.writable}"
   | .poppedPacked req                 => s!"D_POP_P:{req.bufferId}:{totalRangeBytes req.writable}"
   | .completedSplit elem ulen         => s!"D_COMP_S:{elem.id.toNat}:{ulen}"

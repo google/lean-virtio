@@ -274,6 +274,118 @@ theorem DeviceProfile.mmioConfigValid_iff
   · rintro ⟨hId, hMatch, hFeat, hQ, hMin, hNoEx⟩
     exact ⟨⟨⟨⟨⟨hId, hMatch⟩, hFeat⟩, hQ⟩, hMin⟩, hNoEx⟩
 
+/-- Declarative unpacking of `DeviceProfile.wellFormed = true` into all 5 static OASIS profile
+    hygiene invariants (§2.2, §2.5, §2.6, §4.1.2, §4.1.4.3.1, §5, §6). -/
+theorem DeviceProfile.wellFormed_iff (p : DeviceProfile) :
+    p.wellFormed = true ↔
+      p.deviceId ≠ VIRTIO_DEV_ID_RESERVED ∧
+      0 < p.minQueues ∧
+      p.minQueues < U16_MOD ∧
+      (∀ maxQ, p.maxQueues = some maxQ → p.minQueues ≤ maxQ ∧ maxQ < U16_MOD) ∧
+      (p.definedDeviceFeatures &&& deviceSpecificFeatureSlotMask) = p.definedDeviceFeatures ∧
+      (∀ dep ∈ p.deviceFeatureDeps,
+        (p.allowedFeaturesMask .pci true).testBit dep.1 = true ∧
+        (p.allowedFeaturesMask .pci true).testBit dep.2 = true) ∧
+      (p.hasConfigSpace = false → p.minConfigSpaceSize = 0) := by
+  unfold DeviceProfile.wellFormed
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true]
+  constructor
+  · rintro ⟨⟨⟨⟨⟨⟨hId, hMinPos⟩, hMinLt⟩, hMax⟩, hFeat⟩, hDeps⟩, hCfg⟩
+    refine ⟨hId, hMinPos, hMinLt, ?_, hFeat, hDeps, ?_⟩
+    · intro maxQ hEq
+      rw [hEq] at hMax
+      simpa using hMax
+    · intro hFalse
+      rcases hCfg with hTrue | hZero
+      · rw [hFalse] at hTrue; cases hTrue
+      · exact hZero
+  · rintro ⟨hId, hMinPos, hMinLt, hMax, hFeat, hDeps, hCfg⟩
+    refine ⟨⟨⟨⟨⟨⟨hId, hMinPos⟩, hMinLt⟩, ?_⟩, hFeat⟩, hDeps⟩, ?_⟩
+    · cases hEq : p.maxQueues with
+      | none => rfl
+      | some maxQ => simpa using hMax maxQ hEq
+    · cases hHas : p.hasConfigSpace with
+      | true => exact Or.inl rfl
+      | false => exact Or.inr (hCfg hHas)
+
+/-- Monotonicity of `allowedFeaturesMask` in `sriovCap`: any bit allowed with `sriovCap = false`
+    is also allowed with `sriovCap = true` (§2.2, §6). -/
+theorem DeviceProfile.allowedFeaturesMask_sriov_subset
+    (p : DeviceProfile) (kind : TransportKind) (sriovCap : Bool) :
+    (p.allowedFeaturesMask kind sriovCap &&& p.allowedFeaturesMask kind true) =
+      p.allowedFeaturesMask kind sriovCap := by
+  cases sriovCap with
+  | true =>
+    apply Nat.eq_of_testBit_eq
+    intro i; simp
+  | false =>
+    apply Nat.eq_of_testBit_eq
+    intro i
+    unfold DeviceProfile.allowedFeaturesMask transportReservedFeaturesMask
+    cases kind <;> simp only [Nat.testBit_and, Nat.testBit_or]
+    · cases h1 : (p.definedDeviceFeatures &&& deviceSpecificFeatureSlotMask).testBit i <;>
+      cases h2 : (featureBit VIRTIO_F_INDIRECT_DESC ||| featureBit VIRTIO_F_EVENT_IDX |||
+        featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_ACCESS_PLATFORM |||
+        featureBit VIRTIO_F_RING_PACKED ||| featureBit VIRTIO_F_IN_ORDER |||
+        featureBit VIRTIO_F_ORDER_PLATFORM ||| featureBit VIRTIO_F_NOTIFICATION_DATA |||
+        featureBit VIRTIO_F_RING_RESET ||| featureBit VIRTIO_F_SUSPEND).testBit i <;>
+      cases h3 : (featureBit VIRTIO_F_NOTIF_CONFIG_DATA ||| featureBit VIRTIO_F_ADMIN_VQ).testBit i <;>
+      cases h4 : (featureBit VIRTIO_F_SR_IOV).testBit i <;>
+      simp_all [Nat.testBit_or]
+    · simp
+
+/-- Any transport-accepted feature mask for `p` automatically satisfies `p.lockFeaturesValid`
+    (regardless of `offered`, `extraDeps`, or `sriovCap`), bridging PCI/MMIO `FEATURES_OK`
+    transitions into `ProtocolReachable.lock`. -/
+theorem DeviceProfile.acceptedFeaturesValid_implies_lockFeaturesValid
+    {p : DeviceProfile} {kind : TransportKind} {offered accepted : Nat}
+    {extraDeps : List FeatureDep} {sriovCap : Bool}
+    (h : p.acceptedFeaturesValid kind offered accepted extraDeps sriovCap = true) :
+    p.lockFeaturesValid kind accepted = true := by
+  have hProp := (DeviceProfile.acceptedFeaturesValid_iff p kind offered accepted extraDeps sriovCap).mp h
+  unfold DeviceProfile.lockFeaturesValid
+  rw [DeviceProfile.acceptedFeaturesValid_iff]
+  have hSubTrue : (accepted &&& p.allowedFeaturesMask kind true) = accepted :=
+    nat_and_subset_trans hProp.profile_allowed (p.allowedFeaturesMask_sriov_subset kind sriovCap)
+  refine ⟨hProp.accepts_version_1, hSubTrue, hSubTrue, ?_⟩
+  intro dep hMem
+  simp only [List.append_nil] at hMem
+  exact hProp.deps_satisfied dep (List.mem_append_left extraDeps hMem)
+
+/-- `exec ↔ decl` equivalence for `DeviceSpec.pciConfigValid` (§4.1, §5). -/
+theorem DeviceSpec.pciConfigValid_iff {Cfg St : Type}
+    {d : DeviceSpec Cfg St}
+    {ConfigValid : Cfg → Prop}
+    {TransportConfigCompat : Cfg → Nat → List Nat → Nat → Prop}
+    (hCfg : ∀ cfg, d.configValid cfg = true ↔ ConfigValid cfg)
+    (hCompat : ∀ cfg off qm sz,
+      d.transportConfigCompat cfg off qm sz = true ↔ TransportConfigCompat cfg off qm sz)
+    (cfg : Cfg) (pciCfg : PciDeviceConfig) :
+    d.pciConfigValid cfg pciCfg = true ↔
+      DeviceSpecPciConfigProp d ConfigValid TransportConfigCompat cfg pciCfg := by
+  unfold DeviceSpec.pciConfigValid
+  simp only [Bool.and_eq_true, hCfg, DeviceProfile.pciConfigValid_iff, hCompat]
+  constructor
+  · rintro ⟨⟨h1, h2⟩, h3⟩; exact ⟨h1, h2, h3⟩
+  · rintro ⟨h1, h2, h3⟩; exact ⟨⟨h1, h2⟩, h3⟩
+
+/-- `exec ↔ decl` equivalence for `DeviceSpec.mmioConfigValid` (§4.2, §5). -/
+theorem DeviceSpec.mmioConfigValid_iff {Cfg St : Type}
+    {d : DeviceSpec Cfg St}
+    {ConfigValid : Cfg → Prop}
+    {TransportConfigCompat : Cfg → Nat → List Nat → Nat → Prop}
+    (hCfg : ∀ cfg, d.configValid cfg = true ↔ ConfigValid cfg)
+    (hCompat : ∀ cfg off qm sz,
+      d.transportConfigCompat cfg off qm sz = true ↔ TransportConfigCompat cfg off qm sz)
+    (cfg : Cfg) (mmioCfg : MmioDeviceConfig) :
+    d.mmioConfigValid cfg mmioCfg = true ↔
+      DeviceSpecMmioConfigProp d ConfigValid TransportConfigCompat cfg mmioCfg := by
+  unfold DeviceSpec.mmioConfigValid
+  simp only [Bool.and_eq_true, hCfg, DeviceProfile.mmioConfigValid_iff, hCompat]
+  constructor
+  · rintro ⟨⟨h1, h2⟩, h3⟩; exact ⟨h1, h2, h3⟩
+  · rintro ⟨h1, h2, h3⟩; exact ⟨⟨h1, h2⟩, h3⟩
+
 /-! ## 3. Downstream `DeviceProfile` Transport-Bridge Consequences (§2.2, §4.1.2, §5, §6) -/
 
 /-- Any device-profile-valid offered feature mask automatically satisfies Phase 2's
@@ -353,13 +465,71 @@ theorem DeviceProfile.pciConfigValid_split_requires_pow2
 
 /-! ## 4. Universal `execDeviceProtocolChain` Safety, Bounds & Framing Theorems (§2.7.4, §2.7.5, §2.7.8) -/
 
+/-- Exact characterization of `.deferred` outcomes from `execDeviceProtocolChain`. -/
+theorem execDeviceProtocolChain_deferred_of_false {σ : Type}
+    (proto : DeviceProtocol σ) (st : σ) (mem : ByteMem)
+    (qIdx : Nat) (readable writable : List GuestRange)
+    (hStart : proto.canStart st qIdx = false) :
+    execDeviceProtocolChain proto st mem qIdx readable writable = .deferred st mem := by
+  unfold execDeviceProtocolChain
+  simp [hStart]
+
+/-- Any `.deferred` outcome preserves state and memory untouched and implies `canStart = false`. -/
+theorem execDeviceProtocolChain_deferred_inv {σ : Type}
+    (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
+    (qIdx : Nat) (readable writable : List GuestRange)
+    (h : execDeviceProtocolChain proto st mem qIdx readable writable = .deferred st' mem') :
+    st' = st ∧ mem' = mem ∧ proto.canStart st qIdx = false := by
+  unfold execDeviceProtocolChain at h
+  cases hStart : proto.canStart st qIdx with
+  | false =>
+    simp only [hStart, Bool.not_false, ↓reduceIte] at h
+    cases h
+    exact ⟨rfl, rfl, rfl⟩
+  | true =>
+    simp only [hStart, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+    cases hRes : proto.handleChain st qIdx (readByteStream mem readable) (!readable.isEmpty)
+        (!writable.isEmpty) (totalRangeBytes writable) with
+    | fault s r => simp [hRes] at h
+    | complete s resp =>
+      simp only [hRes] at h
+      split at h
+      · cases h
+      · split at h <;> cases h
+
+/-- A completing `execDeviceProtocolChain` implies `proto.canStart st qIdx = true`. -/
+theorem execDeviceProtocolChain_completed_canStart {σ : Type}
+    (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
+    (qIdx : Nat) (readable writable : List GuestRange) (usedLen : Nat)
+    (h : execDeviceProtocolChain proto st mem qIdx readable writable = .completed st' mem' usedLen) :
+    proto.canStart st qIdx = true := by
+  cases hStart : proto.canStart st qIdx with
+  | true => rfl
+  | false =>
+    rw [execDeviceProtocolChain_deferred_of_false proto st mem qIdx readable writable hStart] at h
+    cases h
+
+/-- A faulting `execDeviceProtocolChain` implies `proto.canStart st qIdx = true`. -/
+theorem execDeviceProtocolChain_fault_canStart {σ : Type}
+    (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
+    (qIdx : Nat) (readable writable : List GuestRange) (reason : DeviceFaultReason)
+    (h : execDeviceProtocolChain proto st mem qIdx readable writable = .faulted st' mem' reason) :
+    proto.canStart st qIdx = true := by
+  cases hStart : proto.canStart st qIdx with
+  | true => rfl
+  | false =>
+    rw [execDeviceProtocolChain_deferred_of_false proto st mem qIdx readable writable hStart] at h
+    cases h
+
 /-- A faulting `execDeviceProtocolChain` NEVER modifies a single byte of guest memory (§2.7.5.1). -/
 theorem execDeviceProtocolChain_fault_preserves_mem {σ : Type}
     (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
     (qIdx : Nat) (readable writable : List GuestRange) (reason : DeviceFaultReason)
     (h : execDeviceProtocolChain proto st mem qIdx readable writable = .faulted st' mem' reason) :
     mem' = mem := by
+  have hStart := execDeviceProtocolChain_fault_canStart proto st st' mem mem' qIdx readable writable reason h
   unfold execDeviceProtocolChain at h
+  simp only [hStart, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
   cases hRes : proto.handleChain st qIdx (readByteStream mem readable) (!readable.isEmpty)
       (!writable.isEmpty) (totalRangeBytes writable) with
   | fault s r =>
@@ -385,7 +555,9 @@ theorem execDeviceProtocolChain_usedLen_sound {σ : Type}
         (!writable.isEmpty) (totalRangeBytes writable) = .complete st' respBytes ∧
       ConsumerUsedLenSound writable respBytes usedLen ∧
       mem' = writeConsumerStream mem writable respBytes := by
+  have hStart := execDeviceProtocolChain_completed_canStart proto st st' mem mem' qIdx readable writable usedLen h
   unfold execDeviceProtocolChain at h
+  simp only [hStart, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
   cases hRes : proto.handleChain st qIdx (readByteStream mem readable) (!readable.isEmpty)
       (!writable.isEmpty) (totalRangeBytes writable) with
   | fault s r =>
@@ -425,14 +597,15 @@ theorem execDeviceProtocolChain_writes_confined {σ : Type}
 
 /-- Readable-buffer immutability for ALL Chapter 5 devices (§2.7.5.1, §2.8.15):
     whenever `readable` and `writable` are pairwise `GuestRange.disjoint`, `execDeviceProtocolChain`
-    preserves `readByteStream _ readable` intact across both `.completed` and `.faulted` outcomes. -/
+    preserves `readByteStream _ readable` intact across `.completed`, `.faulted`, and `.deferred` outcomes. -/
 theorem execDeviceProtocolChain_preserves_readable {σ : Type}
     (proto : DeviceProtocol σ) (st : σ) (mem : ByteMem)
     (qIdx : Nat) (readable writable : List GuestRange)
     (hDisj : ∀ r ∈ readable, ∀ w ∈ writable, GuestRange.disjoint r w) :
     match execDeviceProtocolChain proto st mem qIdx readable writable with
     | .completed _ mem' _ => readByteStream mem' readable = readByteStream mem readable
-    | .faulted _ mem' _   => readByteStream mem' readable = readByteStream mem readable := by
+    | .faulted _ mem' _   => readByteStream mem' readable = readByteStream mem readable
+    | .deferred _ mem'    => readByteStream mem' readable = readByteStream mem readable := by
   cases hOut : execDeviceProtocolChain proto st mem qIdx readable writable with
   | completed st' mem' usedLen =>
     have hConf := (execDeviceProtocolChain_writes_confined proto st st' mem mem' qIdx readable writable usedLen hOut).2
@@ -444,6 +617,9 @@ theorem execDeviceProtocolChain_preserves_readable {σ : Type}
     exact (Strong.T2_pairwise_disjoint_iff_flatRanges_disjoint readable writable).mp hDisj a haRead haWrite
   | faulted st' mem' reason =>
     have hMem := execDeviceProtocolChain_fault_preserves_mem proto st st' mem mem' qIdx readable writable reason hOut
+    rw [hMem]
+  | deferred st' mem' =>
+    have hMem := (execDeviceProtocolChain_deferred_inv proto st st' mem mem' qIdx readable writable hOut).2.1
     rw [hMem]
 
 /-- Writable-buffer scatter-gather framing independence for ALL Chapter 5 devices (§2.7.4.1):

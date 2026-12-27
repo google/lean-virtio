@@ -27,6 +27,7 @@ Device (`Device.Entropy`), generic transport-bridged device execution
 module
 
 public import LeanVirtio.Spec.Device.Framework
+public import LeanVirtio.Spec.Device.Contract
 public import LeanVirtio.Spec.Device.Entropy.Protocol
 public import LeanVirtio.Spec.Device.Console.Protocol
 public import LeanVirtio.Spec.Device.Runtime
