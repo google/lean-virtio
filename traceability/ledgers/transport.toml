@@ -1749,7 +1749,7 @@ sentence_ids = [
   "transport-pci.tex:drv-common-configuration-structure-layout#be88ee16",
   "transport-pci.tex:drv-common-configuration-structure-layout#9624374f",
 ]
-summary = "PCI `queue_size` reports `0` for unavailable queues, forbids `0` for Packed and non-powers-of-two for Split, requires staged ring fields satisfying Virtqueue `VqConfig.layoutWF` before `queue_enable = 1` succeeds (`stepPci_queueEnable_ok_iff`, `T_pci_enable_implies_declarative_layout`), and unconditionally rejects writing `0` to `queue_enable` (`T_pci_queue_enable_zero_rejected`)."
+summary = "PCI `queue_size` reports `0` for unavailable queues (`T_pci_queue_size_unavailable_reads_zero`), presents `0` or a power of 2 whenever `VIRTIO_F_RING_PACKED` has not been negotiated (`T_pci_queue_size_split_pow2_or_zero`), forbids `0` for Packed and non-powers-of-two for Split, requires staged ring fields satisfying Virtqueue `VqConfig.layoutWF` before `queue_enable = 1` succeeds (`stepPci_queueEnable_ok_iff`, `T_pci_enable_implies_declarative_layout`), and unconditionally rejects writing `0` to `queue_enable` (`T_pci_queue_enable_zero_rejected`)."
 positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery", "LeanVirtio.Transport.pos_pci_packed_non_pow2_and_ring_reset"]
 negative_witnesses = ["LeanVirtio.Transport.neg_pci_partial_split_write_rejected_on_enable", "LeanVirtio.Transport.neg_split_non_pow2_and_early_notify_rejected"]
 
@@ -1774,17 +1774,13 @@ polarity = "direct"
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#3ecb6f62"
 oasis_span = "present a 0 in queue_size"
-lean_target = "LeanVirtio.Transport.PciAction.readCommon"
-in_decl = "LeanVirtio.Transport.stepPci"
-end_line_text = "stepPciReadCommon cfg st offset width"
+lean_target = "LeanVirtio.Transport.T_pci_queue_size_unavailable_reads_zero"
 polarity = "direct"
-note = "delegates queue_size read (offset 0x18) to stepPciReadCommon, returning 0 when queue is absent"
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#bb5bd2f7"
 oasis_span = "either a value of 0 or a power of 2 in queue_size"
-lean_target = "LeanVirtio.isPowerOfTwo"
-in_decl = "LeanVirtio.Transport.PciCommonWriteValid"
+lean_target = "LeanVirtio.Transport.T_pci_queue_size_split_pow2_or_zero"
 polarity = "direct"
 
 [[requirements.alignments]]
@@ -3094,7 +3090,7 @@ perspective = "driver-step"
 [[flows.alignments]]
 sentence_id = "transport-pci.tex:virtqueue-configuration#fa40374b"
 oasis_span = "Read the virtqueue size from queue_size"
-lean_target = "LeanVirtio.Transport.QueueSlotConfig.size"
+lean_target = "LeanVirtio.Transport.pciPresentedQueueSize"
 in_decl = "LeanVirtio.Transport.stepPciReadCommon"
 perspective = "driver-step"
 

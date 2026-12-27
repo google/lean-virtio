@@ -1440,8 +1440,8 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "    (q.toVqConfig st.driverFeatures).layoutWF cfg.ram = true",
-                "    0 ≤ q.size",
+                "    (({ q with size := effSize }).toVqConfig st.driverFeatures).layoutWF cfg.ram = true",
+                "    0 ≤ effSize",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",

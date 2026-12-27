@@ -1038,24 +1038,27 @@ theorem stepPciBridged_preserves_inv
             by_cases hEn0 : q0.enabled = true
             · simp [hEn0] at hOut
             · by_cases hMut : q0.canMutateConfig bs.transport.status bs.transport.driverFeatures = true
-              · by_cases hCan : q0.canEnable bs.transport.driverFeatures cfg.ram = true
-                · simp only [hEn0, hMut, hCan, Bool.false_eq_true, Bool.not_true, ↓reduceIte] at hOut
-                  cases hOut
+              · simp [hEn0, hMut] at hOut
+                split at hOut
+                · cases hOut
+                · cases hOut
+                  let effSize := pciPresentedQueueSize bs.transport q0
                   have hqNew : lookupPciQueue? cfg
                       (updatePciQueue cfg bs.transport bs.transport.queueSelect.toNat
-                        (fun slot => { slot with enabled := true, resetting := false }))
+                        (fun slot => { slot with size := effSize, enabled := true, resetting := false }))
                       bs.transport.queueSelect.toNat =
-                      some { q0 with enabled := true, resetting := false } :=
+                      some { q0 with size := effSize, enabled := true, resetting := false } :=
                     updatePciQueue_lookup_eq cfg bs.transport hq0 _
-                  simp only [hqNew]
-                  have hDisp := initActiveQueueRuntime_dispatch { q0 with enabled := true, resetting := false }
+                  dsimp only [effSize] at hqNew ⊢
+                  rw [hqNew]
+                  have hDisp := initActiveQueueRuntime_dispatch { q0 with size := effSize, enabled := true, resetting := false }
                     (updatePciQueue cfg bs.transport bs.transport.queueSelect.toNat
-                      (fun slot => { slot with enabled := true, resetting := false })).driverFeatures
+                      (fun slot => { slot with size := effSize, enabled := true, resetting := false })).driverFeatures
                   have hSlotInv := pciInv_lookup_enabled hPostT hqNew rfl
                   refine ⟨hPostT, ?_, ?_⟩
                   · intro p hp
                     rcases mem_upsertActiveQueue hp with rfl | ⟨hne, hOld⟩
-                    · exact ⟨hSlotInv.1, { q0 with enabled := true, resetting := false }, hqNew, rfl,
+                    · exact ⟨hSlotInv.1, { q0 with size := effSize, enabled := true, resetting := false }, hqNew, rfl,
                         hDisp.1, hDisp.2.2.1, by rw [hDisp.1]; exact hSlotInv.2.2⟩
                     · have ⟨hL, qP, hqP, hEnP, hCfgP, hPackP, hLayP⟩ := hSound p hOld
                       exact ⟨by rw [updatePciQueue_featuresLocked]; exact hL, qP,
@@ -1066,16 +1069,15 @@ theorem stepPciBridged_preserves_inv
                     by_cases hi : i = bs.transport.queueSelect.toNat
                     · subst hi
                       rw [hqNew] at hqi; cases hqi
-                      exact ⟨initActiveQueueRuntime { q0 with enabled := true, resetting := false }
+                      exact ⟨initActiveQueueRuntime { q0 with size := effSize, enabled := true, resetting := false }
                           (updatePciQueue cfg bs.transport bs.transport.queueSelect.toNat
-                            (fun slot => { slot with enabled := true, resetting := false })).driverFeatures,
+                            (fun slot => { slot with size := effSize, enabled := true, resetting := false })).driverFeatures,
                         lookupActiveQueue_upsert_eq _ _ _, hDisp.1, hDisp.2.2.1⟩
                     · rw [updatePciQueue_lookup_ne cfg bs.transport bs.transport.queueSelect.toNat i _ hi] at hqi
                       rcases hComp i qi hqi hEni with ⟨aqI, hLookI, hCfgI, hPackI⟩
                       exact ⟨aqI, by rw [lookupActiveQueue_upsert_ne _ _ _ _ hi]; exact hLookI,
                         by rw [updatePciQueue_driverFeatures]; exact hCfgI,
                         by rw [updatePciQueue_driverFeatures]; exact hPackI⟩
-                · simp [hEn0, hMut, hCan] at hOut
               · simp [hEn0, hMut] at hOut
         · simp only [hEnW, Bool.false_eq_true, ↓reduceIte]
           have hNR : ¬(offset = pciCommonOffset .deviceStatus ∧ width = 1 ∧ val = 0) := by
