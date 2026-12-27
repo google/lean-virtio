@@ -27,6 +27,7 @@ and emits deterministic JSON to `build/export.json`.
 module
 
 public import Lean
+meta import Lean
 public import LeanVirtio.Trace.Attr
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
@@ -51,19 +52,21 @@ private def parseOutPath : List String → Except String System.FilePath
   | ["--out", p] => .ok (System.FilePath.mk p)
   | args => .error s!"usage: trace_export [--out <path>], got {args}"
 
+/-- Preserve argument positions. An application such as `spec true` is not a bare `spec`. -/
+private def constantArgs (e : Expr) : Array (Option String) :=
+  e.getAppArgs.map fun arg => arg.consumeMData.constName?.map Name.toString
+
+#guard constantArgs (mkApp2 (mkConst `cert) (mkConst `spec) (mkConst `contract)) ==
+  #[some "spec", some "contract"]
+#guard constantArgs (mkApp2 (mkConst `cert) (mkApp (mkConst `spec) (mkConst `true)) (mkConst `contract)) ==
+  #[none, some "contract"]
+
 private def peelHeadMeta (env : Environment) (fuel : Nat) (e : Expr) :
-    MetaM (Option String × Array String × Bool × Nat) := do
+    MetaM (Option String × Array (Option String) × Bool × Nat) := do
   let e := e.consumeMData
   match fuel with
   | 0 =>
-    let fn := e.getAppFn.consumeMData
-    let hc? := match fn with | .const c _ => some c.toString | _ => none
-    let mut hArgs : Array String := #[]
-    for arg in e.getAppArgs do
-      match arg.consumeMData.getAppFn.consumeMData with
-      | .const c _ => hArgs := hArgs.push c.toString
-      | _ => pure ()
-    return (hc?, hArgs, false, 0)
+    return (e.getAppFn.consumeMData.constName?.map Name.toString, constantArgs e, false, 0)
   | fuel' + 1 =>
     match e with
     | .letE _ _ v b _ =>
@@ -91,17 +94,8 @@ private def peelHeadMeta (env : Environment) (fuel : Nat) (e : Expr) :
             if let some u := unfolded? then
               let (hc?, hArgs, subProp, subBinders) ← peelHeadMeta env fuel' u
               return (hc?, hArgs, anyProp || subProp, fvars.size + subBinders)
-        let fn := body.getAppFn.consumeMData
-        let hc? : Option String :=
-          match fn with
-          | .const c _ => some c.toString
-          | _ => none
-        let mut hArgs : Array String := #[]
-        for arg in body.getAppArgs do
-          match arg.consumeMData.getAppFn.consumeMData with
-          | .const c _ => hArgs := hArgs.push c.toString
-          | _ => pure ()
-        return (hc?, hArgs, anyProp, fvars.size)
+        let hc? := body.getAppFn.consumeMData.constName?.map Name.toString
+        return (hc?, constantArgs body, anyProp, fvars.size)
 
 def runExport (outPath : System.FilePath) : IO UInt32 := do
   if !(← verifySha256SelfTest) then
@@ -248,7 +242,7 @@ def runExport (outPath : System.FilePath) : IO UInt32 := do
         let le := match range? with | some dr => Json.num dr.range.endPos.line | none => Json.null
         let dj := match doc? with | some d => Json.str d | none => Json.null
         let hcJson := match headConst? with | some s => Json.str s | none => Json.null
-        pure (ls, le, dj, Json.str ppTy, hcJson, Json.arr (headArgs.map Json.str), Json.bool hasPropHyp, Json.num binderCnt)
+        pure (ls, le, dj, Json.str ppTy, hcJson, toJson headArgs, Json.bool hasPropHyp, Json.num binderCnt)
       else
         pure (Json.null, Json.null, Json.null, Json.null, Json.null, Json.arr #[], Json.bool false, Json.num 0)
     -- Viewer enrichment (additive; never part of the semantic lock surface):

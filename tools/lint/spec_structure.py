@@ -45,7 +45,7 @@ to fail closed on structural specification blind spots:
                                   - S4d: `DeviceProtocol.handleChain` exposes BOTH
                                          `hasReadableDesc : Bool` and `hasWritableDesc : Bool`
                                   - S4e: every concrete device under `LeanVirtio/Spec/Device/<Dev>/`
-                                         declares a public `DeviceSpec` and every such `DeviceSpec`
+                                         declares a closed public `DeviceSpec` and every such `DeviceSpec`
                                          has a closed, binder-free, axiom-clean, `native_decide`-free
                                          `theorem ... : DeviceCertified <spec> _` under
                                          `LeanVirtio.Proofs.Device.<Dev>.*` (kernel-exact via
@@ -558,14 +558,15 @@ def check_device_symmetry(
             proof_mod_prefix = f"LeanVirtio.Proofs.Device.{dev}."
             standard_axioms = {"propext", "Classical.choice", "Quot.sound"}
 
-            device_specs = sorted(
-                str(d["name"])
+            spec_binders = {
+                str(d["name"]): d.get("binderCount")
                 for d in decls
                 if not d.get("isInternal")
                 and str(d.get("module", "")).startswith(spec_mod_prefix)
                 and d.get("kind") == "defn"
                 and d.get("returnHeadConst") == "LeanVirtio.Device.DeviceSpec"
-            )
+            }
+            device_specs = sorted(spec_binders)
             if not device_specs:
                 errors.append(
                     f"S4e (MissingDeviceSpec): device `{dev}` has no public `DeviceSpec` "
@@ -583,19 +584,24 @@ def check_device_symmetry(
                         continue
                     if d.get("hasPropHypotheses", True):
                         continue
-                    if d.get("binderCount", 0) != 0:
+                    if d.get("binderCount") != 0:
                         continue
                     if d.get("usesNativeDecide", False):
                         continue
                     axioms = set(d.get("axioms") or ())
                     if "sorryAx" in axioms or not axioms.issubset(standard_axioms):
                         continue
-                    head_args = set(d.get("returnHeadArgs") or ())
-                    for spec_name in device_specs:
-                        if spec_name in head_args:
+                    # @DeviceCertified Cfg St spec contract: only the bare spec argument counts.
+                    match d.get("returnHeadArgs"):
+                        case [_, _, str(spec_name), _] if spec_binders.get(spec_name) == 0:
                             certified_specs.add(spec_name)
                 for spec_name in device_specs:
-                    if spec_name not in certified_specs:
+                    if spec_binders[spec_name] != 0:
+                        errors.append(
+                            f"S4e (NonClosedDeviceSpec): `{spec_name}` must have zero binders; "
+                            "a certificate for one instance cannot cover a family"
+                        )
+                    elif spec_name not in certified_specs:
                         errors.append(
                             f"S4e (MissingDeviceCertificate): `DeviceSpec` `{spec_name}` for "
                             f"device `{dev}` has no valid closed, axiom-clean `theorem ... : "

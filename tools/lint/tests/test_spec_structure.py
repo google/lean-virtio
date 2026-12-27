@@ -536,6 +536,9 @@ class TestSpecStructuralAudit(unittest.TestCase):
             cheat_variants = [
                 {**valid_cert, "hasPropHypotheses": True},
                 {**valid_cert, "binderCount": 1},
+                {k: v for k, v in valid_cert.items() if k != "binderCount"},
+                {**valid_cert, "returnHeadArgs": [None, None, None, spec_decl["name"]]},
+                {**valid_cert, "returnHeadArgs": [spec_decl["name"]]},
                 {**valid_cert, "returnHeadConst": "False"},
                 {**valid_cert, "axioms": ["sorryAx"]},
                 {**valid_cert, "axioms": ["LeanVirtio.FakeAxiom"]},
@@ -551,8 +554,22 @@ class TestSpecStructuralAudit(unittest.TestCase):
                     f"Expected S4e rejection for cheat {cheat}, got: {errs_c}",
                 )
 
-            # 5. Uncovered second DeviceSpec in the same device fails closed.
+            # A certificate for one instance cannot cover the family, even alongside a valid spec.
             spec_decl2 = {**spec_decl, "name": "LeanVirtio.Device.widgetSpecAlt"}
+            instance_cert = {
+                **valid_cert,
+                "name": "LeanVirtio.Device.T_widget_alt_true",
+                "returnHeadArgs": [*valid_cert["returnHeadArgs"][:2], spec_decl2["name"], None],
+            }
+            for binders in (1, None):
+                family = {**spec_decl2, "binderCount": binders}
+                errs_family, summary = audit.check_device_symmetry(
+                    root, {"declarations": [spec_decl, valid_cert, family, instance_cert]}, mutants=mutants
+                )
+                self.assertTrue(any("S4e (NonClosedDeviceSpec)" in e for e in errs_family), errs_family)
+                self.assertEqual(summary["devices"]["Widget"]["device_specs_certified"], [spec_decl["name"]])
+
+            # 5. Uncovered second DeviceSpec in the same device fails closed.
             errs_two, _ = audit.check_device_symmetry(
                 root, {"declarations": [spec_decl, spec_decl2, valid_cert]}, mutants=mutants
             )
