@@ -295,6 +295,294 @@ theorem updatePciQueue_status (cfg : PciDeviceConfig) (st : PciState)
   · rfl
   · split <;> rfl
 
+private theorem featureWord_testBit_lt_128 (mask sel b : Nat)
+    (hMask : mask < 2 ^ 128) (hb : b < 32) :
+    (featureWord mask sel).toNat.testBit b = mask.testBit (sel * 32 + b) := by
+  unfold featureWord
+  split
+  · rw [BitVec.toNat_ofNat, Nat.testBit_mod_two_pow, Nat.testBit_shiftRight]
+    simp [hb]
+  · rename_i hGe
+    have hHi : mask < 2 ^ (sel * 32 + b) :=
+      Nat.lt_of_lt_of_le hMask
+        (Nat.pow_le_pow_right (by omega) (by simp [MAX_FEATURE_WORDS] at hGe; omega))
+    simp [Nat.testBit_lt_two_pow hHi]
+
+private theorem featureWord_writeFeatureWord_eq (mask sel : Nat) (word : BitVec 32) :
+    featureWord (writeFeatureWord mask sel word) sel =
+      if sel < MAX_FEATURE_WORDS then word else 0#32 := by
+  unfold featureWord writeFeatureWord
+  split
+  · rename_i hLt
+    apply BitVec.eq_of_toNat_eq
+    have hPos : 0 < 2 ^ (sel * 32) := Nat.pow_pos (by omega)
+    have hLo : mask % 2 ^ (sel * 32) < 2 ^ (sel * 32) := Nat.mod_lt _ hPos
+    simp only [BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.one_mul, Nat.shiftRight_eq_div_pow,
+      Nat.pow_add]
+    have hSum :
+        mask % 2 ^ (sel * 32) + word.toNat * 2 ^ (sel * 32) +
+          mask / (2 ^ (sel * 32) * 2 ^ 32) * (2 ^ (sel * 32) * 2 ^ 32) =
+        mask % 2 ^ (sel * 32) +
+          2 ^ (sel * 32) * (word.toNat + mask / (2 ^ (sel * 32) * 2 ^ 32) * 2 ^ 32) := by
+      rw [Nat.add_assoc, Nat.mul_add, Nat.mul_comm word.toNat (2 ^ (sel * 32))]
+      congr 1
+      rw [Nat.mul_left_comm]
+    rw [hSum, Nat.add_mul_div_left _ _ hPos, Nat.div_eq_of_lt hLo, Nat.zero_add,
+      Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt word.isLt]
+  · simp
+
+/-- Writing any 32-bit page selector to `device_feature_select` and reading `device_feature`
+    presents the offered feature bits starting at bit `sel * 32`, including zero on unsupported
+    pages when offered features lie within the defined 128-bit range (§2.2, §4.1.4.3.1). -/
+private theorem deviceFeature_select_read
+    (cfg : PciDeviceConfig) (st : PciState) (sel : BitVec 32)
+    (hNoSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = false)
+    (hOfferedBound : cfg.offeredFeatures < 2 ^ 128) :
+    ∃ st1 val,
+      stepPci cfg st (.writeCommon (pciCommonOffset .deviceFeatureSelect) 4 sel.toNat) = .ok st1 ∧
+      stepPci cfg st1 (.readCommon (pciCommonOffset .deviceFeature) 4) = .readOk val st1 ∧
+      val < 2 ^ 32 ∧
+      ∀ b < 32, val.testBit b = cfg.offeredFeatures.testBit (sel.toNat * 32 + b) := by
+  refine ⟨{ st with deviceFeatureSelect := sel },
+    (featureWord cfg.offeredFeatures sel.toNat).toNat, ?_, ?_, ?_, ?_⟩
+  · simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hNoSusp]
+  · simp [stepPci, stepPciReadCommon, pciCommonRegisterABI]
+  · exact (featureWord cfg.offeredFeatures sel.toNat).isLt
+  · intro b hb
+    exact featureWord_testBit_lt_128 cfg.offeredFeatures sel.toNat b hOfferedBound hb
+
+/-- §4.1.4.3.1: `device_feature` presents the offered bits on the selected page. -/
+theorem T_pci_device_feature_select_read
+    (cfg : PciDeviceConfig) (st selected : PciState) (sel : BitVec 32)
+    (hOfferedBound : cfg.offeredFeatures < 2 ^ 128)
+    (hSelect : stepPci cfg st (.writeCommon (pciCommonOffset .deviceFeatureSelect) 4 sel.toNat) =
+      .ok selected) :
+    ∃ val after,
+      stepPci cfg selected (.readCommon (pciCommonOffset .deviceFeature) 4) = .readOk val after ∧
+      ∀ b < 32, val.testBit b = cfg.offeredFeatures.testBit (sel.toNat * 32 + b) := by
+  have hNoSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = false := by
+    cases hs : statusHasBit st.status VIRTIO_STATUS_SUSPEND
+    · rfl
+    · simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hs] at hSelect
+  obtain ⟨s, val, hSel, hRead, _, hBits⟩ := deviceFeature_select_read cfg st sel hNoSusp hOfferedBound
+  rw [hSelect] at hSel
+  cases hSel
+  exact ⟨val, _, hRead, hBits⟩
+
+private theorem writeFeatureWord_testBit_ne (mask writeSel readSel b : Nat) (word : BitVec 32)
+    (hne : readSel ≠ writeSel) (hb : b < 32) :
+    (writeFeatureWord mask writeSel word).testBit (readSel * 32 + b) =
+      mask.testBit (readSel * 32 + b) := by
+  unfold writeFeatureWord
+  split
+  · have hPosS : 0 < 2 ^ (writeSel * 32) := Nat.pow_pos (by omega)
+    have hPosW : 0 < 2 ^ (writeSel * 32 + 32) := Nat.pow_pos (by omega)
+    have hLo : mask % 2 ^ (writeSel * 32) < 2 ^ (writeSel * 32) := Nat.mod_lt _ hPosS
+    simp only [Nat.shiftLeft_eq, Nat.one_mul, Nat.shiftRight_eq_div_pow]
+    by_cases hLt : readSel < writeSel
+    · have hSplit : writeSel * 32 = (readSel * 32 + b) + (writeSel * 32 - (readSel * 32 + b)) := by
+        omega
+      have hSubPos : 1 ≤ writeSel * 32 - (readSel * 32 + b) := by omega
+      have hPow : 2 ^ (writeSel * 32) =
+          2 ^ (readSel * 32 + b) * 2 ^ (writeSel * 32 - (readSel * 32 + b)) := by
+        rw [← Nat.pow_add, ← hSplit]
+      let k := 2 ^ (writeSel * 32 - (readSel * 32 + b) - 1)
+      have hk : 2 ^ (writeSel * 32 - (readSel * 32 + b)) = 2 * k := by
+        have hEq : writeSel * 32 - (readSel * 32 + b) =
+            (writeSel * 32 - (readSel * 32 + b) - 1) + 1 := by omega
+        rw [hEq, Nat.pow_succ']
+      let y := word.toNat + mask / 2 ^ (writeSel * 32 + 32) * 2 ^ 32
+      have hSum :
+          mask % 2 ^ (writeSel * 32) + word.toNat * 2 ^ (writeSel * 32) +
+            mask / 2 ^ (writeSel * 32 + 32) * 2 ^ (writeSel * 32 + 32) =
+          mask % 2 ^ (writeSel * 32) + y * 2 ^ (writeSel * 32) := by
+        dsimp only [y]
+        rw [Nat.add_assoc, Nat.pow_add 2 (writeSel * 32) 32, Nat.add_mul]
+        congr 1
+        rw [Nat.mul_assoc, Nat.mul_comm (2 ^ 32)]
+      have hTerm :
+          y * 2 ^ (writeSel * 32) = (y * (2 * k)) * 2 ^ (readSel * 32 + b) := by
+        rw [hPow, hk, Nat.mul_comm (2 ^ (readSel * 32 + b)), ← Nat.mul_assoc]
+      have hMul2 : y * (2 * k) = 2 * (y * k) := by
+        rw [← Nat.mul_assoc, Nat.mul_comm y 2, Nat.mul_assoc]
+      have hRem : (mask % 2 ^ (writeSel * 32)) / 2 ^ (readSel * 32 + b) % 2 =
+          mask / 2 ^ (readSel * 32 + b) % 2 := by
+        rw [hPow, Nat.mod_mul_right_div_self, hk]
+        exact Nat.mod_mod_of_dvd _ ⟨k, rfl⟩
+      rw [hSum, hTerm, Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq,
+        Nat.add_mul_div_right _ _ (Nat.pow_pos (by omega)), hMul2, Nat.add_mul_mod_self_left, hRem]
+    · let d := readSel * 32 + b - (writeSel * 32 + 32)
+      have hIdx : readSel * 32 + b = (writeSel * 32 + 32) + d := by omega
+      have hLowLt : mask % 2 ^ (writeSel * 32) + word.toNat * 2 ^ (writeSel * 32) <
+          2 ^ (writeSel * 32 + 32) := by
+        rw [Nat.pow_add 2 (writeSel * 32) 32, Nat.mul_comm (2 ^ (writeSel * 32)) (2 ^ 32)]
+        have h1 : mask % 2 ^ (writeSel * 32) + word.toNat * 2 ^ (writeSel * 32) <
+            (word.toNat + 1) * 2 ^ (writeSel * 32) := by
+          rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
+          exact Nat.add_lt_add_left hLo _
+        exact Nat.lt_of_lt_of_le h1 (Nat.mul_le_mul_right _ word.isLt)
+      rw [hIdx, Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq,
+        Nat.pow_add 2 (writeSel * 32 + 32) d, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul,
+        Nat.add_mul_div_right _ _ hPosW, Nat.div_eq_of_lt hLowLt, Nat.zero_add]
+  · rfl
+
+/-- Selecting any 32-bit page `writeSel`, writing `word` to `driver_feature` while feature writes
+    are permitted, reading `driver_feature` either directly (when `readSel = writeSel` and
+    `reselect = false`) or after writing `readSel` to `driver_feature_select`, presents every valid
+    (offered) bit for `readSel`—matching `word` when `readSel = writeSel` and preserving the prior
+    `st.driverFeatures` bits when `readSel ≠ writeSel`—never sets unwritten bits, and permits
+    invalid (unoffered) written bits to be mirrored or cleared (§2.2, §4.1.4.3.1). -/
+private theorem driverFeature_select_write_read
+    (cfg : PciDeviceConfig) (st : PciState) (writeSel readSel word : BitVec 32)
+    (reselect : Bool)
+    (hCanWrite : canWriteDriverFeatures st.status = true)
+    (hUnlocked : st.featuresLocked = false)
+    (hOfferedBound : cfg.offeredFeatures < 2 ^ 128)
+    (hReselect : readSel ≠ writeSel → reselect = true) :
+    ∃ st1 st2 st3 val,
+      stepPci cfg st (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 writeSel.toNat) = .ok st1 ∧
+      stepPci cfg st1 (.writeCommon (pciCommonOffset .driverFeature) 4 word.toNat) = .ok st2 ∧
+      (if reselect then
+        stepPci cfg st2 (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 readSel.toNat) = .ok st3
+      else
+        st3 = st2) ∧
+      stepPci cfg st3 (.readCommon (pciCommonOffset .driverFeature) 4) = .readOk val st3 ∧
+      val < 2 ^ 32 ∧
+      ∀ b < 32,
+        let expected :=
+          if readSel = writeSel then word.toNat.testBit b
+          else st.driverFeatures.testBit (readSel.toNat * 32 + b)
+        (cfg.offeredFeatures.testBit (readSel.toNat * 32 + b) = true →
+          val.testBit b = expected) ∧
+        (val.testBit b = true → expected = true) := by
+  have hNoSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = false := by
+    simp only [canWriteDriverFeatures, Bool.and_eq_true, Bool.not_eq_true'] at hCanWrite
+    exact hCanWrite.1.1.2
+  let st1 : PciState := { st with driverFeatureSelect := writeSel }
+  let st2 : PciState := { st1 with driverFeatures := writeFeatureWord st.driverFeatures writeSel.toNat word }
+  let st3 : PciState := if reselect then { st2 with driverFeatureSelect := readSel } else st2
+  let val := (featureWord st2.driverFeatures readSel.toNat).toNat
+  refine ⟨st1, st2, st3, val, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [st1, stepPci, stepPciWriteCommon, pciCommonRegisterABI, hNoSusp]
+  · simp [st1, st2, stepPci, stepPciWriteCommon, pciCommonRegisterABI, hCanWrite, hUnlocked]
+  · cases reselect <;> simp [st1, st2, st3, stepPci, stepPciWriteCommon, pciCommonRegisterABI, hNoSusp]
+  · cases hRes : reselect with
+    | true =>
+      simp [st1, st2, st3, hRes, val, stepPci, stepPciReadCommon, pciCommonRegisterABI]
+    | false =>
+      have hSame : readSel = writeSel := by
+        by_cases h : readSel = writeSel
+        · exact h
+        · have := hReselect h
+          simp [hRes] at this
+      subst hSame
+      simp [st1, st2, st3, val, stepPci, stepPciReadCommon, pciCommonRegisterABI]
+  · exact (featureWord st2.driverFeatures readSel.toNat).isLt
+  · intro b hb
+    dsimp only
+    by_cases hSame : readSel = writeSel
+    · subst hSame
+      have hEq := featureWord_writeFeatureWord_eq st.driverFeatures readSel.toNat word
+      simp only [↓reduceIte]
+      by_cases hLt : readSel.toNat < MAX_FEATURE_WORDS
+      · simp [val, st2, hEq, hLt]
+      · have hHi : cfg.offeredFeatures < 2 ^ (readSel.toNat * 32 + b) :=
+          Nat.lt_of_lt_of_le hOfferedBound
+            (Nat.pow_le_pow_right (by omega) (by simp [MAX_FEATURE_WORDS] at hLt; omega))
+        simp [val, st2, hEq, hLt, Nat.testBit_lt_two_pow hHi]
+    · have hNe : readSel.toNat ≠ writeSel.toNat := fun h => hSame (BitVec.eq_of_toNat_eq h)
+      simp only [hSame, ↓reduceIte]
+      by_cases hLt : readSel.toNat < MAX_FEATURE_WORDS
+      · have hBit : val.testBit b = st.driverFeatures.testBit (readSel.toNat * 32 + b) := by
+          simp only [val, st2, featureWord, hLt, ↓reduceIte]
+          rw [BitVec.toNat_ofNat, Nat.testBit_mod_two_pow, Nat.testBit_shiftRight]
+          simp only [hb, decide_true, Bool.true_and]
+          exact writeFeatureWord_testBit_ne st.driverFeatures writeSel.toNat readSel.toNat b word hNe hb
+        rw [hBit]
+        exact ⟨fun _ => rfl, id⟩
+      · have hHi : cfg.offeredFeatures < 2 ^ (readSel.toNat * 32 + b) :=
+          Nat.lt_of_lt_of_le hOfferedBound
+            (Nat.pow_le_pow_right (by omega) (by simp [MAX_FEATURE_WORDS] at hLt; omega))
+        simp [val, featureWord, hLt, Nat.testBit_lt_two_pow hHi]
+
+/-- §4.1.4.3.1: On the written page or a reselected page, `driver_feature` presents
+    the valid bits written by the driver. Unoffered bits are unconstrained. -/
+theorem T_pci_driver_feature_select_write_read
+    (cfg : PciDeviceConfig) (st selected written reading : PciState)
+    (writeSel readSel word : BitVec 32)
+    (hOfferedBound : cfg.offeredFeatures < 2 ^ 128)
+    (hSelect : stepPci cfg st (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 writeSel.toNat) =
+      .ok selected)
+    (hWrite : stepPci cfg selected (.writeCommon (pciCommonOffset .driverFeature) 4 word.toNat) =
+      .ok written)
+    (hPage : (readSel = writeSel ∧ reading = written) ∨
+      stepPci cfg written (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 readSel.toNat) =
+        .ok reading) :
+    ∃ val after,
+      stepPci cfg reading (.readCommon (pciCommonOffset .driverFeature) 4) = .readOk val after ∧
+      ∀ b < 32, cfg.offeredFeatures.testBit (readSel.toNat * 32 + b) = true →
+        val.testBit b = if readSel = writeSel then word.toNat.testBit b
+          else st.driverFeatures.testBit (readSel.toNat * 32 + b) := by
+  have hAllowed : canWriteDriverFeatures st.status = true ∧ st.featuresLocked = false := by
+    simp only [stepPci, stepPciWriteCommon, pciCommonRegisterABI] at hSelect hWrite
+    split at hSelect <;> cases hSelect
+    split at hWrite
+    · cases hWrite
+    · rename_i hGate
+      simpa using hGate
+  obtain ⟨reselect, hDiff, hReadSel⟩ : ∃ reselect : Bool,
+      (readSel ≠ writeSel → reselect = true) ∧
+      (if reselect then
+        stepPci cfg written (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 readSel.toNat) =
+          .ok reading
+      else reading = written) := by
+    rcases hPage with ⟨rfl, rfl⟩ | hSel
+    · exact ⟨false, fun h => (h rfl).elim, rfl⟩
+    · exact ⟨true, fun _ => rfl, hSel⟩
+  obtain ⟨s1, s2, s3, val, hs, hw, hp, hr, _, hBits⟩ :=
+    driverFeature_select_write_read cfg st writeSel readSel word reselect
+      hAllowed.1 hAllowed.2 hOfferedBound hDiff
+  rw [hSelect] at hs
+  cases hs
+  rw [hWrite] at hw
+  cases hw
+  have he : s3 = reading := by
+    cases reselect <;> simp_all only [Bool.false_eq_true, ↓reduceIte, PciStepOutcome.ok.injEq]
+  subst s3
+  exact ⟨val, _, hr, fun b hb => (hBits b hb).1⟩
+
+-- Nonvacuity: valid offered bit on page 1, invalid bit mirrored on page 1, page 0 preserved across
+-- writes to page 1 and page 4, and unsupported page 4 zeroed on both feature registers.
+private example :
+    let cfg : PciDeviceConfig :=
+      { offeredFeatures := featureBit 0 ||| featureBit VIRTIO_F_VERSION_1, queueMaxSizes := [16],
+        ram := { ranges := [] } }
+    let st := { (initPciState cfg) with status := STATUS_INIT_DRIVER }
+    statusHasBit st.status VIRTIO_STATUS_SUSPEND = false ∧
+    canWriteDriverFeatures st.status = true ∧
+    st.featuresLocked = false ∧
+    cfg.offeredFeatures < 2 ^ 128 ∧
+    (let r := runPciTrace cfg st
+       [ .writeCommon (pciCommonOffset .deviceFeatureSelect) 4 1
+       , .readCommon (pciCommonOffset .deviceFeature) 4
+       , .writeCommon (pciCommonOffset .deviceFeatureSelect) 4 4
+       , .readCommon (pciCommonOffset .deviceFeature) 4
+       , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 0
+       , .writeCommon (pciCommonOffset .driverFeature) 4 1
+       , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
+       , .writeCommon (pciCommonOffset .driverFeature) 4 5
+       , .readCommon (pciCommonOffset .driverFeature) 4
+       , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 0
+       , .readCommon (pciCommonOffset .driverFeature) 4
+       , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 4
+       , .writeCommon (pciCommonOffset .driverFeature) 4 1
+       , .readCommon (pciCommonOffset .driverFeature) 4
+       , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 0
+       , .readCommon (pciCommonOffset .driverFeature) 4 ]
+     r.2.all (fun | .ok _ | .readOk _ _ => true | _ => false) = true ∧
+     r.2.filterMap (fun | .readOk v _ => some v | _ => none) = [1, 0, 5, 1, 0, 1]) := by
+  decide
+
 /-! ## 2. Target Theorem 1: Complete Reset & ISR Clear -/
 
 /-- **Target Theorem 1 (PCI Complete Reset, §2.4, §4.1.4.3.1, §4.1.5.1.2)**:
@@ -1699,7 +1987,8 @@ attribute [oasis "config.access.pre_features_ok_read_only" refinement] stepPci_p
 attribute [oasis "bridge.addr64.split_32bit_reassembly" refinement] T_pci_split_write_order_independent
 attribute [oasis "bridge.queue.reenable_new_config" refinement] T_pci_enable_implies_phase1a_layoutWF
 attribute [oasis "pci.common.feature_selectors" refinement] pciCommonWriteCheck_iff
-attribute [oasis "pci.common.feature_selectors" refinement] stepPci_preserves_inv
+attribute [oasis "pci.common.feature_selectors" refinement] T_pci_device_feature_select_read
+attribute [oasis "pci.common.feature_selectors" refinement] T_pci_driver_feature_select_write_read
 attribute [oasis "pci.common.device_reset_and_sync" refinement] T_pci_reset_complete
 attribute [oasis "pci.common.device_reset_and_sync" refinement] pciCommonWriteCheck_iff
 attribute [oasis "pci.common.queue_reset" refinement] pciCommonWriteCheck_iff

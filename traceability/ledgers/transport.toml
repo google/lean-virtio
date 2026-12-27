@@ -1618,20 +1618,20 @@ sentence_ids = [
   "transport-pci.tex:dev-common-configuration-structure-layout#a49768f5",
   "transport-pci.tex:dev-common-configuration-structure-layout#eb87288b",
 ]
-summary = "`stepPciReadCommon` and `stepPciWriteCommon` slice 32-bit feature words at `select * 32` via `featureWord` / `writeFeatureWord`, returning device-offered words on `device_feature` (`0x04`) and driver-written words on `driver_feature` (`0x0C`) while gating writes before `FEATURES_OK` (`PciCommonWriteValid`)."
+summary = "The selected 32-bit word of `device_feature` presents the offered bits. `driver_feature` presents valid driver-written bits on the selected page; the device may mirror or clear invalid bits."
 positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery"]
 negative_witnesses = ["LeanVirtio.Transport.neg_pci_no_sriov_cap_and_feature_violations"]
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#2429c239"
 oasis_span = "starting at bit device_feature_select * 32"
-lean_target = "LeanVirtio.Transport.featureWord"
+lean_target = "LeanVirtio.Transport.T_pci_device_feature_select_read"
 polarity = "direct"
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#a49768f5"
 oasis_span = "starting at bit driver_feature_select * 32"
-lean_target = "LeanVirtio.Transport.writeFeatureWord"
+lean_target = "LeanVirtio.Transport.T_pci_driver_feature_select_write_read"
 polarity = "direct"
 
 [[requirements]]
