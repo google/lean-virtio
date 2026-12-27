@@ -1644,20 +1644,20 @@ sentence_ids = [
   "transport-pci.tex:dev-common-configuration-structure-layout#af929fb4",
   "transport-pci.tex:dev-common-configuration-structure-layout#b87a4823",
 ]
-summary = "Writing `0` to PCI `device_status` (`0x14`) resets the device via `resetPciState`, restoring `device_status = 0`, `queue_enable = 0`, `queue_reset = 0`, and unmapped MSI-X vectors for every queue (`T_pci_reset_complete`)."
+summary = "Writing zero to `device_status` resets the device. The device presents zero in `device_status` upon completion and zero in `queue_enable` on reset."
 positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery"]
 negative_witnesses = ["LeanVirtio.Transport.neg_pci_active_queue_mutation_and_disable_rejected"]
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#af929fb4"
 oasis_span = "reset when 0 is written to device_status, and present a 0 in device_status"
-lean_target = "LeanVirtio.Transport.resetPciState"
+lean_target = "LeanVirtio.Transport.T_pci_device_reset_presents_status_zero"
 polarity = "direct"
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#b87a4823"
 oasis_span = "present a 0 in queue_enable on reset"
-lean_target = "LeanVirtio.Transport.T_pci_reset_complete"
+lean_target = "LeanVirtio.Transport.T_pci_reset_presents_queue_enable_zero"
 polarity = "direct"
 
 [[requirements]]
@@ -1709,11 +1709,9 @@ polarity = "direct"
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#17326e34"
 oasis_span = "present a 0 in queue_reset on reset"
-lean_target = "LeanVirtio.Transport.PciAction.readCommon"
-in_decl = "LeanVirtio.Transport.stepPci"
-end_line_text = "stepPciReadCommon cfg st offset width"
+lean_target = "LeanVirtio.Transport.T_pci_reset_clears_queue_reset_and_reads_zero"
 polarity = "direct"
-note = "delegates queue_reset read (offset 0x3A) to stepPciReadCommon, returning 0 after reset"
+note = "Device reset clears feature negotiation. The reset value of queue_reset is observable when VIRTIO_F_RING_RESET is first negotiated after reset."
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#51780f7f"
