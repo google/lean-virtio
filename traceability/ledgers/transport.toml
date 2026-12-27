@@ -1687,23 +1687,20 @@ sentence_ids = [
   "transport-pci.tex:drv-common-configuration-structure-layout#83d47da5",
   "transport-pci.tex:drv-common-configuration-structure-layout#13eef152",
 ]
-summary = "When `VIRTIO_F_RING_RESET` is negotiated and locked, writing `1` to `queue_reset` (`0x3A`) latches `resetting = true` (read back as `1`) until `.completeQueueReset` resets the queue and clears both `queue_reset` and `queue_enable` to `0`, after which the driver may reconfigure and re-enable the queue."
+summary = "Writing one to `queue_reset` starts a reset of the selected queue. The register presents one during reset. On completion, both `queue_reset` and `queue_enable` present zero. With `VIRTIO_F_RING_RESET` negotiated, `queue_reset` also presents zero on device reset and after queue enable."
 positive_witnesses = ["LeanVirtio.Transport.pos_pci_packed_non_pow2_and_ring_reset"]
 negative_witnesses = ["LeanVirtio.Transport.T_pci_queue_reset_requires_feature"]
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#bd765dd0"
 oasis_span = "reset the queue when 1 is written to queue_reset"
-lean_target = "LeanVirtio.Transport.PciCommonField.queueReset"
+lean_target = "LeanVirtio.Transport.T_pci_queue_reset_start_on_write_one"
 polarity = "direct"
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#93a2dff8"
 oasis_span = "continue to present 1 in queue_reset as long as the queue reset is ongoing"
-lean_target = "LeanVirtio.Transport.pciCommonOffset"
-line_text = "(offset = pciCommonOffset .queueReset ∧ width = 2 ∧"
-in_decl = "LeanVirtio.Transport.PciCommonWriteValid"
-end_line_text = "∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧ 0 < q.maxSize)"
+lean_target = "LeanVirtio.Transport.T_pci_queue_reset_persists_until_complete_or_reset"
 polarity = "direct"
 
 [[requirements.alignments]]
@@ -1716,18 +1713,13 @@ note = "Device reset clears feature negotiation. The reset value of queue_reset 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#51780f7f"
 oasis_span = "present a 0 in queue_reset after the virtqueue is enabled"
-lean_target = "LeanVirtio.Transport.PciAction.writeCommon"
-in_decl = "LeanVirtio.Transport.stepPci"
-end_line_text = "stepPciWriteCommon cfg st offset width val"
+lean_target = "LeanVirtio.Transport.T_pci_queue_reset_zero_after_enable"
 polarity = "direct"
-note = "delegates queue_enable = 1 (offset 0x1C) to stepPciWriteCommon, clearing resetting := false"
 
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:dev-common-configuration-structure-layout#26d546cf"
 oasis_span = "present 0 in both queue_reset and queue_enable when queue reset has completed"
-lean_target = "LeanVirtio.Transport.PciAction.completeQueueReset"
-in_decl = "LeanVirtio.Transport.stepPci"
-end_line_text = "| none => .rejected (.invalidQueueSelect queueIdx) st"
+lean_target = "LeanVirtio.Transport.T_pci_queue_reset_complete_reads_zero"
 polarity = "direct"
 
 [[requirements]]
