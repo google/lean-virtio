@@ -18,7 +18,7 @@ limitations under the License.
 # Constructive Positive & Single-Violation Negative Witnesses for §5.3 Console Device
 
 Provides kernel-checked (`decide`) constructive witnesses validating:
-- **9 Positive Witnesses (`pos_console_*`)**:
+- **Positive Witnesses (`pos_console_*`)**:
   1. `pos_console_pci_single_port_rx_tx_and_reset`
   2. `pos_console_mmio_multiport_control_lifecycle_and_port1_io`
   3. `pos_console_emerg_write_pre_init_pci_and_mmio`
@@ -28,7 +28,8 @@ Provides kernel-checked (`decide`) constructive witnesses validating:
   7. `pos_console_directional_requests_accepted`
   8. `pos_console_single_port_driver_fallback_and_integrated_emerg_wr`
   9. `pos_console_host_control_rx_and_resize_config_sync`
-- **14 Single-Violation Negative Witnesses (`neg_console_*`)**:
+  10. `pos_console_port_open_response`
+- **Single-Violation Negative Witnesses (`neg_console_*`)**:
   1. `neg_console_undefined_features_and_mmio_pci_only_rejected`
   2. `neg_console_receiveq_readable_and_transmitq_writable_fault`
   3. `neg_console_multiport_duplicate_add_oob_and_missing_remove_rejected`
@@ -43,6 +44,7 @@ Provides kernel-checked (`decide`) constructive witnesses validating:
   12. `neg_console_unneg_multiport_queue_and_pci_ro_config_rejected`
   13. `neg_console_mmio_ro_config_and_placeholder_emerg_rejected`
   14. `neg_console_zero_max_ports_and_host_control_rejected`
+  15. `neg_console_port_open_response`
 -/
 
 module
@@ -148,9 +150,8 @@ set_option maxRecDepth 2000 in
 /-- **Positive Witness 2**: Full MMIO multiport Console lifecycle (`maxNrPorts = 2`, 6 queues)
     following strict OASIS §5.3.5 item 3 / §5.3.6.2 handshake order:
     `DEVICE_READY(1)` on `control_tx (3)` → `DEVICE_ADD(1)` delivered over `control_rx (2)` →
-    driver `PORT_READY(1, true)` → `CONSOLE_PORT(1, true)` + `RESIZE(1, 120, 40)` +
-    `PORT_NAME(1, "tty1")` + `PORT_OPEN(1, true)` → driver `PORT_OPEN(1, true)` clearing
-    `pendingConsolePortOpen`, and data RX + TX on port 1 (`receiveq(1) = 4`, `transmitq(1) = 5`). -/
+    driver `PORT_READY(1, true)` → `CONSOLE_PORT(1, true)` delivered over `control_rx (2)` →
+    `RESIZE`, `PORT_NAME`, device and driver `PORT_OPEN(1, true)`, then port 1 data RX and TX. -/
 theorem pos_console_mmio_multiport_control_lifecycle_and_port1_io :
     let mmioCfg := mkConsoleMmioConfig witnessRam 8 true 2 0 0x1234
     let conCfg : ConsoleConfig := { multiport := true, maxNrPorts := 2 }
@@ -172,7 +173,9 @@ theorem pos_console_mmio_multiport_control_lifecycle_and_port1_io :
     let stPr := (applyConsoleDriverControl dsCrx1.devState (.portReady 1 true)).getD dsCrx1.devState
     let dsPr : ConsoleMmioState := { dsCrx1 with devState := stPr }
     let (ds2, _) := stepConsoleMmioHost mmioCfg dsPr (.emitControl (.consolePort 1 true))
-    let (ds3, _) := stepConsoleMmioHost mmioCfg ds2 (.emitControl (.resize 1 120 40))
+    let (dsCrx2, rCrx2) := stepConsoleMmio conCfg mmioCfg witnessPol ds2
+      (.queue (.serveSplit CONSOLE_CONTROL_RXQ 2 0 [(0, dCtrlRx)] [] 0 0))
+    let (ds3, _) := stepConsoleMmioHost mmioCfg dsCrx2 (.emitControl (.resize 1 120 40))
     let (ds4, _) := stepConsoleMmioHost mmioCfg ds3 (.emitControl (.portName 1 [0x74, 0x74, 0x79, 0x31]))
     let (ds5, _) := stepConsoleMmioHost mmioCfg ds4 (.emitControl (.portOpen 1 true))
     let (ds6, rRxIn) := stepConsoleMmioHost mmioCfg ds5 (.enqueueRx 1 [0x41, 0x42])
@@ -187,8 +190,8 @@ theorem pos_console_mmio_multiport_control_lifecycle_and_port1_io :
     rEmitAdd = .controlEmitted false ∧
     rRxIn = .rxEnqueued ∧
     rCrx1 = .queueStep (.servedSplit { id := 0, len := 8 } 8 true) ∧
-    ds2.devState.pendingConsolePortOpen = [1] ∧
-    stPo.pendingConsolePortOpen = [] ∧
+    rCrx2 = .queueStep (.servedSplit { id := 0, len := 8 } 8 true) ∧
+    readByteStream dsCrx2.mem [GuestRange.mk 0x100050000 8] = encodeConsoleControlMsg (.consolePort 1 true) ∧
     (match lookupConsolePort stPo.ports 1 with
      | some p1 => p1.cols == 120 && p1.rows == 40 && p1.name == [0x74, 0x74, 0x79, 0x31]
      | none => false) = true ∧
@@ -849,6 +852,20 @@ theorem neg_console_emerg_write_truncate_evasion_and_guards :
     .transport (.writeDeviceConfig (consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x41)]
   exact Bool.noConfusion hRun.2.1
 
+/-- Interleaved replies for two ports need not arrive in receipt order (§5.3.6.2). -/
+theorem pos_console_port_open_response :
+    ConsolePortOpenResponse (featureBit VIRTIO_CONSOLE_F_MULTIPORT)
+      [.receivedConsolePort 0, .receivedConsolePort 1, .sentPortOpen 1 true, .sentPortOpen 0 true] := by
+  rw [← consoleUnansweredPorts_empty_iff]
+  decide
+
+/-- An early open, a close, and an open for another port do not answer this receipt (§5.3.6.2). -/
+theorem neg_console_port_open_response :
+    ¬ ConsolePortOpenResponse (featureBit VIRTIO_CONSOLE_F_MULTIPORT)
+      [.sentPortOpen 0 true, .receivedConsolePort 0, .sentPortOpen 0 false, .sentPortOpen 1 true] := by
+  rw [← consoleUnansweredPorts_empty_iff]
+  decide
+
 /-! ## OASIS §5.3 Witness Traceability Bindings -/
 
 attribute [oasis "console.ports.one_or_more_and_queues" witness] pos_console_queue_index_mapping_single_and_multiport
@@ -901,8 +918,8 @@ attribute [oasis "console.multiport.device_remove_existing_only" witness] neg_co
 attribute [oasis "console.multiport.driver_device_ready" witness] pos_console_mmio_multiport_control_lifecycle_and_port1_io
 attribute [oasis "console.multiport.driver_device_ready" witness] neg_console_port_name_nul_and_malformed_control_rejected
 
-attribute [oasis "console.multiport.console_port_open_response" witness] pos_console_mmio_multiport_control_lifecycle_and_port1_io
-attribute [oasis "console.multiport.console_port_open_response" witness] neg_console_port_name_nul_and_malformed_control_rejected
+attribute [oasis "console.multiport.console_port_open_response" witness] pos_console_port_open_response
+attribute [oasis "console.multiport.console_port_open_response" witness] neg_console_port_open_response
 
 attribute [oasis "console.multiport.init_handshake_order" witness] pos_console_mmio_multiport_control_lifecycle_and_port1_io
 attribute [oasis "console.multiport.init_handshake_order" witness] neg_console_device_add_before_device_ready_rejected

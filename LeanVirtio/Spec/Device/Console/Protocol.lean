@@ -378,6 +378,30 @@ inductive ConsoleControlMsg where
   | portName (portId : BitVec 32) (nameBytes : List UInt8)
   deriving DecidableEq, Repr, Inhabited
 
+/-- Driver observations relevant to §5.3.6.2. Enqueuing a message is not receipt, and a
+    device-originated `PORT_OPEN` is not a driver response. -/
+inductive ConsolePortEvent where
+  | receivedConsolePort (pid : BitVec 32)
+  | sentPortOpen (pid : BitVec 32) (opened : Bool)
+  deriving DecidableEq, Repr
+
+/-- On a complete multiport trace, each `CONSOLE_PORT` receipt must be followed by a
+    driver `PORT_OPEN` with the same port ID and value 1 (§5.3.6.2). -/
+def ConsolePortOpenResponse (driverFeatures : Nat) (trace : List ConsolePortEvent) : Prop :=
+  hasFeatureBit driverFeatures VIRTIO_CONSOLE_F_MULTIPORT = true →
+  ∀ before pid after, trace = before ++ .receivedConsolePort pid :: after →
+    ConsolePortEvent.sentPortOpen pid true ∈ after
+
+/-- Receipts without a matching response in the observed suffix (§5.3.6.2).
+    On an incomplete trace these are unanswered so far, not necessarily violations. -/
+def consoleUnansweredPorts (trace : List ConsolePortEvent) : List (BitVec 32) :=
+  match trace with
+  | [] => []
+  | .sentPortOpen _ _ :: rest => consoleUnansweredPorts rest -- §5.3.6.2: only receipts require a reply
+  | .receivedConsolePort pid :: rest =>
+    let unanswered := consoleUnansweredPorts rest
+    if .sentPortOpen pid true ∈ rest then unanswered else pid :: unanswered
+
 /-- Encode a `ConsoleControlMsg` to its §5.3.6.2 wire byte sequence. -/
 def encodeConsoleControlMsg : ConsoleControlMsg → List UInt8
   | .deviceReady ok =>
@@ -512,7 +536,6 @@ structure ConsoleState where
   driverDeviceReady      : Bool := false
   ports                  : List ConsolePortState := []
   pendingControlRx       : List (List UInt8) := []
-  pendingConsolePortOpen : List Nat := []
   rxBytesServed          : Nat := 0
   txBytesConsumed        : Nat := 0
   requestsServed         : Nat := 0
@@ -702,22 +725,13 @@ def emitConsoleDeviceControl (st : ConsoleState) (msg : ConsoleControlMsg) : Opt
       let newPort : ConsolePortState := { portId := pid.toNat }
       some { st with ports := st.ports ++ [newPort], pendingControlRx := q' }
     | .deviceRemove pid =>
-      some
-        { st with
-          ports := removeConsolePort st.ports pid.toNat
-          pendingControlRx := q'
-          pendingConsolePortOpen := st.pendingConsolePortOpen.filter (fun id => id != pid.toNat) }
+      some { st with ports := removeConsolePort st.ports pid.toNat, pendingControlRx := q' }
     | .consolePort pid isCon =>
       let ports' :=
         match lookupConsolePort st.ports pid.toNat with
         | some p => updateConsolePort st.ports { p with isConsole := isCon }
         | none   => st.ports -- §5.3.6.2: unreachable after consoleDeviceControlEmitCheck
-      let pend' :=
-        if isCon && !st.pendingConsolePortOpen.contains pid.toNat then
-          st.pendingConsolePortOpen ++ [pid.toNat]
-        else
-          st.pendingConsolePortOpen
-      some { st with ports := ports', pendingControlRx := q', pendingConsolePortOpen := pend' }
+      some { st with ports := ports', pendingControlRx := q' }
     | .resize pid cols rows =>
       let ports' :=
         match lookupConsolePort st.ports pid.toNat with
@@ -762,13 +776,7 @@ def applyConsoleDriverControl (st : ConsoleState) : ConsoleControlMsg → Option
       | some p =>
         if !p.driverReady then none
         else
-          let pend' :=
-            if isOpen then st.pendingConsolePortOpen.filter (fun id => id != pid.toNat)
-            else st.pendingConsolePortOpen
-          some
-            { st with
-              ports := updateConsolePort st.ports { p with guestOpen := isOpen }
-              pendingConsolePortOpen := pend' }
+          some { st with ports := updateConsolePort st.ports { p with guestOpen := isOpen } }
   | .deviceAdd _ | .deviceRemove _ | .consolePort _ _ | .resize _ _ _ | .portName _ _ => -- §5.3.6.2: device-to-driver only events forbidden from driver
     none
 
@@ -988,11 +996,7 @@ def ConsoleCtlStep (s : ConsoleState) (msg : ConsoleControlMsg) (s' : ConsoleSta
   | .portOpen pid opened =>
       s.multiport = true ∧ s.driverDeviceReady = true ∧
       ∃ p, lookupConsolePort s.ports pid.toNat = some p ∧ p.driverReady = true ∧
-        s' = { s with
-          ports := updateConsolePort s.ports { p with guestOpen := opened }
-          pendingConsolePortOpen := if opened then
-            s.pendingConsolePortOpen.filter (fun id => id != pid.toNat)
-          else s.pendingConsolePortOpen }
+        s' = { s with ports := updateConsolePort s.ports { p with guestOpen := opened } }
   | .deviceAdd _ | .deviceRemove _ | .consolePort _ _ | .resize _ _ _ | .portName _ _ => False -- §5.3.6.2: device-to-driver messages are invalid on control transmitq
 
 /-- Declarative validity of a raw driver-to-device control-TX byte payload (§5.3.6.2). -/
@@ -1238,11 +1242,8 @@ attribute [oasis "console.multiport.driver_device_ready" definition] encodeConso
 attribute [oasis "console.multiport.driver_device_ready" definition] decodeConsoleControlMsg?
 attribute [oasis "console.multiport.driver_device_ready" definition] VIRTIO_CONSOLE_DEVICE_READY
 
-attribute [oasis "console.multiport.console_port_open_response" definition] emitConsoleDeviceControl
-attribute [oasis "console.multiport.console_port_open_response" definition] applyConsoleDriverControl
-attribute [oasis "console.multiport.console_port_open_response" definition] decodeConsoleControlMsg?
-attribute [oasis "console.multiport.console_port_open_response" definition] VIRTIO_CONSOLE_CONSOLE_PORT
-attribute [oasis "console.multiport.console_port_open_response" definition] VIRTIO_CONSOLE_PORT_OPEN
+attribute [oasis "console.multiport.console_port_open_response" definition] ConsolePortOpenResponse
+attribute [oasis "console.multiport.console_port_open_response" decision] consoleUnansweredPorts
 
 attribute [oasis "console.multiport.init_handshake_order" definition] ConsoleDeviceControlEmitValid
 attribute [oasis "console.multiport.init_handshake_order" definition] emitConsoleDeviceControl

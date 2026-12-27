@@ -452,25 +452,25 @@ feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
 sentence_ids = [
   "device-types/console/description.tex:drv-multiport-device-operation#7449596e",
 ]
-rationale = "`emitConsoleDeviceControl` records `pendingConsolePortOpen` on enqueue into `pendingControlRx`, not on receipt from `control receiveq`. No driver model sends `VIRTIO_CONSOLE_PORT_OPEN` with `value = 1` upon receipt; `applyConsoleDriverControl` accepts `PORT_OPEN(pid, false)` and nothing enforces clearing `pendingConsolePortOpen`."
+rationale = "`ConsolePortOpenResponse` specifies the required ordering of observed driver messages, but no driver model proves that it sends the response upon receipt."
 
 [[requirements]]
 id = "console.multiport.console_port_open_response"
-title = "Device-Side pendingConsolePortOpen Bookkeeping for CONSOLE_PORT / PORT_OPEN(1)"
-actor = "invariant"
+title = "Driver PORT_OPEN(1) Response on a Complete Multiport Trace"
+actor = "driver"
 modality = "must"
 disposition = "formalized"
 feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
 positive_witnesses = [
-  "LeanVirtio.Device.Witnesses.pos_console_mmio_multiport_control_lifecycle_and_port1_io",
+  "LeanVirtio.Device.Witnesses.pos_console_port_open_response",
 ]
 negative_witnesses = [
-  "LeanVirtio.Device.Witnesses.neg_console_port_name_nul_and_malformed_control_rejected",
+  "LeanVirtio.Device.Witnesses.neg_console_port_open_response",
 ]
 sentence_ids = [
   "device-types/console/description.tex:drv-multiport-device-operation#7449596e",
 ]
-summary = "Device-side bookkeeping only: `emitConsoleDeviceControl` records `pid` in `pendingConsolePortOpen` when enqueuing `CONSOLE_PORT(pid, true)`, and `T_console_console_port_requires_port_open_1` proves that `PORT_OPEN(pid, true)` (`value = 1`) clears the pending entry while `PORT_OPEN(pid, false)` (`value = 0`) leaves it pending (see `console.multiport.console_port_open_on_receipt` and `console.multiport.console_port_text_suitability`)."
+summary = "Each CONSOLE_PORT receipt must have a later driver PORT_OPEN with the same port ID and value 1. The checker characterizes complete traces, not the behavior of a concrete driver."
 
 [[requirements]]
 id = "console.multiport.init_handshake_order"
@@ -957,6 +957,7 @@ declarations = [
   "LeanVirtio.Device.CONSOLE_CONTROL_RXQ",
   "LeanVirtio.Device.ConsoleControlHeader",
   "LeanVirtio.Device.ConsoleControlEvent",
+  "LeanVirtio.Device.ConsolePortOpenResponse",
   "LeanVirtio.Device.ConsoleControlMsg",
   "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_READY",
   "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_ADD",
@@ -980,7 +981,7 @@ theorems = [
   "LeanVirtio.Device.T_console_apply_driver_preserves_portLifecycleInv",
   "LeanVirtio.Device.T_console_device_add_rejects_duplicate_and_oob",
   "LeanVirtio.Device.T_console_device_remove_rejects_missing",
-  "LeanVirtio.Device.T_console_console_port_requires_port_open_1",
+  "LeanVirtio.Device.consoleUnansweredPorts_empty_iff",
 ]
 witnesses = [
   "LeanVirtio.Device.Witnesses.pos_console_mmio_multiport_control_lifecycle_and_port1_io",
@@ -1092,5 +1093,5 @@ note = "8-byte control message header (`id`, `event`, `value`)."
 
 [[flows.state_map]]
 oasis_term = "VIRTIO_CONSOLE_CONSOLE_PORT"
-lean = "LeanVirtio.Device.ConsoleState.pendingConsolePortOpen"
-note = "Ports nominated by `VIRTIO_CONSOLE_CONSOLE_PORT` awaiting mandatory driver `PORT_OPEN(1)`."
+lean = "LeanVirtio.Device.ConsolePortOpenResponse"
+note = "A driver must send PORT_OPEN(1) for the same port after receipt of CONSOLE_PORT."

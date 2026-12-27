@@ -48,7 +48,7 @@ Proves:
    - `T_console_handleChain_preserves_portLifecycleInv`
    - `T_console_device_add_rejects_duplicate_and_oob`
    - `T_console_device_remove_rejects_missing`
-   - `T_console_console_port_requires_port_open_1`
+   - `consoleUnansweredPorts_empty_iff`
 -/
 
 module
@@ -1233,74 +1233,40 @@ theorem T_console_data_plane_requires_port_open
       List.length_nil, gt_iff_lt, ge_iff_le, Nat.not_lt_zero,
       Nat.not_le.mpr (by decide : 0 < U32_MOD), hWriteEmpty]
 
-/-- **§5.3.6.2.2 `CONSOLE_PORT` → `PORT_OPEN(1)` Obligation Theorem**:
-    Nominating an existing driver-ready port `pid` via `CONSOLE_PORT(pid, true)` records `pid` in
-    `pendingConsolePortOpen`; driver `PORT_OPEN(pid, true)` clears the pending obligation,
-    whereas `PORT_OPEN(pid, false)` leaves it pending. -/
-theorem T_console_console_port_requires_port_open_1
-    (st : ConsoleState) (pid : BitVec 32) (port : ConsolePortState)
-    (hMp : st.multiport = true)
-    (hDevReady : st.driverDeviceReady = true)
-    (hLook : lookupConsolePort st.ports pid.toNat = some port)
-    (hPortReady : port.driverReady = true) :
-    ∃ st1,
-      emitConsoleDeviceControl st (.consolePort pid true) = some st1 ∧
-      pid.toNat ∈ st1.pendingConsolePortOpen ∧
-      (∀ st2, applyConsoleDriverControl st1 (.portOpen pid true) = some st2 →
-        pid.toNat ∉ st2.pendingConsolePortOpen) ∧
-      (∀ st2, applyConsoleDriverControl st1 (.portOpen pid false) = some st2 →
-        pid.toNat ∈ st2.pendingConsolePortOpen) := by
-  have hDr : consolePortDriverReady st.ports pid.toNat = true := by
-    simp [consolePortDriverReady, hLook, hPortReady]
-  have hEmit : emitConsoleDeviceControl st (.consolePort pid true) =
-      some
-        { st with
-          ports := updateConsolePort st.ports { port with isConsole := true }
-          pendingControlRx := st.pendingControlRx ++ [encodeConsoleControlMsg (.consolePort pid true)]
-          pendingConsolePortOpen :=
-            if !st.pendingConsolePortOpen.contains pid.toNat then
-              st.pendingConsolePortOpen ++ [pid.toNat]
-            else
-              st.pendingConsolePortOpen } := by
-    simp [emitConsoleDeviceControl, consoleDeviceControlEmitCheck, hMp, hDevReady, hDr, hLook]
-  refine ⟨_, hEmit, ?_, ?_, ?_⟩
-  · dsimp only
-    by_cases hC : st.pendingConsolePortOpen.contains pid.toNat = true
-    · simp only [hC, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      exact List.contains_iff_mem.mp hC
-    · have hCF : st.pendingConsolePortOpen.contains pid.toNat = false := Bool.eq_false_iff.mpr hC
-      simp only [hCF, Bool.not_false, ↓reduceIte, List.mem_append, List.mem_singleton]
-      exact Or.inr trivial
-  · intro st2 hApp
-    unfold applyConsoleDriverControl at hApp
-    simp only [hMp, hDevReady, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at hApp
-    cases hL1 : lookupConsolePort (updateConsolePort st.ports { port with isConsole := true }) pid.toNat with
-    | none => simp [hL1] at hApp
-    | some p1 =>
-      simp only [hL1] at hApp
-      split at hApp
-      · cases hApp
-      · cases hApp
-        intro hMem
-        have hF := (List.mem_filter.mp hMem).2
-        simp at hF
-  · intro st2 hApp
-    unfold applyConsoleDriverControl at hApp
-    simp only [hMp, hDevReady, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at hApp
-    cases hL1 : lookupConsolePort (updateConsolePort st.ports { port with isConsole := true }) pid.toNat with
-    | none => simp [hL1] at hApp
-    | some p1 =>
-      simp only [hL1] at hApp
-      split at hApp
-      · cases hApp
-      · cases hApp
-        dsimp only
-        by_cases hC : st.pendingConsolePortOpen.contains pid.toNat = true
-        · simp only [hC, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          exact List.contains_iff_mem.mp hC
-        · have hCF : st.pendingConsolePortOpen.contains pid.toNat = false := Bool.eq_false_iff.mpr hC
-          simp only [hCF, Bool.not_false, ↓reduceIte, List.mem_append, List.mem_singleton]
-          exact Or.inr trivial
+/-- The trace check recognizes exactly the §5.3.6.2 driver response requirement. -/
+theorem consoleUnansweredPorts_empty_iff (driverFeatures : Nat) (trace : List ConsolePortEvent) :
+    (hasFeatureBit driverFeatures VIRTIO_CONSOLE_F_MULTIPORT = true → consoleUnansweredPorts trace = []) ↔
+    ConsolePortOpenResponse driverFeatures trace := by
+  unfold ConsolePortOpenResponse
+  apply forall_congr'
+  intro _
+  induction trace with
+  | nil => simp [consoleUnansweredPorts]
+  | cons event rest ih =>
+    constructor
+    · intro h before pid after heq
+      cases before with
+      | nil =>
+        simp only [List.nil_append, List.cons.injEq] at heq
+        obtain ⟨rfl, rfl⟩ := heq
+        by_cases hn : ConsolePortEvent.sentPortOpen pid true ∈ rest
+        · exact hn
+        simp [consoleUnansweredPorts, hn] at h
+      | cons hd tl =>
+        have hr : consoleUnansweredPorts rest = [] := by
+          cases event with
+          | sentPortOpen => exact h
+          | receivedConsolePort =>
+            simp only [consoleUnansweredPorts] at h
+            split at h
+            · exact h
+            · contradiction
+        exact ih.mp hr tl pid after (List.cons.inj heq).2
+    · intro h
+      have hr := ih.mpr fun before pid after heq => h (event :: before) pid after (by rw [heq]; rfl)
+      cases event with
+      | sentPortOpen => exact hr
+      | receivedConsolePort pid => simp [consoleUnansweredPorts, h [] pid rest rfl, hr]
 
 /-! ## OASIS §5.3 Proof Traceability Bindings -/
 
@@ -1347,8 +1313,7 @@ attribute [oasis "console.multiport.device_remove_existing_only" refinement] T_c
 attribute [oasis "console.multiport.driver_device_ready" refinement] T_console_control_msg_roundtrip
 attribute [oasis "console.multiport.driver_device_ready" refinement] T_console_apply_driver_preserves_portLifecycleInv
 
-attribute [oasis "console.multiport.console_port_open_response" refinement] T_console_console_port_requires_port_open_1
-attribute [oasis "console.multiport.console_port_open_response" refinement] T_console_port_name_nul_rejected
+attribute [oasis "console.multiport.console_port_open_response" refinement] consoleUnansweredPorts_empty_iff
 
 attribute [oasis "console.multiport.init_handshake_order" refinement] consoleDeviceControlEmitCheck_iff
 attribute [oasis "console.multiport.init_handshake_order" refinement] T_console_device_add_requires_device_ready

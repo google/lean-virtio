@@ -519,7 +519,6 @@ attribute [oasis "console.multiport.init_handshake_order" definition] stepConsol
 attribute [oasis "console.multiport.device_add_unique_and_bounded" definition] configureConsoleFeatures
 attribute [oasis "console.multiport.device_remove_existing_only" definition] configureConsoleFeatures
 attribute [oasis "console.multiport.driver_device_ready" definition] configureConsoleFeatures
-attribute [oasis "console.multiport.console_port_open_response" definition] configureConsoleFeatures
 
 attribute [oasis "console.conformance.driver_and_device_clauses" definition] mkConsolePciConfig
 attribute [oasis "console.conformance.driver_and_device_clauses" definition] mkConsoleMmioConfig

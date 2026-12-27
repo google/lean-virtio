@@ -76,11 +76,35 @@
       ]
     },
     {
-      "id": "con_ctrl_console_port_pending_open_requires_1",
-      "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:1;GPORT:1:1;DCON:1:1;GOPEN:1:0;GOPEN:1:1",
-      "expected": "RES|1|1|-|2|OK,OK,OK,OK,OK,OK",
+      "id": "con_ctrl_console_port_requires_later_open",
+      "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:1;RXC:8;GPORT:1:1;DCON:1:1;GOPEN:1:1;RXC:4;RXC:8;GOPEN:1:0",
+      "expected": "RES|1|1|1|0|OK,OK,RX:8,OK,OK,OK,RX:ERR,RX:8,OK",
       "lean_decls": [
-        "LeanVirtio.Device.T_console_console_port_requires_port_open_1"
+        "LeanVirtio.Device.consoleUnansweredPorts_empty_iff"
+      ]
+    },
+    {
+      "id": "con_ctrl_console_port_discharge",
+      "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:0;RXC:8;GPORT:0:1;DCON:0:1;RXC:8;GOPEN:0:1",
+      "expected": "RES|1|0|-|0|OK,OK,RX:8,OK,OK,RX:8,OK",
+      "lean_decls": [
+        "LeanVirtio.Device.consoleUnansweredPorts_empty_iff"
+      ]
+    },
+    {
+      "id": "con_ctrl_console_port_device_open_is_not_driver_response",
+      "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:0;RXC:8;GPORT:0:1;DCON:0:1;RXC:8;DOPEN:0:1;RXC:8",
+      "expected": "RES|1|0|0|0|OK,OK,RX:8,OK,OK,RX:8,OK,RX:8",
+      "lean_decls": [
+        "LeanVirtio.Device.consoleUnansweredPorts_empty_iff"
+      ]
+    },
+    {
+      "id": "con_ctrl_console_port_short_read_is_not_receipt",
+      "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:0;RXC:8;GPORT:0:1;DCON:0:1;RXC:4",
+      "expected": "RES|1|0|-|1|OK,OK,RX:8,OK,OK,RX:ERR",
+      "lean_decls": [
+        "LeanVirtio.Device.Witnesses.neg_console_short_control_rx_and_zero_writable_cap_fault"
       ]
     },
     {
@@ -111,7 +135,7 @@
     {
       "id": "con_ctrl_reject_resize_non_console_port",
       "command": "DEVICE_CONSOLE_CONTROL|2|GDEV:1;DADD:0;GPORT:0:1;DRES:0:80:25;DCON:0:1;DRES:0:80:25",
-      "expected": "RES|1|0|0|3|OK,OK,OK,ERR,OK,OK",
+      "expected": "RES|1|0|-|3|OK,OK,OK,ERR,OK,OK",
       "lean_decls": [
         "LeanVirtio.Device.T_console_resize_requires_console_port"
       ]
