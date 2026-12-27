@@ -27,11 +27,6 @@ schema_version = 1
 # --- Virtqueue observable counters, diagnostics, results, and ring shadows ---
 
 [[allow]]
-proj = "LeanVirtio.PackedCoupledWorld.completedSlots"
-category = "observable_counter"
-justification = "Monotonic audit counter of completed Packed descriptor slots asserted in coupled proofs."
-
-[[allow]]
 proj = "LeanVirtio.PackedCoupledWorld.consumedSlots"
 category = "observable_counter"
 justification = "Monotonic audit counter of driver-consumed Packed descriptor slots asserted in coupled proofs."

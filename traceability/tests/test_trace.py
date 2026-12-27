@@ -1349,9 +1349,20 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
             for s in r["sentences"] if s.get("required")
         }
         self.assertEqual(sent_disp["gap"], len(gap_sids))
+        for rid, theorem in (
+            ("packed.desc.dev_no_change_after_used", "device_no_change_after_used"),
+            ("packed.desc.drv_observe_used_before_reuse", "driver_observes_used_before_reuse"),
+            ("packed.desc.drv_no_change_after_avail", "driver_no_change_after_avail"),
+        ):
+            req = reqs[rid]
+            self.assertEqual(req["disposition"], "formalized")
+            self.assertEqual(
+                [decl["name"] for decl in req["roles"]["obligation"]],
+                [f"LeanVirtio.PackedOwnership.{theorem}"],
+            )
         required_gap_obligations = {
             ("packed-ring.tex:dev-packed-virtqueues#0eacbb6d", "device", "must"),
-            ("packed-ring.tex:drv-the-virtqueue-descriptor-table#7da8a681", "driver", "must_not"),
+            ("packed-ring.tex:drv-scatter-gather-support#a1db0a53", "driver", "must_not"),
             ("content.tex:drv-device-suspend#b8d99226", "driver", "must"),
             ("transport-pci.tex:drv-common-configuration-structure-layout#d04b82ca", "driver", "must"),
             ("device-types/console/description.tex:drv-multiport-device-operation#7449596e", "driver", "should"),
