@@ -620,7 +620,7 @@ private def pciNotifyResolve (cfg : PciDeviceConfig) (st : PciState)
 private def finishPciPending (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState)
     (offset width val : Nat) : PciBridgedState :=
   let bs1 :=
-    if offset == PCI_COMMON_Q_RESET && width == 2 && val == 1 then
+    if offset == pciCommonOffset .queueReset && width == 2 && val == 1 then
       let qIdx := bs.transport.queueSelect.toNat
       (stepPciBridged cfg pol bs (.completeQueueReset qIdx)).1
     else bs
@@ -633,7 +633,7 @@ private def finishPciPending (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : P
 private def finishPciEntPending (entCfg : EntropyConfig) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState) (offset width val : Nat) : EntropyPciState :=
   let ds1 :=
-    if offset == PCI_COMMON_Q_RESET && width == 2 && val == 1 then
+    if offset == pciCommonOffset .queueReset && width == 2 && val == 1 then
       let qIdx := ds.bridged.transport.queueSelect.toNat
       (stepEntropyPci entCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
     else ds
@@ -646,7 +646,7 @@ private def finishPciEntPending (entCfg : EntropyConfig) (cfg : PciDeviceConfig)
 private def finishPciConPending (conCfg : ConsoleConfig) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (offset width val : Nat) : ConsolePciState :=
   let ds1 :=
-    if offset == PCI_COMMON_Q_RESET && width == 2 && val == 1 then
+    if offset == pciCommonOffset .queueReset && width == 2 && val == 1 then
       let qIdx := ds.bridged.transport.queueSelect.toNat
       (stepConsolePci conCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
     else ds
@@ -659,7 +659,7 @@ private def finishPciConPending (conCfg : ConsoleConfig) (cfg : PciDeviceConfig)
 private def finishMmioPending (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState)
     (offset width val : Nat) : MmioBridgedState :=
   let bs1 :=
-    if offset == MMIO_REG_QUEUE_RESET && width == 4 && val % U32_MOD == 1 then
+    if offset == mmioOffset .queueReset && width == 4 && val % U32_MOD == 1 then
       let qIdx := bs.transport.queueSelect.toNat
       (stepMmioBridged cfg pol bs (.completeQueueReset qIdx)).1
     else bs
@@ -672,7 +672,7 @@ private def finishMmioPending (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs :
 private def finishMmioEntPending (entCfg : EntropyConfig) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyMmioState) (offset width val : Nat) : EntropyMmioState :=
   let ds1 :=
-    if offset == MMIO_REG_QUEUE_RESET && width == 4 && val % U32_MOD == 1 then
+    if offset == mmioOffset .queueReset && width == 4 && val % U32_MOD == 1 then
       let qIdx := ds.bridged.transport.queueSelect.toNat
       (stepEntropyMmio entCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
     else ds
@@ -685,7 +685,7 @@ private def finishMmioEntPending (entCfg : EntropyConfig) (cfg : MmioDeviceConfi
 private def finishMmioConPending (conCfg : ConsoleConfig) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (offset width val : Nat) : ConsoleMmioState :=
   let ds1 :=
-    if offset == MMIO_REG_QUEUE_RESET && width == 4 && val % U32_MOD == 1 then
+    if offset == mmioOffset .queueReset && width == 4 && val % U32_MOD == 1 then
       let qIdx := ds.bridged.transport.queueSelect.toNat
       (stepConsoleMmio conCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
     else ds
@@ -757,7 +757,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
       let (bs1, tOut, _) := stepPciBridged cfg dev.pol bs (.writeCommon off w val)
       let bs2 := finishPciPending cfg dev.pol bs1 off w val
       let bs3 :=
-        if off == PCI_COMMON_STATUS && w == 1 && val == 0 && !initBytes.isEmpty then
+        if off == pciCommonOffset .deviceStatus && w == 1 && val == 0 && !initBytes.isEmpty then
           let cs' := { bs2.transport.configSpace with deviceConfig := initBytes }
           { bs2 with transport := { bs2.transport with configSpace := cs' } }
         else bs2
@@ -824,14 +824,14 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
       let (bs1, tOut, _) := stepMmioBridged cfg dev.pol bs (.writeReg off w val) hint?
       let bs2 := finishMmioPending cfg dev.pol bs1 off w val
       let bs3 :=
-        if off == MMIO_REG_STATUS && w == 4 && val % U32_MOD == 0 && !initBytes.isEmpty then
+        if off == mmioOffset .status && w == 4 && val % U32_MOD == 0 && !initBytes.isEmpty then
           let cs' := { bs2.transport.configSpace with deviceConfig := initBytes }
           { bs2 with transport := { bs2.transport with configSpace := cs' } }
         else bs2
       match tOut with
       | .ok t' =>
         let nq :=
-          if off == MMIO_REG_QUEUE_NOTIFY && w == 4 then
+          if off == mmioOffset .queueNotify && w == 4 then
             let notifData := hasFeatureBit t'.driverFeatures VIRTIO_F_NOTIFICATION_DATA
             some (if notifData then (decodeDriverNotify32 (BitVec.ofNat 32 (val % U32_MOD))).vqId.toNat else val % U32_MOD)
           else none
@@ -846,7 +846,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
       match res with
       | .transportStep (.ok t') _ =>
         let nq :=
-          if off == MMIO_REG_QUEUE_NOTIFY && w == 4 then
+          if off == mmioOffset .queueNotify && w == 4 then
             let notifData := hasFeatureBit t'.driverFeatures VIRTIO_F_NOTIFICATION_DATA
             some (if notifData then (decodeDriverNotify32 (BitVec.ofNat 32 (val % U32_MOD))).vqId.toNat else val % U32_MOD)
           else none
@@ -861,7 +861,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
       match res with
       | .transportStep (.ok t') _ =>
         let nq :=
-          if off == MMIO_REG_QUEUE_NOTIFY && w == 4 then
+          if off == mmioOffset .queueNotify && w == 4 then
             let notifData := hasFeatureBit t'.driverFeatures VIRTIO_F_NOTIFICATION_DATA
             some (if notifData then (decodeDriverNotify32 (BitVec.ofNat 32 (val % U32_MOD))).vqId.toNat else val % U32_MOD)
           else none

@@ -1000,24 +1000,16 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
         for nm in tr_generic:
             self.assertIn(nm, by_name, f"GENERIC_CLOSURE_TYPES entry `{nm}` missing from export.json")
 
-        tr_pos = sorted(
-            nm
-            for nm, d in by_name.items()
-            if str(d.get("module", "")).startswith((
-                "LeanVirtio.Proofs.Transport",
-                "LeanVirtio.Proofs.Lifecycle",
-                "LeanVirtio.Proofs.Witnesses.Transport",
-            )) and ".pos_" in nm
-        )
-        tr_neg = sorted(
-            nm
-            for nm, d in by_name.items()
-            if str(d.get("module", "")).startswith((
-                "LeanVirtio.Proofs.Transport",
-                "LeanVirtio.Proofs.Lifecycle",
-                "LeanVirtio.Proofs.Witnesses.Transport",
-            )) and ".neg_" in nm
-        )
+        # Match the declared witness, not compiler auxiliaries such as neg_x._proof_1.
+        transport = [nm for nm, d in by_name.items() if str(d.get("module", "")).startswith((
+            "LeanVirtio.Proofs.Transport",
+            "LeanVirtio.Proofs.Lifecycle",
+            "LeanVirtio.Proofs.Witnesses.Transport",
+        ))]
+        tr_pos = sorted(nm for nm in transport if nm.rsplit(".", 1)[-1].startswith("pos_"))
+        tr_neg = sorted(nm for nm in transport if nm.rsplit(".", 1)[-1].startswith("neg_"))
+        for nm in tr_pos + tr_neg:
+            self.assertTrue(by_name[nm].get("ppType"), f"Missing witness statement: {nm}")
         self.assertGreaterEqual(len(tr_pos), 10)
         self.assertGreaterEqual(len(tr_neg), 10)
 

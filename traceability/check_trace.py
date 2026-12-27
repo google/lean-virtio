@@ -101,6 +101,7 @@ VALID_MODALITIES = frozenset({"must", "must_not", "should", "should_not", "may",
 VALID_DISPOSITIONS = frozenset({"formalized", "implied", "interpretation", "gap", "out-of-scope"})
 IN_SCOPE_DISPOSITIONS = frozenset({"formalized", "implied", "interpretation"})
 NORMATIVE_WITNESS_MODALITIES = frozenset({"must", "must_not"})
+RECOMMENDED_WITNESS_MODALITIES = frozenset({"should", "should_not"})
 SHARED_SENTENCE_DISP_ORDER = ("gap", "interpretation", "implied", "formalized", "out-of-scope")
 WRITE_PROHIBITION_REQS = frozenset(
     {
@@ -1766,6 +1767,195 @@ def _policy_matrix(by_name: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
     return {"fields": field_names, "columns": columns}
 
 
+def _check_modal_span_coverage(
+    sentences_by_id: dict[str, dict[str, Any]],
+    required_ids: set[str],
+    reqs_by_id: dict[str, dict[str, Any]],
+    errors: list[str],
+) -> dict[str, Any]:
+    """Fail-closed per-span modal ownership check (Rule R2 Modal).
+
+    Uses existing `sentence_id` + `modality` + `actor` (no new required TOML fields):
+    each in-scope `SHOULD` / `SHOULD NOT` / `RECOMMENDED` direction (explicit or inherited)
+    needs one matching `should` / `should_not` owner with the normative section's actor;
+    mixed sentences retain an in-scope `must` / `must_not` owner (not the opposite actor);
+    modal `oasis_span` alignments must match the owning modality (keyword-free spans allowed).
+    OOS-only sentences keep sentence fallback; mandatory-only groupings stay intact.
+    """
+    reqs_by_sid: dict[str, list[dict[str, Any]]] = {}
+    for rid in sorted(reqs_by_id):
+        req = reqs_by_id[rid]
+        for sid in req.get("sentence_ids", []) or []:
+            reqs_by_sid.setdefault(sid, []).append(req)
+
+    by_dir_disp: dict[str, dict[str, int]] = {
+        d: {disp: 0 for disp in sorted(VALID_DISPOSITIONS)}
+        for d in ("must", "must_not", "should", "should_not", "may", "qualifying_may", "lowercase_should")
+    }
+    rec_units = {"total": 0, "in_scope": 0, "out_of_scope": 0}
+    mixed_ids: list[str] = []
+    qualifying_may_ids: list[str] = []
+    lowercase_should_ids: list[str] = []
+    gap_spans: list[dict[str, str]] = []
+    shared_count = 0
+
+    def _pick_disp(rows: list[dict[str, Any]]) -> str | None:
+        return next(
+            (d for d in SHARED_SENTENCE_DISP_ORDER if any(r.get("disposition") == d for r in rows)),
+            None,
+        )
+
+    def _span_dirs(row: dict[str, Any], sid: str) -> list[tuple[str, list[str], set[str]]]:
+        out: list[tuple[str, list[str], set[str]]] = []
+        for a in row.get("alignments", []) or []:
+            if not isinstance(a, dict) or a.get("sentence_id") != sid:
+                continue
+            sp_txt = a.get("oasis_span")
+            if not isinstance(sp_txt, str) or not sp_txt:
+                continue
+            kws = oasis_tex.RFC2119_RE.findall(sp_txt)
+            if kws:
+                out.append((sp_txt, kws, {oasis_tex.RFC2119_DIRECTION[k] for k in kws}))
+        return out
+
+    for sid in sorted(required_ids):
+        s_obj = sentences_by_id[sid]
+        mapped = reqs_by_sid.get(sid, [])
+        if not mapped:
+            continue
+        if len(mapped) > 1:
+            shared_count += 1
+        spans = oasis_tex.extract_sentence_modal_spans(s_obj)
+        in_scope = [r for r in mapped if r.get("disposition") != "out-of-scope"]
+        must_dirs = sorted({sp["direction"] for sp in spans if sp["strength"] == "must"})
+        should_dirs = sorted({sp["direction"] for sp in spans if sp["strength"] == "should"})
+        has_qual_may = any(sp["role"] == "qualifying_may" for sp in spans)
+        has_perm_may = any(sp["role"] == "permission" for sp in spans)
+        sec_kind = s_obj.get("section_kind")
+        sec_label = s_obj.get("section_label", "")
+        expected_actor = (
+            "driver" if sec_kind == "driver_normative" else ("device" if sec_kind == "device_normative" else None)
+        )
+        opposite_actor = (
+            "device" if expected_actor == "driver" else ("driver" if expected_actor == "device" else None)
+        )
+        cons_disp = _pick_disp(mapped)
+
+        if should_dirs:
+            rec_units["total"] += 1
+            rec_units["in_scope" if in_scope else "out_of_scope"] += 1
+        if must_dirs and should_dirs:
+            mixed_ids.append(sid)
+
+        is_lower = oasis_tex.is_lowercase_should_unit(s_obj)
+        if cons_disp is not None:
+            m_disp = _pick_disp([r for r in mapped if r.get("modality") in {"must", "must_not"}]) or cons_disp
+            for mdir in must_dirs:
+                by_dir_disp[mdir][m_disp] += 1
+            for sdir in should_dirs:
+                s_disp = _pick_disp([r for r in mapped if r.get("modality") == sdir]) or cons_disp
+                by_dir_disp[sdir][s_disp] += 1
+            if has_qual_may:
+                by_dir_disp["qualifying_may"][cons_disp] += 1
+            elif has_perm_may:
+                by_dir_disp["may"][cons_disp] += 1
+            if is_lower:
+                by_dir_disp["lowercase_should"][cons_disp] += 1
+
+        if has_qual_may:
+            qualifying_may_ids.append(sid)
+        if is_lower:
+            lowercase_should_ids.append(sid)
+        for r in mapped:
+            if r.get("disposition") == "gap":
+                gap_spans.append({"requirement_id": r["id"], "sentence_id": sid})
+
+        if not in_scope:
+            continue
+        for r in in_scope:
+            rmod = r.get("modality")
+            if rmod in RECOMMENDED_WITNESS_MODALITIES and rmod not in should_dirs and not is_lower:
+                errors.append(
+                    f"R2 (Modal): `{r['id']}` (`{rmod}`) on `{sid}` does not match sentence "
+                    f"recommendation direction(s) {should_dirs}"
+                )
+        if not should_dirs:
+            if must_dirs and not any(r.get("modality") in NORMATIVE_WITNESS_MODALITIES for r in in_scope):
+                found = [(r["id"], r.get("modality")) for r in in_scope]
+                errors.append(
+                    f"R2 (Modal): mandatory sentence `{sid}` ({sec_label}) has mandatory direction(s) "
+                    f"{must_dirs} with no in-scope `must`/`must_not` owner (found {found})"
+                )
+            continue
+
+        for sdir in should_dirs:
+            owners = [r for r in in_scope if r.get("modality") == sdir]
+            if not owners:
+                found = [(r["id"], r.get("modality")) for r in in_scope]
+                errors.append(
+                    f"R2 (Modal): required sentence `{sid}` ({sec_label}) has {sdir.upper().replace('_', ' ')} "
+                    f"span with no in-scope `{sdir}` owner (found {found})"
+                )
+            elif len(owners) > 1:
+                errors.append(
+                    f"R2 (Modal): required sentence `{sid}` ({sec_label}) has duplicate `{sdir}` "
+                    f"owners: {[r['id'] for r in owners]}"
+                )
+            else:
+                owner = owners[0]
+                if expected_actor is not None and owner.get("actor") != expected_actor:
+                    errors.append(
+                        f"R2 (Modal): `{owner['id']}` owns `{sdir}` on `{sid}` ({sec_kind}) with "
+                        f"actor `{owner.get('actor')}`, expected `{expected_actor}`"
+                    )
+                for sp_txt, _kws, al_dirs in _span_dirs(owner, sid):
+                    if sdir not in al_dirs:
+                        errors.append(
+                            f"R2 (Modal): `{owner['id']}` (`{sdir}`) alignment oasis_span {sp_txt!r} "
+                            f"on `{sid}` points to wrong modal direction(s) {sorted(al_dirs)}"
+                        )
+
+        if not must_dirs:
+            for r in in_scope:
+                rmod = r.get("modality")
+                if rmod in {"must", "must_not"}:
+                    errors.append(
+                        f"R2 (Modal): recommendation-only sentence `{sid}` ({sec_label}) must not "
+                        f"remain under mandatory row `{r['id']}` (`{rmod}`)"
+                    )
+        else:
+            must_owners = [r for r in in_scope if r.get("modality") in {"must", "must_not"}]
+            if not must_owners:
+                errors.append(
+                    f"R2 (Modal): mixed sentence `{sid}` ({sec_label}) has mandatory direction(s) "
+                    f"{must_dirs} with no in-scope `must`/`must_not` owner"
+                )
+            for mr in must_owners:
+                if opposite_actor is not None and mr.get("actor") == opposite_actor:
+                    errors.append(
+                        f"R2 (Modal): `{mr['id']}` owns mandatory span on mixed `{sid}` "
+                        f"({sec_kind}) with wrong actor `{mr.get('actor')}`, conflicts with `{expected_actor}`"
+                    )
+                for sp_txt, kws, al_dirs in _span_dirs(mr, sid):
+                    if not any(k in oasis_tex.MUST_RFC2119 for k in kws) and any(
+                        k in oasis_tex.SHOULD_RFC2119 for k in kws
+                    ):
+                        errors.append(
+                            f"R2 (Modal): mandatory row `{mr['id']}` alignment oasis_span "
+                            f"{sp_txt!r} on mixed `{sid}` points only to recommendation span {sorted(al_dirs)}"
+                        )
+
+    return {
+        "recommendation_units": rec_units,
+        "by_direction_disposition": by_dir_disp,
+        "mixed_sentence_ids": mixed_ids,
+        "qualifying_may_sentence_ids": qualifying_may_ids,
+        "lowercase_should_sentence_ids": lowercase_should_ids,
+        "gap_spans": gap_spans,
+        "shared_sentences_count": shared_count,
+    }
+
+
 def verify_all(
     *,
     lean_root: Path,
@@ -2130,6 +2320,7 @@ def _verify_all_impl(
         wc_thms_raw = r.get("write_confinement_theorems")
         needs_paired_witnesses = disp in IN_SCOPE_DISPOSITIONS and (
             modality in NORMATIVE_WITNESS_MODALITIES
+            or (disp in {"formalized", "implied"} and modality in RECOMMENDED_WITNESS_MODALITIES)
             or pos_wit_raw is not None
             or neg_wit_raw is not None
         )
@@ -2607,6 +2798,8 @@ def _verify_all_impl(
         if chosen is not None:
             req_sent_by_disp[chosen].add(sid)
 
+    modal_coverage = _check_modal_span_coverage(sentences_by_id, required_ids, reqs_by_id, errors)
+
     # --- Symbol index (closure + structure children), docstring diagnostics ---
     bound_req_roles: dict[str, list[dict[str, str]]] = {}
     for rid_, rm in tags_by_req.items():
@@ -2652,6 +2845,14 @@ def _verify_all_impl(
         for rq in resolved_reqs
         if rq["disposition"] in IN_SCOPE_DISPOSITIONS
         and rq["modality"] in NORMATIVE_WITNESS_MODALITIES
+        and rq["positive_witnesses"]
+        and rq["negative_witnesses"]
+    ]
+    paired_should_reqs = [
+        rq
+        for rq in resolved_reqs
+        if rq["disposition"] in {"formalized", "implied"}
+        and rq["modality"] in RECOMMENDED_WITNESS_MODALITIES
         and rq["positive_witnesses"]
         and rq["negative_witnesses"]
     ]
@@ -2702,6 +2903,7 @@ def _verify_all_impl(
             "refinement_unique": len(unique_ref),
             "refinement_iff_unique": len(unique_ref_iff),
             "normative_must_paired_witness_reqs": len(paired_must_reqs),
+            "recommended_paired_witness_reqs": len(paired_should_reqs),
             "write_confinement_bound_reqs": len(wc_bound_reqs),
             "flows_total": len(resolved_flows),
             "flows_by_domain": dict(sorted(flows_by_domain.items())),
@@ -2721,6 +2923,7 @@ def _verify_all_impl(
         "sentences_ordinals": sentences_ordinals,
         "glossary": glossary,
         "policy_matrix": _policy_matrix(by_name),
+        "modal_coverage": modal_coverage,
         "vectors": vectors_by_decl,
         "diagnostics": sorted(diagnostics),
     }
@@ -2812,6 +3015,28 @@ def render_clause_traceability_markdown(trace: dict[str, Any]) -> str:
     lines.extend(
         [
             f"- **Paired Normative Witness Coverage**: **{c['normative_must_paired_witness_reqs']}** in-scope `must` / `must_not` requirements with paired acceptance (`positive_witnesses`) and minimal single-violation (`negative_witnesses`) theorems (**{c['write_confinement_bound_reqs']}** device write-prohibition clauses bound to `device_writes_confined` frame & violation theorems)",
+        ]
+    )
+    mc = trace.get("modal_coverage")
+    if isinstance(mc, dict):
+        ru = mc.get("recommendation_units") or {}
+        by_dir = mc.get("by_direction_disposition") or {}
+        sh_disp = {
+            d: by_dir.get("should", {}).get(d, 0) + by_dir.get("should_not", {}).get(d, 0)
+            for d in sorted(VALID_DISPOSITIONS)
+        }
+        sh_summary = ", ".join(f"`{d}`: **{sh_disp[d]}**" for d in sorted(VALID_DISPOSITIONS) if sh_disp[d])
+        lines.append(
+            f"- **Per-Span Modal Coverage** *(shared sentences counted once: **{mc.get('shared_sentences_count', 0)}**; disposition ≠ modality)*: "
+            f"**{ru.get('total', 0)}** recommendation units (**{ru.get('in_scope', 0)}** in-scope, **{ru.get('out_of_scope', 0)}** OOS; {sh_summary or 'none'}), "
+            f"**{c.get('recommended_paired_witness_reqs', 0)}** paired `should`/`should_not` witnesses, "
+            f"**{len(mc.get('mixed_sentence_ids') or [])}** mixed, "
+            f"**{len(mc.get('qualifying_may_sentence_ids') or [])}** qualifying `MAY`, "
+            f"**{len(mc.get('lowercase_should_sentence_ids') or [])}** lowercase `should`, "
+            f"**{len(mc.get('gap_spans') or [])}** gap spans."
+        )
+    lines.extend(
+        [
             "",
             "---",
             "",

@@ -456,6 +456,10 @@ def build_scorecard(docs: list[tuple[str, dict[str, Any]]],
                               "allow_zero_len_desc=false); no OASIS requirement"),
                         **{"class": UNATTR_POLICY}))
             else:
+                if severity == "note" and v.get("reason") == "notification_under_suppression":
+                    # `--note-should-not` reports a suppressed send, not compliance with it;
+                    # never mark `*.should_not` conformant or double-count Packed.
+                    continue
                 if outcome == 4:
                     unmapped_findings.append(dict(where, layer=layer, note="protocol_error",
                                                   **extra, **{"class": UNATTR_ERROR}))

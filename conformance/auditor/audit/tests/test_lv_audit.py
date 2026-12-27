@@ -478,6 +478,45 @@ class NotificationCitationTests(unittest.TestCase):
                 self.assertIs(f["event_idx"], ev)
                 # The oracle verdict still carries the consumer-contract clause 63 (slot 3).
                 self.assertEqual(f["clauses"][-1], 63)
+                cp = run_cli("audit", str(p), "--explain", "--oracle", str(ORACLE))
+                self.assertEqual(cp.returncode, 1, cp.stderr)
+                block = cp.stdout.split(f"{p}:{line}: error:", 1)[1].split(f"{p}:", 1)[0]
+                if reason == "spurious_must_not_irq":
+                    contract = lv_audit.SPURIOUS_NO_COMPLETION_RULE
+                    self.assertIsNone(f["primary_clause"])
+                    self.assertEqual(f["rule_id"], contract)
+                    self.assertIsNone(f["requirement"])
+                    self.assertIsNone(f["section"])
+                    self.assertIn("no new descriptor completions", f["message"])
+                    self.assertIn("oracle no-progress contract", f["message"])
+                    self.assertNotIn("suppression state forbade", f["message"])
+                    self.assertNotIn("sentence_focus", f)
+                    self.assertIn(f"[{contract}]", block)
+                    for sec in ("2.7.7.2", "2.7.8.2", "2.8.10"):
+                        self.assertNotIn(sec, block)
+                    self.assertEqual([ln for ln in block.splitlines()
+                                      if ln.strip().startswith("OASIS")], [], block)
+                    if lv_explain is None:
+                        continue
+                    exp = f["explanation"]
+                    prim = exp["primary"]
+                    self.assertEqual((prim["kind"], prim["id"], prim["requirement"], prim["mapping"]),
+                                     ("contract", contract, None, "unmapped"))
+                    self.assertEqual(prim["sentences"], [])
+                    self.assertEqual(prim["oasis_section"], "")
+                    self.assertEqual(exp["violated_clauses"], [63])
+                    rel = {c["id"]: c for c in exp["related"]}
+                    self.assertEqual(rel[63]["role"], "violated")
+                    sc = scorecard.build_scorecard([(case, res)])
+                    self.assertEqual(sc["summary"]["verdict"]["result"], "fail")
+                    self.assertEqual(sc["summary"]["requirements"]["violated"], 0)
+                    self.assertEqual([s for s in sc["sentences"] if s["status"] == "violated"], [])
+                    self.assertEqual(sc["violations"][0]["rule"], contract)
+                    self.assertEqual(sc["violations"][0]["quote"], "")
+                    clauses = {c["id"]: c for c in sc["queue_clauses"]}
+                    self.assertEqual(clauses[63]["status"], "violated")
+                    self.assertNotEqual(clauses[clause]["status"], "violated")
+                    continue
                 self.assertEqual(f["primary_clause"], clause)
                 self.assertEqual(f["rule_id"], rid)
                 self.assertEqual(f["requirement"], rid)
@@ -504,9 +543,6 @@ class NotificationCitationTests(unittest.TestCase):
                         self.assertTrue(any("send a notification" in s["text"]
                                             for s in prim["sentences"]))
                 # Text report: notification section, never §2.7.8.2.
-                cp = run_cli("audit", str(p), "--explain", "--oracle", str(ORACLE))
-                self.assertEqual(cp.returncode, 1, cp.stderr)
-                block = cp.stdout.split(f"{p}:{line}: error:", 1)[1].split(f"{p}:", 1)[0]
                 self.assertIn(f"[{rid} \u00a7{want_sec}]", block)
                 self.assertNotIn("2.7.8.2", block)
                 self.assertIn(lv_explain.req_anchor(rid), block)
@@ -1146,9 +1182,9 @@ class NoteShouldNotTests(_AuditCase):
     CASES = (
         # (name, example, 1-based line, mutation, ring, requirement)
         ("split_no_interrupt", "split_mmio_conformant.jsonl", 36, {"avail_flags": 1},
-         "split.notify.dev_used_no_event_idx", "VIRTQ_AVAIL_F_NO_INTERRUPT"),
+         "split.notify.dev_used_no_event_idx.should_not", "VIRTQ_AVAIL_F_NO_INTERRUPT"),
         ("split_event_idx", "pci_bringup_conformant.jsonl", 51, {"irq": True},
-         "split.notify.dev_used_event_idx", "used_event=5"),
+         "split.notify.dev_used_event_idx.should_not", "used_event=5"),
         ("packed_disable", "packed_conformant.jsonl", 5, {"irq": True},
          "packed.notify.event_suppression_protocol", "RING_EVENT_FLAGS_DISABLE"),
     )
@@ -1163,7 +1199,8 @@ class NoteShouldNotTests(_AuditCase):
                 self.assertEqual(res["summary"]["findings"]["note"], 0)
                 q = next(v for v in res["verdicts"] if v["line"] == line and v["layer"] == "queue")
                 self.assertEqual((q["obligation"], q["outcome"]), ("may", 0))
-                _rc, res, _p = self._audit(f"{name}_n.jsonl", recs, "--note-should-not", rc=0)
+                _rc, res, _p = self._audit(f"{name}_n.jsonl", recs, "--note-should-not",
+                                           "--explain", rc=0)
                 self.assertEqual(res["verdict"], "conformant")
                 self.assertEqual(len(res["findings"]), 1, res["findings"])
                 f = res["findings"][0]
@@ -1172,12 +1209,41 @@ class NoteShouldNotTests(_AuditCase):
                 self.assertEqual((f["rule_id"], f["requirement"], f["obligation"]), (rid, rid, "may"))
                 self.assertIn(state, f["suppression"])
                 self.assertEqual(lv_audit.ledger_actor(rid), "device")
+                exp = f.get("explanation")
+                if name.startswith("split_"):
+                    self.assertIn("SHOULD NOT", f["message"])
+                    self.assertNotIn("MUST", f["message"])
+                    if isinstance(exp, dict) and exp.get("primary"):
+                        self.assertEqual((exp["primary"]["role"], exp["primary"]["rfc2119"]),
+                                         ("note", "SHOULD NOT"))
+                else:
+                    self.assertIn("without an explicit SHOULD NOT", f["message"])
+                    self.assertNotIn("MUST", f["message"])
+                    if isinstance(exp, dict) and exp.get("primary"):
+                        self.assertEqual((exp["primary"]["role"], exp["primary"]["rfc2119"]),
+                                         ("note", ""))
+                        self.assertNotIn("MUST)", exp["message"])
                 out = self.tmp / f"{name}.sarif"
                 cp = run_cli("audit", str(p), "--note-should-not", "--format", "sarif",
                              "--out", str(out), "--oracle", str(ORACLE))
                 self.assertEqual(cp.returncode, 0, cp.stderr)
                 results = json.loads(out.read_text(encoding="utf-8"))["runs"][0]["results"]
                 self.assertEqual([r["level"] for r in results], ["note"])
+                lv_explain, scorecard = _load_explain_modules()
+                if scorecard is not None:
+                    sc = scorecard.build_scorecard([(name, res)])
+                    req = {r["id"]: r for r in sc["requirements"]}
+                    self.assertEqual(sc["unattributed_findings"], [])
+                    if name.startswith("split_"):
+                        self.assertEqual(req[rid]["status"], "unexercised")
+                        self.assertEqual(req[rid]["evidence"]["exercised"], 0)
+                    else:
+                        sc_plain = scorecard.build_scorecard(
+                            [(name, {**res, "verdicts": [v for v in res["verdicts"]
+                                                         if v.get("reason") != "notification_under_suppression"]})])
+                        req_plain = {r["id"]: r for r in sc_plain["requirements"]}
+                        self.assertEqual(req[rid]["evidence"]["exercised"],
+                                         req_plain[rid]["evidence"]["exercised"])
 
     def test_conformant_examples_have_no_notes(self):
         for name in CONFORMANT:
@@ -1187,18 +1253,33 @@ class NoteShouldNotTests(_AuditCase):
                 self.assertEqual(res["findings"], [])
 
     def test_note_quotes_the_should_not_sentence(self):
-        """rev-visual #6: the --note-should-not note quotes the OASIS SHOULD NOT sentence."""
-        recs = read_lines(EXAMPLES / "split_mmio_conformant.jsonl")
-        recs[35].update({"avail_flags": 1})
-        p = write_trace(self.tmp, "ssn.jsonl", recs)
-        cp = run_cli("audit", str(p), "--note-should-not", "--explain", "--oracle", str(ORACLE))
-        self.assertEqual(cp.returncode, 0, cp.stderr)
-        block = cp.stdout.split(f"{p}:36: note:", 1)[1].split("lv-audit:", 1)[0]
-        quotes = [ln for ln in block.splitlines() if ln.strip().startswith("OASIS")]
-        if not quotes:
-            self.skipTest("explain library cites no sentence for queue notes (or no OASIS "
-                          "sentence inventory)")
-        self.assertIn("SHOULD NOT", quotes[0])
+        """Split notes quote SHOULD NOT (not MUST); packed notes quote lowercase guidance."""
+        for name, example, line, mut, rid, want_sub in (
+            ("split_no_ev", "split_mmio_conformant.jsonl", 36, {"avail_flags": 1},
+             "split.notify.dev_used_no_event_idx.should_not", "SHOULD NOT"),
+            ("split_ev", "pci_bringup_conformant.jsonl", 51, {"irq": True},
+             "split.notify.dev_used_event_idx.should_not", "SHOULD NOT"),
+            ("packed_dis", "packed_conformant.jsonl", 5, {"irq": True},
+             "packed.notify.event_suppression_protocol", "should be sent"),
+        ):
+            with self.subTest(case=name):
+                recs = read_lines(EXAMPLES / example)
+                recs[line - 1].update(mut)
+                p = write_trace(self.tmp, f"{name}.jsonl", recs)
+                cp = run_cli("audit", str(p), "--note-should-not", "--explain",
+                             "--oracle", str(ORACLE))
+                self.assertEqual(cp.returncode, 0, cp.stderr)
+                block = cp.stdout.split(f"{p}:{line}: note:", 1)[1].split("lv-audit:", 1)[0]
+                self.assertIn(f"[{rid} ", block)
+                quotes = [ln for ln in block.splitlines() if ln.strip().startswith("OASIS")]
+                if not quotes:
+                    self.skipTest("explain library cites no sentence for queue notes (or no "
+                                  "OASIS sentence inventory)")
+                self.assertIn(want_sub, quotes[0])
+                self.assertNotIn("MUST", quotes[0])
+                if name == "packed_dis":
+                    self.assertNotIn("SHOULD NOT", quotes[0])
+                    self.assertNotIn("SHOULD ", quotes[0])
 
 
 # ---------------------------------------------------------------------------
@@ -1563,6 +1644,14 @@ class RobustnessTests(unittest.TestCase):
         self.assertEqual(lv_audit.notify_clause("split", True), 20)
         self.assertEqual(lv_audit.notify_clause("split", False), 19)
         self.assertEqual(lv_audit.notify_clause("packed", False), 35)
+        self.assertEqual(lv_audit.notify_should_not_requirement("split", False),
+                         "split.notify.dev_used_no_event_idx.should_not")
+        self.assertEqual(lv_audit.notify_should_not_requirement("split", True),
+                         "split.notify.dev_used_event_idx.should_not")
+        self.assertEqual(lv_audit.notify_should_not_requirement("packed", False),
+                         "packed.notify.event_suppression_protocol")
+        self.assertEqual(lv_audit.SPURIOUS_NO_COMPLETION_RULE,
+                         "queue.contract.spurious_irq_without_completion")
 
     def test_viewer_base_resolution(self):
         self.assertEqual(lv_audit.resolve_viewer_base("https://x.test/v/"), "https://x.test/v/")
@@ -1908,17 +1997,17 @@ class OutputPolishTests(_AuditCase):
         self.assertIn("(same OASIS citation as line 32 above)", cp.stdout)
 
     def test_must_not_obligation_is_shown_next_to_should_not_wording(self):
+        # Zero-progress spurious_must_not_irq is an oracle contract, not an OASIS sentence.
         recs = read_lines(EXAMPLES / "packed_conformant.jsonl")
         recs[5]["irq"] = True
         p = write_trace(self.tmp, "spur.jsonl", recs)
         cp = run_cli("audit", str(p), "--explain", "--oracle", str(ORACLE))
         self.assertEqual(cp.returncode, 1, cp.stderr)
+        self.assertIn(f"[{lv_audit.SPURIOUS_NO_COMPLETION_RULE}]", cp.stdout)
         quotes = [ln for ln in cp.stdout.splitlines() if ln.strip().startswith("OASIS")]
-        if not quotes:
-            self.skipTest("OASIS sentence inventory unavailable")
-        if "MUST NOT" not in " ".join(quotes):
-            self.assertTrue(quotes[0].endswith("(oracle: MUST_NOT)"), quotes)
-        self.assertEqual(sum("(oracle:" in q for q in quotes), 1 if "MUST NOT" not in " ".join(quotes) else 0)
+        self.assertEqual(quotes, [], cp.stdout)
+        self.assertNotIn("(oracle: MUST_NOT)", cp.stdout)
+        # Direct helper behavior stays intact for genuinely stronger oracle obligations.
         self.assertEqual(lv_audit._obligation_tag({"obligation": "must_not"}, "SHOULD NOT x"),
                          " (oracle: MUST_NOT)")
         self.assertEqual(lv_audit._obligation_tag({"obligation": "must_not"}, "MUST NOT x"), "")
@@ -2496,9 +2585,12 @@ class RegressionAuditTests(_AuditCase):
         rule = run["tool"]["driver"]["rules"][0]
         self.assertEqual(rule["id"], "recorder.incomplete_trace")
         self.assertNotIn("OASIS VIRTIO 1.4", rule["shortDescription"]["text"])
-        # Non-OASIS policy and read_value shortDescriptions.
+        # Non-OASIS policy, contract, and read_value shortDescriptions.
         self.assertNotIn("OASIS VIRTIO 1.4 queue rule",
                          lv_audit._sarif_short_description("queue.policy.zero_len_descriptor", "queue"))
+        self.assertNotIn("OASIS VIRTIO 1.4 queue rule",
+                         lv_audit._sarif_short_description(
+                             lv_audit.SPURIOUS_NO_COMPLETION_RULE, "queue"))
         self.assertNotIn("OASIS VIRTIO 1.4 transport rule",
                          lv_audit._sarif_short_description("pci.common.read_value.queue_desc_lo", "transport"))
 

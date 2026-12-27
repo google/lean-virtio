@@ -111,6 +111,22 @@ OASIS_PIN: dict[str, Any] = {
 RFC2119_RE = re.compile(
     r"\b(MUST NOT|SHOULD NOT|SHALL NOT|MUST|SHOULD|SHALL|MAY|REQUIRED|RECOMMENDED|OPTIONAL)\b"
 )
+MUST_RFC2119 = frozenset({"MUST", "MUST NOT", "SHALL", "SHALL NOT", "REQUIRED"})
+SHOULD_RFC2119 = frozenset({"SHOULD", "SHOULD NOT", "RECOMMENDED"})
+MAY_RFC2119 = frozenset({"MAY", "OPTIONAL"})
+RFC2119_DIRECTION: dict[str, str] = {
+    "MUST": "must",
+    "SHALL": "must",
+    "REQUIRED": "must",
+    "MUST NOT": "must_not",
+    "SHALL NOT": "must_not",
+    "SHOULD": "should",
+    "RECOMMENDED": "should",
+    "SHOULD NOT": "should_not",
+    "MAY": "may",
+    "OPTIONAL": "may",
+}
+LOWERCASE_SHOULD_RE = re.compile(r"\bshould\b")
 DESC_BINDING_RE = re.compile(
     r"\b(must|should|always a power of 2|maximum Queue Size value is 32768|initialized to 1|zero-initialized)\b"
 )
@@ -1221,6 +1237,77 @@ def extract_sentences_payload(oasis_dir: Path = OASIS_DIR) -> dict[str, Any]:
         "sections": sections_meta,
         "sentences": sentences,
     }
+
+
+def extract_inherited_rfc2119(sentence: dict[str, Any]) -> list[str]:
+    """Return RFC 2119 keywords inherited from the trailing list lead-in sentence of `context`.
+
+    Only applies when the unit carries no explicit RFC 2119 keyword and is not inside a `Note:`
+    context. Using the trailing sentence avoids pulling unrelated enclosing obligations (for
+    example §2.2.1's preceding sentence before the list lead-in).
+    """
+    if sentence.get("rfc2119"):
+        return []
+    ctx = str(sentence.get("context") or "")
+    if not ctx or "Note:" in ctx:
+        return []
+    lead = SENTENCE_SPLIT_RE.split(ctx)[-1].strip()
+    return RFC2119_RE.findall(lead)
+
+
+def extract_sentence_modal_spans(sentence: dict[str, Any]) -> list[dict[str, Any]]:
+    """Classify explicit and inherited RFC 2119 modal spans for a single sentence record.
+
+    Each entry is a dict with `keyword`, `direction` (`must`, `must_not`, `should`, `should_not`,
+    `may`), `strength` (`must`, `should`, `may`), `source` (`explicit` or `inherited`), `role`
+    (`duty`, `qualifying_may`, or `permission`), and `(start, end)` offsets in `text` (`None` for
+    inherited spans). A `MAY` / `OPTIONAL` keyword in a sentence that also has a `must` or
+    `should` span is classified as `qualifying_may` rather than a standalone duty.
+    """
+    text = str(sentence.get("text") or "")
+    explicit_matches = list(RFC2119_RE.finditer(text))
+    if explicit_matches:
+        raw: list[tuple[str, str, int | None, int | None]] = [
+            (m.group(0), "explicit", m.start(), m.end()) for m in explicit_matches
+        ]
+    else:
+        raw = [(kw, "inherited", None, None) for kw in extract_inherited_rfc2119(sentence)]
+
+    has_duty = any(kw in MUST_RFC2119 or kw in SHOULD_RFC2119 for kw, _, _, _ in raw)
+    spans: list[dict[str, Any]] = []
+    for kw, source, start, end in raw:
+        if kw in MUST_RFC2119:
+            strength, role = "must", "duty"
+        elif kw in SHOULD_RFC2119:
+            strength, role = "should", "duty"
+        else:
+            strength = "may"
+            role = "qualifying_may" if has_duty else "permission"
+        spans.append(
+            {
+                "keyword": kw,
+                "direction": RFC2119_DIRECTION[kw],
+                "strength": strength,
+                "source": source,
+                "role": role,
+                "start": start,
+                "end": end,
+            }
+        )
+    return spans
+
+
+def is_lowercase_should_unit(sentence: dict[str, Any]) -> bool:
+    """Return True for descriptive prose units using lowercase `should` without RFC 2119 keywords.
+
+    Keeps non-RFC-2119 prose recommendations (e.g. §2.8.6, §2.8.10) distinct from uppercase
+    RFC 2119 `SHOULD` obligations and avoids matching subjunctive English inside normative clauses.
+    """
+    if sentence.get("section_kind") != "descriptive":
+        return False
+    if sentence.get("rfc2119") or extract_inherited_rfc2119(sentence):
+        return False
+    return bool(LOWERCASE_SHOULD_RE.search(str(sentence.get("text") or "")))
 
 
 def render_code_block(raw: str) -> str:

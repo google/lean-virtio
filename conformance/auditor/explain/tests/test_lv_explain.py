@@ -276,33 +276,45 @@ def _irq_verdict(ring: str, reason: str, **extra) -> dict:
 
 
 class NotificationCitationTest(unittest.TestCase):
-    """`missed_must_irq` / `spurious_must_not_irq` cite §2.7.7.2 / §2.8.10, never §2.7.8.2."""
+    """`missed_must_irq` cites §2.7.7.2 / §2.8.10; zero-progress `spurious_must_not_irq`
+    cites only the oracle no-progress contract (clause 63)."""
 
     def test_violation_clauses_route_to_notification_requirement(self) -> None:
-        for reason in lv_explain.NOTIFY_IRQ_REASONS:
+        for reason in (lv_explain.NOTIFY_MUST_IRQ_REASON,):
             for ring, extra, cid, _rid, _sec in NOTIFY_CASES:
                 with self.subTest(reason=reason, ring=ring, extra=extra):
                     rec = _irq_verdict(ring, reason, **extra)
                     self.assertEqual(lv_explain.notification_clause(rec), cid)
                     self.assertEqual(lv_explain.violation_clauses(rec, CAT), [cid, 63])
+        for ring, extra, _cid, _rid, _sec in NOTIFY_CASES:
+            with self.subTest(reason="spurious_must_not_irq", ring=ring, extra=extra):
+                rec = _irq_verdict(ring, "spurious_must_not_irq", **extra)
+                self.assertIsNone(lv_explain.notification_clause(rec))
+                self.assertEqual(lv_explain.violation_clauses(rec, CAT), [63])
 
     def test_unknown_event_idx_and_ring_inference(self) -> None:
         # Legacy audit JSON without `event_idx`: section-level §2.7.7.2 clause 51, which
-        # lists both split notification requirements as candidates (never a guess).
+        # lists the §2.7.7.2 notification requirements as candidates (never a guess).
         rec = _irq_verdict("split", "missed_must_irq")
         self.assertEqual(lv_explain.violation_clauses(rec, CAT), [51, 63])
         self.assertEqual(CAT.clause(51)["oracle_section"], "\u00a72.7.7.2")
         if HAVE_SENTENCES:
-            self.assertEqual(set(CAT.clause(51)["candidates"]),
-                             {"split.notify.dev_used_event_idx", "split.notify.dev_used_no_event_idx"})
+            self.assertEqual(
+                set(CAT.clause(51)["candidates"]),
+                {"split.notify.dev_used_event_idx",
+                 "split.notify.dev_used_event_idx.should_not",
+                 "split.notify.dev_used_no_event_idx",
+                 "split.notify.dev_used_no_event_idx.should_not"})
         # Clause-slot hints and ring inference from packed-only clauses.
         self.assertEqual(lv_explain.notification_clause(
             {"reason": "missed_must_irq", "outcome": 3, "clauses": [50, 6, 22, 63]}), 20)
         self.assertEqual(lv_explain.notification_clause(
             {"reason": "missed_must_irq", "outcome": 3, "clauses": [27, 6, 22, 63]}), 19)
         self.assertEqual(lv_explain.notification_clause(
-            {"reason": "spurious_must_not_irq", "outcome": 3, "clauses": [37, 0xFFFF, 0xFFFF, 63]}),
+            {"reason": "missed_must_irq", "outcome": 3, "clauses": [37, 0xFFFF, 0xFFFF, 63]}),
             35)
+        self.assertIsNone(lv_explain.notification_clause(
+            {"reason": "spurious_must_not_irq", "outcome": 3, "clauses": [37, 0xFFFF, 0xFFFF, 63]}))
         # Other reasons and non-violating outcomes are untouched.
         self.assertIsNone(lv_explain.notification_clause(
             {"reason": "used_len_exceeds_writable_cap", "outcome": 3, "ring": "packed"}))
@@ -310,7 +322,7 @@ class NotificationCitationTest(unittest.TestCase):
             {"reason": "missed_must_irq", "outcome": 0, "ring": "packed"}))
 
     def test_explain_cites_notification_requirement(self) -> None:
-        for reason in lv_explain.NOTIFY_IRQ_REASONS:
+        for reason in (lv_explain.NOTIFY_MUST_IRQ_REASON,):
             for ring, extra, cid, rid, sec in NOTIFY_CASES:
                 with self.subTest(reason=reason, ring=ring, extra=extra):
                     ex = lv_explain.explain(_irq_verdict(ring, reason, **extra), CAT)
@@ -331,13 +343,61 @@ class NotificationCitationTest(unittest.TestCase):
                             self.assertEqual(s["text"], CAT.sentences[s["id"]]["text"])
                             self.assertNotEqual(s["section"], "\u00a72.7.8.2")
                         self.assertTrue(any(s["section"] == sec for s in p["sentences"]))
+        for ring, extra, _cid, _rid, _sec in NOTIFY_CASES:
+            with self.subTest(reason="spurious_must_not_irq", ring=ring, extra=extra):
+                ex = lv_explain.explain(_irq_verdict(ring, "spurious_must_not_irq", **extra), CAT)
+                p = ex["primary"]
+                self.assertEqual((p["kind"], p["id"], p["requirement"], p["mapping"], p["role"]),
+                                 ("contract", lv_explain.SPURIOUS_NO_COMPLETION_RULE,
+                                  None, "unmapped", "violated"))
+                self.assertEqual((p["oasis_section"], p["sentences"]), ("", []))
+                self.assertEqual((ex["violated_clauses"], ex["sentence_focus"]), ([63], []))
+                self.assertEqual({c["id"]: c for c in ex["related"]}[63]["role"], "violated")
+                for sec in ("2.7.7.2", "2.7.8.2", "2.8.10"):
+                    self.assertNotIn(sec, ex["message"])
         if HAVE_SENTENCES:
             ex = lv_explain.explain(_irq_verdict("split", "missed_must_irq", event_idx=False), CAT)
             self.assertIn("If flags is 0, the device MUST send a notification.",
                           [s["text"] for s in ex["primary"]["sentences"]])
 
+    def test_explain_suppression_notes_distinguish_split_and_packed(self) -> None:
+        cases = (
+            ("split", False, "split.notify.dev_used_no_event_idx.should_not", "SHOULD NOT",
+             "If flags is 1, the device SHOULD NOT send a notification.",
+             ["should not send a notification"]),
+            ("split", True, "split.notify.dev_used_event_idx.should_not", "SHOULD NOT",
+             "Otherwise the device SHOULD NOT send a notification.",
+             ["should not send a notification"]),
+            ("packed", False, "packed.notify.event_suppression_protocol", "",
+             "expected to consult", ["consult the relevant structure"]),
+        )
+        for ring, ev, rid, want_kw, want_text, focus in cases:
+            with self.subTest(ring=ring, event_idx=ev):
+                rec = {"layer": "queue", "line": 9, "ring": ring, "severity": "note",
+                       "actor": "device", "outcome": None,
+                       "reason": "notification_under_suppression", "clauses": [],
+                       "rule_id": rid, "requirement": rid, "event_idx": ev,
+                       "sentence_focus": focus}
+                ex = lv_explain.explain(rec, CAT)
+                p = ex["primary"]
+                self.assertEqual((p["role"], p["requirement"], p["rfc2119"]), ("note", rid, want_kw))
+                if ring == "packed":
+                    self.assertIn("without an explicit SHOULD NOT", p["note"])
+                    self.assertNotIn("MUST)", ex["message"])
+                if HAVE_SENTENCES:
+                    self.assertTrue(any(want_text in s["text"] for s in p["sentences"]))
+                sc = scorecard.build_scorecard(
+                    [("n", _doc([rec], verdict="conformant"))], CAT)
+                req = {r["id"]: r for r in sc["requirements"]}
+                self.assertEqual(sc["unattributed_findings"], [])
+                self.assertEqual(req[rid]["status"], "unexercised")
+                self.assertEqual(req[rid]["evidence"]["exercised"], 0)
+                if ring == "split" and HAVE_SENTENCES:
+                    self.assertTrue(all(s["status"] == "unexercised"
+                                        for s in sc["sentences"] if rid in s["requirements"]))
+
     def test_scorecard_marks_notification_requirement_violated(self) -> None:
-        for reason in lv_explain.NOTIFY_IRQ_REASONS:
+        for reason in (lv_explain.NOTIFY_MUST_IRQ_REASON,):
             for ring, extra, cid, rid, sec in NOTIFY_CASES:
                 with self.subTest(reason=reason, ring=ring, extra=extra):
                     doc = {"format": "lv-audit-v1", "trace": "n.jsonl", "subject_actor": "device",
@@ -357,6 +417,23 @@ class NotificationCitationTest(unittest.TestCase):
                         self.assertNotEqual(req[used]["status"], "violated", used)
                     if HAVE_SENTENCES:
                         self.assertEqual(sc["summary"]["by_section"][sec]["violated"], 1)
+        for ring, extra, cid, rid, _sec in NOTIFY_CASES:
+            with self.subTest(reason="spurious_must_not_irq", ring=ring, extra=extra):
+                doc = {"format": "lv-audit-v1", "trace": "n.jsonl", "subject_actor": "device",
+                       "layers": ["queue"], "steps": 1, "verdict": "violations",
+                       "verdicts": [_irq_verdict(ring, "spurious_must_not_irq", **extra)],
+                       "exercised": {"clauses": [], "requirements": []}}
+                sc = scorecard.build_scorecard([("n", doc)], CAT)
+                self.assertEqual((sc["summary"]["verdict"]["result"],
+                                  sc["summary"]["verdict"]["violated_queue_clauses"],
+                                  sc["summary"]["requirements"]["violated"]), ("fail", 1, 0))
+                clauses = {c["id"]: c for c in sc["queue_clauses"]}
+                self.assertEqual(clauses[63]["status"], "violated")
+                self.assertNotEqual(clauses[cid]["status"], "violated")
+                self.assertEqual((sc["violations"][0]["rule"], sc["violations"][0]["quote"],
+                                  sc["violations"][0]["section"]),
+                                 (lv_explain.SPURIOUS_NO_COMPLETION_RULE, "", ""))
+                self.assertEqual([s for s in sc["sentences"] if s["status"] == "violated"], [])
 
 
 def _synthetic_audit(name: str) -> tuple[str, dict]:
@@ -1058,18 +1135,28 @@ class SentenceFocusTest(unittest.TestCase):
 
     @unittest.skipUnless(HAVE_SENTENCES, "OASIS sentence inventory unavailable")
     def test_notification_violations_mark_only_matching_sentence(self) -> None:
-        cases = [("spurious_must_not_irq", False, "If flags is 1, the device SHOULD NOT send a notification."),
-                 ("missed_must_irq", False, "If flags is 0, the device MUST send a notification."),
-                 ("spurious_must_not_irq", True, "Otherwise the device SHOULD NOT send a notification.")]
-        for reason, ev, want in cases:
-            with self.subTest(reason=reason, event_idx=ev):
+        must_cases = [
+            (False, "If flags is 0, the device MUST send a notification."),
+            (True, "If the idx field in the used ring (which determined where that descriptor "
+                   "index was placed) was equal to used_event, the device MUST send a notification."),
+        ]
+        for ev, want in must_cases:
+            with self.subTest(reason="missed_must_irq", event_idx=ev):
                 sc = scorecard.build_scorecard(
-                    [("n", _doc([_irq_verdict("split", reason, event_idx=ev)]))], CAT)
+                    [("n", _doc([_irq_verdict("split", "missed_must_irq", event_idx=ev)]))], CAT)
                 viol = [s["text"] for s in sc["sentences"] if s["status"] == "violated"]
                 self.assertEqual(viol, [want])
                 self.assertEqual(sc["summary"]["required_sentences"]["violated"], 1)
                 self.assertEqual(sc["violations"][0]["quote"], want)
                 self.assertNotIn("ignore", " ".join(viol))
+        # Zero-progress spurious_must_not_irq marks no OASIS sentence or requirement violated.
+        for ring, ev in (("split", False), ("split", True), ("packed", False)):
+            with self.subTest(reason="spurious_must_not_irq", ring=ring, event_idx=ev):
+                sc = scorecard.build_scorecard(
+                    [("n", _doc([_irq_verdict(ring, "spurious_must_not_irq", event_idx=ev)]))], CAT)
+                self.assertEqual([s for s in sc["sentences"] if s["status"] == "violated"], [])
+                self.assertEqual(sc["summary"]["requirements"]["violated"], 0)
+                self.assertEqual(sc["violations"][0]["quote"], "")
 
     @unittest.skipUnless(HAVE_SENTENCES, "OASIS sentence inventory unavailable")
     def test_explicit_sentence_focus_wins_and_descriptive_never_violated(self) -> None:
@@ -1078,9 +1165,9 @@ class SentenceFocusTest(unittest.TestCase):
         sc = scorecard.build_scorecard([("n", _doc([rec]))], CAT)
         self.assertEqual([s["text"] for s in sc["sentences"] if s["status"] == "violated"],
                          ["The device MUST ignore the used_event value."])
-        # Packed §2.8.10 has no RFC 2119 sentence: the requirement is violated, but no
-        # descriptive sentence is listed as violated and the quote is §2.8.10 prose.
-        sc = scorecard.build_scorecard([("n", _doc([_irq_verdict("packed", "spurious_must_not_irq")]))], CAT)
+        # Packed §2.8.10 has no RFC 2119 sentence: for missed_must_irq the requirement is
+        # violated, no descriptive sentence is listed as violated, and the quote is §2.8.10 prose.
+        sc = scorecard.build_scorecard([("n", _doc([_irq_verdict("packed", "missed_must_irq")]))], CAT)
         req = {r["id"]: r for r in sc["requirements"]}
         self.assertEqual(req["packed.notify.event_suppression_protocol"]["status"], "violated")
         self.assertEqual([s for s in sc["sentences"] if s["status"] == "violated"], [])

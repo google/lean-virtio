@@ -600,8 +600,8 @@ private theorem stepMmioWrite_configSpace
   · split
     · split
       · rfl
-      · have hW : st.configSpace.writeLE? (offset - MMIO_REG_CONFIG_BASE) width val = none := by
-          exact ConfigSpaceState.writeLE?_empty hEmpty (offset - MMIO_REG_CONFIG_BASE) width val
+      · have hW : st.configSpace.writeLE? (offset - mmioRegisterLayout.size) width val = none := by
+          exact ConfigSpaceState.writeLE?_empty hEmpty (offset - mmioRegisterLayout.size) width val
         rw [hW]; rfl
     · split
       · rfl
@@ -867,10 +867,10 @@ theorem T_entropy_mmio_zero_config_space_rejected
     (ds : EntropyMmioState)
     (hDev : mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hEmpty : ds.bridged.transport.configSpace.deviceConfig = []) :
-    (∀ offset width, offset ≥ MMIO_REG_CONFIG_BASE → canReadConfigSpace ds.bridged.transport.status = true →
+    (∀ offset width, offset ≥ mmioRegisterLayout.size → canReadConfigSpace ds.bridged.transport.status = true →
       stepEntropyMmio entCfg mmioCfg pol ds (.transport (.readReg offset width)) =
         (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)) ∧
-    (∀ offset width val, offset ≥ MMIO_REG_CONFIG_BASE → canWriteConfigSpace ds.bridged.transport.status = true →
+    (∀ offset width val, offset ≥ mmioRegisterLayout.size → canWriteConfigSpace ds.bridged.transport.status = true →
       stepEntropyMmio entCfg mmioCfg pol ds (.transport (.writeReg offset width val)) =
         (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)) ∧
     (∀ offset newBytes,
@@ -887,14 +887,14 @@ theorem T_entropy_mmio_zero_config_space_rejected
   refine ⟨?_, ?_, ?_⟩
   · intro offset width hOff hCan
     simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioRead,
-      hDevEqFalse, hOff, hCan, hR (offset - MMIO_REG_CONFIG_BASE) width]
+      hDevEqFalse, hOff, hCan, hR (offset - mmioRegisterLayout.size) width]
   · intro offset width val hOff hCan
-    have hNeSt : (offset == MMIO_REG_STATUS) = false := by
+    have hNeSt : (offset == mmioOffset .status) = false := by
       simp only [mmioRegisterABI] at hOff ⊢
       have : offset ≠ 0x070 := by omega
       simp [beq_eq_false_iff_ne, this]
     simp [stepEntropyMmio, stepMmioDevice, stepMmioBridged, stepMmio, stepMmioWrite,
-      hDevEqFalse, hOff, hCan, hNeSt, hW (offset - MMIO_REG_CONFIG_BASE) width val]
+      hDevEqFalse, hOff, hCan, hNeSt, hW (offset - mmioRegisterLayout.size) width val]
   · intro offset newBytes
     rfl
 
@@ -903,8 +903,8 @@ theorem T_entropy_mmio_zero_config_space_rejected
 /-- **§5.4.2 PCI Single-Queue Existence Theorem**:
     Under `PciDeviceInv (entropyProtocol entCfg) pciCfg ds`, `queues.length = 1` and every
     regular `qIdx ≥ 1` has `queues[qIdx]? = none`, so whenever `queueSelect ≥ 1` is not an
-    active PCI administration virtqueue (§4.1.4.3.1), `readCommon PCI_COMMON_Q_SIZE 2` returns `0`
-    and `writeCommon PCI_COMMON_Q_SIZE 2 val` / `writeCommon PCI_COMMON_Q_ENABLE 2 1` reject with
+    active PCI administration virtqueue (§4.1.4.3.1), `readCommon (pciCommonOffset .queueSize) 2` returns `0`
+    and `writeCommon (pciCommonOffset .queueSize) 2 val` / `writeCommon (pciCommonOffset .queueEnable) 2 1` reject with
     `.invalidQueueSelect ds.bridged.transport.queueSelect.toNat`. -/
 theorem T_entropy_pci_only_queue_0_exists
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
@@ -916,11 +916,11 @@ theorem T_entropy_pci_only_queue_0_exists
       (pciAdminVqActive pciCfg ds.bridged.transport = false ∨
         ds.bridged.transport.queueSelect.toNat < pciCfg.adminQueueIndex.toNat ∨
         pciCfg.adminQueueIndex.toNat + pciCfg.adminQueueNum.toNat ≤ ds.bridged.transport.queueSelect.toNat) →
-      stepEntropyPci entCfg pciCfg pol ds (.transport (.readCommon PCI_COMMON_Q_SIZE 2)) =
+      stepEntropyPci entCfg pciCfg pol ds (.transport (.readCommon (pciCommonOffset .queueSize) 2)) =
         (ds, .transportStep (.readOk 0 ds.bridged.transport) none) ∧
-      (∀ val, stepEntropyPci entCfg pciCfg pol ds (.transport (.writeCommon PCI_COMMON_Q_SIZE 2 val)) =
+      (∀ val, stepEntropyPci entCfg pciCfg pol ds (.transport (.writeCommon (pciCommonOffset .queueSize) 2 val)) =
         (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) ∧
-      stepEntropyPci entCfg pciCfg pol ds (.transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)) =
+      stepEntropyPci entCfg pciCfg pol ds (.transport (.writeCommon (pciCommonOffset .queueEnable) 2 1)) =
         (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) := by
   have hCfgProp := (DeviceProfile.pciConfigValid_iff entropyProfile pciCfg).mp hInv.1
   have hMin : 1 ≤ pciCfg.queueMaxSizes.length := hCfgProp.queue_counts.has_min_queues
@@ -966,11 +966,11 @@ theorem T_entropy_mmio_only_queue_0_exists
     ds.bridged.transport.queues.length = 1 ∧
     (∀ qIdx ≥ 1, ds.bridged.transport.queues[qIdx]? = none) ∧
     (ds.bridged.transport.queueSelect.toNat ≥ 1 →
-      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.readReg MMIO_REG_QUEUE_SIZE_MAX 4)) =
+      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.readReg (mmioOffset .queueSizeMax) 4)) =
         (ds, .transportStep (.readOk 0 ds.bridged.transport) none) ∧
-      (∀ val, stepEntropyMmio entCfg mmioCfg pol ds (.transport (.writeReg MMIO_REG_QUEUE_SIZE 4 val)) =
+      (∀ val, stepEntropyMmio entCfg mmioCfg pol ds (.transport (.writeReg (mmioOffset .queueSize) 4 val)) =
         (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) ∧
-      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.writeReg MMIO_REG_QUEUE_READY 4 1)) =
+      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.writeReg (mmioOffset .queueReady) 4 1)) =
         (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) := by
   have hCfgProp := (DeviceProfile.mmioConfigValid_iff entropyProfile mmioCfg).mp hInv.1
   have hMin : 1 ≤ mmioCfg.queueMaxSizes.length := hCfgProp.queue_counts.has_min_queues
