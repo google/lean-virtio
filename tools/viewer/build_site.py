@@ -1214,6 +1214,12 @@ class RenderCtx:
         vec = trace.get("vectors")
         self.vectors: dict[str, list[dict[str, Any]]] = vec if isinstance(vec, dict) else {}
         self.reqs_by_id: dict[str, dict[str, Any]] = {r["id"]: r for r in trace.get("requirements", [])}
+        self.sent_reqs: dict[str, list[dict[str, Any]]] = {}
+        for r in trace.get("requirements", []):
+            for s in r.get("sentences") or []:
+                sid = s.get("id")
+                if sid:
+                    self.sent_reqs.setdefault(sid, []).append(r)
         # Reverse map declaration name -> [(req id, role)] from the @[oasis] roles (always present).
         self.decl_reqs: dict[str, list[tuple[str, str]]] = {}
         for r in trace.get("requirements", []):
@@ -2464,7 +2470,7 @@ def render_requirement_card(
     meta_items: list[str] = [
         f'<span class="fld section" title="section">{esc(r["primary_section"])}</span>',
         f'<span class="fld actor" title="actor">{esc(r["actor"])}</span>',
-        f'<span class="fld modality" title="modality">{esc(modality)}</span>',
+        f'<span class="fld modality" title="modality (requirement strength, separate from disposition)">{esc(modality)}</span>',
     ]
     if gate:
         meta_items.append(f'<span class="fld gate" title="feature gate">if {esc(gate)}</span>')
@@ -2475,7 +2481,7 @@ def render_requirement_card(
         '<div class="req-struct">'
         + '<span class="sep">·</span>'.join(meta_items)
         + f'<span class="req-struct-end"><a class="req-id" href="#{esc(aid)}">{esc(rid)}</a>'
-        + f'<span class="badge disp-{esc(disp)}">{esc(disp)}</span></span>'
+        + f'<span class="badge disp-{esc(disp)}" title="disposition (verification status, separate from modality)">{esc(disp)}</span></span>'
         + "</div>"
     )
 
@@ -2703,10 +2709,32 @@ def render_requirement_card(
         f'title="{esc(f["title"])}">{esc(f["id"])}</a>'
         for f in linked_flows
     )
-    crosslinks_html = (
-        f'<div class="card-crosslinks"><span class="lbl">Walkthroughs</span>{flow_chips_html}</div>'
-        if flow_chips_html
+    sibling_reqs: list[dict[str, Any]] = []
+    seen_sib: set[str] = {rid}
+    for s in r.get("sentences") or []:
+        for sib in ctx.sent_reqs.get(str(s.get("id") or ""), []):
+            sib_id = str(sib.get("id") or "")
+            if sib_id and sib_id not in seen_sib:
+                seen_sib.add(sib_id)
+                sibling_reqs.append(sib)
+    sibling_chips_html = "".join(
+        f'<a class="badge disp-{esc(sib["disposition"])}" href="#{esc(_anchor_id(sib["id"]))}" '
+        f'title="{esc(sib["id"])}: {esc(sib["actor"])} / {esc(sib["modality"])} ({esc(sib["disposition"])})">'
+        f'{esc(sib["id"])} ({esc(sib["modality"])})</a>'
+        for sib in sibling_reqs
+    )
+    siblings_html = (
+        f'<div class="card-crosslinks"><span class="lbl">Shared sentence</span>{sibling_chips_html}</div>'
+        if sibling_chips_html
         else ""
+    )
+    crosslinks_html = (
+        siblings_html
+        + (
+            f'<div class="card-crosslinks"><span class="lbl">Walkthroughs</span>{flow_chips_html}</div>'
+            if flow_chips_html
+            else ""
+        )
     )
 
     domain = _item_domain(r)
@@ -2720,6 +2748,7 @@ def render_requirement_card(
         )
     return (
         f'<article class="req-card" id="{esc(aid)}" data-disp="{esc(disp)}" data-actor="{esc(r["actor"])}" '
+        f'data-modality="{esc(r["modality"])}" '
         f'data-domain="{esc(domain)}" data-layer="{esc(layer)}" data-gate="{esc(gate)}" data-req="{esc(rid)}"{book_attrs}>'
         f'<div class="req-head">'
         f'<div class="req-title-wrap"><h2 class="req-title">{render_prose(r["title"])}</h2></div>'

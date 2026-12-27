@@ -644,12 +644,12 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         "conjunct_drop",
         "§4.1.4.3",
         "Pci",
-        "Allow reading `PCI_COMMON_ADMIN_Q_IDX` (`0x3C`) without `VIRTIO_F_ADMIN_VQ` in `stepPciReadCommon`",
+        "Allow reading `pciCommonOffset .adminQueueIndex` (`0x3C`) without `VIRTIO_F_ADMIN_VQ` in `stepPciReadCommon`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth =>\n    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then",
-                "  | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth =>\n    if true then",
+                "  | pciCommonOffset .adminQueueIndex, pciWordWidth =>\n    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then",
+                "  | pciCommonOffset .adminQueueIndex, pciWordWidth =>\n    if true then",
             ),
         ),
     ),
@@ -662,13 +662,13 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | PCI_COMMON_DF, pciDwordWidth | PCI_COMMON_NUM_QUEUES, pciWordWidth\n"
-                "  | PCI_COMMON_CFGGENERATION, pciByteWidth | PCI_COMMON_Q_NOFF, pciWordWidth\n"
-                "  | PCI_COMMON_Q_NOTIF_DATA, pciWordWidth | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth\n"
-                "  | PCI_COMMON_ADMIN_Q_NUM, pciWordWidth =>",
-                "  | PCI_COMMON_DF, pciDwordWidth | PCI_COMMON_NUM_QUEUES, pciWordWidth\n"
-                "  | PCI_COMMON_CFGGENERATION, pciByteWidth | PCI_COMMON_Q_NOFF, pciWordWidth\n"
-                "  | PCI_COMMON_Q_NOTIF_DATA, pciWordWidth =>",
+                "  | pciCommonOffset .deviceFeature, pciDwordWidth | pciCommonOffset .numQueues, pciWordWidth\n"
+                "  | pciCommonOffset .configGeneration, pciByteWidth | pciCommonOffset .queueNotifyOff, pciWordWidth\n"
+                "  | pciCommonOffset .queueNotifConfigData, pciWordWidth | pciCommonOffset .adminQueueIndex, pciWordWidth\n"
+                "  | pciCommonOffset .adminQueueNum, pciWordWidth =>",
+                "  | pciCommonOffset .deviceFeature, pciDwordWidth | pciCommonOffset .numQueues, pciWordWidth\n"
+                "  | pciCommonOffset .configGeneration, pciByteWidth | pciCommonOffset .queueNotifyOff, pciWordWidth\n"
+                "  | pciCommonOffset .queueNotifConfigData, pciWordWidth =>",
             ),
         ),
     ),
@@ -822,8 +822,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "  if cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER then\n    if offset == MMIO_REG_MAGIC_VALUE",
-                "  if false then\n    if offset == MMIO_REG_MAGIC_VALUE",
+                "  if cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER then\n    if offset == mmioOffset .magicValue",
+                "  if false then\n    if offset == mmioOffset .magicValue",
             ),
         ),
     ),
@@ -850,8 +850,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
-                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
+                "    | mmioOffset .shmLenLow =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
+                "    | mmioOffset .shmLenLow =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
             ),
         ),
     ),
@@ -864,8 +864,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    | MMIO_REG_QUEUE_SEL =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := word }",
-                "    | MMIO_REG_QUEUE_SEL =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := BitVec.ofNat 32 (word.toNat % U16_MOD) }",
+                "    | mmioOffset .queueSel =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := word }",
+                "    | mmioOffset .queueSel =>\n      if statusHasBit st.status VIRTIO_STATUS_SUSPEND then\n        .rejected (.configAccessNotAllowed st.status) st\n      else\n        .ok { st with queueSelect := BitVec.ofNat 32 (word.toNat % U16_MOD) }",
             ),
         ),
     ),
@@ -920,8 +920,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "  if !isWrite && offset == MMIO_REG_DEVICE_FEATURES then\n    st.deviceFeaturesSelWritten",
-                "  if !isWrite && offset == MMIO_REG_DEVICE_FEATURES then\n    true",
+                "  if !isWrite && offset == mmioOffset .deviceFeatures then\n    st.deviceFeaturesSelWritten",
+                "  if !isWrite && offset == mmioOffset .deviceFeatures then\n    true",
             ),
         ),
     ),
@@ -977,8 +977,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
-                "      if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then\n        ({ transport := t', activeQueues := [] }, .ok t', none)",
-                "      if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then\n        ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)",
+                "      if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then\n        ({ transport := t', activeQueues := [] }, .ok t', none)",
+                "      if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then\n        ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)",
             ),
         ),
     ),
@@ -1022,8 +1022,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
-                "      if offset == MMIO_REG_STATUS && width == 4 && word == 0 then\n        ({ transport := t', activeQueues := [] }, .ok t', none)",
-                "      if offset == MMIO_REG_STATUS && width == 4 && word == 0 then\n        ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)",
+                "      if offset == mmioOffset .status && width == 4 && word == 0 then\n        ({ transport := t', activeQueues := [] }, .ok t', none)",
+                "      if offset == mmioOffset .status && width == 4 && word == 0 then\n        ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)",
             ),
         ),
     ),
@@ -1036,10 +1036,10 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
-                "      else if offset == MMIO_REG_QUEUE_READY && width == 4 && word == 0 then\n"
+                "      else if offset == mmioOffset .queueReady && width == 4 && word == 0 then\n"
                 "        -- §4.2.2.2: QueueReady = 0 pauses execution without wiping active cursors\n"
                 "        ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)",
-                "      else if offset == MMIO_REG_QUEUE_READY && width == 4 && word == 0 then\n"
+                "      else if offset == mmioOffset .queueReady && width == 4 && word == 0 then\n"
                 "        -- §4.2.2.2: QueueReady = 0 pauses execution without wiping active cursors\n"
                 "        ({ transport := t', activeQueues := eraseActiveQueue bs.activeQueues bs.transport.queueSelect }, .ok t', none)",
             ),
@@ -1459,13 +1459,13 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | PCI_COMMON_Q_ENABLE, pciWordWidth => (val == 1) && pciQueueEnableCheck cfg st",
-                "  | PCI_COMMON_Q_ENABLE, pciWordWidth => (val == 1 || val == 0) && pciQueueEnableCheck cfg st",
+                "  | pciCommonOffset .queueEnable, pciWordWidth => (val == 1) && pciQueueEnableCheck cfg st",
+                "  | pciCommonOffset .queueEnable, pciWordWidth => (val == 1 || val == 0) && pciQueueEnableCheck cfg st",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  (offset = PCI_COMMON_Q_ENABLE ∧ width = 2 ∧\n    val = 1 ∧ PciQueueEnableOk cfg st) ∨",
-                "  (offset = PCI_COMMON_Q_ENABLE ∧ width = 2 ∧\n    (val = 1 ∨ val = 0) ∧ PciQueueEnableOk cfg st) ∨",
+                "  (offset = pciCommonOffset .queueEnable ∧ width = 2 ∧\n    val = 1 ∧ PciQueueEnableOk cfg st) ∨",
+                "  (offset = pciCommonOffset .queueEnable ∧ width = 2 ∧\n    (val = 1 ∨ val = 0) ∧ PciQueueEnableOk cfg st) ∨",
             ),
         ),
     ),
@@ -1478,13 +1478,13 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | PCI_COMMON_Q_RESET, pciWordWidth =>\n    hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&\n    st.featuresLocked &&",
-                "  | PCI_COMMON_Q_RESET, pciWordWidth =>\n    (val == val) &&\n    st.featuresLocked &&",
+                "  | pciCommonOffset .queueReset, pciWordWidth =>\n    hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&\n    st.featuresLocked &&",
+                "  | pciCommonOffset .queueReset, pciWordWidth =>\n    (val == val) &&\n    st.featuresLocked &&",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  (offset = PCI_COMMON_Q_RESET ∧ width = 2 ∧\n    hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true ∧",
-                "  (offset = PCI_COMMON_Q_RESET ∧ width = 2 ∧\n    val = val ∧",
+                "  (offset = pciCommonOffset .queueReset ∧ width = 2 ∧\n    hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true ∧",
+                "  (offset = pciCommonOffset .queueReset ∧ width = 2 ∧\n    val = val ∧",
             ),
         ),
     ),
@@ -1498,13 +1498,13 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "  if !isWrite && offset == MMIO_REG_DEVICE_FEATURES then\n    st.deviceFeaturesSelWritten",
-                "  if !isWrite && offset == MMIO_REG_DEVICE_FEATURES then\n    true",
+                "  if !isWrite && offset == mmioOffset .deviceFeatures then\n    st.deviceFeaturesSelWritten",
+                "  if !isWrite && offset == mmioOffset .deviceFeatures then\n    true",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "  (isWrite = false → offset = MMIO_REG_DEVICE_FEATURES → st.deviceFeaturesSelWritten = true) ∧",
-                "  (isWrite = false → offset = MMIO_REG_DEVICE_FEATURES → True) ∧",
+                "  (isWrite = false → offset = mmioOffset .deviceFeatures → st.deviceFeaturesSelWritten = true) ∧",
+                "  (isWrite = false → offset = mmioOffset .deviceFeatures → True) ∧",
             ),
         ),
     ),
@@ -1517,13 +1517,13 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "  else if isWrite && offset == MMIO_REG_DRIVER_FEATURES then\n    st.driverFeaturesSelWritten",
-                "  else if isWrite && offset == MMIO_REG_DRIVER_FEATURES then\n    true",
+                "  else if isWrite && offset == mmioOffset .driverFeatures then\n    st.driverFeaturesSelWritten",
+                "  else if isWrite && offset == mmioOffset .driverFeatures then\n    true",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "  (isWrite = true → offset = MMIO_REG_DRIVER_FEATURES → st.driverFeaturesSelWritten = true)",
-                "  (isWrite = true → offset = MMIO_REG_DRIVER_FEATURES → True)",
+                "  (isWrite = true → offset = mmioOffset .driverFeatures → st.driverFeaturesSelWritten = true)",
+                "  (isWrite = true → offset = mmioOffset .driverFeatures → True)",
             ),
         ),
     ),
@@ -1555,13 +1555,13 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    (cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER) &&\n    (offset == MMIO_REG_STATUS ||",
-                "    (cfg.deviceId != 0xFFFFFFFF) &&\n    (offset == MMIO_REG_STATUS ||",
+                "    (cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER) &&\n    (offset == mmioOffset .status ||",
+                "    (cfg.deviceId != 0xFFFFFFFF) &&\n    (offset == mmioOffset .status ||",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER ∧\n    (offset = MMIO_REG_STATUS ∨",
-                "    cfg.deviceId ≠ 0xFFFFFFFF ∧\n    (offset = MMIO_REG_STATUS ∨",
+                "    cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER ∧\n    (offset = mmioOffset .status ∨",
+                "    cfg.deviceId ≠ 0xFFFFFFFF ∧\n    (offset = mmioOffset .status ∨",
             ),
         ),
     ),
@@ -1570,18 +1570,18 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         "paired_clause",
         "§3.1.1",
         "Pci",
-        "Symmetrically relax `!st.featuresLocked` on `PCI_COMMON_GF` (`0x0C`) in BOTH `pciCommonWriteCheck` and `PciCommonWriteValid`",
+        "Symmetrically relax `!st.featuresLocked` on `pciCommonOffset .driverFeature` (`0x0C`) in BOTH `pciCommonWriteCheck` and `PciCommonWriteValid`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | PCI_COMMON_GF, pciDwordWidth => canWriteDriverFeatures st.status && !st.featuresLocked",
-                "  | PCI_COMMON_GF, pciDwordWidth => canWriteDriverFeatures st.status && (!st.featuresLocked || !st.activated)",
+                "  | pciCommonOffset .driverFeature, pciDwordWidth => canWriteDriverFeatures st.status && !st.featuresLocked",
+                "  | pciCommonOffset .driverFeature, pciDwordWidth => canWriteDriverFeatures st.status && (!st.featuresLocked || !st.activated)",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  (offset = PCI_COMMON_GF ∧ width = 4 ∧\n"
+                "  (offset = pciCommonOffset .driverFeature ∧ width = 4 ∧\n"
                 "    canWriteDriverFeatures st.status = true ∧ st.featuresLocked = false) ∨",
-                "  (offset = PCI_COMMON_GF ∧ width = 4 ∧\n"
+                "  (offset = pciCommonOffset .driverFeature ∧ width = 4 ∧\n"
                 "    canWriteDriverFeatures st.status = true ∧ (st.featuresLocked = false ∨ st.activated = false)) ∨",
             ),
         ),
@@ -1700,7 +1700,7 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         "paired_clause",
         "§4.1.4.3.2",
         "Pci",
-        "Symmetrically relax `!q.enabled` on `PCI_COMMON_Q_SIZE` (`0x18`) in BOTH `pciCommonWriteCheck` and `PciCommonWriteValid`",
+        "Symmetrically relax `!q.enabled` on `pciCommonOffset .queueSize` (`0x18`) in BOTH `pciCommonWriteCheck` and `PciCommonWriteValid`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
@@ -1723,19 +1723,19 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "      (offset == MMIO_REG_QUEUE_RESET &&\n"
+                "      (offset == mmioOffset .queueReset &&\n"
                 "        hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&\n"
                 "        st.featuresLocked)",
-                "      (offset == MMIO_REG_QUEUE_RESET &&\n"
+                "      (offset == mmioOffset .queueReset &&\n"
                 "        (offset == offset) &&\n"
                 "        st.featuresLocked)",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "      (offset = MMIO_REG_QUEUE_RESET ∧\n"
+                "      (offset = mmioOffset .queueReset ∧\n"
                 "        hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true ∧\n"
                 "        st.featuresLocked = true)",
-                "      (offset = MMIO_REG_QUEUE_RESET ∧\n"
+                "      (offset = mmioOffset .queueReset ∧\n"
                 "        offset = offset ∧\n"
                 "        st.featuresLocked = true)",
             ),
@@ -1750,22 +1750,22 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "       (offset == MMIO_REG_QUEUE_RESET &&\n"
+                "       (offset == mmioOffset .queueReset &&\n"
                 "         canResetQueueStatus st.status &&\n"
                 "         hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&\n"
                 "         st.featuresLocked))))",
-                "       (offset == MMIO_REG_QUEUE_RESET &&\n"
+                "       (offset == mmioOffset .queueReset &&\n"
                 "         canResetQueueStatus st.status &&\n"
                 "         (offset == offset) &&\n"
                 "         st.featuresLocked))))",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "       (offset = MMIO_REG_QUEUE_RESET ∧\n"
+                "       (offset = mmioOffset .queueReset ∧\n"
                 "         canResetQueueStatus st.status = true ∧\n"
                 "         hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true ∧\n"
                 "         st.featuresLocked = true))))",
-                "       (offset = MMIO_REG_QUEUE_RESET ∧\n"
+                "       (offset = mmioOffset .queueReset ∧\n"
                 "         canResetQueueStatus st.status = true ∧\n"
                 "         offset = offset ∧\n"
                 "         st.featuresLocked = true))))",
@@ -1781,30 +1781,30 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | PCI_COMMON_Q_DESCLO, pciDwordWidth | PCI_COMMON_Q_DESCHI, pciDwordWidth\n"
-                "  | PCI_COMMON_Q_DRIVERLO, pciDwordWidth | PCI_COMMON_Q_DRIVERHI, pciDwordWidth\n"
-                "  | PCI_COMMON_Q_DEVICELO, pciDwordWidth | PCI_COMMON_Q_DEVICEHI, pciDwordWidth =>\n"
+                "  | pciCommonOffset .queueDesc, pciDwordWidth | pciHighOffset .queueDesc, pciDwordWidth\n"
+                "  | pciCommonOffset .queueDriver, pciDwordWidth | pciHighOffset .queueDriver, pciDwordWidth\n"
+                "  | pciCommonOffset .queueDevice, pciDwordWidth | pciHighOffset .queueDevice, pciDwordWidth =>\n"
                 "    match lookupPciQueue? cfg st sel with\n"
                 "    | none => false\n"
                 "    | some q => !q.enabled && q.canMutateConfig st.status st.driverFeatures",
-                "  | PCI_COMMON_Q_DESCLO, pciDwordWidth | PCI_COMMON_Q_DESCHI, pciDwordWidth\n"
-                "  | PCI_COMMON_Q_DRIVERLO, pciDwordWidth | PCI_COMMON_Q_DRIVERHI, pciDwordWidth\n"
-                "  | PCI_COMMON_Q_DEVICELO, pciDwordWidth | PCI_COMMON_Q_DEVICEHI, pciDwordWidth =>\n"
+                "  | pciCommonOffset .queueDesc, pciDwordWidth | pciHighOffset .queueDesc, pciDwordWidth\n"
+                "  | pciCommonOffset .queueDriver, pciDwordWidth | pciHighOffset .queueDriver, pciDwordWidth\n"
+                "  | pciCommonOffset .queueDevice, pciDwordWidth | pciHighOffset .queueDevice, pciDwordWidth =>\n"
                 "    match lookupPciQueue? cfg st sel with\n"
                 "    | none => false\n"
                 "    | some q => (!q.enabled || !q.resetting) && q.canMutateConfig st.status st.driverFeatures",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  ((offset = PCI_COMMON_Q_DESCLO ∨ offset = PCI_COMMON_Q_DESCHI ∨\n"
-                "    offset = PCI_COMMON_Q_DRIVERLO ∨ offset = PCI_COMMON_Q_DRIVERHI ∨\n"
-                "    offset = PCI_COMMON_Q_DEVICELO ∨ offset = PCI_COMMON_Q_DEVICEHI) ∧ width = 4 ∧\n"
+                "  ((offset = pciCommonOffset .queueDesc ∨ offset = pciHighOffset .queueDesc ∨\n"
+                "    offset = pciCommonOffset .queueDriver ∨ offset = pciHighOffset .queueDriver ∨\n"
+                "    offset = pciCommonOffset .queueDevice ∨ offset = pciHighOffset .queueDevice) ∧ width = 4 ∧\n"
                 "    ∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧\n"
                 "      q.enabled = false ∧\n"
                 "      q.canMutateConfig st.status st.driverFeatures = true) ∨",
-                "  ((offset = PCI_COMMON_Q_DESCLO ∨ offset = PCI_COMMON_Q_DESCHI ∨\n"
-                "    offset = PCI_COMMON_Q_DRIVERLO ∨ offset = PCI_COMMON_Q_DRIVERHI ∨\n"
-                "    offset = PCI_COMMON_Q_DEVICELO ∨ offset = PCI_COMMON_Q_DEVICEHI) ∧ width = 4 ∧\n"
+                "  ((offset = pciCommonOffset .queueDesc ∨ offset = pciHighOffset .queueDesc ∨\n"
+                "    offset = pciCommonOffset .queueDriver ∨ offset = pciHighOffset .queueDriver ∨\n"
+                "    offset = pciCommonOffset .queueDevice ∨ offset = pciHighOffset .queueDevice) ∧ width = 4 ∧\n"
                 "    ∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧\n"
                 "      (q.enabled = false ∨ q.resetting = false) ∧\n"
                 "      q.canMutateConfig st.status st.driverFeatures = true) ∨",
@@ -1820,13 +1820,13 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "      offset == MMIO_REG_CONFIG_GENERATION ||",
-                "      offset == MMIO_REG_CONFIG_GENERATION ||\n      offset == MMIO_REG_SHM_SEL ||",
+                "      offset == mmioOffset .configGeneration ||",
+                "      offset == mmioOffset .configGeneration ||\n      offset == mmioOffset .shmSel ||",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "      offset = MMIO_REG_CONFIG_GENERATION ∨",
-                "      offset = MMIO_REG_CONFIG_GENERATION ∨\n      offset = MMIO_REG_SHM_SEL ∨",
+                "      offset = mmioOffset .configGeneration ∨",
+                "      offset = mmioOffset .configGeneration ∨\n      offset = mmioOffset .shmSel ∨",
             ),
         ),
     ),
@@ -1839,13 +1839,13 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "     offset == MMIO_REG_SHM_SEL ||",
-                "     offset == MMIO_REG_SHM_SEL ||\n     offset == MMIO_REG_SHM_LEN_LOW ||",
+                "     offset == mmioOffset .shmSel ||",
+                "     offset == mmioOffset .shmSel ||\n     offset == mmioOffset .shmLenLow ||",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "     offset = MMIO_REG_SHM_SEL ∨",
-                "     offset = MMIO_REG_SHM_SEL ∨\n     offset = MMIO_REG_SHM_LEN_LOW ∨",
+                "     offset = mmioOffset .shmSel ∨",
+                "     offset = mmioOffset .shmSel ∨\n     offset = mmioOffset .shmLenLow ∨",
             ),
         ),
     ),
@@ -2188,8 +2188,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth =>\n    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then",
-                "  | PCI_COMMON_ADMIN_Q_IDX, pciWordWidth =>\n    if true then",
+                "  | pciCommonOffset .adminQueueIndex, pciWordWidth =>\n    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then",
+                "  | pciCommonOffset .adminQueueIndex, pciWordWidth =>\n    if true then",
             ),
         ),
         executable_oracle=True,
@@ -2253,8 +2253,8 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
-                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
-                "    | MMIO_REG_SHM_LEN_LOW =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
+                "    | mmioOffset .shmLenLow =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st",
+                "    | mmioOffset .shmLenLow =>\n      .readOk (match selShm? with | some (_, len) => (len.extractLsb' 0 32).toNat | none => 0) st",
             ),
         ),
         executable_oracle=True,
@@ -2375,10 +2375,10 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
                 "  -- queue_select (le16, §3.4.1/§3.4.2: forbidden while SUSPEND is set)\n"
-                "  | PCI_COMMON_Q_SELECT, pciWordWidth =>\n"
+                "  | pciCommonOffset .queueSelect, pciWordWidth =>\n"
                 "    if statusHasBit st.status VIRTIO_STATUS_SUSPEND then",
                 "  -- queue_select (le16, §3.4.1/§3.4.2: forbidden while SUSPEND is set)\n"
-                "  | PCI_COMMON_Q_SELECT, pciWordWidth =>\n"
+                "  | pciCommonOffset .queueSelect, pciWordWidth =>\n"
                 "    if false then",
             ),
         ),

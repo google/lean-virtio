@@ -191,12 +191,182 @@ def readConfigU64Snapshot
   | _nonPair                      => none -- §2.5.1: failed or non-pair length mismatch
 
 
+/-! ## Observable Configuration-Generation Predicates & Reader Conformance (§2.5.1, §4.1.4.3.1, §4.2.2.1) -/
+
+/-- `ticks` counts dirty data reads, not writes. It is a proof index, not device state.
+    The trace tracks observed versions, excluding pending writes not yet read. -/
+structure MonotonicConfigTrace (trace : StepIdx → ConfigSpaceState kind)
+    (ticks : StepIdx → Nat) : Prop where
+  register : ∀ t, (trace t).configGeneration = BitVec.ofNat kind.generationWidth (ticks t)
+  gen_mono : ∀ t1 t2, t1 ≤ t2 → ticks t1 ≤ ticks t2
+  change_increments_gen : ∀ t1 t2, t1 ≤ t2 →
+    (trace t1).deviceConfig ≠ (trace t2).deviceConfig → ticks t1 < ticks t2
+
+namespace ConfigReader
+
+/-- One observable operation performed by a configuration-space reader (§2.5.1). -/
+inductive ConfigReadOp where
+  | readGen (step : StepIdx) (val : Nat)
+  | readData (step : StepIdx) (offset width val : Nat)
+  deriving DecidableEq, Repr
+
+/-- Observable execution trace (`1`) and decision (`2`) of a configuration-space reader (§2.5.1). -/
+abbrev ConfigReadRun :=
+  List ConfigReadOp × Option (List Nat × StepIdx × StepIdx)
+
+/-- Sequential interaction program for a configuration-space reader (§2.5.1).
+    Each step receives only the single response at the current step `t`, so a reader cannot peek
+    at future steps, skip steps, omit reads from a self-reported log, or forge interval bounds. -/
+inductive ConfigReaderProg where
+  | done (result : Option (List Nat))
+  | readGen (next : (generation : Nat) → ConfigReaderProg)
+  | readData (offset width : Nat) (next : (value : Option Nat) → ConfigReaderProg)
+  | retry (next : ConfigReaderProg)
+
+/-- Sequential configuration reader parameterized only by requested fields and retry fuel. -/
+abbrev Reader := (reqs : List (Nat × Nat)) → (fuel : Nat) → ConfigReaderProg
+
+/-- Execute a `ConfigReaderProg` sequentially against `trace`, logging every observed read at
+    consecutive step indices and recording the runner-controlled `[tStart, tEnd]` interval of the
+    current attempt (reset by `.retry`). -/
+def runReader (trace : StepIdx → ConfigSpaceState kind) (tStart t : StepIdx) :
+    ConfigReaderProg → ConfigReadRun
+  | .done none => ([], none)
+  | .done (some vals) =>
+    let tEnd := if t > tStart then t - 1 else tStart
+    ([], some (vals, tStart, tEnd))
+  | .readGen next =>
+    let g := (trace t).exposedGeneration
+    let (ops, res) := runReader trace tStart (t + 1) (next g)
+    (.readGen t g :: ops, res)
+  | .readData off w next =>
+    let v? := (trace t).readLE? off w
+    let (ops, res) := runReader trace tStart (t + 1) (next v?)
+    match v? with
+    | some v => (.readData t off w v :: ops, res)
+    | none => (ops, res)
+  | .retry next =>
+    runReader trace t t next
+
+/-- Read `reqs` sequentially, passing `none` immediately on failure or `some vals` on success. -/
+def readConfigSeqProg :
+    List (Nat × Nat) → List Nat → (Option (List Nat) → ConfigReaderProg) → ConfigReaderProg
+  | [], acc, k => k (some acc.reverse)
+  | (off, w) :: rest, acc, k =>
+    .readData off w fun
+      | none => k none
+      | some v => readConfigSeqProg rest (v :: acc) k
+
+/-- §2.5.1 generation-bracketed retry reader expressed as a sequential `ConfigReaderProg`. -/
+def readConfigSnapshotLoopRun : Reader
+  | _, 0 => .done none -- §2.5.1: retry fuel exhausted
+  | reqs, fuel' + 1 =>
+    .readGen fun genBefore =>
+      readConfigSeqProg reqs [] fun
+        | none => .done none
+        | some vals =>
+          .readGen fun genAfter =>
+            if genBefore == genAfter then
+              .done (some vals)
+            else
+              .retry (readConfigSnapshotLoopRun reqs fuel')
+
+/-- Filter `readData` operations in `ops` whose step lies within `[tStart, tEnd]`. -/
+def dataOpsIn (ops : List ConfigReadOp) (tStart tEnd : StepIdx) : List (Nat × Nat × Nat) :=
+  ops.filterMap fun
+    | .readData t off w v => if tStart ≤ t && t ≤ tEnd then some (off, w, v) else none
+    | .readGen _ _ => none -- §2.5.1: generation reads carry no data payload
+
+/-- Pair each `(offset, width)` request with its returned value. -/
+def expectedDataOps (reqs : List (Nat × Nat)) (vals : List Nat) : List (Nat × Nat × Nat) :=
+  (reqs.zip vals).map fun ((off, w), v) => (off, w, v)
+
+/-- Sequential `readData` ops starting at step `t` match `reqs` and yield `vals`. -/
+def dataOpsMatchAt (t : StepIdx) :
+    List (Nat × Nat) → List ConfigReadOp → List Nat → Prop
+  | [], [], [] => True
+  | (off, w) :: reqs, .readData t' off' w' v :: ops, v' :: vals =>
+    t' = t ∧ off' = off ∧ w' = w ∧ v' = v ∧ dataOpsMatchAt (t + 1) reqs ops vals
+  | _, _, _ => False -- §2.5.1: mismatched request/op/value sequence
+
+/-- Observable §2.5.1 bracket-and-retry attempts: each attempt reads generation, then `reqs`
+    sequentially, then generation; mismatched attempts are discarded (and retried if continuing),
+    and a result is accepted only when the closing generation matches the opening generation. -/
+inductive BracketAttempts
+    (trace : StepIdx → ConfigSpaceState kind)
+    (reqs : List (Nat × Nat)) :
+    StepIdx → List ConfigReadOp → Option (List Nat × StepIdx × StepIdx) → Prop where
+  | empty (t0 : StepIdx) :
+    BracketAttempts trace reqs t0 [] none
+  | readError (t0 : StepIdx) (gBefore : Nat) (goodPrefix : List (Nat × Nat))
+    (badOff badW : Nat) (restReqs : List (Nat × Nat))
+    (dataOps : List ConfigReadOp) (vals : List Nat)
+    (hSplit : reqs = goodPrefix ++ (badOff, badW) :: restReqs)
+    (hData : dataOpsMatchAt (t0 + 1) goodPrefix dataOps vals)
+    (hNone : (trace (t0 + 1 + goodPrefix.length)).readLE? badOff badW = none) :
+    BracketAttempts trace reqs t0 (.readGen t0 gBefore :: dataOps) none
+  | accept (t0 : StepIdx) (gBefore gAfter : Nat)
+    (dataOps : List ConfigReadOp) (vals : List Nat)
+    (hData : dataOpsMatchAt (t0 + 1) reqs dataOps vals)
+    (hMatch : ConfigSnapshotConsistent gBefore gAfter) :
+    BracketAttempts trace reqs t0
+      (.readGen t0 gBefore :: dataOps ++ [.readGen (t0 + 1 + reqs.length) gAfter])
+      (some (vals, t0, t0 + 1 + reqs.length))
+  | retry (t0 : StepIdx) (gBefore gAfter : Nat)
+    (dataOps : List ConfigReadOp) (vals : List Nat)
+    (rest : List ConfigReadOp) (res : Option (List Nat × StepIdx × StepIdx))
+    (hData : dataOpsMatchAt (t0 + 1) reqs dataOps vals)
+    (hMismatch : ¬ ConfigSnapshotConsistent gBefore gAfter)
+    (hRest : BracketAttempts trace reqs (t0 + 1 + reqs.length + 1) rest res) :
+    BracketAttempts trace reqs t0
+      (.readGen t0 gBefore :: dataOps ++ .readGen (t0 + 1 + reqs.length) gAfter :: rest)
+      res
+
+/-- Machine-level mandatory conformance for a sequential configuration reader (§2.5.1 MUST NOT
+    assume atomicity of >32-bit or multi-field reads) across all admissible monotonic histories:
+    every accepted result is backed by observed reads inside the runner-tracked `[tStart, tEnd]`
+    and matches some snapshot `tSnap ∈ [tStart, tEnd]` whenever `ticks tEnd - ticks tStart < 2^width`.
+    This states bounded snapshot safety only; it imposes no read-count cap and gives no general
+    anti-wrap guarantee across `≥ 2^width` ticks. -/
+def MustConformance (kind : TransportKind) (reader : Reader) : Prop :=
+  ∀ (trace : StepIdx → ConfigSpaceState kind) (ticks : StepIdx → Nat)
+    (reqs : List (Nat × Nat)) (fuel : Nat) (t0 : StepIdx),
+    MonotonicConfigTrace trace ticks →
+    let run := runReader trace t0 t0 (reader reqs fuel)
+    ∀ vals tStart tEnd,
+      run.2 = some (vals, tStart, tEnd) →
+      vals.length = reqs.length ∧
+      List.Sublist (expectedDataOps reqs vals) (dataOpsIn run.1 tStart tEnd) ∧
+      (ticks tEnd - ticks tStart < 2 ^ kind.generationWidth →
+        ∃ tSnap, tStart ≤ tSnap ∧ tSnap ≤ tEnd ∧
+          readConfigSeqAt (fun _ => trace tSnap) 0 reqs = some vals)
+
+/-- Machine-level recommended behavior for a sequential configuration reader (§2.5.1 SHOULD bracket
+    reads with generation checks, discard mismatches, and retry if continuing) over all histories. -/
+def ShouldConformance (kind : TransportKind) (reader : Reader) : Prop :=
+  ∀ (trace : StepIdx → ConfigSpaceState kind)
+    (reqs : List (Nat × Nat)) (fuel : Nat) (t0 : StepIdx),
+    let run := runReader trace t0 t0 (reader reqs fuel)
+    BracketAttempts trace reqs t0 run.1 run.2
+
+/-- Strict conformance for a configuration reader combines mandatory safety and the §2.5.1
+    recommended bracket-and-retry protocol. -/
+def StrictConformance (kind : TransportKind) (reader : Reader) : Prop :=
+  MustConformance kind reader ∧ ShouldConformance kind reader
+
+end ConfigReader
+
+
 /-! ## OASIS Traceability Bindings -/
 
-attribute [oasis "config.generation.atomic_snapshot_retry" definition] ConfigSnapshotConsistent
-attribute [oasis "config.generation.atomic_snapshot_retry" decision] configSnapshotConsistentCheck
-attribute [oasis "config.generation.atomic_snapshot_retry" decision] readConfigSnapshotLoop
-attribute [oasis "config.generation.atomic_snapshot_retry" decision] readConfigU64Snapshot
+attribute [oasis "config.generation.atomic_snapshot_retry" definition] ConfigReader.MustConformance
+attribute [oasis "config.generation.bracket_and_retry" definition] ConfigSnapshotConsistent
+attribute [oasis "config.generation.bracket_and_retry" decision] configSnapshotConsistentCheck
+attribute [oasis "config.generation.bracket_and_retry" decision] readConfigSnapshotLoop
+attribute [oasis "config.generation.bracket_and_retry" decision] readConfigU64Snapshot
+attribute [oasis "config.generation.bracket_and_retry" definition] ConfigReader.ShouldConformance
+attribute [oasis "config.generation.bracket_and_retry" definition] ConfigReader.BracketAttempts
+attribute [oasis "config.generation.bracket_and_retry" decision] ConfigReader.readConfigSnapshotLoopRun
 attribute [oasis "config.generation.device_bump_on_change" definition] ConfigSpaceState.deviceUpdate?
 attribute [oasis "config.generation.device_bump_on_change" definition] ConfigSpaceState.afterRead
 attribute [oasis "config.generation.device_bump_on_change" definition] ConfigSpaceState.exposedGeneration

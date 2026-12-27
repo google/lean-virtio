@@ -532,7 +532,7 @@ def stepPciDevice {σ : Type}
       let blockedProfileFeatures :=
         match act with
         | .writeCommon offset width val =>
-          offset == PCI_COMMON_STATUS && width == 1 &&
+          offset == pciCommonOffset .deviceStatus && width == 1 &&
           ds.bridged.transport.status == STATUS_INIT_DRIVER &&
           val == STATUS_INIT_FEATURES_OK.toNat &&
           !(proto.profile.offeredFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
@@ -551,9 +551,9 @@ def stepPciDevice {σ : Type}
         let devState' :=
           match tOut, act with
           | .ok _, .writeCommon offset width val => -- §2.4, §3.1.1: status = 0 resets device; FEATURES_OK commits negotiated features
-            if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
+            if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then
               proto.onReset ds.devState
-            else if offset == PCI_COMMON_STATUS && width == 1 &&
+            else if offset == pciCommonOffset .deviceStatus && width == 1 &&
                 ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                 val == STATUS_INIT_FEATURES_OK.toNat then
               proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
@@ -566,7 +566,7 @@ def stepPciDevice {σ : Type}
         let (bFinal, tOutFinal) :=
           match act, tOut with
           | .writeCommon offset width val, .ok _ => -- §2.4, §3.1.1: ok status write ignores prior snapshot when updating config bytes or queue masks
-            if offset == PCI_COMMON_STATUS && width == 1 && val == 0 then
+            if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then
               let initBytes := proto.initConfigBytes cfg.configSpaceSize
               if initBytes == b'.transport.configSpace.deviceConfig then
                 (b', tOut)
@@ -574,7 +574,7 @@ def stepPciDevice {σ : Type}
                 let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
                 let t' := { b'.transport with configSpace := cs' }
                 ({ b' with transport := t' }, .ok t')
-            else if offset == PCI_COMMON_STATUS && width == 1 &&
+            else if offset == pciCommonOffset .deviceStatus && width == 1 &&
                 ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                 !ds.bridged.transport.featuresLocked &&
                 val == STATUS_INIT_FEATURES_OK.toNat then
@@ -898,8 +898,8 @@ def stepMmioDevice {σ : Type}
     let handledCfgWrite? : Option (MmioDeviceState σ × MmioDeviceStepResult) :=
       match act with
       | .writeReg offset width val =>
-        if offset ≥ MMIO_REG_CONFIG_BASE then
-          let cfgOff := offset - MMIO_REG_CONFIG_BASE
+        if offset ≥ mmioRegisterLayout.size then
+          let cfgOff := offset - mmioRegisterLayout.size
           match proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
               ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState cfgOff width val with
           | .delegateTransport => none
@@ -944,7 +944,7 @@ def stepMmioDevice {σ : Type}
         match act with
         | .writeReg offset width val =>
           cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER &&
-          offset == MMIO_REG_STATUS && width == 4 &&
+          offset == mmioOffset .status && width == 4 &&
           ds.bridged.transport.status == STATUS_INIT_DRIVER &&
           (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat &&
           !(proto.profile.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
@@ -963,9 +963,9 @@ def stepMmioDevice {σ : Type}
         let devState' :=
           match tOut, act with
           | .ok _, .writeReg offset width val => -- §2.4, §3.1.1, §4.2.2.2: status = 0 resets device; FEATURES_OK commits negotiated features; paused-queue reconfig resets queue state
-            if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
+            if offset == mmioOffset .status && width == 4 && val % U32_MOD == 0 then
               proto.onReset ds.devState
-            else if offset == MMIO_REG_STATUS && width == 4 &&
+            else if offset == mmioOffset .status && width == 4 &&
                 ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                 (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
               proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
@@ -980,7 +980,7 @@ def stepMmioDevice {σ : Type}
         let (bFinal, tOutFinal) :=
           match act, tOut with
           | .writeReg offset width val, .ok _ => -- §2.4, §3.1.1: ok status write ignores prior snapshot when updating config bytes or queue masks
-            if offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0 then
+            if offset == mmioOffset .status && width == 4 && val % U32_MOD == 0 then
               let initBytes := proto.initConfigBytes cfg.configSpaceSize
               if initBytes == b'.transport.configSpace.deviceConfig then
                 (b', tOut)
@@ -988,7 +988,7 @@ def stepMmioDevice {σ : Type}
                 let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
                 let t' := { b'.transport with configSpace := cs' }
                 ({ b' with transport := t' }, .ok t')
-            else if offset == MMIO_REG_STATUS && width == 4 &&
+            else if offset == mmioOffset .status && width == 4 &&
                 ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                 !ds.bridged.transport.featuresLocked &&
                 (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then

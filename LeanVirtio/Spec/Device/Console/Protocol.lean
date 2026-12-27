@@ -102,18 +102,6 @@ def consoleConfigLayout : WireLayout ConsoleConfigField :=
 /-- Size in bytes of `struct virtio_console_config` (§5.3.4). -/
 def CONSOLE_CONFIG_SPACE_SIZE : Nat := consoleConfigLayout.size
 
-/-- Byte offset of `le16 cols` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_COLS : Nat := consoleConfigLayout.offsetOf .cols (by decide)
-
-/-- Byte offset of `le16 rows` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_ROWS : Nat := consoleConfigLayout.offsetOf .rows (by decide)
-
-/-- Byte offset of `le32 max_nr_ports` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_MAX_NR_PORTS : Nat := consoleConfigLayout.offsetOf .maxNrPorts (by decide)
-
-/-- Byte offset of `le32 emerg_wr` in `struct virtio_console_config` (§5.3.4). -/
-def CONSOLE_CFG_OFF_EMERG_WR : Nat := consoleConfigLayout.offsetOf .emergWr (by decide)
-
 /-- Minimum regular virtqueue count for a Console Device (`receiveq(0)` + `transmitq(0)`, §5.3.2). -/
 def CONSOLE_MIN_QUEUES : Nat := 2
 
@@ -253,9 +241,10 @@ def consoleEmergWrByte (val : BitVec 32) : UInt8 :=
     is offered by the device, regardless of device initialization status or feature acknowledgement,
     for an aligned full-width write to the `le32 emerg_wr` field. -/
 def consoleEmergWriteAllowed (offeredFeatures : Nat) (offset width : Nat) : Bool :=
+  let field := consoleConfigLayout.fieldSpan .emergWr (by decide)
   hasFeatureBit offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE &&
-  offset == CONSOLE_CFG_OFF_EMERG_WR &&
-  width == consoleConfigLayout.widthOf .emergWr (by decide)
+  offset == field.offset &&
+  width == field.width.bytes
 
 /-! ## 5. §5.3.6.2 Multiport Control Protocol Messages & Event Codes -/
 
@@ -938,7 +927,7 @@ def initConsoleConfigBytesPadded (conCfg : ConsoleConfig) (configSpaceSize : Nat
     base
 
 /-- §5.3.4 / §5.3.5.1 Console config-space write hook for PCI and MMIO:
-    - Offset `8` (`emerg_wr`, width `4` or `1`) is allowed even before `FEATURES_OK`/`DRIVER_OK`
+    - Offset `8` (`emerg_wr`, width `4`) is allowed even before `FEATURES_OK`/`DRIVER_OK`
       whenever `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered (and not `SUSPEND`), logging the lower
       byte into `st.emergLog` without mutating `configSpace` or guest `ByteMem`.
     - Read-only fields `cols` (`0..1`), `rows` (`2..3`), and `max_nr_ports` (`4..7`) are
@@ -947,13 +936,13 @@ def initConsoleConfigBytesPadded (conCfg : ConsoleConfig) (configSpaceSize : Nat
 def consoleOnConfigWrite
     (offered _driverFeatures : Nat) (status : BitVec 8) (_configBytes : List UInt8)
     (st : ConsoleState) (cfgOff width val : Nat) : DeviceConfigWriteOutcome ConsoleState :=
-  if cfgOff == CONSOLE_CFG_OFF_EMERG_WR then
+  if cfgOff == consoleConfigLayout.offsetOf .emergWr (by decide) then
     if !statusHasBit status VIRTIO_STATUS_SUSPEND &&
         consoleEmergWriteAllowed offered cfgOff width then
       .handled (applyConsoleEmergWrite st (BitVec.ofNat 32 val)) none
     else
       .rejectNotAllowed
-  else if cfgOff < CONSOLE_CFG_OFF_EMERG_WR then
+  else if cfgOff < consoleConfigLayout.offsetOf .emergWr (by decide) then
     .rejectReadOnly
   else
     .rejectNotAllowed

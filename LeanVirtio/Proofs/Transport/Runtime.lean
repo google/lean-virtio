@@ -683,8 +683,8 @@ private theorem writePciQueueAddrHalf_ok_preserves_enabled
 private theorem stepPciWriteCommon_other_ok_preserves_active
     (cfg : PciDeviceConfig) {st st' : PciState} (hInv : PciInv cfg st)
     (offset width val : Nat)
-    (hNotReset : ¬(offset = PCI_COMMON_STATUS ∧ width = 1 ∧ val = 0))
-    (hNotEnable : ¬(offset = PCI_COMMON_Q_ENABLE ∧ width = 2 ∧ val = 1))
+    (hNotReset : ¬(offset = pciCommonOffset .deviceStatus ∧ width = 1 ∧ val = 0))
+    (hNotEnable : ¬(offset = pciCommonOffset .queueEnable ∧ width = 2 ∧ val = 1))
     (hOk : stepPciWriteCommon cfg st offset width val = .ok st') :
     (st.featuresLocked = true → st'.featuresLocked = true ∧ st'.driverFeatures = st.driverFeatures) ∧
     (∀ (i : Nat) (q : QueueSlotConfig), lookupPciQueue? cfg st i = some q → q.enabled = true →
@@ -1015,7 +1015,7 @@ theorem stepPciBridged_preserves_inv
     cases act with
     | writeCommon offset width val =>
       dsimp only
-      by_cases hRst : (offset == PCI_COMMON_STATUS && width == 1 && val == 0) = true
+      by_cases hRst : (offset == pciCommonOffset .deviceStatus && width == 1 && val == 0) = true
       · simp only [hRst, ↓reduceIte]
         simp only [Bool.and_eq_true, beq_iff_eq] at hRst
         rcases hRst with ⟨⟨rfl, rfl⟩, rfl⟩
@@ -1026,7 +1026,7 @@ theorem stepPciBridged_preserves_inv
         have hL := (pciInv_lookup_enabled (resetPciState_inv cfg bs.transport.configSpace) hqi hEn).1
         simp [resetPciState, initPciState] at hL
       · simp only [hRst, Bool.false_eq_true, ↓reduceIte]
-        by_cases hEnW : (offset == PCI_COMMON_Q_ENABLE && width == 2 && val == 1) = true
+        by_cases hEnW : (offset == pciCommonOffset .queueEnable && width == 2 && val == 1) = true
         · simp only [hEnW, ↓reduceIte]
           simp only [Bool.and_eq_true, beq_iff_eq] at hEnW
           rcases hEnW with ⟨⟨rfl, rfl⟩, rfl⟩
@@ -1078,9 +1078,9 @@ theorem stepPciBridged_preserves_inv
                 · simp [hEn0, hMut, hCan] at hOut
               · simp [hEn0, hMut] at hOut
         · simp only [hEnW, Bool.false_eq_true, ↓reduceIte]
-          have hNR : ¬(offset = PCI_COMMON_STATUS ∧ width = 1 ∧ val = 0) := by
+          have hNR : ¬(offset = pciCommonOffset .deviceStatus ∧ width = 1 ∧ val = 0) := by
             intro ⟨h1, h2, h3⟩; simp [h1, h2, h3] at hRst
-          have hNE : ¬(offset = PCI_COMMON_Q_ENABLE ∧ width = 2 ∧ val = 1) := by
+          have hNE : ¬(offset = pciCommonOffset .queueEnable ∧ width = 2 ∧ val = 1) := by
             intro ⟨h1, h2, h3⟩; simp [h1, h2, h3] at hEnW
           have ⟨hFL, hFwd, hBwd⟩ := stepPciWriteCommon_other_ok_preserves_active cfg hTInv
             offset width val hNR hNE hOut
@@ -1496,9 +1496,9 @@ private theorem validateStatusWrite_reset_val_zero
 private theorem stepMmioWrite_other_ok_preserves_active
     (cfg : MmioDeviceConfig) {st st' : MmioState} (hInv : MmioInv cfg st)
     (offset width val : Nat)
-    (hNotReset : ¬(offset = MMIO_REG_STATUS ∧ width = 4 ∧ val % U32_MOD = 0))
-    (hNotReady1 : ¬(offset = MMIO_REG_QUEUE_READY ∧ width = 4 ∧ val % U32_MOD = 1))
-    (hNotReady0 : ¬(offset = MMIO_REG_QUEUE_READY ∧ width = 4 ∧ val % U32_MOD = 0))
+    (hNotReset : ¬(offset = mmioOffset .status ∧ width = 4 ∧ val % U32_MOD = 0))
+    (hNotReady1 : ¬(offset = mmioOffset .queueReady ∧ width = 4 ∧ val % U32_MOD = 1))
+    (hNotReady0 : ¬(offset = mmioOffset .queueReady ∧ width = 4 ∧ val % U32_MOD = 0))
     (hNotCfg : ¬(isMmioQueueConfigOffset offset = true ∧ width = 4))
     (hOk : stepMmioWrite cfg st offset width val = .ok st') :
     (st.featuresLocked = true → st'.featuresLocked = true ∧ st'.driverFeatures = st.driverFeatures) ∧
@@ -1715,7 +1715,7 @@ theorem stepMmioBridged_preserves_inv
       dsimp only
       by_cases hPh : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = true
       · simp [stepMmio, stepMmioWrite, hPh] at hOut
-      by_cases hRst : (offset == MMIO_REG_STATUS && width == 4 && val % U32_MOD == 0) = true
+      by_cases hRst : (offset == mmioOffset .status && width == 4 && val % U32_MOD == 0) = true
       · simp only [hRst, ↓reduceIte]
         simp only [Bool.and_eq_true, beq_iff_eq] at hRst
         rcases hRst with ⟨⟨rfl, rfl⟩, hW0⟩
@@ -1729,7 +1729,7 @@ theorem stepMmioBridged_preserves_inv
         have hDis := (initQueueSlots_all_disabled .mmio cfg.queueMaxSizes i hqi).1
         simp [hDis] at hEn
       · simp only [hRst, Bool.false_eq_true, ↓reduceIte]
-        by_cases hRdy1 : (offset == MMIO_REG_QUEUE_READY && width == 4 && val % U32_MOD == 1) = true
+        by_cases hRdy1 : (offset == mmioOffset .queueReady && width == 4 && val % U32_MOD == 1) = true
         · simp only [hRdy1, ↓reduceIte]
           simp only [Bool.and_eq_true, beq_iff_eq] at hRdy1
           rcases hRdy1 with ⟨⟨rfl, rfl⟩, hW1⟩
@@ -1798,7 +1798,7 @@ theorem stepMmioBridged_preserves_inv
                 · simp [hEn0, hMut, hCan] at hOut
               · simp [hEn0, hMut] at hOut
         · simp only [hRdy1, Bool.false_eq_true, ↓reduceIte]
-          by_cases hRdy0 : (offset == MMIO_REG_QUEUE_READY && width == 4 && val % U32_MOD == 0) = true
+          by_cases hRdy0 : (offset == mmioOffset .queueReady && width == 4 && val % U32_MOD == 0) = true
           · simp only [hRdy0, ↓reduceIte]
             simp only [Bool.and_eq_true, beq_iff_eq] at hRdy0
             rcases hRdy0 with ⟨⟨rfl, rfl⟩, hW0⟩
@@ -1851,7 +1851,7 @@ theorem stepMmioBridged_preserves_inv
                 exact ⟨aqI, by rw [lookupActiveQueue_erase_ne _ _ _ hne]; exact hLookI,
                   by rw [hF']; exact hCfgI, by rw [hF']; exact hPackI⟩
             · simp only [hCfgW, Bool.false_eq_true, ↓reduceIte]
-              by_cases hNotifW : (offset == MMIO_REG_QUEUE_NOTIFY && width == 4) = true
+              by_cases hNotifW : (offset == mmioOffset .queueNotify && width == 4) = true
               · simp only [hNotifW, ↓reduceIte]
                 simp only [Bool.and_eq_true, beq_iff_eq] at hNotifW
                 rcases hNotifW with ⟨rfl, rfl⟩
@@ -1873,11 +1873,11 @@ theorem stepMmioBridged_preserves_inv
                     | split st => exact stepMmioBridgedQueueOp_preserves_inv cfg pol hInv0 _ _
                     | packed st => exact stepMmioBridgedQueueOp_preserves_inv cfg pol hInv0 _ _
               · simp only [hNotifW, Bool.false_eq_true, ↓reduceIte]
-                have hNR : ¬(offset = MMIO_REG_STATUS ∧ width = 4 ∧ val % U32_MOD = 0) := by
+                have hNR : ¬(offset = mmioOffset .status ∧ width = 4 ∧ val % U32_MOD = 0) := by
                   intro ⟨h1, h2, h3⟩; simp [h1, h2, h3] at hRst
-                have hNR1 : ¬(offset = MMIO_REG_QUEUE_READY ∧ width = 4 ∧ val % U32_MOD = 1) := by
+                have hNR1 : ¬(offset = mmioOffset .queueReady ∧ width = 4 ∧ val % U32_MOD = 1) := by
                   intro ⟨h1, h2, h3⟩; simp [h1, h2, h3] at hRdy1
-                have hNR0 : ¬(offset = MMIO_REG_QUEUE_READY ∧ width = 4 ∧ val % U32_MOD = 0) := by
+                have hNR0 : ¬(offset = mmioOffset .queueReady ∧ width = 4 ∧ val % U32_MOD = 0) := by
                   intro ⟨h1, h2, h3⟩; simp [h1, h2, h3] at hRdy0
                 have hNC : ¬(isMmioQueueConfigOffset offset = true ∧ width = 4) := by
                   intro ⟨h1, h2⟩; simp [h1, h2] at hCfgW
@@ -1983,7 +1983,7 @@ theorem T_mmioBridged_trace_preserves_inv
     wipes ALL active Phase 1a runtimes (`activeQueues = []`), and establishes `PciBridgedInv`. -/
 theorem bridged_pci_status_zero_wipes_all_activeQueues
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState) :
-    let (bs', tOut, kOut) := stepPciBridged cfg pol bs (.writeCommon PCI_COMMON_STATUS 1 0)
+    let (bs', tOut, kOut) := stepPciBridged cfg pol bs (.writeCommon (pciCommonOffset .deviceStatus) 1 0)
     tOut = .ok (resetPciState cfg bs.transport.configSpace) ∧
     kOut = none ∧
     bs'.activeQueues = [] ∧
@@ -2006,7 +2006,7 @@ theorem bridged_pci_status_zero_wipes_all_activeQueues
 theorem bridged_mmio_status_zero_wipes_all_activeQueues
     (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER) :
-    let (bs', tOut, kOut) := stepMmioBridged cfg pol bs (.writeReg MMIO_REG_STATUS 4 0)
+    let (bs', tOut, kOut) := stepMmioBridged cfg pol bs (.writeReg (mmioOffset .status) 4 0)
     tOut = .ok (resetMmioState cfg bs.transport.configSpace) ∧
     kOut = none ∧
     bs'.activeQueues = [] ∧
@@ -2023,7 +2023,7 @@ theorem bridged_mmio_status_zero_wipes_all_activeQueues
 
 /-- **Post-Enable Active-Queue Immutability on PCI (§4.1.4.3.2)**:
     For any already-enabled PCI queue `i`, ANY `writeCommon` register write with
-    `offset ≠ PCI_COMMON_STATUS` (including illegal `queue_size`, `queue_desc/driver/device`,
+    `offset ≠ pciCommonOffset .deviceStatus` (including illegal `queue_size`, `queue_desc/driver/device`,
     `queue_enable = 0`, `queue_enable = 1`, `queue_msix_vector`, or `queue_reset`) preserves
     `lookupActiveQueue bs'.activeQueues i = lookupActiveQueue bs.activeQueues i`. -/
 theorem bridged_pci_post_enable_preserves_activeQueue
@@ -2032,7 +2032,7 @@ theorem bridged_pci_post_enable_preserves_activeQueue
     (hq : lookupPciQueue? cfg bs.transport i = some q)
     (hEn : q.enabled = true)
     (offset width val : Nat)
-    (hNotStatus : offset ≠ PCI_COMMON_STATUS) :
+    (hNotStatus : offset ≠ pciCommonOffset .deviceStatus) :
     let (bs', _, _) := stepPciBridged cfg pol bs (.writeCommon offset width val)
     lookupActiveQueue bs'.activeQueues i = lookupActiveQueue bs.activeQueues i := by
   unfold stepPciBridged
@@ -2042,11 +2042,11 @@ theorem bridged_pci_post_enable_preserves_activeQueue
   | rejected _ _ => rfl
   | ok t' =>
     dsimp only
-    have hNotRst : (offset == PCI_COMMON_STATUS && width == 1 && val == 0) = false := by
-      have hne : (offset == PCI_COMMON_STATUS) = false := beq_false_of_ne hNotStatus
+    have hNotRst : (offset == pciCommonOffset .deviceStatus && width == 1 && val == 0) = false := by
+      have hne : (offset == pciCommonOffset .deviceStatus) = false := beq_false_of_ne hNotStatus
       simp [hne]
     simp only [hNotRst, Bool.false_eq_true, ↓reduceIte]
-    by_cases hEnW : (offset == PCI_COMMON_Q_ENABLE && width == 2 && val == 1) = true
+    by_cases hEnW : (offset == pciCommonOffset .queueEnable && width == 2 && val == 1) = true
     · simp only [hEnW, ↓reduceIte]
       simp only [Bool.and_eq_true, beq_iff_eq] at hEnW
       rcases hEnW with ⟨⟨rfl, rfl⟩, rfl⟩
@@ -2079,14 +2079,14 @@ theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_sibl
       lookupActiveQueue bs.activeQueues bs.transport.queueSelect.toNat = some aq →
       aq.vqConfig = q.toVqConfig bs.transport.driverFeatures →
       aq.isPacked = hasFeatureBit bs.transport.driverFeatures VIRTIO_F_RING_PACKED →
-      let (bsStopped, tStop, kStop) := stepMmioBridged cfg pol bs (.writeReg MMIO_REG_QUEUE_READY 4 0)
+      let (bsStopped, tStop, kStop) := stepMmioBridged cfg pol bs (.writeReg (mmioOffset .queueReady) 4 0)
       kStop = none ∧
       bsStopped.activeQueues = bs.activeQueues ∧
       stepMmioBridgedQueueOp cfg pol bsStopped bs.transport.queueSelect.toNat op =
         (bsStopped, .blockedQueueDisabled) ∧
       (hasFeatureBit bs.transport.driverFeatures VIRTIO_F_RING_RESET = true →
        q.canEnable bs.transport.driverFeatures cfg.ram = true →
-       let (bsResumed, _, _) := stepMmioBridged cfg pol bsStopped (.writeReg MMIO_REG_QUEUE_READY 4 1)
+       let (bsResumed, _, _) := stepMmioBridged cfg pol bsStopped (.writeReg (mmioOffset .queueReady) 4 1)
        lookupActiveQueue bsResumed.activeQueues bs.transport.queueSelect.toNat = some aq) ∧
       tStop = .ok bsStopped.transport) ∧
     (∀ (cfg : PciDeviceConfig) (bs : PciBridgedState) (qIdx : Nat) (q : QueueSlotConfig),
@@ -2111,13 +2111,13 @@ theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_sibl
       unfold isDeviceLive at hLive
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hLive
       exact ⟨hLive.1.1.1, hLive.1.1.2, hLive.1.2, hLive.2⟩
-    have hStep0 : stepMmio cfg bs.transport (.writeReg MMIO_REG_QUEUE_READY 4 0) =
+    have hStep0 : stepMmio cfg bs.transport (.writeReg (mmioOffset .queueReady) 4 0) =
         .ok { bs.transport with
           queues := updateListAt bs.transport.queues bs.transport.queueSelect.toNat
             (fun slot => { slot with enabled := false }) } := by
       simp [stepMmio, stepMmioWrite, hPh, mmioRegisterABI,
         hq, hNRst, hFok, hLiveParts.2.1, hLiveParts.2.2.1, hLiveParts.2.2.2, Nat.ne_of_gt hMax]
-    have hStopEq : stepMmioBridged cfg pol bs (.writeReg MMIO_REG_QUEUE_READY 4 0) =
+    have hStopEq : stepMmioBridged cfg pol bs (.writeReg (mmioOffset .queueReady) 4 0) =
         ({ transport := { bs.transport with
              queues := updateListAt bs.transport.queues bs.transport.queueSelect.toNat
                (fun slot => { slot with enabled := false }) }
@@ -2148,7 +2148,7 @@ theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_sibl
           { bs.transport with
             queues := updateListAt bs.transport.queues bs.transport.queueSelect.toNat
               (fun slot => { slot with enabled := false }) }
-          (.writeReg MMIO_REG_QUEUE_READY 4 1) =
+          (.writeReg (mmioOffset .queueReady) 4 1) =
           .ok { bs.transport with
             queues := updateListAt
               (updateListAt bs.transport.queues bs.transport.queueSelect.toNat
@@ -2692,35 +2692,35 @@ theorem pos_bridged_pci_split_end_to_end_and_ring_reset :
     let desc0 : SplitDesc := { addr := 0x100020000, len := 64, flags := 0, next := 0 }
     let kickWord := encodeDriverNotify32 { vqId := 0, nextOff := 1, nextWrap := false }
     let acts : List PciBridgedAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
-      , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord bridgeSplitNotifFeatures 1).toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .transport (.writeCommon PCI_COMMON_MSIX_CONFIG 2 0)
+      [ .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
+      , .transport (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord bridgeSplitNotifFeatures 1).toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .configMsixVector) 2 0)
       -- Queue 0 setup & enable
-      , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
-      , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 8)
-      , .transport (.writeCommon PCI_COMMON_Q_MSIX 2 2)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCLO 4 0x1000)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERLO 4 0x2000)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)
+      , .transport (.writeCommon (pciCommonOffset .queueSelect) 2 0)
+      , .transport (.writeCommon (pciCommonOffset .queueSize) 2 8)
+      , .transport (.writeCommon (pciCommonOffset .queueMsixVector) 2 2)
+      , .transport (.writeCommon (pciCommonOffset .queueDesc) 4 0x1000)
+      , .transport (.writeCommon (pciHighOffset .queueDesc) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDriver) 4 0x2000)
+      , .transport (.writeCommon (pciHighOffset .queueDriver) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDevice) 4 0x3000)
+      , .transport (.writeCommon (pciHighOffset .queueDevice) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueEnable) 2 1)
       -- Queue 1 sibling setup & enable
-      , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 1)
-      , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 8)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCLO 4 0x5000)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERLO 4 0x6000)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICELO 4 0x7000)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)
+      , .transport (.writeCommon (pciCommonOffset .queueSelect) 2 1)
+      , .transport (.writeCommon (pciCommonOffset .queueSize) 2 8)
+      , .transport (.writeCommon (pciCommonOffset .queueDesc) 4 0x5000)
+      , .transport (.writeCommon (pciHighOffset .queueDesc) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDriver) 4 0x6000)
+      , .transport (.writeCommon (pciHighOffset .queueDriver) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDevice) 4 0x7000)
+      , .transport (.writeCommon (pciHighOffset .queueDevice) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueEnable) 2 1)
       -- Go live & execute Split doorbell + pop + complete + used-notify IRQ on queue 0
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)
       , .transport (.notifyQueue 4 kickWord.toNat)
       , .queueOp 0 (.split (.popAvail 1 0 [(0, desc0)] []))
       , .queueOp 0 (.split (.completeUsed 0 0))
@@ -2728,13 +2728,13 @@ theorem pos_bridged_pci_split_end_to_end_and_ring_reset :
     let bsLive := (runPciBridgedTrace bridgePciCfgMsix QueuePolicy.oasisStrict
       (initPciBridgedState bridgePciCfgMsix) acts).1
     let bsRstInit := (stepPciBridgedAction bridgePciCfgMsix QueuePolicy.oasisStrict bsLive
-      (.transport (.writeCommon PCI_COMMON_Q_SELECT 2 0))).state
+      (.transport (.writeCommon (pciCommonOffset .queueSelect) 2 0))).state
     let bsRstReq := (stepPciBridgedAction bridgePciCfgMsix QueuePolicy.oasisStrict bsRstInit
-      (.transport (.writeCommon PCI_COMMON_Q_RESET 2 1))).state
+      (.transport (.writeCommon (pciCommonOffset .queueReset) 2 1))).state
     let (bsAfterQ0Rst, _, _) := stepPciBridged bridgePciCfgMsix QueuePolicy.oasisStrict bsRstReq
       (.completeQueueReset 0)
     let (bsFullRst, _, _) := stepPciBridged bridgePciCfgMsix QueuePolicy.oasisStrict bsAfterQ0Rst
-      (.writeCommon PCI_COMMON_STATUS 1 0)
+      (.writeCommon (pciCommonOffset .deviceStatus) 1 0)
     bsLive.transport.msixDelivered = [2] ∧
     (lookupActiveQueue bsLive.activeQueues 0).isSome = true ∧
     (lookupActiveQueue bsLive.activeQueues 1).isSome = true ∧
@@ -2750,21 +2750,21 @@ set_option maxRecDepth 4096 in
 theorem pos_bridged_pci_packed_end_to_end :
     let pDesc0 : PackedDesc := { addr := 0x100030000#64, len := 32#32, id := 4#16, flags := VIRTQ_DESC_F_AVAIL }
     let acts : List PciBridgedAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
-      , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord bridgePackedResetFeatures 1).toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
-      , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 7)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCLO 4 0x4000)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERLO 4 0x5000)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICELO 4 0x6000)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat)
+      [ .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
+      , .transport (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord bridgePackedResetFeatures 1).toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .queueSelect) 2 0)
+      , .transport (.writeCommon (pciCommonOffset .queueSize) 2 7)
+      , .transport (.writeCommon (pciCommonOffset .queueDesc) 4 0x4000)
+      , .transport (.writeCommon (pciHighOffset .queueDesc) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDriver) 4 0x5000)
+      , .transport (.writeCommon (pciHighOffset .queueDriver) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDevice) 4 0x6000)
+      , .transport (.writeCommon (pciHighOffset .queueDevice) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueEnable) 2 1)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)
       , .transport (.notifyQueue 2 0)
       , .queueOp 0 (.packed (.popAvail [(0, pDesc0)] []))
       , .queueOp 0 (.packed (.completeUsed 4 0))
@@ -2784,46 +2784,46 @@ set_option maxRecDepth 4096 in
 theorem pos_bridged_mmio_packed_stop_resume_and_ring_reset :
     let pDesc0 : PackedDesc := { addr := 0x100030000#64, len := 32#32, id := 4#16, flags := VIRTQ_DESC_F_AVAIL }
     let acts : List MmioBridgedAction :=
-      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord bridgePackedResetFeatures 1).toNat)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat)
+      [ .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat)
+      , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat)
+      , .transport (.writeReg (mmioOffset .driverFeaturesSel) 4 1)
+      , .transport (.writeReg (mmioOffset .driverFeatures) 4 (featureWord bridgePackedResetFeatures 1).toNat)
+      , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat)
       -- Queue 0 setup & ready
-      , .transport (.writeReg MMIO_REG_QUEUE_SEL 4 0)
-      , .transport (.writeReg MMIO_REG_QUEUE_SIZE 4 7)
-      , .transport (.writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x4000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DESC_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_LOW 4 0x5000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x6000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1)
+      , .transport (.writeReg (mmioOffset .queueSel) 4 0)
+      , .transport (.writeReg (mmioOffset .queueSize) 4 7)
+      , .transport (.writeReg (mmioOffset .queueDescLow) 4 0x4000)
+      , .transport (.writeReg (mmioOffset .queueDescHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueDriverLow) 4 0x5000)
+      , .transport (.writeReg (mmioOffset .queueDriverHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueDeviceLow) 4 0x6000)
+      , .transport (.writeReg (mmioOffset .queueDeviceHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueReady) 4 1)
       -- Queue 1 sibling setup & ready
-      , .transport (.writeReg MMIO_REG_QUEUE_SEL 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_SIZE 4 7)
-      , .transport (.writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x8000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DESC_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_LOW 4 0x9000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0xA000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1)
+      , .transport (.writeReg (mmioOffset .queueSel) 4 1)
+      , .transport (.writeReg (mmioOffset .queueSize) 4 7)
+      , .transport (.writeReg (mmioOffset .queueDescLow) 4 0x8000)
+      , .transport (.writeReg (mmioOffset .queueDescHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueDriverLow) 4 0x9000)
+      , .transport (.writeReg (mmioOffset .queueDriverHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueDeviceLow) 4 0xA000)
+      , .transport (.writeReg (mmioOffset .queueDeviceHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueReady) 4 1)
       -- Go live & execute on queue 0
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat)
-      , .transport (.writeReg MMIO_REG_QUEUE_NOTIFY 4 0)
+      , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER_OK.toNat)
+      , .transport (.writeReg (mmioOffset .queueNotify) 4 0)
       , .queueOp 0 (.packed (.popAvail [(0, pDesc0)] []))
       , .queueOp 0 (.packed (.completeUsed 4 0))
       , .queueOp 0 (.packed (.checkUsedNotify .Enable { index := 0, wrapCounter := true }))
-      , .transport (.writeReg MMIO_REG_QUEUE_SEL 4 0) ]
+      , .transport (.writeReg (mmioOffset .queueSel) 4 0) ]
     let bsRun := (runMmioBridgedTrace bridgeMmioCfg QueuePolicy.oasisStrict
       (initMmioBridgedState bridgeMmioCfg) acts).1
     let (bsStopped, _, _) := stepMmioBridged bridgeMmioCfg QueuePolicy.oasisStrict bsRun
-      (.writeReg MMIO_REG_QUEUE_READY 4 0)
+      (.writeReg (mmioOffset .queueReady) 4 0)
     let (bsResumed, _, _) := stepMmioBridged bridgeMmioCfg QueuePolicy.oasisStrict bsStopped
-      (.writeReg MMIO_REG_QUEUE_READY 4 1)
+      (.writeReg (mmioOffset .queueReady) 4 1)
     let bsRstReq := (stepMmioBridgedAction bridgeMmioCfg QueuePolicy.oasisStrict bsResumed
-      (.transport (.writeReg MMIO_REG_QUEUE_RESET 4 1))).state
+      (.transport (.writeReg (mmioOffset .queueReset) 4 1))).state
     let (bsAfterRst, _, _) := stepMmioBridged bridgeMmioCfg QueuePolicy.oasisStrict bsRstReq
       (.completeQueueReset 0)
     bsRun.transport.interruptStatus = MMIO_INT_USED_BUFFER ∧
@@ -2848,26 +2848,26 @@ set_option maxRecDepth 4096 in
     7. Unmapped MSI-X `VIRTIO_MSI_NO_VECTOR` suppresses queue IRQ delivery (`usedIrqDelivered = false`). -/
 theorem neg_bridged_single_violations_pci_and_mmio :
     let pciPreActs : List PciBridgedAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
-      , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord bridgeSplitNotifFeatures 1).toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
-      , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 8)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCLO 4 0x1000)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERLO 4 0x2000)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1) ]
+      [ .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
+      , .transport (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord bridgeSplitNotifFeatures 1).toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .queueSelect) 2 0)
+      , .transport (.writeCommon (pciCommonOffset .queueSize) 2 8)
+      , .transport (.writeCommon (pciCommonOffset .queueDesc) 4 0x1000)
+      , .transport (.writeCommon (pciHighOffset .queueDesc) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDriver) 4 0x2000)
+      , .transport (.writeCommon (pciHighOffset .queueDriver) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDevice) 4 0x3000)
+      , .transport (.writeCommon (pciHighOffset .queueDevice) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueEnable) 2 1) ]
     let bsPciPre := (runPciBridgedTrace bridgePciCfgMsix QueuePolicy.oasisStrict
       (initPciBridgedState bridgePciCfgMsix) pciPreActs).1
     let bsPciLive := (stepPciBridged bridgePciCfgMsix QueuePolicy.oasisStrict bsPciPre
-      (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat)).1
+      (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)).1
     let bsPciResetting := (stepPciBridged bridgePciCfgMsix QueuePolicy.oasisStrict bsPciLive
-      (.writeCommon PCI_COMMON_Q_RESET 2 1)).1
+      (.writeCommon (pciCommonOffset .queueReset) 2 1)).1
     let desc0 : SplitDesc := { addr := 0x100020000, len := 64, flags := 0, next := 0 }
     let bsPciNoVec1 := (stepPciBridgedQueueOp bridgePciCfgMsix QueuePolicy.oasisStrict bsPciLive 0
       (.split (.popAvail 1 0 [(0, desc0)] []))).1
@@ -2878,21 +2878,21 @@ theorem neg_bridged_single_violations_pci_and_mmio :
     let (bsPciSplitFault, oPciSplitFault) := stepPciBridgedQueueOp bridgePciCfgIntx QueuePolicy.oasisStrict
       bsPciLive 0 (.split (.kick 99))
     let mmioPackedActs : List MmioBridgedAction :=
-      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord bridgePackedResetFeatures 1).toNat)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat)
-      , .transport (.writeReg MMIO_REG_QUEUE_SEL 4 0)
-      , .transport (.writeReg MMIO_REG_QUEUE_SIZE 4 7)
-      , .transport (.writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x4000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DESC_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_LOW 4 0x5000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x6000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat) ]
+      [ .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat)
+      , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat)
+      , .transport (.writeReg (mmioOffset .driverFeaturesSel) 4 1)
+      , .transport (.writeReg (mmioOffset .driverFeatures) 4 (featureWord bridgePackedResetFeatures 1).toNat)
+      , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat)
+      , .transport (.writeReg (mmioOffset .queueSel) 4 0)
+      , .transport (.writeReg (mmioOffset .queueSize) 4 7)
+      , .transport (.writeReg (mmioOffset .queueDescLow) 4 0x4000)
+      , .transport (.writeReg (mmioOffset .queueDescHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueDriverLow) 4 0x5000)
+      , .transport (.writeReg (mmioOffset .queueDriverHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueDeviceLow) 4 0x6000)
+      , .transport (.writeReg (mmioOffset .queueDeviceHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueReady) 4 1)
+      , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER_OK.toNat) ]
     let bsMmioPacked := (runMmioBridgedTrace bridgeMmioCfg QueuePolicy.oasisStrict
       (initMmioBridgedState bridgeMmioCfg) mmioPackedActs).1
     let (bsMmioPackedFault, oMmioPackedFault) := stepMmioBridgedQueueOp bridgeMmioCfg QueuePolicy.oasisStrict
@@ -3048,25 +3048,25 @@ theorem pos_bridged_suspend_drain_and_resume :
       { bridgePciCfgIntx with offeredFeatures := feats }
     let desc0 : SplitDesc := { addr := 0x100020000, len := 64, flags := 0, next := 0 }
     let initAndPop : List PciBridgedAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
-      , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
-      , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 8)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCLO 4 0x1000)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERLO 4 0x2000)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat)
+      [ .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
+      , .transport (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .queueSelect) 2 0)
+      , .transport (.writeCommon (pciCommonOffset .queueSize) 2 8)
+      , .transport (.writeCommon (pciCommonOffset .queueDesc) 4 0x1000)
+      , .transport (.writeCommon (pciHighOffset .queueDesc) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDriver) 4 0x2000)
+      , .transport (.writeCommon (pciHighOffset .queueDriver) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDevice) 4 0x3000)
+      , .transport (.writeCommon (pciHighOffset .queueDevice) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueEnable) 2 1)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)
       , .queueOp 0 (.split (.popAvail 1 0 [(0, desc0)] [])) ]
     let bsInFlight := (runPciBridgedTrace cfg QueuePolicy.oasisStrict (initPciBridgedState cfg) initAndPop).1
     let bsSuspReq := (stepPciBridged cfg QueuePolicy.oasisStrict bsInFlight
-      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat)).1
+      (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)).1
     let bsDrain1 := (stepPciBridgedQueueOp cfg QueuePolicy.oasisStrict bsSuspReq 0
       (.split (.completeUsed 0 0))).1
     let bsDrained := (stepPciBridgedQueueOp cfg QueuePolicy.oasisStrict bsDrain1 0
@@ -3074,7 +3074,7 @@ theorem pos_bridged_suspend_drain_and_resume :
     let bsSuspended := (stepPciBridged cfg QueuePolicy.oasisStrict bsDrained
       (.deviceCompleteSuspend true)).1
     let bsResReq := (stepPciBridged cfg QueuePolicy.oasisStrict bsSuspended
-      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat)).1
+      (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)).1
     let bsResumed := (stepPciBridged cfg QueuePolicy.oasisStrict bsResReq
       (.deviceCompleteResume true)).1
     bridgedSuspendDrainReady bsDrained.activeQueues = true ∧
@@ -3101,54 +3101,54 @@ theorem neg_bridged_suspend_blocks_ops_and_undrained_queue :
       { bridgeMmioCfg with offeredFeatures := feats }
     let desc0 : SplitDesc := { addr := 0x100020000, len := 64, flags := 0, next := 0 }
     let livePciActs : List PciBridgedAction :=
-      [ .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_ACK.toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER.toNat)
-      , .transport (.writeCommon PCI_COMMON_GFSELECT 4 1)
-      , .transport (.writeCommon PCI_COMMON_GF 4 (featureWord feats 1).toNat)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .transport (.writeCommon PCI_COMMON_Q_SELECT 2 0)
-      , .transport (.writeCommon PCI_COMMON_Q_SIZE 2 8)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCLO 4 0x1000)
-      , .transport (.writeCommon PCI_COMMON_Q_DESCHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERLO 4 0x2000)
-      , .transport (.writeCommon PCI_COMMON_Q_DRIVERHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICELO 4 0x3000)
-      , .transport (.writeCommon PCI_COMMON_Q_DEVICEHI 4 1)
-      , .transport (.writeCommon PCI_COMMON_Q_ENABLE 2 1)
-      , .transport (.writeCommon PCI_COMMON_STATUS 1 STATUS_INIT_DRIVER_OK.toNat) ]
+      [ .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
+      , .transport (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
+      , .transport (.writeCommon (pciCommonOffset .queueSelect) 2 0)
+      , .transport (.writeCommon (pciCommonOffset .queueSize) 2 8)
+      , .transport (.writeCommon (pciCommonOffset .queueDesc) 4 0x1000)
+      , .transport (.writeCommon (pciHighOffset .queueDesc) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDriver) 4 0x2000)
+      , .transport (.writeCommon (pciHighOffset .queueDriver) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueDevice) 4 0x3000)
+      , .transport (.writeCommon (pciHighOffset .queueDevice) 4 1)
+      , .transport (.writeCommon (pciCommonOffset .queueEnable) 2 1)
+      , .transport (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat) ]
     let bsLive := (runPciBridgedTrace pcfg QueuePolicy.oasisStrict (initPciBridgedState pcfg) livePciActs).1
     let bsInFlight := (stepPciBridgedQueueOp pcfg QueuePolicy.oasisStrict bsLive 0
       (.split (.popAvail 1 0 [(0, desc0)] []))).1
     let bsUnnotified := (stepPciBridgedQueueOp pcfg QueuePolicy.oasisStrict bsInFlight 0
       (.split (.completeUsed 0 0))).1
     let bsInFlightSusp := (stepPciBridged pcfg QueuePolicy.oasisStrict bsInFlight
-      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat)).1
+      (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)).1
     let bsUnnotifiedSusp := (stepPciBridgedQueueOp pcfg QueuePolicy.oasisStrict bsInFlightSusp 0
       (.split (.completeUsed 0 0))).1
     let bsInFlightFail := (stepPciBridged pcfg QueuePolicy.oasisStrict bsInFlightSusp
       (.deviceCompleteSuspend false)).1
     let bsSuspReq := (stepPciBridged pcfg QueuePolicy.oasisStrict bsLive
-      (.writeCommon PCI_COMMON_STATUS 1 STATUS_SUSPENDING.toNat)).1
+      (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)).1
     let bsSuspended := (stepPciBridged pcfg QueuePolicy.oasisStrict bsSuspReq
       (.deviceCompleteSuspend true)).1
     let liveMmioActs : List MmioBridgedAction :=
-      [ .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_ACK.toNat)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER.toNat)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES_SEL 4 1)
-      , .transport (.writeReg MMIO_REG_DRIVER_FEATURES 4 (featureWord feats 1).toNat)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_FEATURES_OK.toNat)
-      , .transport (.writeReg MMIO_REG_QUEUE_SEL 4 0)
-      , .transport (.writeReg MMIO_REG_QUEUE_SIZE 4 8)
-      , .transport (.writeReg MMIO_REG_QUEUE_DESC_LOW 4 0x1000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DESC_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_LOW 4 0x2000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DRIVER_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_LOW 4 0x3000)
-      , .transport (.writeReg MMIO_REG_QUEUE_DEVICE_HIGH 4 1)
-      , .transport (.writeReg MMIO_REG_QUEUE_READY 4 1)
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_INIT_DRIVER_OK.toNat)
+      [ .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat)
+      , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat)
+      , .transport (.writeReg (mmioOffset .driverFeaturesSel) 4 1)
+      , .transport (.writeReg (mmioOffset .driverFeatures) 4 (featureWord feats 1).toNat)
+      , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat)
+      , .transport (.writeReg (mmioOffset .queueSel) 4 0)
+      , .transport (.writeReg (mmioOffset .queueSize) 4 8)
+      , .transport (.writeReg (mmioOffset .queueDescLow) 4 0x1000)
+      , .transport (.writeReg (mmioOffset .queueDescHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueDriverLow) 4 0x2000)
+      , .transport (.writeReg (mmioOffset .queueDriverHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueDeviceLow) 4 0x3000)
+      , .transport (.writeReg (mmioOffset .queueDeviceHigh) 4 1)
+      , .transport (.writeReg (mmioOffset .queueReady) 4 1)
+      , .transport (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER_OK.toNat)
       , .queueOp 0 (.split (.popAvail 1 0 [(0, desc0)] []))
-      , .transport (.writeReg MMIO_REG_STATUS 4 STATUS_SUSPENDING.toNat) ]
+      , .transport (.writeReg (mmioOffset .status) 4 STATUS_SUSPENDING.toNat) ]
     let bsMmioUndrained := (runMmioBridgedTrace mcfg QueuePolicy.oasisStrict
       (initMmioBridgedState mcfg) liveMmioActs).1
     bridgedSuspendDrainReady bsInFlight.activeQueues = false ∧

@@ -634,6 +634,17 @@ def splitDrvUsedSliceCheck (elem : UsedElem)
     (writableBytes consumedBytes : List UInt8) : Bool :=
   decide (consumedBytes = splitDrvConsumeUsedBytes elem writableBytes)
 
+/-- §2.7.8.3 (`split.used.drv_ignore_beyond_len`): Mandatory observational suffix independence —
+    `The driver MUST NOT make assumptions about data in device-writable buffers beyond the first len bytes.`
+    Same-capacity buffers agreeing on their first `elem.len.toNat` bytes must yield the same outcome. -/
+@[oasis "split.used.drv_ignore_beyond_len" definition]
+def SplitDrvUsedSuffixIndependent {α : Type}
+    (consume : (elem : UsedElem) → (bytes : List UInt8) → α) : Prop :=
+  ∀ (elem : UsedElem) (buf1 buf2 : List UInt8),
+    buf1.length = buf2.length →
+    buf1.take elem.len.toNat = buf2.take elem.len.toNat →
+    consume elem buf1 = consume elem buf2
+
 /-- §2.7.10.2 (`split.notify.dev_handle_spurious`): Declarative specification for device handling
     of driver notifications (`.kick availIdx`) on a Split Virtqueue, including idempotent no-op
     handling of spurious kicks when `availIdx = st.nextAvail`. -/

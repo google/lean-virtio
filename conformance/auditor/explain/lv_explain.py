@@ -895,6 +895,10 @@ def _synthesized_rule(cat: Catalog, rid: str, finding: dict[str, Any] | None = N
         cit = _policy_citation()
         cit.pop("role", None)
         return cit
+    if rid == SPURIOUS_NO_COMPLETION_RULE:
+        cit = _spurious_contract_citation()
+        cit.pop("role", None)
+        return cit
     if rid == RECORDER_INCOMPLETE_RULE:
         return _rule_citation(rid, "recorder", (
             "The recorder reported (an `lv-rec:` note) that it could not capture everything; "
@@ -1046,14 +1050,18 @@ def validate_finding(finding: Any) -> dict[str, Any]:
 
 # Used-buffer notification verdicts. The oracle reports both in slot 3 as the generic
 # consumer-contract clause 63 (`consumer.contract.used_len_or_irq_violation`, catalog
-# section §2.7.8.2), which overwrites the ring's notification clause. The normative rule
-# broken is the ring's used-buffer notification requirement:
+# section §2.7.8.2), which overwrites the ring's notification clause. For
+# `missed_must_irq`, the broken rule is the ring's used-buffer notification requirement;
+# `spurious_must_not_irq` is only the zero-progress oracle contract (clause 63).
 #   packed                      -> 35 packed.notify.event_suppression_protocol (§2.8.10)
 #   split, VIRTIO_F_EVENT_IDX   -> 20 split.notify.dev_used_event_idx          (§2.7.7.2)
 #   split, no VIRTIO_F_EVENT_IDX-> 19 split.notify.dev_used_no_event_idx       (§2.7.7.2)
 #   split, EVENT_IDX unknown    -> 51 split.notify.dev_used_suppressed         (§2.7.7.2,
 #                                  section-level citation listing both 19 and 20)
 NOTIFY_IRQ_REASONS = _audit.NOTIFY_IRQ_REASONS
+NOTIFY_MUST_IRQ_REASON = _audit.NOTIFY_MUST_IRQ_REASON
+NOTIFY_SPURIOUS_IRQ_REASON = _audit.NOTIFY_SPURIOUS_IRQ_REASON
+SPURIOUS_NO_COMPLETION_RULE = _audit.SPURIOUS_NO_COMPLETION_RULE
 VIRTIO_F_EVENT_IDX = _audit.VIRTIO_F_EVENT_IDX
 CLAUSE_SPLIT_NOTIFY_NO_EVENT_IDX = _audit.CLAUSE_SPLIT_NOTIFY_NO_EVENT_IDX
 CLAUSE_SPLIT_NOTIFY_EVENT_IDX = _audit.CLAUSE_SPLIT_NOTIFY_EVENT_IDX
@@ -1096,9 +1104,12 @@ def finding_event_idx(finding: dict[str, Any]) -> bool | None:
 
 
 def notification_clause(finding: dict[str, Any]) -> int | None:
-    """Notification requirement clause violated by an IRQ verdict, else None
-    (`lv_audit.notify_clause`, or section-level clause 51 when EVENT_IDX is unknown)."""
-    if str(finding.get("reason") or "") not in NOTIFY_IRQ_REASONS:
+    """Notification requirement clause violated by a `missed_must_irq` verdict, else None
+    (`lv_audit.notify_clause`, or section-level clause 51 when EVENT_IDX is unknown).
+
+    Zero-progress `spurious_must_not_irq` is an oracle no-progress contract (clause 63),
+    not a violation of an OASIS notification requirement."""
+    if str(finding.get("reason") or "") != NOTIFY_MUST_IRQ_REASON:
         return None
     if _as_int(finding.get("outcome")) not in (2, 3):
         return None
@@ -1115,9 +1126,11 @@ def violation_clauses(finding: dict[str, Any], catalog: Catalog | None = None) -
     The four VERDICT clause slots are coverage attribution; only some of them name the
     violation. Derivation (all from `Session.lean` verdict record literals, see
     SCORECARD_FORMAT.md):
-    * for `missed_must_irq` / `spurious_must_not_irq`, first the ring's used-buffer
-      notification requirement clause chosen by `notification_clause()` (the verdict's
-      slot 3 then holds the generic consumer-contract clause 63 instead);
+    * for `missed_must_irq`, first the ring's used-buffer notification requirement clause
+      chosen by `notification_clause()` (the verdict's slot 3 then holds the generic
+      consumer-contract clause 63 instead);
+    * for zero-progress `spurious_must_not_irq`, only the oracle contract sub-clause 63
+      (never a notification requirement or OASIS SHOULD NOT / MUST sentence);
     * slot 0 when the reason is a fault token (slot 0 is then `splitFaultClauseId` /
       `packedFaultClauseId` of the fault) or when the reason's record hard-codes slot 0;
     * the dedicated fault / consumer-contract sub-clauses (needs-reset latch 53/60,
@@ -1178,6 +1191,28 @@ def is_zero_len_policy(finding: dict[str, Any]) -> bool:
             or finding.get("rule_id") == POLICY_ZERO_LEN_ID)
 
 
+SPURIOUS_NO_COMPLETION_TEXT = (
+    "The oracle reported `spurious_must_not_irq` (obligation `must_not`) because a "
+    "used-buffer notification was sent with zero new descriptor completions since the "
+    "previous check. This is an oracle no-progress contract (clause 63), not active "
+    "OASIS notification suppression and not a violation of an OASIS SHOULD NOT or MUST "
+    "sentence.")
+
+
+def is_spurious_no_completion(finding: dict[str, Any]) -> bool:
+    """Whether a queue verdict is the oracle's zero-progress spurious-IRQ contract."""
+    return (str(finding.get("reason") or "") == NOTIFY_SPURIOUS_IRQ_REASON
+            or finding.get("rule_id") == SPURIOUS_NO_COMPLETION_RULE)
+
+
+def _spurious_contract_citation() -> dict[str, Any]:
+    return {"kind": "contract", "id": SPURIOUS_NO_COMPLETION_RULE,
+            "name": "spurious_must_not_irq", "layer": "queue", "requirement": None,
+            "mapping": MAPPING_UNMAPPED, "oasis_section": "", "oasis_sections": [],
+            "rfc2119": "", "sentences": [], "viewer_anchor": "", "ambiguities": [],
+            "candidates": [], "note": SPURIOUS_NO_COMPLETION_TEXT, "role": "violated"}
+
+
 def _policy_citation() -> dict[str, Any]:
     return {"kind": "policy", "id": POLICY_ZERO_LEN_ID, "name": "policyZeroLenDescriptor",
             "layer": "queue", "requirement": None, "mapping": MAPPING_UNMAPPED,
@@ -1231,7 +1266,6 @@ def _first_sentence(cit: dict[str, Any], focus: list[str] | None = None) -> str:
 # phrases naming the sentence(s) of the cited requirement that the reason breaks.
 REASON_FOCUS: dict[str, list[str]] = {
     "missed_must_irq": ["must send a notification"],
-    "spurious_must_not_irq": ["should not send a notification", "must not send a notification"],
     "used_len_exceeds_writable_cap": ["must write at least len bytes", "device-writable"],
     "dirty_outside_writable": ["must not write to a device-readable"],
 }
@@ -1263,6 +1297,9 @@ def _message(layer: str, outcome: int | None, primary: dict[str, Any] | None,
         if primary and primary.get("kind") == "policy":
             bits.append(f"{OUTCOME_NAMES.get(outcome, outcome)}: the oracle rejected the step under "
                         "the trace policy, not under an OASIS rule.")
+        elif primary and primary.get("kind") == "contract":
+            bits.append(f"{OUTCOME_NAMES.get(outcome, outcome)}: the oracle flagged the step under "
+                        "its no-progress contract, not under an OASIS suppression rule.")
         else:
             bits.append(f"{OUTCOME_NAMES.get(outcome, outcome)}: {OUTCOME_TEXT.get(outcome, '')}.")
     reason = finding.get("reason")
@@ -1285,7 +1322,7 @@ def _message(layer: str, outcome: int | None, primary: dict[str, Any] | None,
         bits.append(head + ".")
         if primary.get("actor_note"):
             bits.append(f"Note: {primary['actor_note']}.")
-        if primary.get("kind") == "policy" and primary.get("note"):
+        if (primary.get("kind") in ("policy", "contract") or primary.get("role") == "note") and primary.get("note"):
             bits.append(primary["note"])
         text = _first_sentence(primary, finding_focus(finding))
         if text:
@@ -1324,6 +1361,10 @@ def explain(finding: dict[str, Any], catalog: Catalog | None = None) -> dict[str
             if raw and raw[0] == standin:
                 raw = raw[1:]
             citations.append(_policy_citation())
+        elif is_spurious_no_completion(finding):
+            # Oracle zero-progress contract (clause 63): never cite §2.7.7.2,
+            # §2.7.8.2, or §2.8.10 OASIS sentences as primary.
+            citations.append(_spurious_contract_citation())
         ordered = violated + [c for c in raw if c is not None and c != CLAUSE_EMPTY and c not in violated]
         seen: set[int] = set()
         for cid in ordered:
@@ -1338,7 +1379,15 @@ def explain(finding: dict[str, Any], catalog: Catalog | None = None) -> dict[str
             # Queue findings without oracle clauses (e.g. the auditor's queue-service gate,
             # or a `--note-should-not` note) cite their explicit requirement.
             cit = _requirement_citation(cat, finding["requirement"], MAPPING_EXACT)
-            cit["role"] = "violated"
+            if finding.get("severity") == "note":
+                cit["role"] = "note"
+                if (finding.get("reason") == "notification_under_suppression"
+                        and ring == "packed"):
+                    cit["rfc2119"] = ""
+                    cit["note"] = (
+                        "OASIS §2.8.10 describes suppression without an explicit SHOULD NOT.")
+            else:
+                cit["role"] = "violated"
             citations.append(cit)
     elif finding.get("tag") and not citations:
         tok = _tag_token(str(finding["tag"]))
