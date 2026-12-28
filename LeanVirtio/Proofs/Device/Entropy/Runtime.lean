@@ -1005,11 +1005,11 @@ theorem T_entropy_pci_only_queue_0_exists
       (pciAdminVqActive pciCfg ds.bridged.transport = false ∨
         ds.bridged.transport.queueSelect.toNat < pciCfg.adminQueueIndex.toNat ∨
         pciCfg.adminQueueIndex.toNat + pciCfg.adminQueueNum.toNat ≤ ds.bridged.transport.queueSelect.toNat) →
-      stepEntropyPci entCfg pciCfg pol ds (.transport (.driver (.readCommon (pciCommonOffset .queueSize) 2))) =
+      stepEntropyPci entCfg pciCfg pol ds (.transport (.driver (.readCommonField .queueSize))) =
         (ds, .transportStep (.readOk 0 ds.bridged.transport) none) ∧
-      (∀ val, stepEntropyPci entCfg pciCfg pol ds (.transport (.driver (.writeCommon (pciCommonOffset .queueSize) 2 val))) =
+      (∀ val, stepEntropyPci entCfg pciCfg pol ds (.transport (.driver (.writeCommonField .queueSize val))) =
         (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) ∧
-      stepEntropyPci entCfg pciCfg pol ds (.transport (.driver (.writeCommon (pciCommonOffset .queueEnable) 2 1))) =
+      stepEntropyPci entCfg pciCfg pol ds (.transport (.driver (.writeCommonField .queueEnable 1))) =
         (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) := by
   have hCfgProp := (DeviceProfile.pciConfigValid_iff entropyProfile pciCfg).mp hInv.1
   have hMin : 1 ≤ pciCfg.queueMaxSizes.length := hCfgProp.queue_counts.has_min_queues
@@ -1040,9 +1040,9 @@ theorem T_entropy_pci_only_queue_0_exists
       pciCommonRegisterABI, hLookupNone]
   · intro val
     simp [stepEntropyPci, stepPciDevice, stepPciBridged, stepPci, stepPciWriteCommon,
-      pciCommonRegisterABI, hLookupNone]
+      pciCommonAccess, pciCommonRegisterABI, hLookupNone]
   · simp [stepEntropyPci, stepPciDevice, stepPciBridged, stepPci, stepPciWriteCommon,
-      pciCommonRegisterABI, hLookupNone]
+      pciCommonAccess, pciCommonRegisterABI, hLookupNone]
 
 /-- **§5.4.2 MMIO Single-Queue Existence Theorem**:
     Under `MmioDeviceInv (entropyProtocol entCfg) mmioCfg ds`, `queues.length = 1`, `deviceId = 4`,
