@@ -196,31 +196,24 @@ theorem updatePciQueue_lookup_ne (cfg : PciDeviceConfig) (st : PciState)
   · rename_i hlt
     unfold lookupPciQueue?
     rw [updateListAt_getElem?_ne st.queues qIdx i upd hne]
-    simp [pciAdminVqActive, updateListAt_length]
+    simp [pciAdminVqActive, PciState.negotiated, updateListAt_length]
   · split
     · rename_i hge hAdm
       unfold lookupPciQueue?
       cases hqi : st.queues[i]? with
       | some q => simp
       | none =>
-        simp only [pciAdminVqActive]
-        by_cases hAdmI : (pciAdminVqActive cfg st &&
-            decide (cfg.adminQueueIndex.toNat ≤ i) &&
-            decide (i < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat)) = true
-        · have hAdmI' : ((hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked &&
-              pciAdminVqConfigValid true st.queues.length cfg.adminQueueIndex.toNat cfg.adminQueueNum.toNat) &&
-              decide (cfg.adminQueueIndex.toNat ≤ i) &&
-              decide (i < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat)) = true := hAdmI
-          simp only [hAdmI', ↓reduceIte]
+        have hActive : ∀ xs, pciAdminVqActive cfg { st with adminQueues := xs } =
+            pciAdminVqActive cfg st := fun _ => rfl
+        simp only [hActive]
+        split
+        · rename_i hAdmI
           have hDiff : i - cfg.adminQueueIndex.toNat ≠ qIdx - cfg.adminQueueIndex.toNat := by
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hAdm hAdmI
             omega
-          exact updateListAt_getElem?_ne st.adminQueues (qIdx - cfg.adminQueueIndex.toNat) (i - cfg.adminQueueIndex.toNat) upd hDiff
-        · have hAdmI' : ((hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked &&
-              pciAdminVqConfigValid true st.queues.length cfg.adminQueueIndex.toNat cfg.adminQueueNum.toNat) &&
-              decide (cfg.adminQueueIndex.toNat ≤ i) &&
-              decide (i < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat)) = false := Bool.eq_false_iff.mpr hAdmI
-          simp [hAdmI']
+          exact updateListAt_getElem?_ne st.adminQueues (qIdx - cfg.adminQueueIndex.toNat)
+            (i - cfg.adminQueueIndex.toNat) upd hDiff
+        · rfl
     · rfl
 
 theorem updatePciQueue_queues_ne (cfg : PciDeviceConfig) (st : PciState)
@@ -269,7 +262,7 @@ theorem updatePciQueue_lookup_eq (cfg : PciDeviceConfig) (st : PciState)
             { st with adminQueues := updateListAt st.adminQueues (qIdx - cfg.adminQueueIndex.toNat) upd } &&
             decide (cfg.adminQueueIndex.toNat ≤ qIdx) &&
             decide (qIdx < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat)) = true := by
-        simpa [pciAdminVqActive] using hAdm
+        simpa [pciAdminVqActive, PciState.negotiated] using hAdm
       simp only [hAdm', ↓reduceIte]
       rw [updateListAt_getElem?_eq, hq]; rfl
     · simp only [hAdm] at hq; cases hq
@@ -287,6 +280,12 @@ theorem updatePciQueue_featuresLocked (cfg : PciDeviceConfig) (st : PciState)
   unfold updatePciQueue; split
   · rfl
   · split <;> rfl
+
+private theorem updatePciQueue_negotiated (cfg : PciDeviceConfig) (st : PciState)
+    (qIdx : Nat) (upd : QueueSlotConfig → QueueSlotConfig) (feature : Nat) :
+    (updatePciQueue cfg st qIdx upd).negotiated feature = st.negotiated feature := by
+  rw [PciState.negotiated, updatePciQueue_driverFeatures, updatePciQueue_featuresLocked]
+  rfl
 
 theorem updatePciQueue_status (cfg : PciDeviceConfig) (st : PciState)
     (qIdx : Nat) (upd : QueueSlotConfig → QueueSlotConfig) :
@@ -810,19 +809,18 @@ private theorem queueReset_zero_until_requested
     let start := (stepPci cfg st (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 0))).state
     let finish := (runPciTrace cfg start acts).1
     let reset := PciAction.driver (.writeCommon (pciCommonOffset .queueReset) 2 1)
-    hasFeatureBit finish.driverFeatures VIRTIO_F_RING_RESET = true →
-    finish.featuresLocked = true →
+    finish.negotiated VIRTIO_F_RING_RESET = true →
     (∀ pre post next, acts = pre ++ reset :: post →
       let before := (runPciTrace cfg start pre).1
       before.queueSelect = finish.queueSelect → stepPci cfg before reset ≠ .ok next) →
     stepPci cfg finish (.driver (.readCommon (pciCommonOffset .queueReset) 2)) = .readOk 0 finish := by
   simp only [(T_pci_reset_complete cfg st).1, PciStepOutcome.state]
-  intro hFeat hLock hNoReset
+  intro hFeat hNoReset
   let finish := (runPciTrace cfg (resetPciState cfg st.configSpace) acts).1
   have h : FlagClear cfg finish.queueSelect.toNat .reset finish :=
     (reset_flagClear cfg st.configSpace _ .reset).trace acts fun pre post next he hSel =>
       hNoReset pre post next he (BitVec.eq_of_toNat_eq hSel)
-  simp only [stepPci, stepPciReadCommon, pciCommonRegisterABI, hFeat, hLock, Bool.and_self, ↓reduceIte]
+  simp only [stepPci, stepPciReadCommon, pciCommonRegisterABI, hFeat, ↓reduceIte]
   cases hq : lookupPciQueue? cfg finish finish.queueSelect.toNat with
   | none => rfl
   | some q => simp [show q.resetting = false from h.lookup hq]
@@ -868,26 +866,20 @@ theorem T_pci_reset_presents_queue_enable_zero
 theorem T_pci_reset_clears_queue_reset_and_reads_zero
     (cfg : PciDeviceConfig) (st : PciState) (acts : List PciAction) :
     let start := (stepPci cfg st (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 0))).state
-    let negotiated (s : PciState) :=
-      hasFeatureBit s.driverFeatures VIRTIO_F_RING_RESET && s.featuresLocked
     let (ready, _) := runPciTrace cfg start acts
-    negotiated ready = true →
+    ready.negotiated VIRTIO_F_RING_RESET = true →
     (∀ n < acts.length,
       let (prior, _) := runPciTrace cfg start (acts.take n)
-      negotiated prior = false) →
+      prior.negotiated VIRTIO_F_RING_RESET = false) →
     ∃ after, stepPci cfg ready (.driver (.readCommon (pciCommonOffset .queueReset) 2)) = .readOk 0 after := by
   dsimp only
   intro hReady hFirst
-  obtain ⟨hFeat, hLock⟩ := Bool.and_eq_true _ _ |>.mp hReady
-  refine ⟨_, queueReset_zero_until_requested cfg st acts hFeat hLock ?_⟩
+  refine ⟨_, queueReset_zero_until_requested cfg st acts hReady ?_⟩
   intro pre post next he before _
   have hPrior := hFirst pre.length (by simp [he])
   rw [he, List.take_left] at hPrior
-  change (hasFeatureBit before.driverFeatures VIRTIO_F_RING_RESET &&
-    before.featuresLocked) = false at hPrior
-  cases hFeat' : hasFeatureBit before.driverFeatures VIRTIO_F_RING_RESET <;>
-    simp [hFeat', stepPci, stepPciWriteCommon, pciCommonRegisterABI] at hPrior ⊢
-  simp [hPrior]
+  change before.negotiated VIRTIO_F_RING_RESET = false at hPrior
+  simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hPrior]
 
 -- Renegotiate page 1 before page 0 and check regular, unavailable and admin queues.
 -- A rejected enable of queue 2 and a successful enable of queue 0 leave queue 2 disabled.
@@ -935,8 +927,7 @@ private example :
       let (prior, _) := runPciTrace cfg r1.state (negotActs.take n)
       !prior.featuresLocked) = true ∧
     reneg.status = STATUS_INIT_FEATURES_OK ∧
-    hasFeatureBit reneg.driverFeatures VIRTIO_F_RING_RESET = true ∧
-    reneg.featuresLocked = true ∧
+    reneg.negotiated VIRTIO_F_RING_RESET = true ∧
     pciAdminVqActive cfg reneg = true ∧
     reneg.queueSelect = 2#16 ∧
     stepPci cfg reneg (.driver (.readCommon (pciCommonOffset .queueReset) 2)) = .readOk 0 reneg ∧
@@ -1032,7 +1023,7 @@ theorem T_pci_split_write_order_independent
       · have hAdm' : ∀ xs, (pciAdminVqActive cfg { st with adminQueues := xs } &&
             decide (cfg.adminQueueIndex.toNat ≤ st.queueSelect.toNat) &&
             decide (st.queueSelect.toNat < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat)) = true := by
-          intro xs; simpa [pciAdminVqActive] using hAdm
+          intro xs; simpa [pciAdminVqActive, PciState.negotiated] using hAdm
         simp only [hAdm, hAdm', hlt, ↓reduceIte]
         congr 1
         exact hListComm st.adminQueues (st.queueSelect.toNat - cfg.adminQueueIndex.toNat)
@@ -1235,7 +1226,7 @@ private theorem stepPciWriteCommon_preserves_inv
   · cases hVal : validateStatusWrite st.status val
         (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
          driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap)
-        (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) with
+        (st.negotiated VIRTIO_F_SUSPEND) with
     | reset => exact resetPciState_inv cfg st.configSpace
     | advanced nextStatus =>
       dsimp only [PciStepOutcome.state]
@@ -1402,7 +1393,7 @@ private theorem stepPciWriteCommon_preserves_inv
             · simp only [hEn0, hMut, Bool.false_eq_true, Bool.not_false, ↓reduceIte, PciStepOutcome.state]
               exact hInv0
   -- 0x3A, 2 (queue_reset)
-  · by_cases hNoRst : (!hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET || !st.featuresLocked) = true
+  · by_cases hNoRst : (!st.negotiated VIRTIO_F_RING_RESET) = true
     · simp only [hNoRst, ↓reduceIte, PciStepOutcome.state]; exact hInv0
     · by_cases hv1 : (val != 1) = true
       · simp only [hNoRst, hv1, Bool.false_eq_true, ↓reduceIte, PciStepOutcome.state]; exact hInv0
@@ -1590,7 +1581,7 @@ theorem T_pci_queue_size_unavailable_reads_zero
     power of 2. -/
 theorem T_pci_queue_size_split_pow2_or_zero
     (cfg : PciDeviceConfig) (st : PciState)
-    (hNotPacked : (hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED && st.featuresLocked) = false) :
+    (hNotPacked : st.negotiated VIRTIO_F_RING_PACKED = false) :
     ∃ sz after,
       stepPci cfg st (.driver (.readCommon (pciCommonOffset .queueSize) 2)) = .readOk sz after ∧
       (sz = 0 ∨ isPowerOfTwo sz = true) := by
@@ -1630,7 +1621,7 @@ theorem T_pci_resize_safety_bounds
     Without `VIRTIO_F_RING_RESET` negotiated and locked, writing `queue_reset` is rejected. -/
 theorem T_pci_queue_reset_requires_feature
     (cfg : PciDeviceConfig) (st : PciState) (val : Nat)
-    (hNoFeat : hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = false) :
+    (hNoFeat : st.negotiated VIRTIO_F_RING_RESET = false) :
     stepPci cfg st (.driver (.writeCommon (pciCommonOffset .queueReset) 2 val)) =
       .rejected .ringResetNotNegotiated st := by
   simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hNoFeat]
@@ -1775,12 +1766,12 @@ private theorem stepPciWriteCommon_preserves_ring_reset_active
   · cases hVal : validateStatusWrite st.status val
         (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
          driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap)
-        (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) with
+        (st.negotiated VIRTIO_F_SUSPEND) with
     | reset =>
       exact absurd ⟨rfl, rfl, validateStatusWrite_reset_eq_zero hVal⟩ hNotDevReset
     | advanced _ =>
       refine ⟨rfl, by simp [PciStepOutcome.state, hLocked], rfl, q, ?_, hResetting⟩
-      simpa [PciStepOutcome.state, lookupPciQueue?, pciAdminVqActive, hLocked] using hq
+      simpa [PciStepOutcome.state, lookupPciQueue?, pciAdminVqActive, PciState.negotiated, hLocked] using hq
     | suspendRequested _ => exact hSame
     | resumeRequested _ => exact hSame
     | failedLatched _ => exact hSame
@@ -1843,7 +1834,7 @@ private theorem stepPciWriteCommon_preserves_ring_reset_active
               · simp [hEn0, hMut, hCan, PciStepOutcome.state, hSame]
             · simp [hEn0, hMut, PciStepOutcome.state, hSame]
   -- 0x3A, 2 (queue_reset): keeps resetting = true
-  · by_cases hNoRst : (!hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET || !st.featuresLocked) = true
+  · by_cases hNoRst : (!st.negotiated VIRTIO_F_RING_RESET) = true
     · simp only [hNoRst, ↓reduceIte, PciStepOutcome.state]; exact ⟨trivial, hLocked, trivial, q, hq, hResetting⟩
     · by_cases hv1 : (val != 1) = true
       · simp only [hNoRst, hv1, Bool.false_eq_true, ↓reduceIte, PciStepOutcome.state]; exact ⟨trivial, hLocked, trivial, q, hq, hResetting⟩
@@ -1887,7 +1878,7 @@ private theorem stepPci_preserves_ring_reset_active
       s.adminQueues = st.adminQueues →
       lookupPciQueue? cfg s qIdx = some q := by
     intro s h1 h2 h3 h4
-    unfold lookupPciQueue? pciAdminVqActive at hq ⊢
+    unfold lookupPciQueue? pciAdminVqActive PciState.negotiated at hq ⊢
     rw [h1, h2, h3, h4]
     exact hq
   rcases act with op | op <;> cases op
@@ -2054,14 +2045,13 @@ private theorem runPciTrace_preserves_ring_reset_active
 
 private theorem stepPci_readQueueReset_eq {cfg : PciDeviceConfig} {st : PciState}
     {q : QueueSlotConfig}
-    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true)
-    (hLocked : st.featuresLocked = true)
+    (hFeat : st.negotiated VIRTIO_F_RING_RESET = true)
     (hq : lookupPciQueue? cfg st st.queueSelect.toNat = some q) :
     stepPci cfg st (.driver (.readCommon (pciCommonOffset .queueReset) 2)) =
       .readOk (if q.resetting then 1 else 0) st := by
   unfold stepPci stepPciReadCommon
   rw [hq]
-  simp [pciCommonRegisterABI, hFeat, hLocked]
+  simp [pciCommonRegisterABI, hFeat]
 
 private theorem stepPci_select_and_observe {cfg : PciDeviceConfig} {st : PciState}
     {qIdx : Nat} {q : QueueSlotConfig}
@@ -2072,7 +2062,7 @@ private theorem stepPci_select_and_observe {cfg : PciDeviceConfig} {st : PciStat
       stepPci cfg st (.driver (.writeCommon (pciCommonOffset .queueSelect) 2 qIdx)) = .ok sSel ∧
       stepPci cfg sSel (.driver (.readCommon (pciCommonOffset .queueEnable) 2)) =
         .readOk (if q.enabled then 1 else 0) sSel ∧
-      (hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true → st.featuresLocked = true →
+      (st.negotiated VIRTIO_F_RING_RESET = true →
         stepPci cfg sSel (.driver (.readCommon (pciCommonOffset .queueReset) 2)) =
           .readOk (if q.resetting then 1 else 0) sSel) := by
   have hMod : (BitVec.ofNat 16 qIdx).toNat = qIdx := by
@@ -2084,21 +2074,20 @@ private theorem stepPci_select_and_observe {cfg : PciDeviceConfig} {st : PciStat
     simp [pciCommonRegisterABI, hNoSusp, sSel]
   have hLkpS : lookupPciQueue? cfg sSel sSel.queueSelect.toNat = some q := by
     rw [show sSel.queueSelect.toNat = qIdx by simp [sSel, hMod]]
-    simpa [lookupPciQueue?, pciAdminVqActive, sSel] using hq
+    simpa [lookupPciQueue?, pciAdminVqActive, PciState.negotiated, sSel] using hq
   refine ⟨sSel, hSelStep, ?_, ?_⟩
   · unfold stepPci stepPciReadCommon
     rw [hLkpS]
     simp [pciCommonRegisterABI]
-  · intro hFeat hLock
-    exact stepPci_readQueueReset_eq hFeat hLock hLkpS
+  · intro hFeat
+    exact stepPci_readQueueReset_eq hFeat hLkpS
 
 /-- **PCI `queue_reset` Readback After Enable (§4.1.4.3.1)**:
     When `VIRTIO_F_RING_RESET` is negotiated and locked, any successful `queue_enable = 1`
     on a selected regular or administration queue presents `0` on `queue_reset` (`0x3A`). -/
 private theorem queueReset_after_enable
     (cfg : PciDeviceConfig) (st st' : PciState)
-    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true)
-    (hLocked : st.featuresLocked = true)
+    (hFeat : st.negotiated VIRTIO_F_RING_RESET = true)
     (hOk : stepPci cfg st (.driver (.writeCommon (pciCommonOffset .queueEnable) 2 1)) = .ok st') :
     stepPci cfg st' (.driver (.readCommon (pciCommonOffset .queueReset) 2)) = .readOk 0 st' := by
   simp only [stepPci, stepPciWriteCommon, pciCommonRegisterABI] at hOk
@@ -2122,8 +2111,7 @@ private theorem queueReset_after_enable
             rw [updatePciQueue_queueSelect]
             exact updatePciQueue_lookup_eq cfg st hq _
           exact stepPci_readQueueReset_eq
-            (by rw [updatePciQueue_driverFeatures]; exact hFeat)
-            (by rw [updatePciQueue_featuresLocked]; exact hLocked)
+            (by rw [updatePciQueue_negotiated]; exact hFeat)
             hLkp
         · simp [hEn, hMut, hCan] at hOk
       · simp [hEn, hMut] at hOk
@@ -2131,11 +2119,10 @@ private theorem queueReset_after_enable
 /-- §4.1.4.3.1: After enabling a queue, its negotiated `queue_reset` reads zero. -/
 theorem T_pci_queue_reset_zero_after_enable
     (cfg : PciDeviceConfig) (st enabled : PciState)
-    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true)
-    (hLocked : st.featuresLocked = true)
+    (hFeat : st.negotiated VIRTIO_F_RING_RESET = true)
     (hEnable : stepPci cfg st (.driver (.writeCommon (pciCommonOffset .queueEnable) 2 1)) = .ok enabled) :
     ∃ after, stepPci cfg enabled (.driver (.readCommon (pciCommonOffset .queueReset) 2)) = .readOk 0 after :=
-  ⟨_, queueReset_after_enable cfg st enabled hFeat hLocked hEnable⟩
+  ⟨_, queueReset_after_enable cfg st enabled hFeat hEnable⟩
 
 /-- **PCI Per-Queue Reset Start (§4.1.4.3.1)**:
     When `VIRTIO_F_RING_RESET` is negotiated and locked, status permits per-queue reset, and the
@@ -2144,8 +2131,7 @@ theorem T_pci_queue_reset_zero_after_enable
     queue slot unchanged. -/
 private theorem queueReset_start_and_isolation
     (cfg : PciDeviceConfig) (st : PciState) {q : QueueSlotConfig}
-    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true)
-    (hLocked : st.featuresLocked = true)
+    (hFeat : st.negotiated VIRTIO_F_RING_RESET = true)
     (hStatus : canResetQueueStatus st.status = true)
     (hq : lookupPciQueue? cfg st st.queueSelect.toNat = some q)
     (hMax : 0 < q.maxSize) :
@@ -2159,19 +2145,17 @@ private theorem queueReset_start_and_isolation
   have hLkp : lookupPciQueue? cfg st' st.queueSelect.toNat = some { q with resetting := true } :=
     updatePciQueue_lookup_eq cfg st hq _
   refine ⟨st', ?_, ⟨_, hLkp, rfl⟩, ?_, fun i hne => updatePciQueue_lookup_ne cfg st st.queueSelect.toNat i _ hne⟩
-  · simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hFeat, hLocked, hStatus, hq, hNe0, st']
+  · simp [stepPci, stepPciWriteCommon, pciCommonRegisterABI, hFeat, hStatus, hq, hNe0, st']
   · have hLkpSel : lookupPciQueue? cfg st' st'.queueSelect.toNat = some { q with resetting := true } := by
       simpa [st', updatePciQueue_queueSelect] using hLkp
     exact stepPci_readQueueReset_eq
-      (by rw [updatePciQueue_driverFeatures]; exact hFeat)
-      (by rw [updatePciQueue_featuresLocked]; exact hLocked)
+      (by rw [updatePciQueue_negotiated]; exact hFeat)
       hLkpSel
 
 /-- §4.1.4.3.1: Writing one to `queue_reset` starts reset of the selected queue. -/
 theorem T_pci_queue_reset_start_on_write_one
     (cfg : PciDeviceConfig) (st : PciState) {q : QueueSlotConfig}
-    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true)
-    (hLocked : st.featuresLocked = true)
+    (hFeat : st.negotiated VIRTIO_F_RING_RESET = true)
     (hStatus : canResetQueueStatus st.status = true)
     (hq : lookupPciQueue? cfg st st.queueSelect.toNat = some q)
     (hMax : 0 < q.maxSize) :
@@ -2179,7 +2163,7 @@ theorem T_pci_queue_reset_start_on_write_one
       stepPci cfg st (.driver (.writeCommon (pciCommonOffset .queueReset) 2 1)) = .ok started ∧
       lookupPciQueue? cfg started st.queueSelect.toNat = some slot ∧ slot.resetting = true := by
   obtain ⟨started, hWrite, ⟨slot, hSlot, hReset⟩, _⟩ :=
-    queueReset_start_and_isolation cfg st hFeat hLocked hStatus hq hMax
+    queueReset_start_and_isolation cfg st hFeat hStatus hq hMax
   exact ⟨started, slot, hWrite, hSlot, hReset⟩
 
 /-- **PCI Per-Queue Reset Persistence & Readback (`1` While Ongoing, §4.1.4.3.1)**:
@@ -2202,7 +2186,7 @@ private theorem queueReset_ongoing_and_reselect
         stepPci cfg st' (.driver (.writeCommon (pciCommonOffset .queueSelect) 2 st.queueSelect.toNat)) = .ok sSel ∧
         stepPci cfg sSel (.driver (.readCommon (pciCommonOffset .queueReset) 2)) = .readOk 1 sSel) := by
   simp only [stepPci, stepPciWriteCommon, pciCommonRegisterABI] at hStart
-  by_cases hNoRst : (!hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET || !st.featuresLocked) = true
+  by_cases hNoRst : (!st.negotiated VIRTIO_F_RING_RESET) = true
   · simp [hNoRst] at hStart
   · by_cases hNoRstSt : (!canResetQueueStatus st.status) = true
     · simp [hNoRst, hNoRstSt] at hStart
@@ -2215,29 +2199,27 @@ private theorem queueReset_ongoing_and_reselect
         · simp only [hq, hZero, Bool.false_eq_true, ↓reduceIte] at hStart
           cases hStart
           let st1 := updatePciQueue cfg st st.queueSelect.toNat (fun slot => { slot with resetting := true })
-          have hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true := by
-            cases hF : hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET <;> simp [hF] at hNoRst ⊢
-          have hLocked : st.featuresLocked = true := by
-            cases hL : st.featuresLocked <;> simp [hL] at hNoRst ⊢
+          have hNeg : st.negotiated VIRTIO_F_RING_RESET = true := by simpa using hNoRst
+          obtain ⟨hFeat, hLocked⟩ := (Bool.and_eq_true _ _).mp hNeg
           have hLkp1 : lookupPciQueue? cfg st1 st.queueSelect.toNat = some { q0 with resetting := true } :=
             updatePciQueue_lookup_eq cfg st hq (fun slot => { slot with resetting := true })
           rcases runPciTrace_preserves_ring_reset_active cfg acts
               ((updatePciQueue_featuresLocked cfg st _ _).trans hLocked) hLkp1 rfl hNoReset hPending with
             ⟨hFeatEq, hLocked', q', hq', hRst'⟩
           let st' := (runPciTrace cfg st1 acts).1
-          have hFeat' : hasFeatureBit st'.driverFeatures VIRTIO_F_RING_RESET = true := by
-            dsimp only [st']
-            rw [hFeatEq, updatePciQueue_driverFeatures]; exact hFeat
-          have hL' : st'.featuresLocked = true := hLocked'
+          have hNeg' : st'.negotiated VIRTIO_F_RING_RESET = true := by
+            unfold PciState.negotiated
+            rw [hFeatEq, updatePciQueue_driverFeatures, hFeat, hLocked']
+            rfl
           have hq'' : lookupPciQueue? cfg st' st.queueSelect.toNat = some q' := hq'
           refine ⟨?_, ?_⟩
           · intro hSel
-            have hRd := stepPci_readQueueReset_eq hFeat' hL' (by rwa [hSel])
+            have hRd := stepPci_readQueueReset_eq hNeg' (by rwa [hSel])
             simpa [hRst', st', st1] using hRd
           · intro hNoSusp
             have ⟨sSel, hSelStep, _, hRd⟩ :=
               stepPci_select_and_observe hNoSusp (by simpa [U16_MOD] using st.queueSelect.isLt) hq''
-            exact ⟨sSel, hSelStep, by simpa [hRst'] using hRd hFeat' hL'⟩
+            exact ⟨sSel, hSelStep, by simpa [hRst'] using hRd hNeg'⟩
 
 /-- §4.1.4.3.1: During a reset, `queue_reset` presents one whenever that queue is selected. -/
 theorem T_pci_queue_reset_persists_until_complete_or_reset
@@ -2264,13 +2246,13 @@ private theorem queueReset_complete_and_reselect
     (hComplete : stepPci cfg st (.device (.completeQueueReset queueIdx)) = .ok st') :
     (st.queueSelect.toNat = queueIdx →
       stepPci cfg st' (.driver (.readCommon (pciCommonOffset .queueEnable) 2)) = .readOk 0 st' ∧
-      (hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true → st.featuresLocked = true →
+      (st.negotiated VIRTIO_F_RING_RESET = true →
         stepPci cfg st' (.driver (.readCommon (pciCommonOffset .queueReset) 2)) = .readOk 0 st')) ∧
     (queueIdx < U16_MOD →
       ∃ sSel,
         stepPci cfg st' (.driver (.writeCommon (pciCommonOffset .queueSelect) 2 queueIdx)) = .ok sSel ∧
         stepPci cfg sSel (.driver (.readCommon (pciCommonOffset .queueEnable) 2)) = .readOk 0 sSel ∧
-        (hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true → st.featuresLocked = true →
+        (st.negotiated VIRTIO_F_RING_RESET = true →
           stepPci cfg sSel (.driver (.readCommon (pciCommonOffset .queueReset) 2)) = .readOk 0 sSel)) := by
   simp only [stepPci] at hComplete
   by_cases hRstSt : canResetQueueStatus st.status = true
@@ -2293,10 +2275,9 @@ private theorem queueReset_complete_and_reselect
           have hLkpSel : lookupPciQueue? cfg st' st'.queueSelect.toNat =
               some (QueueSlotConfig.resetQueueOnly .pci q0) := by
             simpa [st', updatePciQueue_queueSelect, hSel] using hLkp
-          refine ⟨?_, fun hFeat hLock =>
+          refine ⟨?_, fun hFeat =>
             stepPci_readQueueReset_eq
-              (by rw [updatePciQueue_driverFeatures]; exact hFeat)
-              (by rw [updatePciQueue_featuresLocked]; exact hLock)
+              (by rw [updatePciQueue_negotiated]; exact hFeat)
               hLkpSel⟩
           unfold stepPci stepPciReadCommon
           rw [hLkpSel]
@@ -2304,9 +2285,8 @@ private theorem queueReset_complete_and_reselect
         · intro hU16
           have ⟨sSel, hSelStep, hEn, hRst⟩ :=
             stepPci_select_and_observe (by rw [updatePciQueue_status]; exact hNoSusp) hU16 hLkp
-          exact ⟨sSel, hSelStep, hEn, fun hFeat hLock =>
-            hRst (by rw [updatePciQueue_driverFeatures]; exact hFeat)
-              (by rw [updatePciQueue_featuresLocked]; exact hLock)⟩
+          exact ⟨sSel, hSelStep, hEn, fun hFeat =>
+            hRst (by rw [updatePciQueue_negotiated]; exact hFeat)⟩
       · simp [hq, hRes0] at hComplete
   · simp [hRstSt] at hComplete
 
@@ -2314,15 +2294,14 @@ private theorem queueReset_complete_and_reselect
     present zero for the selected queue. -/
 theorem T_pci_queue_reset_complete_reads_zero
     (cfg : PciDeviceConfig) (st done : PciState)
-    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true)
-    (hLocked : st.featuresLocked = true)
+    (hFeat : st.negotiated VIRTIO_F_RING_RESET = true)
     (hComplete : stepPci cfg st (.device (.completeQueueReset st.queueSelect.toNat)) = .ok done) :
     ∃ afterReset afterEnable,
       stepPci cfg done (.driver (.readCommon (pciCommonOffset .queueReset) 2)) = .readOk 0 afterReset ∧
       stepPci cfg done (.driver (.readCommon (pciCommonOffset .queueEnable) 2)) = .readOk 0 afterEnable := by
   obtain ⟨hEnable, hReset⟩ :=
     (queueReset_complete_and_reselect cfg st done st.queueSelect.toNat hComplete).1 rfl
-  exact ⟨_, _, hReset hFeat hLocked, hEnable⟩
+  exact ⟨_, _, hReset hFeat, hEnable⟩
 
 -- Nonvacuity check for both regular (index 0) and admin (index 2) slots: enable reads 0,
 -- write 1 starts reset and reads 1 across intervening actions, completion reads 0 in both.
@@ -2453,7 +2432,7 @@ theorem pciCommonWriteCheck_iff
   · simp [Bool.and_eq_true]
   · let acc0 := deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
       driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap
-    let suspNeg0 := st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND
+    let suspNeg0 := st.negotiated VIRTIO_F_SUSPEND
     constructor
     · intro h
       right; right; right; right; right; left
@@ -2547,10 +2526,10 @@ theorem T_pci_admin_vq_bounds_and_readonly
       ∀ i j, i < numQueues → adminIdx ≤ j → j < adminIdx + adminNum → i ≠ j ∧ j < U16_MOD) ∧
     (¬ PciAdminVqConfigOk true 2 1 1) ∧
     (¬ PciAdminVqConfigOk true 2 0xFFFF 2) ∧
-    (hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ = true → st.featuresLocked = true →
+    (st.negotiated VIRTIO_F_ADMIN_VQ = true →
       stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk cfg.adminQueueIndex.toNat st ∧
       stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .readOk cfg.adminQueueNum.toNat st) ∧
-    (hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ = false →
+    (st.negotiated VIRTIO_F_ADMIN_VQ = false →
       stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .rejected (.invalidAccess (pciCommonOffset .adminQueueIndex) 2) st ∧
       stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .rejected (.invalidAccess (pciCommonOffset .adminQueueNum) 2) st) ∧
     (∀ val,
@@ -2567,8 +2546,8 @@ theorem T_pci_admin_vq_bounds_and_readonly
     omega
   · intro h; have := (h rfl).1; omega
   · intro h; have := (h rfl).2; simp [U16_MOD] at this
-  · intro hFeat hLock
-    simp [stepPci, stepPciReadCommon, pciCommonRegisterABI, hFeat, hLock]
+  · intro hFeat
+    simp [stepPci, stepPciReadCommon, pciCommonRegisterABI, hFeat]
   · intro hNoFeat
     simp [stepPci, stepPciReadCommon, pciCommonRegisterABI, hNoFeat]
   · intro val
@@ -2616,16 +2595,14 @@ theorem T_pci_declarative_consequences
     (cfg.msixEnabled = false →
       ∀ qi, (deliverPciQueueIrq cfg st qi).isrStatus = (st.isrStatus ||| PCI_ISR_QUEUE) ∧
             (deliverPciConfigIrq cfg st).isrStatus = (st.isrStatus ||| PCI_ISR_CONFIG)) ∧
-    (hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = false →
-      ∀ val, ¬ PciCommonWriteValid cfg st (pciCommonOffset .queueReset) 2 val) ∧
-    (st.featuresLocked = false →
+    (st.negotiated VIRTIO_F_RING_RESET = false →
       ∀ val, ¬ PciCommonWriteValid cfg st (pciCommonOffset .queueReset) 2 val) ∧
     (∀ val, val ≠ 1 → ¬ PciCommonWriteValid cfg st (pciCommonOffset .queueReset) 2 val) ∧
     (st.featuresLocked = true →
       ∀ val, ¬ PciCommonWriteValid cfg st (pciCommonOffset .driverFeature) 4 val) ∧
     (canWriteDriverFeatures st.status = false →
       ∀ val, ¬ PciCommonWriteValid cfg st (pciCommonOffset .driverFeature) 4 val) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro h; rcases h.multiplier_ok with h0 | ⟨_, hmod⟩
     · cases h0
     · simp at hmod
@@ -2682,14 +2659,9 @@ theorem T_pci_declarative_consequences
     rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | h10 | ⟨_, _, hRst, _⟩
     all_goals try omega
     simp [hNoRst] at hRst
-  · intro hUnl val h; unfold PciCommonWriteValid at h
-    simp only [pciCommonRegisterABI] at h
-    rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | h10 | ⟨_, _, _, hLock, _⟩
-    all_goals try omega
-    simp [hUnl] at hLock
   · intro val hNe h; unfold PciCommonWriteValid at h
     simp only [pciCommonRegisterABI] at h
-    rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | h10 | ⟨_, _, _, _, hVal, _⟩
+    rcases h with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | h10 | ⟨_, _, _, hVal, _⟩
     all_goals try omega
   · intro hLocked val h; unfold PciCommonWriteValid at h
     simp only [pciCommonRegisterABI] at h
@@ -2748,8 +2720,7 @@ theorem T_pci_suspend_blocks_config_write_and_notify
 theorem T_pci_suspend_defers_config_irq_until_resume
     (cfg : PciDeviceConfig) (st : PciState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState .pci}
     (hSusp : st.status = STATUS_SUSPENDED)
-    (hLocked : st.featuresLocked = true)
-    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = true)
+    (hSuspNeg : st.negotiated VIRTIO_F_SUSPEND = true)
     (hUpd : (st.pendingConfigSpace.getD st.configSpace).deviceUpdate? offset newBytes = some cs') :
     let o1 := stepPci cfg st (.device (.updateConfig offset newBytes))
     let o2 := stepPci cfg o1.state (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat))
@@ -2771,6 +2742,7 @@ theorem T_pci_suspend_defers_config_irq_until_resume
     o3.state.pendingConfigSpace = none := by
   have hDef : ∀ tr, isDeviceConfigChangeDeferred STATUS_SUSPENDED tr = true := by
     intro tr; cases tr <;> decide
+  unfold PciState.negotiated at hSuspNeg
   have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING.toNat b true =
       .resumeRequested STATUS_SUSPENDING := fun b => by cases b <;> decide
   have hCore : ∀ (s : PciState),
@@ -2780,7 +2752,7 @@ theorem T_pci_suspend_defers_config_irq_until_resume
       (deliverPciConfigIrq cfg s).pendingConfigSpace = s.pendingConfigSpace := by
     intro s; unfold deliverPciConfigIrq; repeat (first | exact ⟨rfl, rfl, rfl, rfl⟩ | split)
   simp only [stepPci, stepPciWriteCommon, pciCommonRegisterABI, PciStepOutcome.state,
-    hSusp, hDef, hUpd, hLocked, hFeat, hValRes, Option.getD_some,
+    hSusp, hDef, hUpd, PciState.negotiated, hSuspNeg, hValRes, Option.getD_some,
     Bool.true_and, beq_self_eq_true, ↓reduceIte]
   exact ⟨trivial, trivial, trivial, trivial, trivial, trivial,
     (hCore _).1, (hCore _).2.1, (hCore _).2.2.1, (hCore _).2.2.2⟩
@@ -2794,8 +2766,7 @@ theorem T_pci_suspending_defers_config_irq_until_resume
     (cfg : PciDeviceConfig) (st : PciState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState .pci}
     (hStatus : st.status = STATUS_SUSPENDING)
     (hTrans : st.suspendTransition = .suspending)
-    (hLocked : st.featuresLocked = true)
-    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = true)
+    (hSuspNeg : st.negotiated VIRTIO_F_SUSPEND = true)
     (hUpd : (st.pendingConfigSpace.getD st.configSpace).deviceUpdate? offset newBytes = some cs') :
     let o1 := stepPci cfg st (.device (.updateConfig offset newBytes))
     let o2 := stepPci cfg o1.state (.device (.completeSuspend true))
@@ -2820,6 +2791,7 @@ theorem T_pci_suspending_defers_config_irq_until_resume
     o4.state.deferredConfigChange = false ∧
     o4.state.pendingConfigSpace = none := by
   have hDef : isDeviceConfigChangeDeferred STATUS_SUSPENDING .suspending = true := by decide
+  unfold PciState.negotiated at hSuspNeg
   have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING.toNat b true =
       .resumeRequested STATUS_SUSPENDING := fun b => by cases b <;> decide
   have hCore : ∀ (s : PciState),
@@ -2829,7 +2801,7 @@ theorem T_pci_suspending_defers_config_irq_until_resume
       (deliverPciConfigIrq cfg s).pendingConfigSpace = s.pendingConfigSpace := by
     intro s; unfold deliverPciConfigIrq; repeat (first | exact ⟨rfl, rfl, rfl, rfl⟩ | split)
   simp only [stepPci, stepPciWriteCommon, pciCommonRegisterABI, PciStepOutcome.state,
-    hStatus, hTrans, hDef, hUpd, hLocked, hFeat, hValRes, Option.getD_some,
+    hStatus, hTrans, hDef, hUpd, PciState.negotiated, hSuspNeg, hValRes, Option.getD_some,
     Bool.true_and, beq_self_eq_true, ↓reduceIte]
   exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
     (hCore _).1, (hCore _).2.1, (hCore _).2.2.1, (hCore _).2.2.2⟩
@@ -2966,7 +2938,7 @@ theorem T_pci_notify_width_and_decode
     whenever `VIRTIO_F_SUSPEND` is unnegotiated or before `DRIVER_OK` is set. -/
 theorem T_stepPci_suspend_rejected_unnegotiated_or_preinit
     (cfg : PciDeviceConfig) (st : PciState)
-    (hCase : (st.status = STATUS_INIT_DRIVER_OK ∧ hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = false) ∨
+    (hCase : (st.status = STATUS_INIT_DRIVER_OK ∧ st.negotiated VIRTIO_F_SUSPEND = false) ∨
       (st.status = 0#8 ∨ st.status = STATUS_INIT_ACK ∨ st.status = STATUS_INIT_DRIVER ∨
         st.status = STATUS_INIT_FEATURES_OK)) :
     ∃ err, stepPci cfg st (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 (st.status ||| VIRTIO_STATUS_SUSPEND).toNat)) =
@@ -2979,13 +2951,13 @@ theorem T_stepPci_suspend_rejected_unnegotiated_or_preinit
         .rejected (.suspendNotNegotiated STATUS_INIT_DRIVER_OK STATUS_SUSPENDING) := fun b => by
       cases b <;> decide
     rw [hDok, hNoF]
-    simp only [Bool.and_false, hVal]
+    simp only [hVal]
     exact ⟨_, rfl⟩
   · obtain ⟨err, hErr⟩ := T_lifecycle_suspend_ignored_before_driver_ok
       (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
         driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures
           cfg.featureDeps cfg.sriovCap)
-      (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) hPre
+      (st.negotiated VIRTIO_F_SUSPEND) hPre
     simp only [hErr]
     exact ⟨.statusError err, rfl⟩
 

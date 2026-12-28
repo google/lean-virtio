@@ -217,6 +217,10 @@ structure MmioState where
   pendingConfigSpace       : Option (ConfigSpaceState .mmio) := none
   deriving DecidableEq, Repr, Inhabited
 
+/-- A driver-selected feature is negotiated only once the device accepts the feature set (§2.2, §3.1). -/
+def MmioState.negotiated (st : MmioState) (feature : Nat) : Bool :=
+  hasFeatureBit st.driverFeatures feature && st.featuresLocked
+
 /-- Initial clean post-reset MMIO transport state (§2.4, §4.2.2.1). -/
 def initMmioState (cfg : MmioDeviceConfig) : MmioState :=
   { status                   := 0#8
@@ -359,7 +363,7 @@ def stepMmioRead (cfg : MmioDeviceConfig) (st : MmioState) (offset width : Nat) 
     | mmioOffset .shmBaseHigh =>
       .readOk (match selShm? with | some (base, _) => (base.extractLsb' 32 32).toNat | none => MMIO_SHM_UNIMPLEMENTED_WORD.toNat) st -- §4.2.2: len unused for SHMBaseHigh
     | mmioOffset .queueReset =>
-      if hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET && st.featuresLocked then
+      if st.negotiated VIRTIO_F_RING_RESET then
         .readOk (match selQ? with | some q => if q.resetting then 1 else 0 | none => 0) st
       else
         .rejected .ringResetNotNegotiated st
@@ -512,7 +516,7 @@ def stepMmioWrite (cfg : MmioDeviceConfig) (st : MmioState) (offset width val : 
       let acceptable :=
         deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
         driverAcceptedFeaturesValid .mmio cfg.offeredFeatures st.driverFeatures cfg.featureDeps
-      let suspNeg := st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND
+      let suspNeg := st.negotiated VIRTIO_F_SUSPEND
       match validateStatusWrite st.status word.toNat acceptable suspNeg with
       | .reset => .ok (resetMmioState cfg st.configSpace)
       | .advanced nextStatus =>
@@ -544,7 +548,7 @@ def stepMmioWrite (cfg : MmioDeviceConfig) (st : MmioState) (offset width val : 
         .ok { st with shmSel := word }
     -- QueueReset (requires VIRTIO_F_RING_RESET, §2.6.1, §3.4, §4.2.2.1)
     | mmioOffset .queueReset =>
-      if !hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET || !st.featuresLocked then
+      if !st.negotiated VIRTIO_F_RING_RESET then
         .rejected .ringResetNotNegotiated st
       else if word != 1#32 then
         .rejected (.invalidQueueResetValue word.toNat) st
@@ -637,8 +641,7 @@ def mmioDriverAccessCheck
       offset == mmioOffset .shmBaseHigh ||
       offset == mmioOffset .configGeneration ||
       (offset == mmioOffset .queueReset &&
-        hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&
-        st.featuresLocked)
+        st.negotiated VIRTIO_F_RING_RESET)
   else
     (cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER) &&
     (offset == mmioOffset .status ||
@@ -660,8 +663,7 @@ def mmioDriverAccessCheck
        offset == mmioOffset .shmSel ||
        (offset == mmioOffset .queueReset &&
          canResetQueueStatus st.status &&
-         hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&
-         st.featuresLocked))))
+         st.negotiated VIRTIO_F_RING_RESET))))
 
 /-- Independent declarative driver-obligation specification for MMIO control-register accesses
     matching `mmioDriverAccessCheck` (§4.2.2, §4.2.2.2, §4.2.3.1, §3.4). -/
@@ -691,8 +693,7 @@ def MmioDriverAccessOk
       offset = mmioOffset .shmBaseHigh ∨
       offset = mmioOffset .configGeneration ∨
       (offset = mmioOffset .queueReset ∧
-        hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true ∧
-        st.featuresLocked = true)
+        st.negotiated VIRTIO_F_RING_RESET = true)
   else
     cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER ∧
     (offset = mmioOffset .status ∨
@@ -714,8 +715,7 @@ def MmioDriverAccessOk
        offset = mmioOffset .shmSel ∨
        (offset = mmioOffset .queueReset ∧
          canResetQueueStatus st.status = true ∧
-         hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true ∧
-         st.featuresLocked = true))))
+         st.negotiated VIRTIO_F_RING_RESET = true))))
 
 /-- Execute one deterministic step of the VirtIO 1.4 MMIO transport state machine (§4.2, §3.4). -/
 def stepMmio (cfg : MmioDeviceConfig) (st : MmioState) : MmioAction → MmioStepOutcome

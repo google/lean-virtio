@@ -609,7 +609,7 @@ theorem latchPciDeviceFault_preserves_inv
          (stepPci cfg bs.transport (.device .signalNeedsReset)).state else bs.transport) idx =
       lookupPciQueue? cfg bs.transport idx := by
     intro idx
-    unfold lookupPciQueue? pciAdminVqActive
+    unfold lookupPciQueue? pciAdminVqActive PciState.negotiated
     rw [hT'.2.1, hT'.2.2.1, hT'.2.2.2.1, hT'.2.2.2.2.1]
   cases hLook : lookupActiveQueue bs.activeQueues qIdx with
   | none =>
@@ -1185,7 +1185,7 @@ private theorem stepPci_preserves_features_locked_prop
     · cases hVal : validateStatusWrite st.status val
           (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
            driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap)
-          (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) with
+          (st.negotiated VIRTIO_F_SUSPEND) with
       | reset =>
         intro hL; simp [PciStepOutcome.state, resetPciState, initPciState] at hL
       | suspendRequested _ | resumeRequested _ | failedLatched _ | featuresOkRejected _ | rejected _ => exact hPrev
@@ -1423,7 +1423,7 @@ private theorem stepMmio_preserves_features_locked_prop
           · cases hVal : validateStatusWrite st.status (BitVec.ofNat 32 val).toNat
                 (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
                  driverAcceptedFeaturesValid .mmio cfg.offeredFeatures st.driverFeatures cfg.featureDeps)
-                (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) with
+                (st.negotiated VIRTIO_F_SUSPEND) with
             | reset =>
               intro hL; simp [MmioStepOutcome.state, resetMmioState, initMmioState] at hL
             | suspendRequested _ | resumeRequested _ | failedLatched _ | featuresOkRejected _ | rejected _ => exact hPrev
@@ -1614,7 +1614,9 @@ private theorem pciBridgedInv_applyQueueFeatureMask_of_unlocked
       rw [hq] at hLkp
       simp only [Option.map_none] at hLkp
       have hOld : lookupPciQueue? cfg bs.transport i = some q' := by
-        unfold lookupPciQueue?; rw [hq]; simpa [pciAdminVqActive, applyQueueFeatureMask_length] using hLkp
+        unfold lookupPciQueue?
+        rw [hq]
+        simpa [pciAdminVqActive, PciState.negotiated, applyQueueFeatureMask_length] using hLkp
       rcases hE i q' hOld hEn with ⟨aq, hAq, _⟩
       rw [hNoActive] at hAq; simp [lookupActiveQueue] at hAq
 
@@ -3549,9 +3551,9 @@ theorem T_pciDevice_features_ok_onFeaturesLocked {σ : Type}
   constructor
   · intro hPO hPA hTO hTA
     have hVal : validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat true
-        (ds.bridged.transport.featuresLocked && hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_F_SUSPEND) =
+        (ds.bridged.transport.negotiated VIRTIO_F_SUSPEND) =
         .advanced STATUS_INIT_FEATURES_OK := by
-      cases (ds.bridged.transport.featuresLocked && hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_F_SUSPEND) <;>
+      cases (ds.bridged.transport.negotiated VIRTIO_F_SUSPEND) <;>
         decide
     have hFok : statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_FEATURES_OK = true := by decide
     have hDok : statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_DRIVER_OK = false := by decide
@@ -3623,9 +3625,9 @@ theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
   constructor
   · intro hPO hPA hTO hTA
     have hVal : validateStatusWrite STATUS_INIT_DRIVER STATUS_INIT_FEATURES_OK.toNat true
-        (ds.bridged.transport.featuresLocked && hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_F_SUSPEND) =
+        (ds.bridged.transport.negotiated VIRTIO_F_SUSPEND) =
         .advanced STATUS_INIT_FEATURES_OK := by
-      cases (ds.bridged.transport.featuresLocked && hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_F_SUSPEND) <;>
+      cases (ds.bridged.transport.negotiated VIRTIO_F_SUSPEND) <;>
         decide
     have hFok : statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_FEATURES_OK = true := by decide
     have hDok : statusHasBit STATUS_INIT_FEATURES_OK VIRTIO_STATUS_DRIVER_OK = false := by decide

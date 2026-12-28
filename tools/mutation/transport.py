@@ -648,7 +648,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | pciCommonOffset .adminQueueIndex, pciWordWidth =>\n    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then",
+                "  | pciCommonOffset .adminQueueIndex, pciWordWidth =>\n    if st.negotiated VIRTIO_F_ADMIN_VQ then",
                 "  | pciCommonOffset .adminQueueIndex, pciWordWidth =>\n    if true then",
             ),
         ),
@@ -723,7 +723,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "    if !hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET || !st.featuresLocked then\n      .rejected .ringResetNotNegotiated st",
+                "    if !st.negotiated VIRTIO_F_RING_RESET then\n      .rejected .ringResetNotNegotiated st",
                 "    if false then\n      .rejected .ringResetNotNegotiated st",
             ),
         ),
@@ -1478,13 +1478,13 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | pciCommonOffset .queueReset, pciWordWidth =>\n    hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&\n    st.featuresLocked &&",
-                "  | pciCommonOffset .queueReset, pciWordWidth =>\n    (val == val) &&\n    st.featuresLocked &&",
+                "  | pciCommonOffset .queueReset, pciWordWidth =>\n    st.negotiated VIRTIO_F_RING_RESET &&",
+                "  | pciCommonOffset .queueReset, pciWordWidth =>\n    st.featuresLocked &&",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  (offset = pciCommonOffset .queueReset ∧ width = 2 ∧\n    hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true ∧",
-                "  (offset = pciCommonOffset .queueReset ∧ width = 2 ∧\n    val = val ∧",
+                "  (offset = pciCommonOffset .queueReset ∧ width = 2 ∧\n    st.negotiated VIRTIO_F_RING_RESET = true ∧",
+                "  (offset = pciCommonOffset .queueReset ∧ width = 2 ∧\n    st.featuresLocked = true ∧",
             ),
         ),
     ),
@@ -1724,19 +1724,15 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
                 "      (offset == mmioOffset .queueReset &&\n"
-                "        hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&\n"
-                "        st.featuresLocked)",
+                "        st.negotiated VIRTIO_F_RING_RESET)",
                 "      (offset == mmioOffset .queueReset &&\n"
-                "        (offset == offset) &&\n"
                 "        st.featuresLocked)",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
                 "      (offset = mmioOffset .queueReset ∧\n"
-                "        hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true ∧\n"
-                "        st.featuresLocked = true)",
+                "        st.negotiated VIRTIO_F_RING_RESET = true)",
                 "      (offset = mmioOffset .queueReset ∧\n"
-                "        offset = offset ∧\n"
                 "        st.featuresLocked = true)",
             ),
         ),
@@ -1752,22 +1748,18 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
                 "LeanVirtio/Spec/Transport/Mmio.lean",
                 "       (offset == mmioOffset .queueReset &&\n"
                 "         canResetQueueStatus st.status &&\n"
-                "         hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&\n"
-                "         st.featuresLocked))))",
+                "         st.negotiated VIRTIO_F_RING_RESET))))",
                 "       (offset == mmioOffset .queueReset &&\n"
                 "         canResetQueueStatus st.status &&\n"
-                "         (offset == offset) &&\n"
                 "         st.featuresLocked))))",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
                 "       (offset = mmioOffset .queueReset ∧\n"
                 "         canResetQueueStatus st.status = true ∧\n"
-                "         hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true ∧\n"
-                "         st.featuresLocked = true))))",
+                "         st.negotiated VIRTIO_F_RING_RESET = true))))",
                 "       (offset = mmioOffset .queueReset ∧\n"
                 "         canResetQueueStatus st.status = true ∧\n"
-                "         offset = offset ∧\n"
                 "         st.featuresLocked = true))))",
             ),
         ),
@@ -2188,7 +2180,7 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | pciCommonOffset .adminQueueIndex, pciWordWidth =>\n    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then",
+                "  | pciCommonOffset .adminQueueIndex, pciWordWidth =>\n    if st.negotiated VIRTIO_F_ADMIN_VQ then",
                 "  | pciCommonOffset .adminQueueIndex, pciWordWidth =>\n    if true then",
             ),
         ),
