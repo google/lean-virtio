@@ -301,7 +301,7 @@ private theorem mmioWrite_featuresLocked_transition_is_status
       have hR0 := validateStatusWrite_zero_always_resets st.status
         (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
          driverAcceptedFeaturesValid .mmio cfg.offeredFeatures st.driverFeatures cfg.featureDeps)
-        (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND)
+        (st.negotiated VIRTIO_F_SUSPEND)
       change (BitVec.ofNat 32 val).toNat = 0 at hv0
       rw [hv0, hR0] at hNow
       simp [MmioStepOutcome.state, resetMmioState, initMmioState] at hNow
@@ -2633,7 +2633,7 @@ theorem stepConsolePci_preserves_consoleInv
                   cases hVal : validateStatusWrite ds.bridged.transport.status val
                       (deviceOfferedFeaturesValid .pci pciCfg.offeredFeatures pciCfg.featureDeps pciCfg.sriovCap &&
                        driverAcceptedFeaturesValid .pci pciCfg.offeredFeatures ds.bridged.transport.driverFeatures pciCfg.featureDeps pciCfg.sriovCap)
-                      (ds.bridged.transport.featuresLocked && hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_F_SUSPEND) with
+                      (ds.bridged.transport.negotiated VIRTIO_F_SUSPEND) with
                   | reset =>
                     rw [hVal] at hNowSt; simp [PciStepOutcome.state, resetPciState, initPciState] at hNowSt
                   | suspendRequested _ | resumeRequested _ | failedLatched _ | featuresOkRejected _ | rejected _ =>
@@ -2924,7 +2924,7 @@ theorem stepConsoleMmio_preserves_consoleInv
                     have hR0 := validateStatusWrite_zero_always_resets ds.bridged.transport.status
                       (deviceOfferedFeaturesValid .mmio mmioCfg.offeredFeatures mmioCfg.featureDeps &&
                        driverAcceptedFeaturesValid .mmio mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures mmioCfg.featureDeps)
-                      (ds.bridged.transport.featuresLocked && hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_F_SUSPEND)
+                      (ds.bridged.transport.negotiated VIRTIO_F_SUSPEND)
                     have hFL : (stepMmioBridged mmioCfg pol ds.bridged (.driver (.writeReg (mmioOffset .status) 4 val)) memAvailIdx).1.transport.featuresLocked =
                         (stepMmio mmioCfg ds.bridged.transport (.driver (.writeReg (mmioOffset .status) 4 val))).state.featuresLocked :=
                       hB.2.2.1
@@ -2963,7 +2963,7 @@ theorem stepConsoleMmio_preserves_consoleInv
                   cases hVal : validateStatusWrite ds.bridged.transport.status (BitVec.ofNat 32 val).toNat
                       (deviceOfferedFeaturesValid .mmio mmioCfg.offeredFeatures mmioCfg.featureDeps &&
                        driverAcceptedFeaturesValid .mmio mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures mmioCfg.featureDeps)
-                      (ds.bridged.transport.featuresLocked && hasFeatureBit ds.bridged.transport.driverFeatures VIRTIO_F_SUSPEND) with
+                      (ds.bridged.transport.negotiated VIRTIO_F_SUSPEND) with
                   | reset =>
                     rw [hVal] at hNowSt; simp [MmioStepOutcome.state, resetMmioState, initMmioState] at hNowSt
                   | suspendRequested _ | resumeRequested _ | failedLatched _ | featuresOkRejected _ | rejected _ =>

@@ -222,6 +222,10 @@ structure PciState where
   adminQueues          : List QueueSlotConfig := []
   deriving DecidableEq, Repr, Inhabited
 
+/-- A driver-selected feature is negotiated only once the device accepts the feature set (§2.2, §3.1). -/
+def PciState.negotiated (st : PciState) (feature : Nat) : Bool :=
+  hasFeatureBit st.driverFeatures feature && st.featuresLocked
+
 /-- Initial clean post-reset PCI transport state (§2.4, §4.1.4.3.1, §4.1.5.1.2). -/
 def initPciState (cfg : PciDeviceConfig) : PciState :=
   let adminSlots :=
@@ -341,8 +345,7 @@ def deliverPciConfigIrq (cfg : PciDeviceConfig) (st : PciState) : PciState :=
 
 /-- True iff PCI administration virtqueues are negotiated, locked, and well-formed (§4.1.4.3.1). -/
 def pciAdminVqActive (cfg : PciDeviceConfig) (st : PciState) : Bool :=
-  hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ &&
-  st.featuresLocked &&
+  st.negotiated VIRTIO_F_ADMIN_VQ &&
   pciAdminVqConfigValid true st.queues.length cfg.adminQueueIndex.toNat cfg.adminQueueNum.toNat
 
 /-- Look up a PCI virtqueue slot — either a regular virtqueue `0 .. queues.length - 1` or an
@@ -459,7 +462,7 @@ def resolvePciNotifyTargetQueue
 def pciPresentedQueueSize (st : PciState) (q : QueueSlotConfig) : Nat :=
   if q.maxSize == 0 then
     0
-  else if hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED && st.featuresLocked then
+  else if st.negotiated VIRTIO_F_RING_PACKED then
     q.size
   else
     match min q.size (min q.maxSize MAX_QUEUE_SIZE) with
@@ -492,22 +495,22 @@ def stepPciReadCommon (cfg : PciDeviceConfig) (st : PciState) (offset width : Na
   | pciCommonAccess .queueDevice => .readOk (match selQ? with | some q => q.deviceLo.toNat | none => 0) st -- le32 RW
   | pciHighAccess .queueDevice => .readOk (match selQ? with | some q => q.deviceHi.toNat | none => 0) st -- le32 RW
   | pciCommonAccess .queueNotifConfigData =>
-    if hasFeatureBit st.driverFeatures VIRTIO_F_NOTIF_CONFIG_DATA && st.featuresLocked then
+    if st.negotiated VIRTIO_F_NOTIF_CONFIG_DATA then
       .readOk (match selQ? with | some q => q.notifConfigData.toNat | none => 0) st
     else
       .rejected (.invalidAccess offset width) st
   | pciCommonAccess .queueReset =>
-    if hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET && st.featuresLocked then
+    if st.negotiated VIRTIO_F_RING_RESET then
       .readOk (match selQ? with | some q => if q.resetting then 1 else 0 | none => 0) st
     else
       .rejected (.invalidAccess offset width) st
   | pciCommonAccess .adminQueueIndex =>
-    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then
+    if st.negotiated VIRTIO_F_ADMIN_VQ then
       .readOk cfg.adminQueueIndex.toNat st
     else
       .rejected (.invalidAccess offset width) st
   | pciCommonAccess .adminQueueNum =>
-    if hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ && st.featuresLocked then
+    if st.negotiated VIRTIO_F_ADMIN_VQ then
       .readOk cfg.adminQueueNum.toNat st
     else
       .rejected (.invalidAccess offset width) st
@@ -568,7 +571,7 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
     let acceptable :=
       deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
       driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap
-    let suspNeg := st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND
+    let suspNeg := st.negotiated VIRTIO_F_SUSPEND
     match validateStatusWrite st.status val acceptable suspNeg with
     | .reset => .ok (resetPciState cfg st.configSpace)
     | .advanced nextStatus =>
@@ -648,7 +651,7 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
   | pciHighAccess .queueDevice => writePciQueueAddrHalf cfg st (fun slot => { slot with deviceHi := BitVec.ofNat 32 val })
   -- queue_reset (le16, requires VIRTIO_F_RING_RESET, §2.6.1, §3.4, §4.1.4.3.1)
   | pciCommonAccess .queueReset =>
-    if !hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET || !st.featuresLocked then
+    if !st.negotiated VIRTIO_F_RING_RESET then
       .rejected .ringResetNotNegotiated st
     else if val != 1 then
       .rejected (.invalidQueueResetValue val) st
@@ -707,7 +710,7 @@ def pciCommonWriteCheck (cfg : PciDeviceConfig) (st : PciState) (offset width va
     let acceptable :=
       deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
       driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap
-    let suspNeg := st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND
+    let suspNeg := st.negotiated VIRTIO_F_SUSPEND
     match validateStatusWrite st.status val acceptable suspNeg with
     | .rejected _ => false -- §2.1: rejected status write fails legality check
     | _ => true -- §2.1, §2.4, §3.4: reset, forward step, suspend/resume request, failed latch, or FEATURES_OK rejection
@@ -731,8 +734,7 @@ def pciCommonWriteCheck (cfg : PciDeviceConfig) (st : PciState) (offset width va
     | none => false
     | some q => !q.enabled && q.canMutateConfig st.status st.driverFeatures
   | pciCommonAccess .queueReset =>
-    hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET &&
-    st.featuresLocked &&
+    st.negotiated VIRTIO_F_RING_RESET &&
     (val == 1) &&
     canResetQueueStatus st.status &&
     match lookupPciQueue? cfg st sel with
@@ -754,7 +756,7 @@ def PciCommonWriteValid (cfg : PciDeviceConfig) (st : PciState) (offset width va
       (acc = true ↔
         (DeviceOfferedFeaturesProp .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap ∧
          DriverAcceptedFeaturesProp .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap)) ∧
-      StatusWriteRel st.status val acc (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) res ∧
+      StatusWriteRel st.status val acc (st.negotiated VIRTIO_F_SUSPEND) res ∧
       (∀ err, res ≠ .rejected err)) ∨
   ((offset, width) = pciCommonAccess .queueSize ∧
     ∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧
@@ -774,8 +776,7 @@ def PciCommonWriteValid (cfg : PciDeviceConfig) (st : PciState) (offset width va
       q.enabled = false ∧
       q.canMutateConfig st.status st.driverFeatures = true) ∨
   ((offset, width) = pciCommonAccess .queueReset ∧
-    hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true ∧
-    st.featuresLocked = true ∧
+    st.negotiated VIRTIO_F_RING_RESET = true ∧
     val = 1 ∧
     canResetQueueStatus st.status = true ∧
     ∃ q, lookupPciQueue? cfg st st.queueSelect.toNat = some q ∧ 0 < q.maxSize)

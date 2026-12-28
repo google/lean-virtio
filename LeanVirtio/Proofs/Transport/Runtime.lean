@@ -474,7 +474,7 @@ private theorem updatePciQueue_lookup_cases
           have hAdm' : (pciAdminVqActive cfg { st with adminQueues := updateListAt st.adminQueues (i - cfg.adminQueueIndex.toNat) upd } &&
               decide (cfg.adminQueueIndex.toNat ≤ i) &&
               decide (i < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat)) = true := by
-            simpa [pciAdminVqActive] using hAdm
+            simpa [pciAdminVqActive, PciState.negotiated] using hAdm
           simp only [hReg, hAdm', ↓reduceIte] at hLkp
           rw [updateListAt_getElem?_eq, hPrev] at hLkp; cases hLkp
         · simp only [hAdm, Bool.false_eq_true, ↓reduceIte] at hLkp
@@ -490,7 +490,7 @@ private theorem lookupPciQueue?_eq_of_core
     (hF : s1.driverFeatures = s2.driverFeatures) (hL : s1.featuresLocked = s2.featuresLocked)
     (i : Nat) :
     lookupPciQueue? cfg s1 i = lookupPciQueue? cfg s2 i := by
-  simp [lookupPciQueue?, pciAdminVqActive, hQ, hAQ, hF, hL]
+  simp [lookupPciQueue?, pciAdminVqActive, PciState.negotiated, hQ, hAQ, hF, hL]
 
 theorem initPciBridgedState_inv (cfg : PciDeviceConfig) :
     PciBridgedInv cfg (initPciBridgedState cfg) := by
@@ -732,7 +732,7 @@ private theorem stepPciWriteCommon_other_ok_preserves_active
           have hAdmSt : (pciAdminVqActive cfg st &&
               decide (cfg.adminQueueIndex.toNat ≤ i) &&
               decide (i < cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat)) = true := by
-            simpa [pciAdminVqActive, hQ, hF, hLock, hL hLock] using hAdmS
+            simpa [pciAdminVqActive, PciState.negotiated, hQ, hF, hLock, hL hLock] using hAdmS
           exact ⟨q', lookupPciQueue?_of_admin cfg st hge hAdmSt hqi, hEn, by rw [hF]⟩
         · cases hqi
   have hAddr : ∀ {upd : QueueSlotConfig → QueueSlotConfig},
@@ -776,20 +776,20 @@ private theorem stepPciWriteCommon_other_ok_preserves_active
           exact absurd (hInv.2.2.2.1 i q' hReg hEn).1 (by simp [hNotLock])
         | none =>
           rw [hReg] at hqi; dsimp only at hqi
-          simp [pciAdminVqActive, hNotLock] at hqi
+          simp [pciAdminVqActive, PciState.negotiated, hNotLock] at hqi
   -- 0x14, 1 (device_status)
   · dsimp only at hOk
     cases hVal : validateStatusWrite st.status val
         (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
          driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap)
-        (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) with
+        (st.negotiated VIRTIO_F_SUSPEND) with
     | reset =>
       have hRel := (validateStatusWrite_iff_rel _ _ _ _ .reset).mp hVal
       have hv0 : val = 0 := by
         generalize st.status = cur at hRel
         generalize (deviceOfferedFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
           driverAcceptedFeaturesValid .pci cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap) = acc at hRel
-        generalize (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) = sn at hRel
+        generalize (st.negotiated VIRTIO_F_SUSPEND) = sn at hRel
         cases hRel; rfl
       exact absurd ⟨rfl, rfl, hv0⟩ hNotReset
     | advanced nextStatus =>
@@ -1576,7 +1576,7 @@ private theorem stepMmioWrite_other_ok_preserves_active
       · cases hVal : validateStatusWrite st.status (BitVec.ofNat 32 val).toNat
             (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
              driverAcceptedFeaturesValid .mmio cfg.offeredFeatures st.driverFeatures cfg.featureDeps)
-            (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) with
+            (st.negotiated VIRTIO_F_SUSPEND) with
         | reset =>
           exact absurd ⟨rfl, hW4, validateStatusWrite_reset_val_zero _ _ _ _ hVal⟩ hNotReset
         | advanced nextStatus =>

@@ -537,7 +537,7 @@ private theorem stepMmioWrite_preserves_inv
           cases hVal : validateStatusWrite st.status (BitVec.ofNat 32 val).toNat
               (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
                driverAcceptedFeaturesValid .mmio cfg.offeredFeatures st.driverFeatures cfg.featureDeps)
-              (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) with
+              (st.negotiated VIRTIO_F_SUSPEND) with
           | reset => exact resetMmioState_inv cfg st.configSpace
           | advanced nextStatus =>
             dsimp only [MmioStepOutcome.state]
@@ -587,7 +587,7 @@ private theorem stepMmioWrite_preserves_inv
             exact ⟨hLen, hFL, hFV, hQ⟩
           | rejected err => exact hInv0
         -- 0x0C0 QueueReset
-        · by_cases hNoRst : (!hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET || !st.featuresLocked) = true
+        · by_cases hNoRst : (!st.negotiated VIRTIO_F_RING_RESET) = true
           · simp only [hNoRst, ↓reduceIte, MmioStepOutcome.state]; exact hInv0
           · by_cases hv1 : (BitVec.ofNat 32 val != 1#32) = true
             · simp only [hNoRst, hv1, Bool.false_eq_true, ↓reduceIte, MmioStepOutcome.state]; exact hInv0
@@ -974,7 +974,7 @@ theorem T_mmio_selector_direction_and_selective_w1c
     (¬ MmioDriverAccessOk cfg st true (mmioOffset .shmLenLow) 4) ∧
     (¬ MmioDriverAccessOk cfg st true (mmioOffset .configGeneration) 4) ∧
     (¬ MmioDriverAccessOk cfg st false (mmioOffset .magicValue) 2) ∧
-    (hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = false →
+    (st.negotiated VIRTIO_F_RING_RESET = false →
       ¬ MmioDriverAccessOk cfg st false (mmioOffset .queueReset) 4 ∧
       ¬ MmioDriverAccessOk cfg st true (mmioOffset .queueReset) 4) ∧
     (stepMmio cfg st (.driver (.readReg (mmioOffset .interruptStatus) 4)) = .readOk st.interruptStatus.toNat st) ∧
@@ -1076,8 +1076,7 @@ theorem T_mmio_suspend_defers_config_irq_until_resume
     (cfg : MmioDeviceConfig) (st : MmioState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState .mmio}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hSusp : st.status = STATUS_SUSPENDED)
-    (hLocked : st.featuresLocked = true)
-    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = true)
+    (hSuspNeg : st.negotiated VIRTIO_F_SUSPEND = true)
     (hUpd : (st.pendingConfigSpace.getD st.configSpace).deviceUpdate? offset newBytes = some cs') :
     let o1 := stepMmio cfg st (.device (.updateConfig offset newBytes))
     let o2 := stepMmio cfg o1.state (.driver (.writeReg (mmioOffset .status) 4 STATUS_SUSPENDING.toNat))
@@ -1095,10 +1094,11 @@ theorem T_mmio_suspend_defers_config_irq_until_resume
   have hDef : ∀ tr, isDeviceConfigChangeDeferred STATUS_SUSPENDED tr = true := by
     intro tr; cases tr <;> decide
   have hWord : (BitVec.ofNat 32 STATUS_SUSPENDING.toNat).toNat = STATUS_SUSPENDING.toNat := by decide
+  unfold MmioState.negotiated at hSuspNeg
   have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING.toNat b true =
       .resumeRequested STATUS_SUSPENDING := fun b => by cases b <;> decide
   simp only [stepMmio, stepMmioWrite, mmioRegisterABI, MmioStepOutcome.state,
-    hDevF, hSusp, hDef, hUpd, hWord, hLocked, hFeat, hValRes,
+    hDevF, hSusp, hDef, hUpd, hWord, MmioState.negotiated, hSuspNeg, hValRes,
     show ¬(112 ≥ 256) by decide, show (4 != 4 || 112 % 4 != 0) = false by decide,
     Bool.and_true, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
     Option.getD_some]
@@ -1114,8 +1114,7 @@ theorem T_mmio_suspending_defers_config_irq_until_resume
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hStatus : st.status = STATUS_SUSPENDING)
     (hTrans : st.suspendTransition = .suspending)
-    (hLocked : st.featuresLocked = true)
-    (hFeat : hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = true)
+    (hSuspNeg : st.negotiated VIRTIO_F_SUSPEND = true)
     (hUpd : (st.pendingConfigSpace.getD st.configSpace).deviceUpdate? offset newBytes = some cs') :
     let o1 := stepMmio cfg st (.device (.updateConfig offset newBytes))
     let o2 := stepMmio cfg o1.state (.device (.completeSuspend true))
@@ -1136,10 +1135,11 @@ theorem T_mmio_suspending_defers_config_irq_until_resume
   have hDevF : (cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER) = false := beq_false_of_ne hDev
   have hDef : isDeviceConfigChangeDeferred STATUS_SUSPENDING .suspending = true := by decide
   have hWord : (BitVec.ofNat 32 STATUS_SUSPENDING.toNat).toNat = STATUS_SUSPENDING.toNat := by decide
+  unfold MmioState.negotiated at hSuspNeg
   have hValRes : ∀ b, validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING.toNat b true =
       .resumeRequested STATUS_SUSPENDING := fun b => by cases b <;> decide
   simp only [stepMmio, stepMmioWrite, mmioRegisterABI, MmioStepOutcome.state,
-    hDevF, hStatus, hTrans, hDef, hUpd, hWord, hLocked, hFeat, hValRes,
+    hDevF, hStatus, hTrans, hDef, hUpd, hWord, MmioState.negotiated, hSuspNeg, hValRes,
     show ¬(112 ≥ 256) by decide, show (4 != 4 || 112 % 4 != 0) = false by decide,
     Bool.and_true, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
     Option.getD_some]
@@ -1203,7 +1203,7 @@ theorem T_mmio_suspend_resume_completion_or_needs_reset
     whenever `VIRTIO_F_SUSPEND` is unnegotiated or before `DRIVER_OK` is set. -/
 theorem T_stepMmio_suspend_rejected_unnegotiated_or_preinit
     (cfg : MmioDeviceConfig) (st : MmioState)
-    (hCase : (st.status = STATUS_INIT_DRIVER_OK ∧ hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = false) ∨
+    (hCase : (st.status = STATUS_INIT_DRIVER_OK ∧ st.negotiated VIRTIO_F_SUSPEND = false) ∨
       (st.status = 0#8 ∨ st.status = STATUS_INIT_ACK ∨ st.status = STATUS_INIT_DRIVER ∨
         st.status = STATUS_INIT_FEATURES_OK)) :
     ∃ err, stepMmio cfg st (.driver (.writeReg (mmioOffset .status) 4 (st.status ||| VIRTIO_STATUS_SUSPEND).toNat)) =
@@ -1217,7 +1217,7 @@ theorem T_stepMmio_suspend_rejected_unnegotiated_or_preinit
         (STATUS_INIT_DRIVER_OK ||| VIRTIO_STATUS_SUSPEND).toNat b false =
         .rejected (.suspendNotNegotiated STATUS_INIT_DRIVER_OK STATUS_SUSPENDING) := fun b => by
       cases b <;> decide
-    simp only [hDok, hNoF, hWord, hVal, Bool.and_false,
+    simp only [hDok, hNoF, hWord, hVal,
       show ¬(112 ≥ 256) by decide, show (4 != 4 || 112 % 4 != 0) = false by decide,
       Bool.false_eq_true, ↓reduceIte]
     split <;> exact ⟨_, rfl⟩
@@ -1227,7 +1227,7 @@ theorem T_stepMmio_suspend_rejected_unnegotiated_or_preinit
     obtain ⟨err, hErr⟩ := T_lifecycle_suspend_ignored_before_driver_ok
       (deviceOfferedFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps &&
         driverAcceptedFeaturesValid .mmio cfg.offeredFeatures st.driverFeatures cfg.featureDeps)
-      (st.featuresLocked && hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND) hPre
+      (st.negotiated VIRTIO_F_SUSPEND) hPre
     simp only [hWord, hErr,
       show ¬(112 ≥ 256) by decide, show (4 != 4 || 112 % 4 != 0) = false by decide,
       Bool.false_eq_true, ↓reduceIte]
@@ -1288,7 +1288,7 @@ private def mmioAbiCfg : MmioDeviceConfig :=
   let selected := { initial with driverFeatures := mmioAbiCfg.offeredFeatures, status := STATUS_INIT_DRIVER }
   let accepted := { selected with featuresLocked := true, status := STATUS_INIT_FEATURES_OK }
   let reset := { accepted with queues := [{ QueueSlotConfig.initFor .mmio 0 8 with resetting := true }] }
-  [initial, selected].all (fun st =>
+  [initial, selected, { accepted with driverFeatures := 0 }].all (fun st =>
     decide (stepMmioRead mmioAbiCfg st 0x0C0 4 = .rejected .ringResetNotNegotiated st) &&
     decide (stepMmioWrite mmioAbiCfg st 0x0C0 4 1 = .rejected .ringResetNotNegotiated st)) &&
   decide (stepMmioRead mmioAbiCfg accepted 0x0C0 4 = .readOk 0 accepted) &&
