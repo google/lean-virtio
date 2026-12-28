@@ -104,6 +104,12 @@ initialize registerBuiltinAttribute {
       let some role := OasisRole.ofString? roleStr
         | throwErrorAt roleStx
             s!"invalid @[oasis] role '{roleStr}'; expected definition, decision, obligation, refinement, witness, ambiguity, or interpretation"
+      if role == .obligation && isPrivateName declName then
+        throwErrorAt roleStx "a normative obligation must be public"
+      if role == .witness && !isPrivateName declName then
+        throwErrorAt roleStx "a witness must be private"
+      if role == .refinement && isPrivateName declName then
+        throwErrorAt roleStx "use model_check for private refinement evidence"
       modifyEnv fun env => oasisTagExt.addEntry env { declName, reqId, role }
     | _ => throwError "expected @[oasis \"<req.id>\" <role>]"
 }

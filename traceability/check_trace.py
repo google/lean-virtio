@@ -21,7 +21,8 @@ Validates:
                       in traceability/ledgers/ with zero orphan IDs or unmapped tags.
   R3 (Roles)        : Every `formalized` / `implied` requirement has `definition`,
                       `refinement`, and `witness` declarations; every `interpretation`
-                      requirement has an `interpretation` declaration.
+                      requirement has an `interpretation` declaration. Each public theorem
+                      has one obligation binding and references its model in the statement.
   R4 (Conditions)   : Every feature-gated requirement reaches the corresponding
                       `@[oasis_condition]` projection in its kernel dependency graph.
   R5 (Hygiene)      : Every exported Lean declaration uses only standard Lean axioms
@@ -95,7 +96,7 @@ def _spec_src_root(lean_root: Path) -> Path:
 
 ALLOWED_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 DEFINITION_ROLES = frozenset({"definition", "decision", "interpretation", "ambiguity"})
-THEOREM_ROLES = frozenset({"refinement", "witness"})
+THEOREM_ROLES = frozenset({"obligation", "refinement", "witness"})
 VALID_ACTORS = frozenset({"driver", "device", "invariant"})
 VALID_MODALITIES = frozenset({"must", "must_not", "should", "should_not", "may", "descriptive"})
 VALID_DISPOSITIONS = frozenset({"formalized", "implied", "interpretation", "gap", "out-of-scope"})
@@ -200,7 +201,7 @@ WITNESS_POS_BOOL_RE = re.compile(r"(?:Check|Valid|WF|WrittenOk)\b[^∧;]*(?<!:)=
 WITNESS_POS_OPT_RE = re.compile(
     r"(?:readConfigU64Snapshot|readConfigSnapshotLoop|resolvePciNotifyTargetQueue)\b[^∧;]*(?<!:)=\s*some\b"
 )
-ALL_ROLES = ("definition", "decision", "refinement", "witness", "interpretation", "ambiguity")
+ALL_ROLES = ("definition", "decision", "obligation", "refinement", "witness", "interpretation", "ambiguity")
 SECTION_RE = re.compile(r"§\d+(?:\.\d+)*")
 
 
@@ -921,10 +922,13 @@ def _build_refs_by_parent(
     index_members: set[str],
     by_name: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
+    # .ilean stores the kernel names for both ends of a private reference.
+    aliases = {d["kernelName"]: name for name, d in (by_name or {}).items() if "kernelName" in d}
     by_parent: dict[str, list[dict[str, Any]]] = {}
     for const in index_members:
-        for u in usages.get(const, ()):
-            parent = u["parent"]
+        key = by_name[const].get("kernelName", const) if by_name is not None else const
+        for u in usages.get(key, ()):
+            parent = aliases.get(u["parent"], u["parent"])
             if by_name is not None and parent in by_name:
                 parent_mod = by_name[parent].get("module")
                 if parent_mod and u["module"] != parent_mod:
@@ -956,6 +960,7 @@ def _decl_view(
         "module": mod_nm,
         "file_rel": _module_to_rel_path(mod_nm),
         "kind": dobj["kind"],
+        "is_private": dobj.get("isPrivate", False),
         "line_start": ls,
         "line_end": le,
         "pp_type": dobj.get("ppType"),
@@ -2212,16 +2217,34 @@ def _verify_all_impl(
             )
 
     # --- R3 (Role Completeness & Constant Kind Soundness) & R4 (Feature Condition Soundness) ---
+    # A Prop structure's projections also have kind `thm`, but are not authored claims.
+    obligations: dict[str, list[str]] = {}
+    for t in oasis_tags:
+        if t["role"] == "obligation":
+            obligations.setdefault(t["decl"], []).append(t["reqId"])
+    for d in decls:
+        if d["kind"] != "thm" or not d.get("lineStart") or d.get("isProjection"):
+            continue
+        if d.get("isInternal") or d.get("isPrivate"):
+            continue
+        bindings = obligations.get(d["name"], [])
+        if len(bindings) != 1:
+            errors.append(f"R3 (Roles): public theorem `{d['name']}` needs exactly one obligation, got {bindings}")
     for t in oasis_tags:
         role = t.get("role")
         dname = t.get("decl")
         rid = t.get("reqId")
         if dname in by_name:
             dkind = by_name[dname].get("kind")
-            if role in {"refinement", "witness"} and dkind != "thm":
+            if role in THEOREM_ROLES and dkind != "thm":
                 errors.append(
                     f"R3 (Roles): `@[oasis \"{rid}\" {role}]` on `{dname}` requires a `theorem` (`kind == 'thm'`), got `{dkind}`"
                 )
+            elif role == "obligation" and (by_name[dname].get("isPrivate") or by_name[dname].get("isInternal")
+                                           or by_name[dname].get("isProjection")):
+                errors.append(f"R3 (Roles): obligation `{dname}` of `{rid}` must be public")
+            elif role == "witness" and not by_name[dname].get("isPrivate"):
+                errors.append(f"R3 (Roles): witness `{dname}` of `{rid}` must be private")
             elif role in {"definition", "decision"} and dkind in {"thm", "axiom"}:
                 errors.append(
                     f"R3 (Roles): `@[oasis \"{rid}\" {role}]` on `{dname}` cannot target a `{dkind}`"
@@ -2231,12 +2254,31 @@ def _verify_all_impl(
                     f"R3 (Roles): `@[oasis \"{rid}\" {role}]` on `{dname}` cannot target an `axiom`"
                 )
 
+    # A second row for the same sentence can describe a checker or an invariant.
+    # Do not duplicate its theorem, or claim the behavior of an explicit gap.
+    claimed_or_deferred = {
+        sid for rid, row in reqs_by_id.items()
+        if tags_by_req.get(rid, {}).get("obligation") or row.get("disposition") == "gap"
+        for sid in row.get("sentence_ids", [])
+    }
     for rid, r in sorted(reqs_by_id.items()):
         disp = r.get("disposition")
         role_map = tags_by_req.get(rid, {})
+        if (disp in {"formalized", "implied"} and not role_map.get("obligation")
+                and r.get("modality") in NORMATIVE_WITNESS_MODALITIES | RECOMMENDED_WITNESS_MODALITIES):
+            # Chapter 7 conformance lists refer back to the individual device clauses.
+            unclaimed = [sid for sid in r.get("sentence_ids", []) if sid not in claimed_or_deferred
+                         and not sid.partition(":")[0].endswith("-conformance.tex")]
+            if unclaimed:
+                errors.append(f"R3 (Roles): `{rid}` lacks a public obligation for {unclaimed}")
 
         defs_in_req = [d for d in role_map.get("definition", []) if d in by_name]
         decs_in_req = [dc for dc in role_map.get("decision", []) if dc in by_name]
+        # Count references in the public statement, never dependencies of its proof.
+        targets = set(defs_in_req + decs_in_req + role_map.get("interpretation", []))
+        for name in role_map.get("obligation", []):
+            if not targets.intersection(_reachable_closure(by_name[name].get("typeDeps", []), by_name)):
+                errors.append(f"R3 (ObligationLink): `{name}` does not reference a model symbol of `{rid}`")
         refs_in_req = [rf for rf in role_map.get("refinement", []) if rf in by_name]
         ref_reaches = {
             rf: _reachable_closure(list(by_name[rf].get("typeDeps", ())), by_name)
@@ -2370,6 +2412,8 @@ def _verify_all_impl(
                         f"R3 (Witnesses): `{rid}` `{field_name}` `{wname}` requires `kind == 'thm'`, got `{wd.get('kind')}`"
                     )
                     continue
+                if field_name != "write_confinement_theorems" and not wd.get("isPrivate"):
+                    errors.append(f"R3 (Witnesses): `{rid}` `{field_name}` `{wname}` must be private")
                 w_reach = _reachable_closure(list(wd.get("typeDeps", ())), by_name)
                 allowed_targets = (
                     direct_targets | WRITE_FRAME_PRIMITIVES | {"LeanVirtio.GuestRange.disjoint"}
@@ -3043,14 +3087,14 @@ def render_clause_traceability_markdown(trace: dict[str, Any]) -> str:
             "## 2. Formalized, Implied, and Interpretation Requirements",
             "",
             (
-                "| Requirement ID | Domain | Section | Actor / Modality | Feature Gate | Disposition | Primary `Prop` / Interpretation | Decision & Refinement Theorems |"
+                "| Requirement ID | Domain | Section | Actor / Modality | Feature Gate | Disposition | Primary `Prop` / Interpretation | Public Obligations | Decisions & Refinements |"
                 if multi_layer
-                else "| Requirement ID | Section | Actor / Modality | Feature Gate | Disposition | Primary `Prop` / Interpretation | Decision & Refinement Theorems |"
+                else "| Requirement ID | Section | Actor / Modality | Feature Gate | Disposition | Primary `Prop` / Interpretation | Public Obligations | Decisions & Refinements |"
             ),
             (
-                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
+                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
                 if multi_layer
-                else "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
+                else "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
             ),
         ]
     )
@@ -3063,17 +3107,18 @@ def render_clause_traceability_markdown(trace: dict[str, Any]) -> str:
         decs = [f"`{x['user_name']}`" for x in roles.get("decision", [])]
         refs = [f"`{x['user_name']}`" for x in roles.get("refinement", [])]
         def_cell = "<br>".join(defs[:4]) + (f"<br>*(+{len(defs) - 4} more)*" if len(defs) > 4 else "")
+        claims = "<br>".join(f"`{x['user_name']}`" for x in roles.get("obligation", [])) or "—"
         bridge_items = decs[:2] + refs[:3]
         bridge_cell = "<br>".join(bridge_items) if bridge_items else "—"
         fg = f"`{r['feature_gate']}`" if r["feature_gate"] else "—"
         if multi_layer:
             dom = r.get("domain") or _classify_domain_and_layer(r["id"])[0]
             lines.append(
-                f"| `{r['id']}` | `{dom}` | {r['primary_section']} | `{r['actor']}` / `{r['modality']}` | {fg} | `{r['disposition']}` | {def_cell} | {bridge_cell} |"
+                f"| `{r['id']}` | `{dom}` | {r['primary_section']} | `{r['actor']}` / `{r['modality']}` | {fg} | `{r['disposition']}` | {def_cell} | {claims} | {bridge_cell} |"
             )
         else:
             lines.append(
-                f"| `{r['id']}` | {r['primary_section']} | `{r['actor']}` / `{r['modality']}` | {fg} | `{r['disposition']}` | {def_cell} | {bridge_cell} |"
+                f"| `{r['id']}` | {r['primary_section']} | `{r['actor']}` / `{r['modality']}` | {fg} | `{r['disposition']}` | {def_cell} | {claims} | {bridge_cell} |"
             )
 
     lines.extend(

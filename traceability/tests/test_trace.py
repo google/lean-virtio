@@ -251,6 +251,15 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
                     "role": "refinement",
                 }
             )
+            witness = next(t for t in exp_mut["oasisTags"] if t["role"] == "witness")
+            obligation = next(t for t in exp_mut["oasisTags"] if t["role"] == "obligation")
+            exp_mut["oasisTags"] = [t for t in exp_mut["oasisTags"]
+                                    if not (t["role"] == "obligation" and t["reqId"] == "entropy.op.no_readable_buffers")]
+            exp_mut["oasisTags"].extend([
+                dict(witness, role="obligation"),
+                dict(obligation, role="witness"),
+                dict(obligation, reqId=witness["reqId"]),
+            ])
             mut_exp = tdir / "export_bad_role.json"
             mut_exp.write_text(json.dumps(exp_mut), encoding="utf-8")
             errs, _ = check_trace.verify_all(
@@ -261,6 +270,10 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
                 export_path=mut_exp,
             )
             self.assertTrue(any("R3 (Roles)" in e and "MAX_QUEUE_SIZE" in e for e in errs))
+            self.assertTrue(any(witness["decl"] in e and "must be public" in e for e in errs))
+            self.assertTrue(any(obligation["decl"] in e and "must be private" in e for e in errs))
+            self.assertTrue(any(obligation["decl"] in e and "exactly one obligation" in e for e in errs))
+            self.assertTrue(any("entropy.op.no_readable_buffers" in e and "lacks a public obligation" in e for e in errs))
 
     def test_bitvec_literals_do_not_leak_internal_tofin(self) -> None:
         exp = json.loads(self.export_path.read_text(encoding="utf-8"))

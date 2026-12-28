@@ -28,10 +28,10 @@ and reflection tooling** (`LeanVirtio/Oracle/`, `LeanVirtio/Tools/`).
    `Trace.Attr` / `RC11` → `Spec.{Basic,Features}` → `Spec.Lifecycle.*` & `Spec.Virtqueue.*` → `Spec.Transport.*` → `Spec.Device.*`.
    `LeanVirtio.lean` imports `Spec`, `Proofs`, `Ambiguities`, and `RC11`, and never imports `Oracle` or `Tools`.
 2. **Trusted Spec Surface (`Spec/` vs. `Proofs/`)**:
-   `LeanVirtio/Spec/` holds only executable (`Bool`/`Except`) and declarative (`Prop`/`inductive`)
-   specification definitions (plus minimal `Decidable` / termination obligations required to elaborate
-   those definitions). All equivalence (`*_iff`), safety, confinement, and liveness theorems live in
-   `LeanVirtio/Proofs/`, mirroring `Spec/` 1:1.
+   `LeanVirtio/Spec/` holds executable (`Bool`/`Except`) and declarative (`Prop`/`inductive`)
+   specifications. Some checks have local equivalence proofs next to their definitions.
+   `LeanVirtio/Proofs/` groups proofs by specification area. Public theorems each state one
+   normative obligation. Supporting invariants and concrete witnesses are private.
 3. **Per-Device Symmetry & Mandatory Certification ([Rule S4](../tools/lint/README.md#rules-s1s5), [Device Guide](device-spec-guide.md))**:
    Every concrete device `<Dev>` under `LeanVirtio/Spec/Device/<Dev>/` provides:
    - `LeanVirtio/Spec/Device/<Dev>/Protocol.lean` (including a public `DeviceSpec` + `DeviceContract`) and `Runtime.lean`

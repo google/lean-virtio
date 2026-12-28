@@ -3129,6 +3129,11 @@ limitations under the License.
           var e = Object.assign({}, src);
           if (e.user_name == null) e.user_name = name;
           if (typeof e.file_rel === "number") e.file_rel = S[e.file_rel];
+          if (Array.isArray(e.source_snippet)) {
+            e.source_snippet = e.source_snippet.map(function (x) {
+              return typeof x === "number" ? S[x] : x;
+            }).join("\n");
+          }
           if (typeof e.parent === "number") e.parent = S[e.parent];
           if (e.line_end == null && e.line_start != null) e.line_end = e.line_start;
           if (e.pp == null) e.pp = "";
@@ -5312,6 +5317,10 @@ limitations under the License.
         }).join("");
         return rHtml + fHtml;
       }
+      function symbolKind(e) {
+        if (!e) return "";
+        return (e.is_private ? "private " : "") + (KIND_LABELS[e.kind] || e.kind || "");
+      }
       function parentRelationLabel(e) {
         if (!e || !e.parent) return "";
         if (e.is_projection) return "field of ";
@@ -5351,7 +5360,7 @@ limitations under the License.
         var name = el.getAttribute("data-sym");
         var e = SYM[name];
         if (!tip || !e) return;
-        var kind = KIND_LABELS[e.kind] || e.kind || "";
+        var kind = symbolKind(e);
         var provBadges = provBadgesHtml(e);
         var parentRow = e.parent
           ? '<div class="tip-parent">' + escHtml(parentRelationLabel(e)) + "<code>" + escHtml(parentShortName(e.parent)) + "</code></div>"
@@ -5450,7 +5459,7 @@ limitations under the License.
       function peekHtml(name) {
         var e = SYM[name];
         if (!e) return "";
-        var kind = KIND_LABELS[e.kind] || e.kind || "";
+        var kind = symbolKind(e);
         var loc = (e.file_rel || "") + (e.line_start ? ":" + e.line_start + (e.line_end ? "-" + e.line_end : "") : "");
         var provBadges = provBadgesHtml(e);
         var parentHtml = "";
@@ -5683,7 +5692,7 @@ limitations under the License.
           var name = symKeys[i];
           var e = SYM[name];
           var un = (e && e.user_name) ? String(e.user_name) : name;
-          var kind = KIND_LABELS[e && e.kind] || (e && e.kind) || "";
+          var kind = symbolKind(e);
           var loc = ((e && e.file_rel) ? e.file_rel : "") + ((e && e.line_start) ? ":" + e.line_start : "");
           var doc = (e && e.doc) ? String(e.doc) : "";
           cmdkSymList[i] = {
