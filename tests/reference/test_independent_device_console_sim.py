@@ -121,8 +121,8 @@ class CleanRoomConsoleCtrl:
     ports: List[int] = field(default_factory=list)
     port_ready: Dict[int, bool] = field(default_factory=dict)
     port_console: Dict[int, bool] = field(default_factory=dict)
-    pending_open: List[int] = field(default_factory=list)
-    pending_ctrl_rx: int = 0
+    port_events: List[Tuple[str, int]] = field(default_factory=list)
+    pending_ctrl_rx: List[Tuple[str, int, int]] = field(default_factory=list)
 
     def step(self, tok: str) -> str:
         parts = tok.split(":")
@@ -133,7 +133,7 @@ class CleanRoomConsoleCtrl:
                 self.ports.append(pid)
                 self.port_ready[pid] = False
                 self.port_console[pid] = False
-                self.pending_ctrl_rx += 1
+                self.pending_ctrl_rx.append(("DADD", pid, 8))
                 return "OK"
             return "ERR"
         if op == "DREM":
@@ -142,17 +142,14 @@ class CleanRoomConsoleCtrl:
                 self.ports.remove(pid)
                 self.port_ready.pop(pid, None)
                 self.port_console.pop(pid, None)
-                self.pending_open = [x for x in self.pending_open if x != pid]
-                self.pending_ctrl_rx += 1
+                self.pending_ctrl_rx.append(("DREM", pid, 8))
                 return "OK"
             return "ERR"
         if op == "DCON":
             pid, v = int(parts[1]), int(parts[2])
             if self.driver_ready and pid in self.ports and self.port_ready.get(pid, False):
                 self.port_console[pid] = v == 1
-                if v == 1 and pid not in self.pending_open:
-                    self.pending_open.append(pid)
-                self.pending_ctrl_rx += 1
+                self.pending_ctrl_rx.append(("DCON", pid, 8))
                 return "OK"
             return "ERR"
         if op == "DRES":
@@ -163,19 +160,19 @@ class CleanRoomConsoleCtrl:
                 and self.port_ready.get(pid, False)
                 and self.port_console.get(pid, False)
             ):
-                self.pending_ctrl_rx += 1
+                self.pending_ctrl_rx.append(("DRES", pid, 12))
                 return "OK"
             return "ERR"
         if op == "DOPEN":
             pid = int(parts[1])
             if self.driver_ready and pid in self.ports and self.port_ready.get(pid, False):
-                self.pending_ctrl_rx += 1
+                self.pending_ctrl_rx.append(("DOPEN", pid, 8))
                 return "OK"
             return "ERR"
         if op == "DNAME":
             pid, raw = int(parts[1]), bytes.fromhex(parts[2]) if parts[2] not in ("-", "NONE", "") else b""
             if self.driver_ready and pid in self.ports and self.port_ready.get(pid, False) and 0 not in raw:
-                self.pending_ctrl_rx += 1
+                self.pending_ctrl_rx.append(("DNAME", pid, 8 + len(raw)))
                 return "OK"
             return "ERR"
         if op == "GDEV":
@@ -189,18 +186,37 @@ class CleanRoomConsoleCtrl:
             return "ERR"
         if op == "GOPEN":
             pid, v = int(parts[1]), int(parts[2])
+            if v == 1:
+                self.port_events.append(("open", pid))
             if self.driver_ready and pid in self.ports and self.port_ready.get(pid, False):
-                if v == 1:
-                    self.pending_open = [x for x in self.pending_open if x != pid]
                 return "OK"
             return "ERR"
+        if op == "RXC":
+            cap = int(parts[1])
+            if cap == 0:
+                return "RX:ERR"
+            if not self.pending_ctrl_rx:
+                return "RX:0"
+            kind, pid, msg_len = self.pending_ctrl_rx[0]
+            if msg_len > cap:
+                return "RX:ERR"
+            self.pending_ctrl_rx.pop(0)
+            if kind == "DCON":
+                self.port_events.append(("receive", pid))
+            return f"RX:{msg_len}"
         raise ValueError(f"Unknown token {tok}")
 
     def run(self, steps: List[str]) -> str:
         tags = [self.step(s) for s in steps]
         active_s = ",".join(str(p) for p in self.ports) if self.ports else "-"
-        pend_s = ",".join(str(p) for p in self.pending_open) if self.pending_open else "-"
-        return f"RES|{int(self.driver_ready)}|{active_s}|{pend_s}|{self.pending_ctrl_rx}|{','.join(tags) if tags else '-'}"
+        unanswered = {}
+        for kind, pid in self.port_events:
+            if kind == "receive":
+                unanswered[pid] = None
+            else:
+                unanswered.pop(pid, None)
+        pend_s = ",".join(map(str, unanswered)) or "-"
+        return f"RES|{int(self.driver_ready)}|{active_s}|{pend_s}|{len(self.pending_ctrl_rx)}|{','.join(tags) if tags else '-'}"
 
 
 class TestIndependentDeviceConsoleSim(unittest.TestCase):
@@ -255,7 +271,7 @@ class TestIndependentDeviceConsoleSim(unittest.TestCase):
             max_ports = rng.randint(1, 6)
             steps: List[str] = []
             for _ in range(12):
-                kind = rng.choice(["DADD", "DREM", "DCON", "DRES", "DOPEN", "DNAME", "GDEV", "GPORT", "GOPEN"])
+                kind = rng.choice(["DADD", "DREM", "DCON", "DRES", "DOPEN", "DNAME", "GDEV", "GPORT", "GOPEN", "RXC"])
                 pid = rng.randint(0, max_ports + 1)
                 if kind in ("DADD", "DREM"):
                     steps.append(f"{kind}:{pid}")
@@ -268,6 +284,8 @@ class TestIndependentDeviceConsoleSim(unittest.TestCase):
                     steps.append(f"DNAME:{pid}:{raw.hex()}")
                 elif kind == "GDEV":
                     steps.append(f"GDEV:{rng.choice([0, 1])}")
+                elif kind == "RXC":
+                    steps.append(f"RXC:{rng.choice([0, 4, 8, 12, 16])}")
             cmds.append(f"DEVICE_CONSOLE_CONTROL|{max_ports}|{';'.join(steps)}")
             expected.append(CleanRoomConsoleCtrl(max_ports).run(steps))
         got = run_oracle(cmds)

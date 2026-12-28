@@ -3946,7 +3946,6 @@ attribute [oasis "console.multiport.multiple_console_ports" refinement] T_consol
 attribute [oasis "console.multiport.device_add_unique_and_bounded" refinement] T_console_configureFeatures_sound
 attribute [oasis "console.multiport.device_remove_existing_only" refinement] T_console_configureFeatures_sound
 attribute [oasis "console.multiport.driver_device_ready" refinement] T_console_configureFeatures_sound
-attribute [oasis "console.multiport.console_port_open_response" refinement] T_console_configureFeatures_sound
 
 attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_pci_config_valid_mk
 attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_mmio_config_valid_mk

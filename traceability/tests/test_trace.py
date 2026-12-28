@@ -1313,7 +1313,7 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
             ("packed-ring.tex:drv-the-virtqueue-descriptor-table#7da8a681", "driver", "must_not"),
             ("content.tex:drv-device-suspend#b8d99226", "driver", "must"),
             ("transport-pci.tex:drv-common-configuration-structure-layout#d04b82ca", "driver", "must"),
-            ("device-types/console/description.tex:drv-multiport-device-operation#7449596e", "driver", "must"),
+            ("device-types/console/description.tex:drv-multiport-device-operation#7449596e", "driver", "should"),
         }
         gap_obligations = {
             (s["id"], r["actor"], r["modality"])
@@ -1324,6 +1324,10 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
             required_gap_obligations <= gap_obligations,
             f"Missing gap obligations: {sorted(required_gap_obligations - gap_obligations)}",
         )
+        for rid in ("console.multiport.driver_sends_device_ready", "console.multiport.console_port_open_on_receipt"):
+            req = reqs[rid]
+            self.assertEqual((req["actor"], req["modality"], req["disposition"]), ("driver", "must", "formalized"))
+            self.assertNotIn((req["sentences"][0]["id"], "driver", "must"), gap_obligations)
         self.assertFalse(any(
             a.get("oasis_span") == "SHOULD ignore this data"
             for a in reqs["split.used.drv_ignore_beyond_len"]["alignment"]

@@ -69,6 +69,7 @@ the mandatory rule. An idle check is neither case.
 | Split notification decisions | `SplitUsedNotify`, `SplitAvailNotify` | Checks the observed decisions, not eventual progress or fault admissibility. |
 | Configuration reads | `Transport.ConfigReader` | Snapshot safety assumes `MonotonicConfigTrace` and fewer increments than the register modulus during the accepted attempt. The PCI dirty flag is implementation guidance, not a conformance requirement. |
 | Console emergency writes | `Device.ConsolePciEmergWrite`, `Device.ConsoleMmioEmergWrite` | The model observes acceptance and the output log, not physical delivery. |
+| Console multiport driver | `Device.ConsoleMultiportDriver` | `MustConformance` checks `DEVICE_READY` at initialization and an eventual `PORT_OPEN(1)` for each received `CONSOLE_PORT` on the same port. It does not model the driver's use of the port as a text console. |
 
 **Configuration reader implementation gap (§2.5.1):** The Lean reference loop
 is proved against the modeled MUST and SHOULD obligations. Actual driver read

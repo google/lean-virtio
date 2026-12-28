@@ -488,6 +488,7 @@ private def evalEntropyTraceM
 inductive ConsoleCtrlStep where
   | devEmit (msg : ConsoleControlMsg)
   | drvApply (msg : ConsoleControlMsg)
+  | devRx (cap : Nat)
   | wireCheck (bs : List UInt8)
   deriving DecidableEq, Repr
 
@@ -532,6 +533,9 @@ private def parseConsoleCtrlStepsM (raw : String) : ParseM (List ConsoleCtrlStep
         let pid ← parseU32OrHexM pidS
         let v ← parseBool01M vS
         .ok (.drvApply (.portOpen (BitVec.ofNat 32 pid) v))
+      | ["RXC", capS] =>
+        let cap ← parseNatOrHexM capS
+        .ok (.devRx cap)
       | ["WIRE", hexS] =>
         let bs ← parseHexBytesM hexS
         .ok (.wireCheck bs)
@@ -830,23 +834,37 @@ def evalDeviceCommandM (kind : DeviceCommandKind) (args : List String) : ParseM 
     else
       let steps ← parseConsoleCtrlStepsM stepsStr
       let st0 := initConsoleState { multiport := true, maxNrPorts := maxPorts }
-      let (stF, revTags) := steps.foldl (fun (st, acc) stp =>
+      let (stF, revTags, revEvents) := steps.foldl (fun (st, acc, events) stp =>
         match stp with
         | .devEmit msg =>
           match emitConsoleDeviceControl st msg with
-          | some st' => (st', "OK" :: acc)
-          | none     => (st, "ERR" :: acc)
+          | some st' => (st', "OK" :: acc, events)
+          | none     => (st, "ERR" :: acc, events)
         | .drvApply msg =>
+          -- A driver transmission is observable independently of device acceptance.
+          let events := match msg with
+            | .portOpen pid opened => ConsolePortEvent.sentPortOpen pid opened :: events
+            | _ => events
           match applyConsoleDriverControl st msg with
-          | some st' => (st', "OK" :: acc)
-          | none     => (st, "ERR" :: acc)
+          | some st' => (st', "OK" :: acc, events)
+          | none     => (st, "ERR" :: acc, events)
+        | .devRx cap =>
+          match handleConsoleChain { multiport := true, maxNrPorts := maxPorts } st
+              CONSOLE_CONTROL_RXQ [] false (cap != 0) cap with
+          | .complete st' bs =>
+            let events := match decodeConsoleControlMsg? bs with
+              | some (.consolePort pid _) => ConsolePortEvent.receivedConsolePort pid :: events
+              | _ => events
+            (st', s!"RX:{bs.length}" :: acc, events)
+          | .fault st' _ => (st', "RX:ERR" :: acc, events)
         | .wireCheck bs =>
           match decodeConsoleControlMsg? bs with
-          | some _ => (st, "W:OK" :: acc)
-          | none   => (st, "W:BAD" :: acc)) (st0, [])
+          | some _ => (st, "W:OK" :: acc, events)
+          | none   => (st, "W:BAD" :: acc, events)) (st0, [], [])
       let activePorts := devJoinOrDash (stF.ports.map (fun p => toString p.portId))
-      let pendOpen := devJoinOrDash (stF.pendingConsolePortOpen.map toString)
-      .ok s!"RES|{b2s stF.driverDeviceReady}|{activePorts}|{pendOpen}|{stF.pendingControlRx.length}|{devJoinOrDash revTags.reverse}"
+      let ids := (consoleUnansweredPorts revEvents.reverse).eraseDups
+      let unanswered := devJoinOrDash (ids.map (fun p => toString p.toNat))
+      .ok s!"RES|{b2s stF.driverDeviceReady}|{activePorts}|{unanswered}|{stF.pendingControlRx.length}|{devJoinOrDash revTags.reverse}"
 
   | .DeviceConsoleTrace, [kindStr, mpStr, maxPortsStr, offeredStr, qMaxStr, ramStr, stepsStr] =>
     evalConsoleTraceM kindStr mpStr maxPortsStr offeredStr qMaxStr ramStr stepsStr
@@ -914,7 +932,7 @@ def runDeviceSelfTest : IO UInt32 := do
           "RES|3|6|12|1|1|1|500019000200000041000000|1|1|41" &&
         eval "DEVICE_CONSOLE_CONFIG|pci|0|0|1|0x100000008|0x100000000|80|25|0" ==
           "RES|3|2|12|0|1|0|500019000100000000000000|1|0|00")
-    , ("DEVICE_CONSOLE_CONTROL multiport handshake ordering, duplicate ADD / missing REMOVE rejection, and CONSOLE_PORT->PORT_OPEN(1)",
+    , ("DEVICE_CONSOLE_CONTROL multiport handshake ordering, duplicate ADD and missing REMOVE rejection",
         eval "DEVICE_CONSOLE_CONTROL|2|DADD:0;GDEV:1;DADD:0;DNAME:0:74747930;DCON:0:1;DRES:0:80:25;GPORT:0:1;DRES:0:80:25;DCON:0:1;DRES:0:120:40;DNAME:0:74747930;DNAME:0:610062;DADD:0;DADD:2;DREM:1;GOPEN:0:1;DREM:0" ==
           "RES|1|-|-|5|ERR,OK,OK,ERR,ERR,ERR,OK,ERR,OK,OK,OK,ERR,ERR,ERR,ERR,OK,OK")
     , ("DEVICE_CONSOLE_TRACE pre-init EMERG_WRITE + single-port PCI RX/TX + directional fault",

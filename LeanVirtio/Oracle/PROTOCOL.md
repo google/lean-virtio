@@ -186,6 +186,14 @@ Worked request and response pairs for most families are in `tests/oracle/vectors
 is unstable. It may change or disappear in any release. Clients must not
 depend on it.
 
+### Console control responses
+
+`DEVICE_CONSOLE_CONTROL` reports `RES|ready|activePorts|unansweredPorts|queued|results`.
+`RXC:capacity` reads one control message. Only delivery of `CONSOLE_PORT` counts as
+receipt. `unansweredPorts` lists distinct port IDs with no later driver `GOPEN:id:1`
+in the observed trace, or `-` if none. Device `DOPEN` messages do not count.
+An unanswered receipt in a trace prefix is not a verdict on driver compliance.
+
 ### Configuration generation
 
 `UC` marks device-specific configuration data dirty. The next successful data
