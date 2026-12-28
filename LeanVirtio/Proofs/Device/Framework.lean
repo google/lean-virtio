@@ -39,6 +39,7 @@ module
 public import LeanVirtio.Spec.Device.Framework
 public import LeanVirtio.Proofs.Lifecycle
 public import LeanVirtio.Proofs.Transport.Pci
+import all LeanVirtio.Proofs.Transport.Pci
 public import LeanVirtio.Proofs.Transport.Mmio
 public import LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
 public meta import LeanVirtio.Trace.Attr
@@ -470,11 +471,11 @@ private theorem pci_admin_vq_readbacks_and_bounds
     (hCfg : p.pciConfigValid cfg = true)
     (hInv : PciInv cfg st)
     (hAdmin : st.negotiated VIRTIO_F_ADMIN_VQ = true) :
-    stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) =
+    stepPci cfg st (.driver (.readCommonField .adminQueueIndex)) =
       .readOk cfg.adminQueueIndex.toNat st ∧
-    stepPci cfg st (.driver (.readCommon (pciCommonOffset .numQueues) 2)) =
+    stepPci cfg st (.driver (.readCommonField .numQueues)) =
       .readOk st.queues.length st ∧
-    stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) =
+    stepPci cfg st (.driver (.readCommonField .adminQueueNum)) =
       .readOk cfg.adminQueueNum.toNat st ∧
     st.queues.length ≤ cfg.adminQueueIndex.toNat ∧
     cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat ≤ U16_MOD := by
@@ -489,13 +490,10 @@ private theorem pci_admin_vq_readbacks_and_bounds
         ((hasFeatureBit_iff_testBit _ _).mp hBit))
   have ⟨hGe, hSum⟩ := hPci.admin_vq_ok hOffered
   have hLen := hInv.1
-  have hOffIdx : pciCommonOffset .adminQueueIndex = 0x3C := by decide
-  have hOffNumQ : pciCommonOffset .numQueues = 0x12 := by decide
-  have hOffNum : pciCommonOffset .adminQueueNum = 0x3E := by decide
   refine ⟨?_, ?_, ?_, by omega, hSum⟩
-  · simp [stepPci, stepPciReadCommon, hOffIdx, hAdmin]
-  · simp [stepPci, stepPciReadCommon, hOffNumQ]
-  · simp [stepPci, stepPciReadCommon, hOffNum, hAdmin]
+  · simp [stepPci, stepPciReadCommon, pciCommonRegisterABI, hAdmin]
+  · simp [stepPci, stepPciReadCommon, pciCommonRegisterABI]
+  · simp [stepPci, stepPciReadCommon, pciCommonRegisterABI, hAdmin]
 
 /-- §4.1.4.3.1: Once `VIRTIO_F_ADMIN_VQ` is negotiated and locked on a PCI configuration accepted
     by `DeviceProfile.pciConfigValid`, the driver's `admin_queue_index` readback is equal to or
@@ -507,8 +505,8 @@ theorem DeviceProfile.pci_admin_queue_index_ge_num_queues
     (hInv : PciInv cfg st)
     (hAdmin : st.negotiated VIRTIO_F_ADMIN_VQ = true) :
     ∃ adminIdx numQueues afterIdx afterCount,
-      stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk adminIdx afterIdx ∧
-      stepPci cfg st (.driver (.readCommon (pciCommonOffset .numQueues) 2)) = .readOk numQueues afterCount ∧
+      stepPci cfg st (.driver (.readCommonField .adminQueueIndex)) = .readOk adminIdx afterIdx ∧
+      stepPci cfg st (.driver (.readCommonField .numQueues)) = .readOk numQueues afterCount ∧
       numQueues ≤ adminIdx := by
   obtain ⟨hReadIdx, hReadNumQ, _, hGe, _⟩ :=
     pci_admin_vq_readbacks_and_bounds hCfg hInv hAdmin
@@ -524,8 +522,8 @@ theorem DeviceProfile.pci_admin_queue_num_le_u16_sub_index
     (hInv : PciInv cfg st)
     (hAdmin : st.negotiated VIRTIO_F_ADMIN_VQ = true) :
     ∃ adminIdx adminNum afterIdx afterCount,
-      stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk adminIdx afterIdx ∧
-      stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .readOk adminNum afterCount ∧
+      stepPci cfg st (.driver (.readCommonField .adminQueueIndex)) = .readOk adminIdx afterIdx ∧
+      stepPci cfg st (.driver (.readCommonField .adminQueueNum)) = .readOk adminNum afterCount ∧
       adminNum ≤ 0x10000 - adminIdx := by
   obtain ⟨hReadIdx, _, hReadNum, _, hSum⟩ :=
     pci_admin_vq_readbacks_and_bounds hCfg hInv hAdmin
@@ -548,11 +546,11 @@ private example :
         adminQueueIndex := idx
         adminQueueNum := num }
     let setup : List PciAction :=
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat) ]
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord feats 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat) ]
     let cfgLo := mkCfg 2#16 1#16
     let stLo := (runPciTrace cfgLo (initPciState cfgLo) setup).1
     let cfgHi := mkCfg 0xFFFF#16 1#16
@@ -560,14 +558,14 @@ private example :
     p.pciConfigValid cfgLo = true ∧
     PciInv cfgLo stLo ∧
     stLo.negotiated VIRTIO_F_ADMIN_VQ = true ∧
-    stepPci cfgLo stLo (.driver (.readCommon (pciCommonOffset .numQueues) 2)) = .readOk 2 stLo ∧
-    stepPci cfgLo stLo (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk 2 stLo ∧
-    stepPci cfgLo stLo (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .readOk 1 stLo ∧
+    stepPci cfgLo stLo (.driver (.readCommonField .numQueues)) = .readOk 2 stLo ∧
+    stepPci cfgLo stLo (.driver (.readCommonField .adminQueueIndex)) = .readOk 2 stLo ∧
+    stepPci cfgLo stLo (.driver (.readCommonField .adminQueueNum)) = .readOk 1 stLo ∧
     p.pciConfigValid cfgHi = true ∧
     PciInv cfgHi stHi ∧
     stHi.negotiated VIRTIO_F_ADMIN_VQ = true ∧
-    stepPci cfgHi stHi (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk 0xFFFF stHi ∧
-    stepPci cfgHi stHi (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .readOk 1 stHi := by
+    stepPci cfgHi stHi (.driver (.readCommonField .adminQueueIndex)) = .readOk 0xFFFF stHi ∧
+    stepPci cfgHi stHi (.driver (.readCommonField .adminQueueNum)) = .readOk 1 stHi := by
   exact ⟨by decide, T_pci_trace_preserves_inv _ _, by decide, by decide, by decide, by decide,
     by decide, T_pci_trace_preserves_inv _ _, by decide, by decide, by decide⟩
 

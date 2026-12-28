@@ -264,8 +264,8 @@ private theorem pciWriteCommon_featuresLocked_transition_is_status
     (cfg : PciDeviceConfig) (st : PciState) (offset width val : Nat)
     (hWas : st.featuresLocked = false)
     (hNow : (stepPci cfg st (.driver (.writeCommon offset width val))).state.featuresLocked = true) :
-    offset = pciCommonOffset .deviceStatus ∧ width = 1 ∧ val ≠ 0 := by
-  by_cases hSW : offset = pciCommonOffset .deviceStatus ∧ width = 1
+    offset = pciCommonOffset .deviceStatus ∧ width = pciAccessWidth .deviceStatus ∧ val ≠ 0 := by
+  by_cases hSW : offset = pciCommonOffset .deviceStatus ∧ width = pciAccessWidth .deviceStatus
   · rcases hSW with ⟨rfl, rfl⟩
     refine ⟨rfl, rfl, ?_⟩
     intro hv0; subst hv0
@@ -278,7 +278,7 @@ private theorem pciWriteCommon_featuresLocked_transition_is_status
     unfold writePciQueueAddrHalf at hNow
     dsimp only at hNow
     split at hNow
-    all_goals try exact hSW ⟨rfl, rfl⟩
+    all_goals try (rename_i h; exact hSW (Prod.mk.inj h))
     all_goals try (repeat (first
       | contradiction
       | (focus (simp [PciStepOutcome.state, updatePciQueue_featuresLocked, hWas] at hNow; done))
@@ -539,7 +539,7 @@ theorem T_console_pci_config_ro_emerg_and_reset
       ds.bridged.transport.configSpace.accessValid offset width = true →
       stepConsolePci conCfg pciCfg pol ds (.transport (.driver (.writeDeviceConfig offset width val))) =
         (ds, .transportStep (.rejected (.readOnlyRegister offset) ds.bridged.transport) none)) ∧
-    ((stepConsolePci conCfg pciCfg pol ds (.transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 0)))).1.bridged.transport.configSpace.deviceConfig =
+    ((stepConsolePci conCfg pciCfg pol ds (.transport (.driver (.writeCommonField .deviceStatus 0)))).1.bridged.transport.configSpace.deviceConfig =
       initConsoleConfigBytesPadded conCfg pciCfg.configSpaceSize) := by
   refine ⟨?_, ?_, ?_⟩
   · intro width val hFeat hNoSusp hLen hW
@@ -556,7 +556,7 @@ theorem T_console_pci_config_ro_emerg_and_reset
   · have hT := (T_pci_reset_complete pciCfg ds.bridged.transport).1
     have hNe : (0 == STATUS_INIT_FEATURES_OK.toNat) = false := by decide
     unfold stepConsolePci stepPciDevice stepPciBridged consoleProtocol
-    simp only [hT, hNe, beq_self_eq_true, Bool.and_true, Bool.and_false, Bool.false_and,
+    simp only [pciCommonAccess, hT, hNe, beq_self_eq_true, Bool.and_true, Bool.and_false, Bool.false_and,
       Bool.false_eq_true, ↓reduceIte]
     split
     · rename_i hEq; exact (eq_of_beq hEq).symm
@@ -2466,7 +2466,7 @@ theorem stepConsolePci_preserves_consoleInv
           let blockedProfileFeatures :=
             match tAct with
             | .driver (.writeCommon offset width val) =>
-              offset == pciCommonOffset .deviceStatus && width == 1 &&
+              (offset, width) == pciCommonAccess .deviceStatus &&
               ds.bridged.transport.status == STATUS_INIT_DRIVER &&
               val == STATUS_INIT_FEATURES_OK.toNat &&
               !((consoleProtocol conCfg).profile.offeredFeaturesValid .pci pciCfg.offeredFeatures pciCfg.featureDeps pciCfg.sriovCap &&
@@ -2485,9 +2485,9 @@ theorem stepConsolePci_preserves_consoleInv
             let devState' :=
               match tOut, tAct with
               | .ok _, .driver (.writeCommon offset width val) =>
-                if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then
+                if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then
                   (consoleProtocol conCfg).onReset ds.devState
-                else if offset == pciCommonOffset .deviceStatus && width == 1 &&
+                else if (offset, width) == pciCommonAccess .deviceStatus &&
                     ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                     val == STATUS_INIT_FEATURES_OK.toNat then
                   (consoleProtocol conCfg).onFeaturesLocked b'.transport.driverFeatures ds.devState
@@ -2500,7 +2500,7 @@ theorem stepConsolePci_preserves_consoleInv
             let (bFinal, tOutFinal) :=
               match tAct, tOut with
               | .driver (.writeCommon offset width val), .ok _ =>
-                if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then
+                if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then
                   let initBytes := (consoleProtocol conCfg).initConfigBytes pciCfg.configSpaceSize
                   if initBytes == b'.transport.configSpace.deviceConfig then
                     (b', tOut)
@@ -2508,7 +2508,7 @@ theorem stepConsolePci_preserves_consoleInv
                     let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
                     let t' := { b'.transport with configSpace := cs' }
                     ({ b' with transport := t' }, .ok t')
-                else if offset == pciCommonOffset .deviceStatus && width == 1 &&
+                else if (offset, width) == pciCommonAccess .deviceStatus &&
                     ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                     !ds.bridged.transport.featuresLocked &&
                     val == STATUS_INIT_FEATURES_OK.toNat then
@@ -2541,14 +2541,14 @@ theorem stepConsolePci_preserves_consoleInv
               let bFinal :=
                 (match tAct, tOut with
                 | .driver (.writeCommon offset width val), .ok _ =>
-                  if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then
+                  if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then
                     let initBytes := (consoleProtocol conCfg).initConfigBytes pciCfg.configSpaceSize
                     if initBytes == b'.transport.configSpace.deviceConfig then (b', tOut)
                     else
                       let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
                       let t' := { b'.transport with configSpace := cs' }
                       ({ b' with transport := t' }, .ok t')
-                  else if offset == pciCommonOffset .deviceStatus && width == 1 &&
+                  else if (offset, width) == pciCommonAccess .deviceStatus &&
                       ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                       !ds.bridged.transport.featuresLocked &&
                       val == STATUS_INIT_FEATURES_OK.toNat then
@@ -2603,11 +2603,11 @@ theorem stepConsolePci_preserves_consoleInv
                 case driver.writeCommon offset width val _ =>
                   dsimp only; split
                   · rename_i hRst
-                    simp only [Bool.and_eq_true, beq_iff_eq] at hRst
+                    simp only [Bool.and_eq_true, beq_iff_eq, pciCommonAccess, Prod.mk.injEq] at hRst
                     rcases hRst with ⟨⟨rfl, rfl⟩, rfl⟩
                     have hT0 := (T_pci_reset_complete pciCfg ds.bridged.transport).1
-                    have hFL : (stepPciBridged pciCfg pol ds.bridged (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 0)) memAvailIdx).1.transport.featuresLocked =
-                        (stepPci pciCfg ds.bridged.transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 0))).state.featuresLocked :=
+                    have hFL : (stepPciBridged pciCfg pol ds.bridged (.driver (.writeCommonField .deviceStatus 0)) memAvailIdx).1.transport.featuresLocked =
+                        (stepPci pciCfg ds.bridged.transport (.driver (.writeCommonField .deviceStatus 0))).state.featuresLocked :=
                       hB.2.2.1
                     rw [hT0] at hFL; simp only [PciStepOutcome.state, resetPciState, initPciState] at hFL
                     rw [hFL] at hLockNow; cases hLockNow
@@ -2626,8 +2626,8 @@ theorem stepConsolePci_preserves_consoleInv
                   ds.bridged.transport offset width val hWas hNowSt
                 subst hOff; subst hW2
                 have hStFok : ds.bridged.transport.status = STATUS_INIT_DRIVER ∧ val = STATUS_INIT_FEATURES_OK.toNat ∧
-                    (stepPciBridged pciCfg pol ds.bridged (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 val)) memAvailIdx).2.1 =
-                      .ok (stepPci pciCfg ds.bridged.transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 val))).state := by
+                    (stepPciBridged pciCfg pol ds.bridged (.driver (.writeCommonField .deviceStatus val)) memAvailIdx).2.1 =
+                      .ok (stepPci pciCfg ds.bridged.transport (.driver (.writeCommonField .deviceStatus val))).state := by
                   unfold stepPci stepPciWriteCommon at hNowSt
                   simp only [pciCommonRegisterABI] at hNowSt
                   cases hVal : validateStatusWrite ds.bridged.transport.status val
@@ -2643,7 +2643,7 @@ theorem stepConsolePci_preserves_consoleInv
                     rcases validateStatusWrite_advanced_featuresOk_cases _ _ _ _ _ hVal hNowSt with ⟨hD, hV⟩ | hF
                     · refine ⟨hD, hV, ?_⟩
                       unfold stepPciBridged
-                      have hStep : stepPci pciCfg ds.bridged.transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 val)) =
+                      have hStep : stepPci pciCfg ds.bridged.transport (.driver (.writeCommonField .deviceStatus val)) =
                           .ok ({ ds.bridged.transport with
                             status := nextStatus
                             featuresLocked := ds.bridged.transport.featuresLocked || statusHasBit nextStatus VIRTIO_STATUS_FEATURES_OK
@@ -2654,11 +2654,11 @@ theorem stepConsolePci_preserves_consoleInv
                         rw [hVal]
                       have hNot0 : (val == 0) = false := beq_false_of_ne hVne
                       rw [hStep]
-                      simp [pciCommonRegisterABI, hNot0]
+                      simp [pciCommonAccess, pciCommonRegisterABI, hNot0]
                       rfl
                     · exact absurd (hInv.1.2.1.1.2.1 (by rw [hF]; decide)) (by simp [hWas])
                 rw [hStFok.2.2]
-                simp only [hStFok.1, hStFok.2.1, beq_self_eq_true, Bool.and_true, ↓reduceIte]
+                simp only [pciCommonAccess, hStFok.1, hStFok.2.1, beq_self_eq_true, Bool.and_true, ↓reduceIte]
                 exact (T_console_configureFeatures_sound conCfg _ ds.devState).1
               case driver.readCommon _ _ =>
                 exfalso; unfold stepPci stepPciReadCommon at hNowSt; dsimp only at hNowSt

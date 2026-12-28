@@ -69,30 +69,30 @@ set_option maxRecDepth 4096 in
     MSI-X delivery, `DEVICE_NEEDS_RESET` config IRQ, and clean reset recovery. -/
 theorem pos_pci_split_full_lifecycle_and_reset_recovery :
     let acts : List PciAction :=
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 0)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessSplitFeatures 0).toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessSplitFeatures 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .configMsixVector) 2 0)
-      , .driver (.writeCommon (pciCommonOffset .queueSelect) 2 0)
-      , .driver (.writeCommon (pciCommonOffset .queueSize) 2 16)
-      , .driver (.writeCommon (pciCommonOffset .queueMsixVector) 2 1)
-      , .driver (.writeCommon (pciHighOffset .queueDesc) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDesc) 4 0x1000)
-      , .driver (.writeCommon (pciCommonOffset .queueDriver) 4 0x2000)
-      , .driver (.writeCommon (pciHighOffset .queueDriver) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDevice) 4 0x3000)
-      , .driver (.writeCommon (pciHighOffset .queueDevice) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueEnable) 2 1)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 0)
+      , .driver (.writeCommonField .driverFeature (featureWord witnessSplitFeatures 0).toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord witnessSplitFeatures 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)
+      , .driver (.writeCommonField .configMsixVector 0)
+      , .driver (.writeCommonField .queueSelect 0)
+      , .driver (.writeCommonField .queueSize 16)
+      , .driver (.writeCommonField .queueMsixVector 1)
+      , .driver (.writeCommonHigh .queueDesc 1)
+      , .driver (.writeCommonField .queueDesc 0x1000)
+      , .driver (.writeCommonField .queueDriver 0x2000)
+      , .driver (.writeCommonHigh .queueDriver 1)
+      , .driver (.writeCommonField .queueDevice 0x3000)
+      , .driver (.writeCommonHigh .queueDevice 1)
+      , .driver (.writeCommonField .queueEnable 1)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER_OK.toNat)
       , .driver (.notifyQueue 2 0)
       , .device (.signalUsed 0)
       , .device .signalNeedsReset ]
     let res := runPciTrace witnessPciCfg (initPciState witnessPciCfg) acts
-    let afterReset := stepPci witnessPciCfg res.1 (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 0))
+    let afterReset := stepPci witnessPciCfg res.1 (.driver (.writeCommonField .deviceStatus 0))
     res.1.status = (STATUS_INIT_DRIVER_OK ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET) ∧
     res.1.msixDelivered = [1, 0] ∧
     (res.1.queues[0]?.map QueueSlotConfig.enabled = some true) ∧
@@ -107,31 +107,31 @@ set_option maxRecDepth 4096 in
     single-queue reset, reconfiguration to size `100`, and re-enable. -/
 theorem pos_pci_packed_non_pow2_and_ring_reset :
     let acts : List PciAction :=
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessPackedResetFeatures 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .queueSelect) 2 1)
-      , .driver (.writeCommon (pciCommonOffset .queueSize) 2 300)
-      , .driver (.writeCommon (pciCommonOffset .queueDesc) 4 0x1000)
-      , .driver (.writeCommon (pciHighOffset .queueDesc) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDriver) 4 0x4000)
-      , .driver (.writeCommon (pciHighOffset .queueDriver) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDevice) 4 0x5000)
-      , .driver (.writeCommon (pciHighOffset .queueDevice) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueEnable) 2 1)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .queueReset) 2 1)
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord witnessPackedResetFeatures 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)
+      , .driver (.writeCommonField .queueSelect 1)
+      , .driver (.writeCommonField .queueSize 300)
+      , .driver (.writeCommonField .queueDesc 0x1000)
+      , .driver (.writeCommonHigh .queueDesc 1)
+      , .driver (.writeCommonField .queueDriver 0x4000)
+      , .driver (.writeCommonHigh .queueDriver 1)
+      , .driver (.writeCommonField .queueDevice 0x5000)
+      , .driver (.writeCommonHigh .queueDevice 1)
+      , .driver (.writeCommonField .queueEnable 1)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER_OK.toNat)
+      , .driver (.writeCommonField .queueReset 1)
       , .device (.completeQueueReset 1)
-      , .driver (.writeCommon (pciCommonOffset .queueSize) 2 100)
-      , .driver (.writeCommon (pciCommonOffset .queueDesc) 4 0x8000)
-      , .driver (.writeCommon (pciHighOffset .queueDesc) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDriver) 4 0xA000)
-      , .driver (.writeCommon (pciHighOffset .queueDriver) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDevice) 4 0xB000)
-      , .driver (.writeCommon (pciHighOffset .queueDevice) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueEnable) 2 1) ]
+      , .driver (.writeCommonField .queueSize 100)
+      , .driver (.writeCommonField .queueDesc 0x8000)
+      , .driver (.writeCommonHigh .queueDesc 1)
+      , .driver (.writeCommonField .queueDriver 0xA000)
+      , .driver (.writeCommonHigh .queueDriver 1)
+      , .driver (.writeCommonField .queueDevice 0xB000)
+      , .driver (.writeCommonHigh .queueDevice 1)
+      , .driver (.writeCommonField .queueEnable 1) ]
     let res := runPciTrace witnessPciCfg (initPciState witnessPciCfg) acts
     res.1.status = STATUS_INIT_DRIVER_OK ∧
     (res.1.queues[1]?.map QueueSlotConfig.enabled = some true) ∧
@@ -173,20 +173,20 @@ theorem pos_mmio_split_full_lifecycle_and_reset :
     outside `witnessRam`) is rejected on `queue_enable = 1`. -/
 theorem neg_pci_partial_split_write_rejected_on_enable :
     let setup : List PciAction :=
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessSplitFeatures 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .queueSelect) 2 0)
-      , .driver (.writeCommon (pciCommonOffset .queueSize) 2 16)
-      , .driver (.writeCommon (pciCommonOffset .queueDesc) 4 0x1000)
-      , .driver (.writeCommon (pciCommonOffset .queueDriver) 4 0x2000)
-      , .driver (.writeCommon (pciHighOffset .queueDriver) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDevice) 4 0x3000)
-      , .driver (.writeCommon (pciHighOffset .queueDevice) 4 1) ]
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord witnessSplitFeatures 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)
+      , .driver (.writeCommonField .queueSelect 0)
+      , .driver (.writeCommonField .queueSize 16)
+      , .driver (.writeCommonField .queueDesc 0x1000)
+      , .driver (.writeCommonField .queueDriver 0x2000)
+      , .driver (.writeCommonHigh .queueDriver 1)
+      , .driver (.writeCommonField .queueDevice 0x3000)
+      , .driver (.writeCommonHigh .queueDevice 1) ]
     let st := (runPciTrace witnessPciCfg (initPciState witnessPciCfg) setup).1
-    stepPci witnessPciCfg st (.driver (.writeCommon (pciCommonOffset .queueEnable) 2 1)) =
+    stepPci witnessPciCfg st (.driver (.writeCommonField .queueEnable 1)) =
       .rejected (.queueLayoutInvalid 0) st := by
   decide
 
@@ -211,26 +211,26 @@ theorem neg_mmio_32bit_truncation_attacks_rejected :
     are all rejected on an enabled queue. -/
 theorem neg_pci_active_queue_mutation_and_disable_rejected :
     let setup : List PciAction :=
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessSplitFeatures 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .queueSelect) 2 0)
-      , .driver (.writeCommon (pciCommonOffset .queueSize) 2 16)
-      , .driver (.writeCommon (pciCommonOffset .queueDesc) 4 0x1000)
-      , .driver (.writeCommon (pciHighOffset .queueDesc) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDriver) 4 0x2000)
-      , .driver (.writeCommon (pciHighOffset .queueDriver) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDevice) 4 0x3000)
-      , .driver (.writeCommon (pciHighOffset .queueDevice) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueEnable) 2 1) ]
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord witnessSplitFeatures 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)
+      , .driver (.writeCommonField .queueSelect 0)
+      , .driver (.writeCommonField .queueSize 16)
+      , .driver (.writeCommonField .queueDesc 0x1000)
+      , .driver (.writeCommonHigh .queueDesc 1)
+      , .driver (.writeCommonField .queueDriver 0x2000)
+      , .driver (.writeCommonHigh .queueDriver 1)
+      , .driver (.writeCommonField .queueDevice 0x3000)
+      , .driver (.writeCommonHigh .queueDevice 1)
+      , .driver (.writeCommonField .queueEnable 1) ]
     let st := (runPciTrace witnessPciCfg (initPciState witnessPciCfg) setup).1
-    stepPci witnessPciCfg st (.driver (.writeCommon (pciCommonOffset .queueSize) 2 8)) =
+    stepPci witnessPciCfg st (.driver (.writeCommonField .queueSize 8)) =
       .rejected (.queueAlreadyEnabled 0) st ∧
-    stepPci witnessPciCfg st (.driver (.writeCommon (pciCommonOffset .queueDesc) 4 0x4000)) =
+    stepPci witnessPciCfg st (.driver (.writeCommonField .queueDesc 0x4000)) =
       .rejected (.queueAlreadyEnabled 0) st ∧
-    stepPci witnessPciCfg st (.driver (.writeCommon (pciCommonOffset .queueEnable) 2 0)) =
+    stepPci witnessPciCfg st (.driver (.writeCommonField .queueEnable 0)) =
       .rejected (.queueEnableZeroForbidden 0) st := by
   decide
 
@@ -257,14 +257,14 @@ theorem neg_lifecycle_feature_lock_and_mmio_sriov_rejected :
     driver notification before `DRIVER_OK` rejected on both PCI and MMIO. -/
 theorem neg_split_non_pow2_and_early_notify_rejected :
     let setup : List PciAction :=
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord witnessSplitFeatures 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .queueSelect) 2 1) ]
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord witnessSplitFeatures 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)
+      , .driver (.writeCommonField .queueSelect 1) ]
     let st := (runPciTrace witnessPciCfg (initPciState witnessPciCfg) setup).1
-    stepPci witnessPciCfg st (.driver (.writeCommon (pciCommonOffset .queueSize) 2 300)) =
+    stepPci witnessPciCfg st (.driver (.writeCommonField .queueSize 300)) =
       .rejected (.invalidQueueSize 1 300) st ∧
     stepPci witnessPciCfg st (.driver (.notifyQueue 2 0)) =
       .rejected (.notifyBeforeDriverOk STATUS_INIT_FEATURES_OK) st := by
@@ -358,23 +358,23 @@ theorem pos_pci_admin_vq_shared_doorbell_and_notify_combos :
         adminQueueIndex     := 2
         adminQueueNum       := 1 }
     let setup : List PciAction :=
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat) ]
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord feats 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat) ]
     let st := (runPciTrace cfg (initPciState cfg) setup).1
     let stAdmEnabled := (runPciTrace cfg st
-      [ .driver (.writeCommon (pciCommonOffset .queueSelect) 2 2)
-      , .driver (.writeCommon (pciCommonOffset .queueSize) 2 8)
-      , .driver (.writeCommon (pciCommonOffset .queueDesc) 4 0x1000)
-      , .driver (.writeCommon (pciHighOffset .queueDesc) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDriver) 4 0x2000)
-      , .driver (.writeCommon (pciHighOffset .queueDriver) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDevice) 4 0x3000)
-      , .driver (.writeCommon (pciHighOffset .queueDevice) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueEnable) 2 1)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat) ]).1
+      [ .driver (.writeCommonField .queueSelect 2)
+      , .driver (.writeCommonField .queueSize 8)
+      , .driver (.writeCommonField .queueDesc 0x1000)
+      , .driver (.writeCommonHigh .queueDesc 1)
+      , .driver (.writeCommonField .queueDriver 0x2000)
+      , .driver (.writeCommonHigh .queueDriver 1)
+      , .driver (.writeCommonField .queueDevice 0x3000)
+      , .driver (.writeCommonHigh .queueDevice 1)
+      , .driver (.writeCommonField .queueEnable 1)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER_OK.toNat) ]).1
     let stNoCfg := { st with driverFeatures := featureBit VIRTIO_F_VERSION_1 }
     let stCfgDistinct :=
       { st with
@@ -383,9 +383,9 @@ theorem pos_pci_admin_vq_shared_doorbell_and_notify_combos :
           , { QueueSlotConfig.initFor .pci 1 32 with notifyOff := 7, notifConfigData := 0x2222 } ] }
     pciAdminVqConfigValid true cfg.queueMaxSizes.length cfg.adminQueueIndex.toNat cfg.adminQueueNum.toNat = true ∧
     pciNotifyCapWF true cfg.notifyCapOffset.toNat cfg.notifyCapLength.toNat cfg.notifyOffMultiplier.toNat [0, 7] = true ∧
-    stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk 2 st ∧
-    stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .readOk 1 st ∧
-    stepPci cfg stAdmEnabled (.driver (.readCommon (pciCommonOffset .queueEnable) 2)) = .readOk 1 stAdmEnabled ∧
+    stepPci cfg st (.driver (.readCommonField .adminQueueIndex)) = .readOk 2 st ∧
+    stepPci cfg st (.driver (.readCommonField .adminQueueNum)) = .readOk 1 st ∧
+    stepPci cfg stAdmEnabled (.driver (.readCommonField .queueEnable)) = .readOk 1 stAdmEnabled ∧
     (stepPci cfg stAdmEnabled (.driver (.notifyQueue 4 (encodePackedNotify32 2 0 true).toNat)) = .ok stAdmEnabled) ∧
     (resolvePciNotifyTargetQueue cfg stNoCfg 0x100 2 0).map Prod.fst = some 0 ∧
     (resolvePciNotifyTargetQueue cfg stNoCfg 0x100 2 1).map Prod.fst = some 1 ∧
@@ -677,14 +677,14 @@ theorem neg_pci_no_sriov_cap_and_feature_violations :
     let cfgNoSriov : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := withSriov, sriovCap := false }
     let setup : List PciAction :=
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord withSriov 1).toNat) ]
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord withSriov 1).toNat) ]
     let st := (runPciTrace cfgNoSriov (initPciState cfgNoSriov) setup).1
     deviceOfferedFeaturesValid .pci withSriov [] false = false ∧
     driverAcceptedFeaturesValid .pci withSriov withSriov [] false = false ∧
-    stepPci cfgNoSriov st (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)) =
+    stepPci cfgNoSriov st (.driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)) =
       .featuresRejected st ∧
     deviceOfferedFeaturesValid .pci 0 [] true = false ∧
     driverAcceptedFeaturesValid .pci (featureBit VIRTIO_F_VERSION_1)
@@ -707,10 +707,10 @@ theorem neg_pci_admin_vq_and_shared_doorbell_rejected :
           , { QueueSlotConfig.initFor .pci 1 16 with notifConfigData := 7 } ] }
     pciAdminVqConfigValid true 2 1 1 = false ∧
     pciAdminVqConfigValid true 2 0xFFFF 2 = false ∧
-    stepPci cfg st0 (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .rejected (.invalidAccess (pciCommonOffset .adminQueueIndex) 2) st0 ∧
-    stepPci cfg st0 (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .rejected (.invalidAccess (pciCommonOffset .adminQueueNum) 2) st0 ∧
-    stepPci cfg st0 (.driver (.writeCommon (pciCommonOffset .adminQueueIndex) 2 2)) = .rejected (.readOnlyRegister (pciCommonOffset .adminQueueIndex)) st0 ∧
-    stepPci cfg st0 (.driver (.writeCommon (pciCommonOffset .adminQueueNum) 2 1)) = .rejected (.readOnlyRegister (pciCommonOffset .adminQueueNum)) st0 ∧
+    stepPci cfg st0 (.driver (.readCommonField .adminQueueIndex)) = .rejected (.invalidAccess (pciCommonOffset .adminQueueIndex) (pciAccessWidth .adminQueueIndex)) st0 ∧
+    stepPci cfg st0 (.driver (.readCommonField .adminQueueNum)) = .rejected (.invalidAccess (pciCommonOffset .adminQueueNum) (pciAccessWidth .adminQueueNum)) st0 ∧
+    stepPci cfg st0 (.driver (.writeCommonField .adminQueueIndex 2)) = .rejected (.readOnlyRegister (pciCommonOffset .adminQueueIndex)) st0 ∧
+    stepPci cfg st0 (.driver (.writeCommonField .adminQueueNum 1)) = .rejected (.readOnlyRegister (pciCommonOffset .adminQueueNum)) st0 ∧
     resolvePciNotifyTargetQueue cfg st0 0x110 2 0 = none ∧
     resolvePciNotifyTargetQueue cfg stAmb 0x100 4 7 = none := by
   decide
@@ -790,39 +790,39 @@ theorem pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq :
     let pcfg : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := feats, msixEnabled := false, msixTableSize := 0 }
     let pActs : List PciAction :=
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .queueSelect) 2 0)
-      , .driver (.writeCommon (pciCommonOffset .queueSize) 2 8)
-      , .driver (.writeCommon (pciCommonOffset .queueDesc) 4 0x1000)
-      , .driver (.writeCommon (pciHighOffset .queueDesc) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDriver) 4 0x2000)
-      , .driver (.writeCommon (pciHighOffset .queueDriver) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueDevice) 4 0x3000)
-      , .driver (.writeCommon (pciHighOffset .queueDevice) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .queueEnable) 2 1)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord feats 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)
+      , .driver (.writeCommonField .queueSelect 0)
+      , .driver (.writeCommonField .queueSize 8)
+      , .driver (.writeCommonField .queueDesc 0x1000)
+      , .driver (.writeCommonHigh .queueDesc 1)
+      , .driver (.writeCommonField .queueDriver 0x2000)
+      , .driver (.writeCommonHigh .queueDriver 1)
+      , .driver (.writeCommonField .queueDevice 0x3000)
+      , .driver (.writeCommonHigh .queueDevice 1)
+      , .driver (.writeCommonField .queueEnable 1)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER_OK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_SUSPENDING.toNat)
       , .device (.signalUsed 0)
       , .device (.completeSuspend true)
       , .device (.updateConfig 0 [0x42])
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_SUSPENDING.toNat)
       , .device (.completeResume true) ]
     let pRes := runPciTrace pcfg (initPciState pcfg) pActs
     let pSuspendingRes := runPciTrace pcfg (initPciState pcfg)
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord feats 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER_OK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_SUSPENDING.toNat)
       , .device (.updateConfig 0 [0x43])
       , .device (.completeSuspend true)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_SUSPENDING.toNat)
       , .device (.completeResume true) ]
     let mcfg : MmioDeviceConfig := { witnessMmioCfg with offeredFeatures := feats }
     let mActs : List MmioAction :=
@@ -912,13 +912,13 @@ theorem neg_suspend_driver_and_device_quiescence :
     let pcfg : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := feats, msixEnabled := false, msixTableSize := 0 }
     let stPciSusp := (runPciTrace pcfg (initPciState pcfg)
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord feats 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER_OK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_SUSPENDING.toNat)
       , .device (.completeSuspend true) ]).1
     let stPciCfgWhileSusp := (stepPci pcfg stPciSusp (.device (.updateConfig 0 [0x99]))).state
     stepPci pcfg stPciSusp (.driver (.writeDeviceConfig 0 1 0x55)) =
@@ -948,21 +948,21 @@ theorem neg_suspend_completion_not_pending_and_failure_needs_reset :
       , .writeStatus STATUS_INIT_FEATURES_OK.toNat
       , .writeStatus STATUS_INIT_DRIVER_OK.toNat ]).1
     let stPciLive := (runPciTrace pcfg (initPciState pcfg)
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat) ]).1
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord feats 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER_OK.toNat) ]).1
     let stPciSusp := (runPciTrace pcfg stPciLive
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)
+      [ .driver (.writeCommonField .deviceStatus STATUS_SUSPENDING.toNat)
       , .device (.completeSuspend true) ]).1
     let stPciSuspFail := (runPciTrace pcfg stPciLive
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)
+      [ .driver (.writeCommonField .deviceStatus STATUS_SUSPENDING.toNat)
       , .device (.updateConfig 0 [0x77])
       , .device (.completeSuspend false) ]).1
     let stPciResFail := (runPciTrace pcfg stPciSusp
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)
+      [ .driver (.writeCommonField .deviceStatus STATUS_SUSPENDING.toNat)
       , .device (.completeResume false) ]).1
     stepLifecycle lcfg stLifeLive (.deviceCompleteSuspend true) =
       .rejected (.suspendTransitionNotPending STATUS_INIT_DRIVER_OK) stLifeLive ∧
@@ -986,13 +986,13 @@ theorem neg_suspend_blocks_selectors_msix_and_queue_reset :
     let mcfg : MmioDeviceConfig :=
       { witnessMmioCfg with offeredFeatures := feats }
     let stPciSusp := (runPciTrace pcfg (initPciState pcfg)
-      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
-      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
-      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)
-      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_SUSPENDING.toNat)
+      [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommonField .driverFeatureSelect 1)
+      , .driver (.writeCommonField .driverFeature (featureWord feats 1).toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER_OK.toNat)
+      , .driver (.writeCommonField .deviceStatus STATUS_SUSPENDING.toNat)
       , .device (.completeSuspend true) ]).1
     let stMmioSusp := (runMmioTrace mcfg (initMmioState mcfg)
       [ .driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat)
@@ -1003,11 +1003,11 @@ theorem neg_suspend_blocks_selectors_msix_and_queue_reset :
       , .driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER_OK.toNat)
       , .driver (.writeReg (mmioOffset .status) 4 STATUS_SUSPENDING.toNat)
       , .device (.completeSuspend true) ]).1
-    stepPci pcfg stPciSusp (.driver (.writeCommon (pciCommonOffset .queueSelect) 2 0)) =
+    stepPci pcfg stPciSusp (.driver (.writeCommonField .queueSelect 0)) =
       .rejected (.configAccessNotAllowed STATUS_SUSPENDED) stPciSusp ∧
-    stepPci pcfg stPciSusp (.driver (.writeCommon (pciCommonOffset .configMsixVector) 2 0)) =
+    stepPci pcfg stPciSusp (.driver (.writeCommonField .configMsixVector 0)) =
       .rejected (.configAccessNotAllowed STATUS_SUSPENDED) stPciSusp ∧
-    stepPci pcfg stPciSusp (.driver (.writeCommon (pciCommonOffset .queueReset) 2 1)) =
+    stepPci pcfg stPciSusp (.driver (.writeCommonField .queueReset 1)) =
       .rejected (.queueConfigNotAllowed 0 STATUS_SUSPENDED) stPciSusp ∧
     stepPci pcfg stPciSusp (.device (.completeQueueReset 0)) =
       .rejected (.queueConfigNotAllowed 0 STATUS_SUSPENDED) stPciSusp ∧

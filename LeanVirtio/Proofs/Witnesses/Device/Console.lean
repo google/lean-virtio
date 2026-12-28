@@ -68,26 +68,26 @@ open LeanVirtio.Device
 /-- PCI init sequence bringing the specified queue indices (Split, size 8) to `DRIVER_OK`. -/
 @[expose] def consolePciInitActs (featLo featHi : Nat) (qIdxs : List Nat := [0, 1]) : List PciDeviceAction :=
   let pre : List PciDeviceAction :=
-    [ .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat))
-    , .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat))
-    , .transport (.driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 0))
-    , .transport (.driver (.writeCommon (pciCommonOffset .driverFeature) 4 featLo))
-    , .transport (.driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1))
-    , .transport (.driver (.writeCommon (pciCommonOffset .driverFeature) 4 featHi))
-    , .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)) ]
+    [ .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat))
+    , .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat))
+    , .transport (.driver (.writeCommonField .driverFeatureSelect 0))
+    , .transport (.driver (.writeCommonField .driverFeature featLo))
+    , .transport (.driver (.writeCommonField .driverFeatureSelect 1))
+    , .transport (.driver (.writeCommonField .driverFeature featHi))
+    , .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)) ]
   let qSetup (q : Nat) : List PciDeviceAction :=
     let base := 0x1000 + q * 0x4000
-    [ .transport (.driver (.writeCommon (pciCommonOffset .queueSelect) 2 q))
-    , .transport (.driver (.writeCommon (pciCommonOffset .queueSize) 2 8))
-    , .transport (.driver (.writeCommon (pciCommonOffset .queueDesc) 4 base))
-    , .transport (.driver (.writeCommon (pciHighOffset .queueDesc) 4 0x00000001))
-    , .transport (.driver (.writeCommon (pciCommonOffset .queueDriver) 4 (base + 0x1000)))
-    , .transport (.driver (.writeCommon (pciHighOffset .queueDriver) 4 0x00000001))
-    , .transport (.driver (.writeCommon (pciCommonOffset .queueDevice) 4 (base + 0x2000)))
-    , .transport (.driver (.writeCommon (pciHighOffset .queueDevice) 4 0x00000001))
-    , .transport (.driver (.writeCommon (pciCommonOffset .queueEnable) 2 1)) ]
+    [ .transport (.driver (.writeCommonField .queueSelect q))
+    , .transport (.driver (.writeCommonField .queueSize 8))
+    , .transport (.driver (.writeCommonField .queueDesc base))
+    , .transport (.driver (.writeCommonHigh .queueDesc 0x00000001))
+    , .transport (.driver (.writeCommonField .queueDriver (base + 0x1000)))
+    , .transport (.driver (.writeCommonHigh .queueDriver 0x00000001))
+    , .transport (.driver (.writeCommonField .queueDevice (base + 0x2000)))
+    , .transport (.driver (.writeCommonHigh .queueDevice 0x00000001))
+    , .transport (.driver (.writeCommonField .queueEnable 1)) ]
   pre ++ (qIdxs.flatMap qSetup) ++
-    [ .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)) ]
+    [ .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER_OK.toNat)) ]
 
 /-- MMIO init sequence bringing the specified queue indices (Split, size 8) to `DRIVER_OK`. -/
 @[expose] def consoleMmioInitActs (featLo featHi : Nat) (qIdxs : List Nat := [0, 1]) : List MmioDeviceAction :=
@@ -133,7 +133,7 @@ theorem pos_console_pci_single_port_rx_tx_and_reset :
     let dTx : SplitDesc := { addr := 0x100030000, len := 2, flags := 0, next := 0 }
     let (dsRx, resRx) := stepConsolePci conCfg pciCfg witnessPol dsLive (.queue (.serveSplit 0 1 0 [(0, dRx)] [] 0 0))
     let (dsTx, resTx) := stepConsolePci conCfg pciCfg witnessPol dsRx (.queue (.serveSplit 1 1 0 [(0, dTx)] [] 0 0))
-    let (dsRst, _) := stepConsolePci conCfg pciCfg witnessPol dsTx (.transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 0)))
+    let (dsRst, _) := stepConsolePci conCfg pciCfg witnessPol dsTx (.transport (.driver (.writeCommonField .deviceStatus 0)))
     consoleProfile.pciConfigValid pciCfg = true ∧
     rCols = .transportStep (.readOk 80 dsLive.bridged.transport) none ∧
     rRows = .transportStep (.readOk 25 dsLive.bridged.transport) none ∧
@@ -471,7 +471,7 @@ theorem pos_console_single_port_driver_fallback_and_integrated_emerg_wr :
     let (dsUpd, _) := stepConsolePci conCfg pciCfg witnessPol dsRx
       (.transport (.device (.updateConfig (consoleConfigLayout.offsetOf .cols (by decide)) [0x64, 0x00])))
     let (dsRst, _) := stepConsolePci conCfg pciCfg witnessPol dsUpd
-      (.transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 0)))
+      (.transport (.driver (.writeCommonField .deviceStatus 0)))
     rE0 = .transportStep (.ok ds0.bridged.transport) none ∧
     dsLive.devState.multiport = false ∧
     dsLive.devState.emergLog = [0x41] ∧
@@ -501,9 +501,9 @@ theorem neg_console_unneg_multiport_queue_and_pci_ro_config_rejected :
     let (dsLive, _) := runConsolePciTrace conCfgMp pciCfg witnessPol ds0
       (consolePciInitActs extra 1 [0, 1])
     let (dsSel2, _) := stepConsolePci conCfgMp pciCfg witnessPol dsLive
-      (.transport (.driver (.writeCommon (pciCommonOffset .queueSelect) 2 CONSOLE_CONTROL_RXQ)))
+      (.transport (.driver (.writeCommonField .queueSelect CONSOLE_CONTROL_RXQ)))
     let (_, rQ2Sz) := stepConsolePci conCfgMp pciCfg witnessPol dsSel2
-      (.transport (.driver (.readCommon (pciCommonOffset .queueSize) 2)))
+      (.transport (.driver (.readCommonField .queueSize)))
     let dCtrlRx : SplitDesc := { addr := 0x100020000, len := 8, flags := VIRTQ_DESC_F_WRITE, next := 0 }
     let (_, rQ2) := stepConsolePci conCfgMp pciCfg witnessPol dsLive
       (.queue (.serveSplit CONSOLE_CONTROL_RXQ 1 0 [(0, dCtrlRx)] [] 0 0))

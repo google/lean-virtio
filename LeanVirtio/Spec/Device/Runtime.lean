@@ -532,7 +532,7 @@ def stepPciDevice {σ : Type}
       let blockedProfileFeatures :=
         match act with
         | .driver (.writeCommon offset width val) =>
-          offset == pciCommonOffset .deviceStatus && width == 1 &&
+          (offset, width) == pciCommonAccess .deviceStatus &&
           ds.bridged.transport.status == STATUS_INIT_DRIVER &&
           val == STATUS_INIT_FEATURES_OK.toNat &&
           !(proto.profile.offeredFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
@@ -551,9 +551,9 @@ def stepPciDevice {σ : Type}
         let devState' :=
           match tOut, act with
           | .ok _, .driver (.writeCommon offset width val) => -- §2.4, §3.1.1: status = 0 resets device; FEATURES_OK commits negotiated features
-            if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then
+            if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then
               proto.onReset ds.devState
-            else if offset == pciCommonOffset .deviceStatus && width == 1 &&
+            else if (offset, width) == pciCommonAccess .deviceStatus &&
                 ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                 val == STATUS_INIT_FEATURES_OK.toNat then
               proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
@@ -566,7 +566,7 @@ def stepPciDevice {σ : Type}
         let (bFinal, tOutFinal) :=
           match act, tOut with
           | .driver (.writeCommon offset width val), .ok _ => -- §2.4, §3.1.1: ok status write ignores prior snapshot when updating config bytes or queue masks
-            if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then
+            if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then
               let initBytes := proto.initConfigBytes cfg.configSpaceSize
               if initBytes == b'.transport.configSpace.deviceConfig then
                 (b', tOut)
@@ -574,7 +574,7 @@ def stepPciDevice {σ : Type}
                 let cs' := { b'.transport.configSpace with deviceConfig := initBytes }
                 let t' := { b'.transport with configSpace := cs' }
                 ({ b' with transport := t' }, .ok t')
-            else if offset == pciCommonOffset .deviceStatus && width == 1 &&
+            else if (offset, width) == pciCommonAccess .deviceStatus &&
                 ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                 !ds.bridged.transport.featuresLocked &&
                 val == STATUS_INIT_FEATURES_OK.toNat then

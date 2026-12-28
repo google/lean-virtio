@@ -620,7 +620,7 @@ private def pciNotifyResolve (cfg : PciDeviceConfig) (st : PciState)
 private def finishPciPending (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState)
     (offset width val : Nat) : PciBridgedState :=
   let bs1 :=
-    if offset == pciCommonOffset .queueReset && width == 2 && val == 1 then
+    if (offset, width) == pciCommonAccess .queueReset && val == 1 then
       let qIdx := bs.transport.queueSelect.toNat
       (stepPciBridged cfg pol bs (.device (.completeQueueReset qIdx))).1
     else bs
@@ -633,7 +633,7 @@ private def finishPciPending (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : P
 private def finishPciEntPending (entCfg : EntropyConfig) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState) (offset width val : Nat) : EntropyPciState :=
   let ds1 :=
-    if offset == pciCommonOffset .queueReset && width == 2 && val == 1 then
+    if (offset, width) == pciCommonAccess .queueReset && val == 1 then
       let qIdx := ds.bridged.transport.queueSelect.toNat
       (stepEntropyPci entCfg cfg pol ds (.transport (.device (.completeQueueReset qIdx)))).1
     else ds
@@ -646,7 +646,7 @@ private def finishPciEntPending (entCfg : EntropyConfig) (cfg : PciDeviceConfig)
 private def finishPciConPending (conCfg : ConsoleConfig) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (offset width val : Nat) : ConsolePciState :=
   let ds1 :=
-    if offset == pciCommonOffset .queueReset && width == 2 && val == 1 then
+    if (offset, width) == pciCommonAccess .queueReset && val == 1 then
       let qIdx := ds.bridged.transport.queueSelect.toNat
       (stepConsolePci conCfg cfg pol ds (.transport (.device (.completeQueueReset qIdx)))).1
     else ds
@@ -757,7 +757,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
       let (bs1, tOut, _) := stepPciBridged cfg dev.pol bs (.driver (.writeCommon off w val))
       let bs2 := finishPciPending cfg dev.pol bs1 off w val
       let bs3 :=
-        if off == pciCommonOffset .deviceStatus && w == 1 && val == 0 && !initBytes.isEmpty then
+        if (off, w) == pciCommonAccess .deviceStatus && val == 0 && !initBytes.isEmpty then
           let cs' := { bs2.transport.configSpace with deviceConfig := initBytes }
           { bs2 with transport := { bs2.transport with configSpace := cs' } }
         else bs2

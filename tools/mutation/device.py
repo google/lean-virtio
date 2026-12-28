@@ -873,7 +873,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "            if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then\n"
+                "            if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then\n"
                 "              proto.onReset ds.devState",
                 "            if false then\n"
                 "              proto.onReset ds.devState",
@@ -2475,7 +2475,7 @@ ORACLE_SCENARIO_MUTANTS: Tuple[DeviceMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
-                "            if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then\n"
+                "            if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then\n"
                 "              proto.onReset ds.devState",
                 "            if false then\n"
                 "              proto.onReset ds.devState",
