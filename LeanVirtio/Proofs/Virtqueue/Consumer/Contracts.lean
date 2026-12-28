@@ -29,6 +29,7 @@ and provides constructive positive and single-violation negative witnesses.
 module
 
 public import LeanVirtio.Spec.Virtqueue.Consumer.Contracts
+meta import LeanVirtio.Spec.Virtqueue.Consumer.Contracts
 import all LeanVirtio.Spec.Virtqueue.Consumer.Contracts
 public import LeanVirtio.Proofs.Virtqueue.Consumer
 import all LeanVirtio.Proofs.Virtqueue.Consumer
@@ -195,6 +196,114 @@ namespace LeanVirtio
     exact h_valid (.discardRange r) hd a ha
 
 /-! ## 3. Target Theorem 2: Exact `used.len` Soundness (§2.7.8.2, §2.7.8.3, §2.8.3, §2.8.4) -/
+
+@[model_check "split.used.payload_written_prior_to_idx"]
+private theorem splitPayloadWrittenPriorToIdxCheck_iff (writable : List GuestRange)
+    (elem : UsedElem) (stores : List SplitConsumerStore) :
+    splitPayloadWrittenPriorToIdxCheck writable elem stores = true ↔
+      SplitPayloadWrittenPriorToIdx writable elem stores := by
+  cases h : splitWritesBeforeIdx stores <;>
+    simp [splitPayloadWrittenPriorToIdxCheck, SplitPayloadWrittenPriorToIdx, h]
+
+private theorem writes_before_commit (addrs : List Nat) (bytes : List UInt8)
+    (slot : Nat) (elem : UsedElem) (idx : BitVec 16) :
+    splitWritesBeforeIdx (List.zipWith SplitConsumerStore.payload addrs bytes ++
+      (emitSplitUsedCommit slot elem idx).map SplitConsumerStore.used) =
+        some (addrs.take bytes.length) := by
+  induction addrs generalizing bytes with
+  | nil => cases bytes <;> rfl
+  | cons a rest ih =>
+    cases bytes with
+    | nil => rfl
+    | cons b bs => simp [List.zipWith, splitWritesBeforeIdx, ih]
+
+private theorem completion_length {pol : QueuePolicy} {ram : RamLayout}
+    {dev dev' : SplitDevState} {headIdx : BitVec 16} {n : Nat} {elem : UsedElem} {flag : Bool}
+    (h : stepSplitQueue pol ram dev (.completeUsed headIdx n) = (dev', .completed elem flag)) :
+    elem.len.toNat = n := by
+  cases (Strong.stepSplitQueue_iff_rel pol ram dev (.completeUsed headIdx n) dev' (.completed elem flag)).mp h with
+  | completeUsed_ok _ _ _ _ hlt => exact Nat.mod_eq_of_lt hlt
+
+private theorem run_stores_eq (state : ByteMem × SplitSharedRing) (stores log : List SplitConsumerStore) :
+    runSplitConsumerStores state stores log =
+      (stores.foldl SplitConsumerStore.apply state, log.reverse ++ stores) := by
+  induction stores generalizing state log with
+  | nil => simp [runSplitConsumerStores]
+  | cons store rest ih => simp [runSplitConsumerStores, ih]
+
+private theorem response_bounds {σ : Type} (c : DeviceConsumer σ) (st : σ) (mem : ByteMem)
+    (readable writable : List GuestRange) :
+    let response := prepareConsumerResponse c st mem readable writable
+    response.payload.length ≤ totalRangeBytes writable ∧
+      (response.rejected = true → response.payload = []) := by
+  unfold prepareConsumerResponse
+  dsimp only
+  split
+  · exact ⟨Nat.zero_le _, fun _ => rfl⟩
+  split
+  · exact ⟨Nat.zero_le _, fun _ => rfl⟩
+  rename_i ok
+  simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at ok
+  exact ⟨Nat.le_of_not_gt ok.1.2, by simp⟩
+
+/-- §2.7.8.2: a Split worker completion writes the entire reported prefix before `used.idx`. -/
+@[oasis "split.used.payload_written_prior_to_idx" obligation]
+theorem splitConsumer_writes_payload_prior_to_idx {σ : Type} (pol : QueuePolicy) (ram : RamLayout)
+    (c : DeviceConsumer σ) (st : σ) (mem : ByteMem) (ring : SplitSharedRing)
+    (dev : SplitDevState) (req : SplitInFlightReq) {elem : UsedElem} {flag : Bool}
+    (h : (completeSplitConsumerWithStores pol ram c st mem ring dev req).outcome = .completed elem flag) :
+    SplitPayloadWrittenPriorToIdx req.writable elem
+      (completeSplitConsumerWithStores pol ram c st mem ring dev req).stores := by
+  simp only [completeSplitConsumerWithStores, run_stores_eq, List.reverse_nil, List.nil_append] at h ⊢
+  generalize hr : prepareConsumerResponse c st mem req.readable req.writable = response at h ⊢
+  have bounds := response_bounds c st mem req.readable req.writable
+  rw [hr] at bounds
+  have writes : (if response.rejected then [] else
+      List.zipWith SplitConsumerStore.payload (flatRanges req.writable) response.payload) =
+      List.zipWith SplitConsumerStore.payload (flatRanges req.writable) response.payload := by
+    split
+    · rename_i rejected
+      simp [bounds.2 rejected]
+    · rfl
+  rcases hq : stepSplitQueue pol ram dev (.completeUsed req.headIdx response.payload.length) with ⟨dev', out⟩
+  rw [hq] at h
+  dsimp only at h
+  subst out
+  simp only [writes, SplitPayloadWrittenPriorToIdx, writes_before_commit, completion_length hq]
+  exact ⟨bounds.1, fun _ ha => ha⟩
+
+private theorem fold_payload (mem : ByteMem) (ring : SplitSharedRing) (addrs : List Nat)
+    (bytes : List UInt8) :
+    (List.zipWith SplitConsumerStore.payload addrs bytes).foldl SplitConsumerStore.apply (mem, ring) =
+      (writeConsumerBytes mem addrs bytes, ring) := by
+  induction addrs generalizing mem bytes with
+  | nil => cases bytes <;> rfl
+  | cons a rest ih =>
+    cases bytes with
+    | nil => rfl
+    | cons b bs => exact ih (writeByte mem a b) bs
+
+/-- Forgetting the store order recovers the consumer and device transitions. -/
+@[oasis_helper] theorem completeSplitConsumer_eq {σ : Type} (pol : QueuePolicy) (ram : RamLayout)
+    (c : DeviceConsumer σ) (st : σ) (mem : ByteMem) (ring : SplitSharedRing)
+    (dev : SplitDevState) (req : SplitInFlightReq) :
+    completeSplitConsumer pol ram c st mem ring dev req =
+      let result := execDeviceConsumer c st mem req.readable req.writable
+      let (_, _, n, _) := result.tuple
+      (result, stepSplitDevice pol ram ring dev (.completeUsed req.headIdx n)) := by
+  simp only [completeSplitConsumer, completeSplitConsumerWithStores, run_stores_eq, execDeviceConsumer]
+  generalize hr : prepareConsumerResponse c st mem req.readable req.writable = response
+  have empty := (response_bounds c st mem req.readable req.writable).2
+  rw [hr] at empty
+  cases reject : response.rejected
+  · simp only [reject, Bool.false_eq_true, ↓reduceIte, List.foldl_append, fold_payload,
+      ConsumerResponse.finish, ConsumerExecOutcome.tuple, stepSplitDevice, stepSplitDeviceWithCommitEvents]
+    rcases stepSplitQueue pol ram dev (.completeUsed req.headIdx response.payload.length) with ⟨d, out⟩
+    cases out <;> rfl
+  · simp only [reject, empty reject, ↓reduceIte, List.length_nil, ConsumerResponse.finish,
+      ConsumerExecOutcome.tuple, stepSplitDevice, stepSplitDeviceWithCommitEvents]
+    rcases stepSplitQueue pol ram dev (.completeUsed req.headIdx 0) with ⟨d, out⟩
+    cases out <;> rfl
 
 /-- Bidirectional equivalence between `consumerUsedLenCheck` and `ConsumerUsedLenSound` (§2.7.8.2, §2.8.4). -/
 @[oasis_helper] theorem consumerUsedLenCheck_iff (writable : List GuestRange) (payload : List UInt8) (reportedUsedLen : Nat) :
@@ -431,7 +540,7 @@ theorem T_consumer_device_framing_independent {σ : Type} (c : DeviceConsumer σ
     have hr_stream : readByteStream mem r1 = readByteStream mem r2 := by
       unfold readByteStream
       rw [hr]
-    unfold execDeviceConsumer writeConsumerStream
+    unfold execDeviceConsumer prepareConsumerResponse writeConsumerStream
     simp only [hr_len, hw_len, hr_stream, hw]
   refine ⟨h_core, ?_, ?_⟩
   · intro st mem r1 r2 w1 w2 hr hw
@@ -486,7 +595,7 @@ theorem splitHasPendingAvail_iff (availIdx nextAvail : BitVec 16) :
     res.2.2.1 ≤ totalRangeBytes writable ∧
     res.2.2.1 < U32_MOD ∧
     (∀ a, a ∉ flatRanges writable → res.2.1 a = mem a) := by
-  unfold execDeviceConsumer
+  unfold execDeviceConsumer prepareConsumerResponse
   dsimp only []
   split
   · dsimp only [ConsumerExecOutcome.tuple]
@@ -497,7 +606,7 @@ theorem splitHasPendingAvail_iff (availIdx nextAvail : BitVec 16) :
       have h0 : 0 < U32_MOD := by decide
       exact ⟨Nat.min_le_right _ _, Nat.zero_le _, h0, fun _ _ => rfl⟩
     · rename_i h_not_bad
-      dsimp only [ConsumerExecOutcome.tuple]
+      simp only [ConsumerResponse.finish, Bool.false_eq_true, ↓reduceIte, ConsumerExecOutcome.tuple]
       simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at h_not_bad
       refine ⟨by omega, by omega, by omega, ?_⟩
       intro a ha
@@ -598,7 +707,7 @@ theorem splitHasPendingAvail_iff (availIdx nextAvail : BitVec 16) :
     (w.dev.needsReset = true →
       w'.mem = w.mem ∧ w'.dev.needsReset = true ∧ w'.dev.inFlight = []) := by
   unfold stepSplitConsumerWorker
-  dsimp only []
+  simp only [completeSplitConsumer_eq]
   split
   · rename_i h_w_nr
     exact ⟨⟨Nat.zero_le _, h_empty⟩, rfl, fun _ => ⟨rfl, h_w_nr, h_empty⟩⟩
@@ -924,6 +1033,45 @@ private theorem neg_consumer_read_past_declared_len_rejected :
     let oobReadOps : List ConsumerMemOp := [.readRange ⟨0x10000, 16⟩]
     consumerAccessTraceCheck readable writable oobReadOps = false := by
   decide
+
+#guard splitPayloadWrittenPriorToIdxCheck [] ⟨0, 0⟩ [.used (.writeUsedIdx 0)]
+#guard !splitPayloadWrittenPriorToIdxCheck [] ⟨0, 0⟩ []
+#guard splitPayloadWrittenPriorToIdxCheck [⟨10, 1⟩, ⟨10, 1⟩] ⟨0, 2⟩
+  [.payload 10 1, .used (.writeUsedIdx 1)]
+#guard !splitPayloadWrittenPriorToIdxCheck [⟨10, 1⟩] ⟨0, 2⟩
+  [.payload 10 1, .payload 10 2, .used (.writeUsedIdx 1)]
+
+/-- A nonempty worker completion crosses a descriptor boundary and wraps the index. -/
+@[oasis "split.used.payload_written_prior_to_idx" witness]
+private theorem pos_split_payload_worker :
+    let cfg : VqConfig := ⟨2, 0x1000, 0x2000, 0x3000, {}⟩
+    let req : SplitInFlightReq := ⟨0, [], [⟨0x4000, 1⟩, ⟨0x5000, 2⟩], 3, 2⟩
+    let dev := { initSplitDevState cfg with inFlight := [req], nextUsed := 65535 }
+    let consumer : DeviceConsumer Unit := ⟨2, fun _ _ _ => ⟨(), [7, 8], 2⟩⟩
+    let ring := { initSplitSharedRing cfg with usedIdx := 65535 }
+    let turn := completeSplitConsumerWithStores QueuePolicy.oasisStrict ⟨[⟨0, 0x10000⟩]⟩
+      consumer () (fun _ => 0) ring dev req
+    turn.outcome = .completed ⟨0, 2⟩ true ∧
+    turn.stores = [.payload 0x4000 7, .payload 0x5000 8, .used (.writeUsedId 1 0),
+      .used (.writeUsedLen 1 2), .used (.writeUsedIdx 0)] ∧
+    splitPayloadWrittenPriorToIdxCheck req.writable ⟨0, 2⟩ turn.stores = true := by decide
+
+/-- A scatter-gather prefix with one extra byte, written out of address order. -/
+@[oasis "split.used.payload_written_prior_to_idx" witness]
+private theorem pos_split_payload_before_idx :
+    splitPayloadWrittenPriorToIdxCheck [⟨10, 1⟩, ⟨20, 2⟩] ⟨0, 2⟩
+      [.payload 20 1, .payload 10 2, .payload 21 3, .used (.writeUsedLen 0 2),
+       .used (.writeUsedIdx 0)] = true := by decide
+
+@[oasis "split.used.payload_written_prior_to_idx" witness]
+private theorem neg_split_payload_late :
+    splitPayloadWrittenPriorToIdxCheck [⟨10, 1⟩, ⟨20, 2⟩] ⟨0, 2⟩
+      [.payload 10 2, .used (.writeUsedLen 0 2), .used (.writeUsedIdx 0), .payload 20 1] = false := by decide
+
+@[oasis "split.used.payload_written_prior_to_idx" witness]
+private theorem neg_split_payload_hole :
+    splitPayloadWrittenPriorToIdxCheck [⟨10, 1⟩, ⟨20, 2⟩] ⟨0, 2⟩
+      [.payload 10 2, .payload 21 3, .used (.writeUsedLen 0 2), .used (.writeUsedIdx 0)] = false := by decide
 
 /-- Positive Witness (Item 2a, §2.7.8.2 & §2.7.8.3):
     Writing a 3-byte response `[0xDE, 0xAD, 0x01]` into an 8-byte writable descriptor and

@@ -97,6 +97,11 @@ category = "result_output"
 justification = "Driver notification check result observed by the firstPublicationKicksOnce witness in both EVENT_IDX modes."
 
 [[allow]]
+proj = "LeanVirtio.SplitConsumerCompletion.stores"
+category = "result_output"
+justification = "Store log returned by completeSplitConsumerWithStores and checked by splitConsumer_writes_payload_prior_to_idx."
+
+[[allow]]
 proj = "LeanVirtio.ValidatedChain.totalBytes"
 category = "result_output"
 justification = "Total byte length computed during Split chain validation and asserted in chain proofs."

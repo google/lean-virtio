@@ -454,7 +454,7 @@ namespace LeanVirtio
       usedLen = out.respBytes.length ∧
       allocBytes = max readCap out.requestedAlloc := by
   dsimp only []
-  unfold execDeviceConsumer
+  unfold execDeviceConsumer prepareConsumerResponse
   dsimp only []
   by_cases h_pre : totalRangeBytes readable > c.maxAllocBudget
   · rw [ite_eq_left_of_eq_true _ _ (eq_true h_pre)]
@@ -504,9 +504,10 @@ namespace LeanVirtio
     (readable writable : List GuestRange)
     (h_over : totalRangeBytes readable > c.maxAllocBudget) :
     execDeviceConsumer c st mem readable writable = .rejectedOverBudget st mem 0 0 := by
-  unfold execDeviceConsumer
+  unfold execDeviceConsumer prepareConsumerResponse
   dsimp only []
   rw [ite_eq_left_of_eq_true _ _ (eq_true h_over)]
+  rfl
 
 /-! ## 4. Worker Progress, Closed-Loop Roundtrip, & Active Memory Confinement -/
 
@@ -609,9 +610,9 @@ namespace LeanVirtio
       have h_nr2 : dev2_expected.needsReset = false := h_nr1
       simp [h_nr2, h_bad_fl, sent, dev3_expected]
     unfold stepSplitConsumerWorker
+    simp only [completeSplitConsumer_eq]
     rw [ite_eq_right_of_eq_false _ _ (eq_false (by simp [h_active])),
         ite_eq_right_of_eq_false _ _ (eq_false (by simp [h_pend]))]
-    dsimp only []
     rw [h_pop]
     dsimp only []
     rw [h_tup]
@@ -622,7 +623,7 @@ namespace LeanVirtio
     dsimp only []
     refine ⟨elem, sent, rfl, h_elem_id, h_elem_len, rfl, rfl, rfl, rfl, h_nr1, rfl, ?_, ?_⟩
     · intro h_rej
-      unfold execDeviceConsumer at h_tup h_rej
+      unfold execDeviceConsumer prepareConsumerResponse at h_tup h_rej
       dsimp only [] at h_tup h_rej
       split at h_tup
       · cases h_tup
@@ -764,7 +765,7 @@ namespace LeanVirtio
     refine ⟨sent, usedDesc, rfl, rfl, rfl, rfl, rfl, h_nr1, rfl, List.getElem?_set_self h_slot,
             h_bits.2.2.2, ?_⟩
     intro h_rej
-    unfold execDeviceConsumer at h_tup h_rej
+    unfold execDeviceConsumer prepareConsumerResponse at h_tup h_rej
     dsimp only [] at h_tup h_rej
     split at h_tup
     · cases h_tup
@@ -791,9 +792,11 @@ namespace LeanVirtio
     | _           => w'.mem = w.mem := by
   by_cases h_nr : w.dev.needsReset = true
   · unfold stepSplitConsumerWorker
+    simp only [completeSplitConsumer_eq]
     rw [ite_eq_left_of_eq_true _ _ (eq_true h_nr),
         stepSplitDevice_popAvail_needsReset_absorbing pol ram w.ring w.dev h_nr]
   · unfold stepSplitConsumerWorker
+    simp only [completeSplitConsumer_eq]
     rw [ite_eq_right_of_eq_false _ _ (eq_false h_nr)]
     by_cases h_np : (!splitHasPendingAvail w.ring.availIdx w.dev.nextAvail) = true
     · rw [ite_eq_left_of_eq_true _ _ (eq_true h_np)]
