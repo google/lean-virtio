@@ -1360,6 +1360,10 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
                 [decl["name"] for decl in req["roles"]["obligation"]],
                 [f"LeanVirtio.PackedOwnership.{theorem}"],
             )
+            self.assertIn(
+                "LeanVirtio.PackedOwnership.step_simulates",
+                [decl["name"] for decl in req["roles"]["refinement"] if decl["is_helper"]],
+            )
         required_gap_obligations = {
             ("packed-ring.tex:dev-packed-virtqueues#0eacbb6d", "device", "must"),
             ("packed-ring.tex:drv-scatter-gather-support#a1db0a53", "driver", "must_not"),

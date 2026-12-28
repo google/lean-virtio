@@ -1752,7 +1752,7 @@ disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:dev-the-virtqueue-descriptor-table#74b72fa8",
 ]
-summary = "In `PackedOwnership`, a USED flip freezes the descriptor for the device until the driver republishes it. Field and flag stores are checked separately."
+summary = "A USED flip prevents further device changes until republication. `PackedOwnership.step_simulates` proves that every coupled step, including out-of-order completion, succeeds under the field and flag store checks and yields the same queue state."
 positive_witnesses = ["LeanVirtio.PackedOwnership.Examples.pos_ownership_cycle"]
 negative_witnesses = ["LeanVirtio.PackedOwnership.Examples.neg_device_after_used"]
 
@@ -1765,7 +1765,7 @@ disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:drv-the-virtqueue-descriptor-table#7da8a681",
 ]
-summary = "`PackedOwnership.observe` reads the used head at the driver's wrap and reclaims only the slots covered by the returned buffer ID. Under §2.8.2, §2.8.6 and §2.8.8 this includes skipped slots, not a separate USED change on each tail."
+summary = "`PackedOwnership.observe_matches_pending` proves that the driver observes a completion exactly when one is pending in the coupled queue. The used head covers skipped slots without a USED flip on each tail (§2.8.2, §2.8.6, §2.8.8). `run_runningTrace_of_no_reset` connects reuse to observations between resets. The separate `completeBatch` and `completeMulti` helpers are outside the coupled action set."
 positive_witnesses = ["LeanVirtio.PackedOwnership.Examples.pos_ownership_cycle"]
 negative_witnesses = ["LeanVirtio.PackedOwnership.Examples.neg_reuse_without_observation"]
 
@@ -1778,7 +1778,7 @@ disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:drv-the-virtqueue-descriptor-table#9d6e4bec",
 ]
-summary = "`PackedOwnership` transfers a slot to the device at the AVAIL flip. Subsequent driver stores cannot change the descriptor before reclamation."
+summary = "The AVAIL flip prevents driver changes until reclamation. `PackedOwnership.run_simulates` proves that all coupled action sequences from a well-formed queue, including direct and indirect publication, pass the ownership checks and yield the same queue state."
 positive_witnesses = ["LeanVirtio.PackedOwnership.Examples.pos_ownership_cycle"]
 negative_witnesses = ["LeanVirtio.PackedOwnership.Examples.neg_driver_after_avail"]
 

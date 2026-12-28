@@ -857,8 +857,11 @@ theorem step_drvConsumeUsed_simulates {pol : QueuePolicy} {ram : RamLayout}
 
 /-- Every action of `stepPackedCoupled` is simulated faithfully by `PackedOwnership.step`
     from any coupled state, across all queue policies, ring sizes, wrap laps, out-of-order
-    and `VIRTIO_F_IN_ORDER` execution, and queue resets. -/
-@[oasis_helper]
+    and `VIRTIO_F_IN_ORDER` execution, and queue resets. `completeBatch` and `completeMulti`
+    are separate operations, not actions of `stepPackedCoupled`. -/
+@[model_check "packed.desc.dev_no_change_after_used",
+  model_check "packed.desc.drv_no_change_after_avail",
+  model_check "packed.desc.drv_observe_used_before_reuse", oasis_helper]
 theorem step_simulates (pol : QueuePolicy) (ram : RamLayout) (s : State)
     (act : PackedCoupledAction) (h : Coupled pol ram s) :
     ∃ t, step pol ram s act = some t ∧

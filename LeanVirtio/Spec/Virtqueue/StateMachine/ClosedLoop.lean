@@ -490,6 +490,9 @@ def finish (s : State) (heads : List Nat) (target : PackedCoupledWorld) : Option
 
 /-- Execute the coupled queue at descriptor-store granularity. Only a successful poll
     can return slots to the driver. A failed poll leaves the state unchanged. -/
+@[oasis "packed.desc.dev_no_change_after_used" decision,
+  oasis "packed.desc.drv_no_change_after_avail" decision,
+  oasis "packed.desc.drv_observe_used_before_reuse" decision]
 def step (pol : QueuePolicy) (ram : RamLayout) (s : State) (act : PackedCoupledAction) :
     Option State := do
   let w := s.world
