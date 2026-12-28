@@ -287,6 +287,12 @@ private theorem neg_console_undefined_features_and_mmio_pci_only_rejected :
     consoleOfferedFeaturesCheck .mmio (v1 ||| featureBit VIRTIO_F_ADMIN_VQ) false = false := by
   decide
 
+/-- An undefined Console feature is rejected even when offered by the device. -/
+private theorem neg_console_accepts_undefined_feature_rejected :
+    let offered := featureBit VIRTIO_F_VERSION_1 ||| featureBit 3
+    consoleAcceptedFeaturesCheck .pci offered offered true = false := by
+  decide
+
 /-- **Negative Witness 2 (§5.3.6.1)**: Readable buffer on `receiveq(0)` and writable buffer on
     `transmitq(0)` both fault without mutating guest RAM. -/
 private theorem neg_console_receiveq_readable_and_transmitq_writable_fault :
@@ -886,7 +892,7 @@ open ConsoleMultiportDriver
 
 private theorem pos_console_driver_delayed_response (features : Nat) (ok : Bool) :
     MustConformance features (fun _ => (none, [.deviceReady ok])) consoleReplyNextRound := by
-  rw [mustConformance_iff]
+  rw [MustConformance, mustConformance_iff]
   intro _
   refine ⟨⟨ok, by simp⟩, ?_⟩
   intro inputs i pid hRecv
@@ -897,7 +903,7 @@ private theorem pos_console_driver_delayed_response (features : Nat) (ok : Bool)
 private theorem neg_console_driver_missing_ready :
     ¬ MustConformance (featureBit VIRTIO_CONSOLE_F_MULTIPORT) (fun _ => (none, [])) consoleReplyNextRound := by
   intro h
-  obtain ⟨⟨_, hReady⟩, _⟩ := h (by decide)
+  obtain ⟨_, hReady⟩ := h.1 (by decide)
   cases hReady
 
 /-- A driver that waits for an idle round can starve a receipt on a busy stream. -/
@@ -905,7 +911,7 @@ private theorem neg_console_driver_starves_response :
     ¬ MustConformance (featureBit VIRTIO_CONSOLE_F_MULTIPORT)
       (fun _ => (none, [.deviceReady true]))
       (fun previous receipt => if receipt.isSome then (receipt, []) else consoleReplyNextRound previous receipt) := by
-  rw [mustConformance_iff]
+  rw [MustConformance, mustConformance_iff]
   intro h
   obtain ⟨_, hReplies⟩ := h (by decide)
   obtain ⟨j, _, hSent⟩ := hReplies (fun _ => some 0) 0 0 rfl
@@ -920,6 +926,10 @@ attribute [oasis "console.ports.one_or_more_and_queues" witness] neg_console_unn
 attribute [oasis "console.ports.one_or_more_and_queues" witness] neg_console_zero_max_ports_and_host_control_rejected
 
 attribute [oasis "console.features.bits_and_config_layout" witness] pos_console_features_and_factories_valid
+attribute [oasis "console.features.device_no_undefined_offers" witness] pos_console_features_and_factories_valid
+attribute [oasis "console.features.device_no_undefined_offers" witness] neg_console_undefined_features_and_mmio_pci_only_rejected
+attribute [oasis "console.features.driver_no_undefined_acceptance" witness] pos_console_features_and_factories_valid
+attribute [oasis "console.features.driver_no_undefined_acceptance" witness] neg_console_accepts_undefined_feature_rejected
 attribute [oasis "console.features.bits_and_config_layout" witness] pos_console_config_and_control_wire_roundtrips
 attribute [oasis "console.features.bits_and_config_layout" witness] pos_console_host_control_rx_and_resize_config_sync
 attribute [oasis "console.features.bits_and_config_layout" witness] neg_console_undefined_features_and_mmio_pci_only_rejected

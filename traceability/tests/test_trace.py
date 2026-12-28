@@ -1324,10 +1324,19 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
             required_gap_obligations <= gap_obligations,
             f"Missing gap obligations: {sorted(required_gap_obligations - gap_obligations)}",
         )
-        for rid in ("console.multiport.driver_sends_device_ready", "console.multiport.console_port_open_on_receipt"):
+        for rid, predicate in (
+            ("console.multiport.driver_sends_device_ready", "SendsDeviceReady"),
+            ("console.multiport.console_port_open_on_receipt", "OpensConsolePortOnReceipt"),
+        ):
             req = reqs[rid]
             self.assertEqual((req["actor"], req["modality"], req["disposition"]), ("driver", "must", "formalized"))
-            self.assertNotIn((req["sentences"][0]["id"], "driver", "must"), gap_obligations)
+            self.assertEqual(reqs[f"{rid}_exec"]["disposition"], "gap")
+            self.assertIn((req["sentences"][0]["id"], "driver", "must"), gap_obligations)
+            self.assertEqual(
+                [a["decl"] for a in req["alignment"] if a.get("oasis_span")],
+                [f"LeanVirtio.Device.ConsoleMultiportDriver.{predicate}"],
+            )
+            self.assertFalse(req["roles"].get("obligation"))
         self.assertFalse(any(
             a.get("oasis_span") == "SHOULD ignore this data"
             for a in reqs["split.used.drv_ignore_beyond_len"]["alignment"]
