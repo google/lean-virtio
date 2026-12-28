@@ -79,26 +79,26 @@ set_option maxRecDepth 4096
 
 /-- PCI init sequence bringing queue 0 (Split, size 8, MSI-X config=0 queue=1) to `DRIVER_OK`. -/
 @[expose] def pciSplitInitActs (featLo featHi : Nat) (qSize : Nat := 8) : List PciDeviceAction :=
-  [ .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat))
-  , .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat))
-  , .transport (.driver (.writeCommon (pciCommonOffset .deviceFeatureSelect) 4 0))
-  , .transport (.driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 0))
-  , .transport (.driver (.writeCommon (pciCommonOffset .driverFeature) 4 featLo))
-  , .transport (.driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1))
-  , .transport (.driver (.writeCommon (pciCommonOffset .driverFeature) 4 featHi))
-  , .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat))
-  , .transport (.driver (.writeCommon (pciCommonOffset .configMsixVector) 2 0))
-  , .transport (.driver (.writeCommon (pciCommonOffset .queueSelect) 2 0))
-  , .transport (.driver (.writeCommon (pciCommonOffset .queueSize) 2 qSize))
-  , .transport (.driver (.writeCommon (pciCommonOffset .queueMsixVector) 2 1))
-  , .transport (.driver (.writeCommon (pciCommonOffset .queueDesc) 4 0x00001000))
-  , .transport (.driver (.writeCommon (pciHighOffset .queueDesc) 4 0x00000001))
-  , .transport (.driver (.writeCommon (pciCommonOffset .queueDriver) 4 0x00002000))
-  , .transport (.driver (.writeCommon (pciHighOffset .queueDriver) 4 0x00000001))
-  , .transport (.driver (.writeCommon (pciCommonOffset .queueDevice) 4 0x00003000))
-  , .transport (.driver (.writeCommon (pciHighOffset .queueDevice) 4 0x00000001))
-  , .transport (.driver (.writeCommon (pciCommonOffset .queueEnable) 2 1))
-  , .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER_OK.toNat)) ]
+  [ .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat))
+  , .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat))
+  , .transport (.driver (.writeCommonField .deviceFeatureSelect 0))
+  , .transport (.driver (.writeCommonField .driverFeatureSelect 0))
+  , .transport (.driver (.writeCommonField .driverFeature featLo))
+  , .transport (.driver (.writeCommonField .driverFeatureSelect 1))
+  , .transport (.driver (.writeCommonField .driverFeature featHi))
+  , .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat))
+  , .transport (.driver (.writeCommonField .configMsixVector 0))
+  , .transport (.driver (.writeCommonField .queueSelect 0))
+  , .transport (.driver (.writeCommonField .queueSize qSize))
+  , .transport (.driver (.writeCommonField .queueMsixVector 1))
+  , .transport (.driver (.writeCommonField .queueDesc 0x00001000))
+  , .transport (.driver (.writeCommonHigh .queueDesc 0x00000001))
+  , .transport (.driver (.writeCommonField .queueDriver 0x00002000))
+  , .transport (.driver (.writeCommonHigh .queueDriver 0x00000001))
+  , .transport (.driver (.writeCommonField .queueDevice 0x00003000))
+  , .transport (.driver (.writeCommonHigh .queueDevice 0x00000001))
+  , .transport (.driver (.writeCommonField .queueEnable 1))
+  , .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER_OK.toNat)) ]
 
 /-- MMIO init sequence bringing queue 0 to `DRIVER_OK`. -/
 @[expose] def mmioInitActs (featLo featHi : Nat) (qSize : Nat := 8) : List MmioDeviceAction :=
@@ -137,7 +137,7 @@ theorem pos_entropy_pci_split_full_lifecycle_and_scatter_gather :
     let writable := [GuestRange.mk 0x100020000 4, GuestRange.mk 0x100021000 8]
     let consumed := entropyDriverConsumeBytes (readByteStream dsServed.mem writable) 6
     let (dsReset, _) := stepEntropyPci entCfg pciCfg witnessPol dsServed
-      (.transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 0)))
+      (.transport (.driver (.writeCommonField .deviceStatus 0)))
     entropyProfile.pciConfigValid pciCfg = true ∧
     isDeviceLive dsLive.bridged.transport.status = true ∧
     serveRes = .queueStep (.servedSplit { id := 0, len := 6 } 6 true) ∧
@@ -262,7 +262,7 @@ theorem pos_entropy_device_reset_wipes_inflight_request :
     let (pLive, _) := runEntropyPciTrace entCfg pciCfg witnessPol
       (initEntropyPciState entCfg pciCfg sentinelMem) (pciSplitInitActs 0 1 8)
     let (pPop, _) := stepEntropyPci entCfg pciCfg witnessPol pLive (.queue (.popSplit 0 1 0 [(0, d0)] []))
-    let (pRst, _) := stepEntropyPci entCfg pciCfg witnessPol pPop (.transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 0)))
+    let (pRst, _) := stepEntropyPci entCfg pciCfg witnessPol pPop (.transport (.driver (.writeCommonField .deviceStatus 0)))
     let (mLive, _) := runEntropyMmioTrace entCfg mmioCfg witnessPol
       (initEntropyMmioState entCfg mmioCfg sentinelMem) (mmioInitActs 0 1 8)
     let (mPop, _) := stepEntropyMmio entCfg mmioCfg witnessPol mLive (.queue (.popSplit 0 1 0 [(0, d0)] []))
@@ -388,15 +388,15 @@ theorem neg_entropy_device_specific_feature_bits_and_profile_deps_rejected :
       { mkEntropyMmioConfig witnessRam 8 0 0 with offeredFeatures := v1 ||| featureBit 0 }
     let entCfg := witnessEntCfg none
     let pActs : List PciDeviceAction :=
-      [ .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat))
-      , .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat))
-      , .transport (.driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 0))
-      , .transport (.driver (.writeCommon (pciCommonOffset .driverFeature) 4 1))
-      , .transport (.driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1))
-      , .transport (.driver (.writeCommon (pciCommonOffset .driverFeature) 4 1)) ]
+      [ .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat))
+      , .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat))
+      , .transport (.driver (.writeCommonField .driverFeatureSelect 0))
+      , .transport (.driver (.writeCommonField .driverFeature 1))
+      , .transport (.driver (.writeCommonField .driverFeatureSelect 1))
+      , .transport (.driver (.writeCommonField .driverFeature 1)) ]
     let (pPre, _) := runEntropyPciTrace entCfg badPciCfg witnessPol (initEntropyPciState entCfg badPciCfg sentinelMem) pActs
     let (_, pFok) := stepEntropyPci entCfg badPciCfg witnessPol pPre
-      (.transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)))
+      (.transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)))
     let mActs : List MmioDeviceAction :=
       [ .transport (.driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat))
       , .transport (.driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat))
@@ -418,15 +418,15 @@ theorem neg_entropy_device_specific_feature_bits_and_profile_deps_rejected :
     let depPciCfg : PciDeviceConfig :=
       { mkEntropyPciConfig witnessRam 8 0 false 0 false with offeredFeatures := v1 ||| featureBit 0 ||| featureBit 1 }
     let depActs : List PciDeviceAction :=
-      [ .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat))
-      , .transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat))
-      , .transport (.driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 0))
-      , .transport (.driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureBit 1)))
-      , .transport (.driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1))
-      , .transport (.driver (.writeCommon (pciCommonOffset .driverFeature) 4 1)) ]
+      [ .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat))
+      , .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat))
+      , .transport (.driver (.writeCommonField .driverFeatureSelect 0))
+      , .transport (.driver (.writeCommonField .driverFeature (featureBit 1)))
+      , .transport (.driver (.writeCommonField .driverFeatureSelect 1))
+      , .transport (.driver (.writeCommonField .driverFeature 1)) ]
     let (dPre, _) := runPciDeviceTrace depProto depPciCfg witnessPol (initPciDeviceState depProto depPciCfg sentinelMem) depActs
     let (_, dFok) := stepPciDevice depProto depPciCfg witnessPol dPre
-      (.transport (.driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat)))
+      (.transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)))
     entropyOfferedFeaturesCheck .pci (v1 ||| featureBit 0) true = false ∧
     entropyOfferedFeaturesCheck .pci (v1 ||| featureBit 23) true = false ∧
     entropyOfferedFeaturesCheck .pci (v1 ||| featureBit 50) true = false ∧
@@ -504,9 +504,9 @@ theorem neg_entropy_queue_1_nonexistent_rejected :
     let entCfg := witnessEntCfg none
     let (pLive, _) := runEntropyPciTrace entCfg pciCfg witnessPol
       (initEntropyPciState entCfg pciCfg sentinelMem) (pciSplitInitActs 0 1 8)
-    let (pSel1, _) := stepEntropyPci entCfg pciCfg witnessPol pLive (.transport (.driver (.writeCommon (pciCommonOffset .queueSelect) 2 1)))
-    let (_, pRdSz) := stepEntropyPci entCfg pciCfg witnessPol pSel1 (.transport (.driver (.readCommon (pciCommonOffset .queueSize) 2)))
-    let (_, pWrEn) := stepEntropyPci entCfg pciCfg witnessPol pSel1 (.transport (.driver (.writeCommon (pciCommonOffset .queueEnable) 2 1)))
+    let (pSel1, _) := stepEntropyPci entCfg pciCfg witnessPol pLive (.transport (.driver (.writeCommonField .queueSelect 1)))
+    let (_, pRdSz) := stepEntropyPci entCfg pciCfg witnessPol pSel1 (.transport (.driver (.readCommonField .queueSize)))
+    let (_, pWrEn) := stepEntropyPci entCfg pciCfg witnessPol pSel1 (.transport (.driver (.writeCommonField .queueEnable 1)))
     let (mLive, _) := runEntropyMmioTrace entCfg mmioCfg witnessPol
       (initEntropyMmioState entCfg mmioCfg sentinelMem) (mmioInitActs 0 1 8)
     let (mSel1, _) := stepEntropyMmio entCfg mmioCfg witnessPol mLive (.transport (.driver (.writeReg (mmioOffset .queueSel) 4 1)))

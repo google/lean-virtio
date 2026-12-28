@@ -352,9 +352,9 @@ def stepPciBridged
   | .ok t' =>
     match act with
     | .driver (.writeCommon offset width val) =>
-      if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then
+      if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then
         ({ transport := t', activeQueues := [] }, .ok t', none)
-      else if offset == pciCommonOffset .queueEnable && width == 2 && val == 1 then
+      else if (offset, width) == pciCommonAccess .queueEnable && val == 1 then
         let qIdx := bs.transport.queueSelect.toNat
         match lookupPciQueue? cfg t' qIdx with
         | some q =>
