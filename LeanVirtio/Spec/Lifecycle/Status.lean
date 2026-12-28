@@ -394,6 +394,7 @@ attribute [oasis "lifecycle.status.device_operational_and_needs_reset" decision]
 attribute [oasis "lifecycle.notify.no_before_driver_ok" definition] isDeviceLive
 attribute [oasis "lifecycle.features.device_offered_and_features_ok" definition] StatusWriteRel
 attribute [oasis "lifecycle.features.device_offered_and_features_ok" decision] validateStatusWrite
+attribute [oasis "lifecycle.suspend.driver_quiescence" decision] canWriteDriverFeatures
 attribute [oasis "lifecycle.features.immutable_after_features_ok" definition] canWriteDriverFeatures
 attribute [oasis "lifecycle.reset.device_zero_and_quiesce" definition] StatusWriteRel
 attribute [oasis "lifecycle.reset.device_zero_and_quiesce" decision] validateStatusWrite
