@@ -66,7 +66,7 @@ and keeps private proofs available by their unique source names.
 | :--- | :--- |
 | **R1 (Pin)** | All 14 pinned OASIS source files in `third_party/virtio-spec/` match their SHA-256 digests and `build/sentences.json`. |
 | **R2 (Exhaustive)** | 100% of required sentences (`required == true`) are classified in `ledgers/*.toml` with zero orphan IDs or unmapped `@[oasis]` tags. |
-| **R3 (Roles)** | Each authored public theorem has either exactly one `obligation` binding or `@[oasis_helper]`, never both. A `witness` may be private or public (`@[oasis_helper]`), and cannot also claim an `obligation`. Each `formalized` / `implied` requirement has `definition`, `refinement`, and `witness` declarations; every `interpretation` requirement has an `interpretation` declaration. |
+| **R3 (Roles)** | Each authored public theorem outside `LeanVirtio.RC11` has either exactly one `obligation` binding or `@[oasis_helper]`, never both. A `witness` may be private or public (`@[oasis_helper]`), and cannot also claim an `obligation`. Each `formalized` / `implied` requirement has `definition`, `refinement`, and `witness` declarations; every `interpretation` requirement has an `interpretation` declaration. |
 | **R4 (Conditions)** | Every feature-gated requirement reaches its `@[oasis_condition]` projection in the kernel dependency graph. |
 | **R5 (Hygiene)** | Every exported Lean declaration depends only on standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`) with zero `native_decide`, `partial`, `unsafe`, `extern`, or `implemented_by`. |
 | **R6 (Resolution)** | Every `§x.y...` citation across Lean sources, `README.md`, and `ledgers/*.toml` resolves in the OASIS section table. |

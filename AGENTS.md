@@ -23,10 +23,10 @@ that the obligation requires of the driver or device.
   named witness theorems are also permitted when marked `@[oasis_helper]`.
   Cite witnesses as witnesses, never as obligations or requirement proofs.
 
-Give each public theorem either one `@[oasis "…" obligation]` binding or
-`@[oasis_helper]`, never both. Use `@[model_check "…"]` for a private proof
-or public helper linking an executable check to the model. That link is not a
-normative claim.
+Outside `LeanVirtio/RC11/`, give each public theorem either one
+`@[oasis "…" obligation]` binding or `@[oasis_helper]`, never both. Use
+`@[model_check "…"]` for a private proof or public helper linking an
+executable check to the model. That link is not a normative claim.
 
 For example, prove that a driver reading changed configuration data observes
 a changed generation. Setting a dirty flag and coalescing updates are ways to

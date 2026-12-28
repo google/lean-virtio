@@ -21,9 +21,9 @@ Validates:
                       in traceability/ledgers/ with zero orphan IDs or unmapped tags.
   R3 (Roles)        : Every `formalized` / `implied` requirement has `definition`,
                       `refinement`, and `witness` declarations; every `interpretation`
-                      requirement has an `interpretation` declaration. Each public theorem
-                      is an explicit helper or has one obligation binding and references
-                      its model in the statement.
+                      requirement has an `interpretation` declaration. Outside RC11, each
+                      authored public theorem is an explicit helper or has one obligation
+                      binding and references its model in the statement.
   R4 (Conditions)   : Every feature-gated requirement reaches the corresponding
                       `@[oasis_condition]` projection in its kernel dependency graph.
   R5 (Hygiene)      : Every exported Lean declaration uses only standard Lean axioms
@@ -2231,11 +2231,13 @@ def _verify_all_impl(
             continue
         if d.get("isInternal") or d.get("isPrivate"):
             continue
+        mod = str(d.get("module", ""))
+        is_rc11 = mod == "LeanVirtio.RC11" or mod.startswith("LeanVirtio.RC11.")
         bindings = obligations.get(d["name"], [])
         if d.get("isHelper") is True:
             if bindings:
                 errors.append(f"R3 (Roles): helper `{d['name']}` cannot claim obligations {bindings}")
-        elif len(bindings) != 1:
+        elif len(bindings) > 1 or (not bindings and not is_rc11):
             errors.append(f"R3 (Roles): public theorem `{d['name']}` needs exactly one obligation or @[oasis_helper], got {bindings}")
     for t in oasis_tags:
         role = t.get("role")

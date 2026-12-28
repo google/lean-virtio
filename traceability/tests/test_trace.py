@@ -335,6 +335,42 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
                 )
             )
 
+    def test_rc11_decoupled_and_r3_exempt_by_module_only(self) -> None:
+        for rc11_file in sorted((LEAN_VIRTIO_DIR / "LeanVirtio" / "RC11").glob("*.lean")):
+            src = rc11_file.read_text(encoding="utf-8")
+            self.assertNotIn("LeanVirtio.Trace.Attr", src, rc11_file.name)
+            self.assertNotIn("oasis_helper", src, rc11_file.name)
+
+        exp_mut = json.loads(self.export_path.read_text(encoding="utf-8"))
+        base = {"kind": "thm", "lineStart": 1, "isProjection": False, "isInternal": False, "isPrivate": False, "isHelper": False, "typeDeps": [], "valueDeps": [], "axioms": [], "hasSorry": False}
+        exp_mut["declarations"].extend([
+            {**base, "name": "LeanVirtio.Probe.rc11ModThm", "userName": "LeanVirtio.Probe.rc11ModThm", "module": "LeanVirtio.RC11.Probe"},
+            {**base, "name": "LeanVirtio.Probe.rc11TwoOblsThm", "userName": "LeanVirtio.Probe.rc11TwoOblsThm", "module": "LeanVirtio.RC11.Probe"},
+            {**base, "name": "LeanVirtio.Probe.rc11HelperOblThm", "userName": "LeanVirtio.Probe.rc11HelperOblThm", "module": "LeanVirtio.RC11.Probe", "isHelper": True},
+            {**base, "name": "LeanVirtio.Memory.RC11.fakeNameThm", "userName": "LeanVirtio.Memory.RC11.fakeNameThm", "module": "LeanVirtio.Proofs.Probe"},
+            {**base, "name": "LeanVirtio.Probe.rc11PrefixThm", "userName": "LeanVirtio.Probe.rc11PrefixThm", "module": "LeanVirtio.RC11Fake"},
+        ])
+        exp_mut["oasisTags"].extend([
+            {"decl": "LeanVirtio.Probe.rc11TwoOblsThm", "reqId": "split.layout.max_queue_size", "role": "obligation"},
+            {"decl": "LeanVirtio.Probe.rc11TwoOblsThm", "reqId": "split.layout.alignment_and_contiguity", "role": "obligation"},
+            {"decl": "LeanVirtio.Probe.rc11HelperOblThm", "reqId": "split.layout.max_queue_size", "role": "obligation"},
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            mut_exp = Path(tmp) / "export_rc11_r3.json"
+            mut_exp.write_text(json.dumps(exp_mut), encoding="utf-8")
+            errs, _ = check_trace.verify_all(
+                lean_root=LEAN_VIRTIO_DIR,
+                oasis_dir=self.oasis_dir,
+                sentences_path=self.sentences_path,
+                requirements_path=self.requirements_path,
+                export_path=mut_exp,
+            )
+            self.assertFalse(any("LeanVirtio.Probe.rc11ModThm" in e for e in errs), errs)
+            self.assertTrue(any("LeanVirtio.Probe.rc11TwoOblsThm" in e and "exactly one obligation" in e for e in errs), errs)
+            self.assertTrue(any("LeanVirtio.Probe.rc11HelperOblThm" in e and "cannot claim obligations" in e for e in errs), errs)
+            self.assertTrue(any("LeanVirtio.Memory.RC11.fakeNameThm" in e and "exactly one obligation" in e for e in errs), errs)
+            self.assertTrue(any("LeanVirtio.Probe.rc11PrefixThm" in e and "exactly one obligation" in e for e in errs), errs)
+
     def test_bitvec_literals_do_not_leak_internal_tofin(self) -> None:
         exp = json.loads(self.export_path.read_text(encoding="utf-8"))
         by_name = {d["name"]: d for d in exp["declarations"]}
