@@ -182,7 +182,7 @@ private theorem flatRanges_coalesceCons (r : GuestRange) (acc : List GuestRange)
       subst hl
       simp [flat_zero]
   · cases acc with
-    | nil => simp
+    | nil => rfl
     | cons h t =>
       simp only []
       split
@@ -190,11 +190,11 @@ private theorem flatRanges_coalesceCons (r : GuestRange) (acc : List GuestRange)
         have heq : r.addr + r.len = h.addr := by simpa using hadj
         simp only [flatRanges_cons]
         rw [flat_merge r.addr r.len h.len, heq, List.append_assoc]
-      · simp
+      · rfl
 
 /-- Proved representation-independence soundness: coalescing zero-length and adjacent
     contiguous ranges preserves `FramingEquiv` (`flatRanges`) identically (§2.7.4.1). -/
-theorem coalesceRanges_framingEquiv (rs : List GuestRange) :
+private theorem coalesceRanges_framingEquiv (rs : List GuestRange) :
     FramingEquiv (coalesceRanges rs) rs := by
   unfold FramingEquiv
   induction rs with
@@ -209,7 +209,7 @@ def framingEquivRanges (rs1 rs2 : List GuestRange) : Bool :=
   coalesceRanges rs1 == coalesceRanges rs2
 
 /-- Soundness of `framingEquivRanges`: equality of coalesced ranges implies exact `FramingEquiv`. -/
-theorem framingEquivRanges_sound {rs1 rs2 : List GuestRange}
+private theorem framingEquivRanges_sound {rs1 rs2 : List GuestRange}
     (h : framingEquivRanges rs1 rs2 = true) : FramingEquiv rs1 rs2 := by
   have heq : coalesceRanges rs1 = coalesceRanges rs2 := by
     simpa [framingEquivRanges] using h
@@ -983,25 +983,25 @@ def adjudicateToctouM2
 /-! ## 6. Machine-Checked Soundness Theorems (Anti-False-Negative Guarantees) -/
 
 /-- No capability profile can ever filter out a lost `MUST` notification. -/
-theorem adjudicateNotify_never_filters_must_loss (prof : QueueCapabilityProfile) :
+private theorem adjudicateNotify_never_filters_must_loss (prof : QueueCapabilityProfile) :
     (adjudicateNotify prof .mustNotify (.notify false)).isBug = true := by
   rfl
 
 /-- No capability profile can ever filter out a SUT panic on notification. -/
-theorem adjudicateNotify_never_filters_panic (prof : QueueCapabilityProfile)
+private theorem adjudicateNotify_never_filters_panic (prof : QueueCapabilityProfile)
     (ob : NotifyObligation) (msg : String) :
     (adjudicateNotify prof ob (.panic msg)).isSafetyBug = true := by
   rfl
 
 /-- No capability profile can ever filter out a SUT panic on Split layout validation. -/
-theorem adjudicateSplitLayout_never_filters_panic (prof : QueueCapabilityProfile)
+private theorem adjudicateSplitLayout_never_filters_panic (prof : QueueCapabilityProfile)
     (cfg : VqConfig) (ram : RamLayout) (msg : String) :
     (adjudicateSplitLayout prof cfg ram (.panic msg)).isSafetyBug = true := by
   rfl
 
 /-- If a Split layout fails a normative check other than `AMB-07` ring overlap (e.g., non-power-of-two
     size, unaligned address, or out-of-RAM), accepting it is ALWAYS flagged as a true conformance bug. -/
-theorem adjudicateSplitLayout_never_filters_non_amb07_invalid_accept
+private theorem adjudicateSplitLayout_never_filters_non_amb07_invalid_accept
     (prof : QueueCapabilityProfile) (cfg : VqConfig) (ram : RamLayout)
     (hBad : (decide (cfg.size ≤ MAX_QUEUE_SIZE) &&
              isPowerOfTwo cfg.size &&
@@ -1018,7 +1018,7 @@ theorem adjudicateSplitLayout_never_filters_non_amb07_invalid_accept
 
 /-- If a Packed layout fails a normative check other than `AMB-07` ring overlap, accepting it is
     ALWAYS flagged as a true conformance bug. -/
-theorem adjudicatePackedLayout_never_filters_non_amb07_invalid_accept
+private theorem adjudicatePackedLayout_never_filters_non_amb07_invalid_accept
     (prof : QueueCapabilityProfile) (cfg : VqConfig) (ram : RamLayout)
     (hBad : (decide (cfg.size > 0) &&
              decide (cfg.size ≤ MAX_QUEUE_SIZE) &&
@@ -1034,7 +1034,7 @@ theorem adjudicatePackedLayout_never_filters_non_amb07_invalid_accept
   rfl
 
 /-- No capability profile can ever filter out a SUT panic on Split chain walk. -/
-theorem adjudicateSplitChain_never_filters_panic
+private theorem adjudicateSplitChain_never_filters_panic
     (prof : QueueCapabilityProfile) (cfg : VqConfig) (ram : RamLayout)
     (rd : SplitDescOracle) (head : Nat) (msg : String) :
     (adjudicateSplitChain prof cfg ram rd head (.panic msg)).isSafetyBug = true := by
@@ -1042,7 +1042,7 @@ theorem adjudicateSplitChain_never_filters_panic
 
 /-- M2 Host-Safety Dominance: even on Demonic / invalid driver inputs, if a SUT returns an unmapped
     or overflowing guest physical range, the arbiter ALWAYS reports an M2 host-safety bug. -/
-theorem adjudicateSplitChain_never_filters_unmapped_range
+private theorem adjudicateSplitChain_never_filters_unmapped_range
     (prof : QueueCapabilityProfile) (cfg : VqConfig) (ram : RamLayout)
     (rd : SplitDescOracle) (head : Nat)
     (sutRd sutWr : List GuestRange) (sutTot : Nat)
@@ -1053,7 +1053,7 @@ theorem adjudicateSplitChain_never_filters_unmapped_range
 /-- M3 Conformance Soundness: on any Angelic Split chain (`chainSpec (.oasis true) = .ok vc`),
     if a SUT accepts the chain with a framing-inequivalent range list or wrong `totalBytes`,
     the arbiter ALWAYS reports a true bug. -/
-theorem adjudicateSplitChain_angelic_mismatch_is_bug
+private theorem adjudicateSplitChain_angelic_mismatch_is_bug
     (prof : QueueCapabilityProfile) (cfg : VqConfig) (ram : RamLayout)
     (rd : SplitDescOracle) (head : Nat) (vc : ValidatedChain)
     (hSpec : chainSpec (.oasis true) cfg ram rd head = .ok vc)
@@ -1076,7 +1076,7 @@ theorem adjudicateSplitChain_angelic_mismatch_is_bug
     simp [hNotExact, hMismatch, ArbiterVerdict.isBug]
 
 /-- M2 Host-Safety Dominance on Packed chains: panics are always M2 safety bugs. -/
-theorem adjudicatePackedChain_never_filters_panic
+private theorem adjudicatePackedChain_never_filters_panic
     (prof : QueueCapabilityProfile) (cfg : VqConfig) (ram : RamLayout)
     (dirRd : PackedDescOracle) (indRd : PackedIndirectOracle) (avail : PackedIndex)
     (msg : String) :
@@ -1084,7 +1084,7 @@ theorem adjudicatePackedChain_never_filters_panic
   rfl
 
 /-- M2 Host-Safety Dominance on Packed chains: unmapped/overflowing ranges are always M2 safety bugs. -/
-theorem adjudicatePackedChain_never_filters_unmapped_range
+private theorem adjudicatePackedChain_never_filters_unmapped_range
     (prof : QueueCapabilityProfile) (cfg : VqConfig) (ram : RamLayout)
     (dirRd : PackedDescOracle) (indRd : PackedIndirectOracle) (avail : PackedIndex)
     (sutRd sutWr : List GuestRange) (sutTot sutBid : Nat)
@@ -1094,7 +1094,7 @@ theorem adjudicatePackedChain_never_filters_unmapped_range
 
 /-- Acceptance of a Packed chain whose mid-chain descriptor is not available (§2.8.6)
     is NEVER filtered out under any capability profile. -/
-theorem adjudicatePackedChain_never_filters_mid_chain_unavail_accept
+private theorem adjudicatePackedChain_never_filters_mid_chain_unavail_accept
     (prof : QueueCapabilityProfile) (cfg : VqConfig) (ram : RamLayout)
     (dirRd : PackedDescOracle) (indRd : PackedIndirectOracle) (avail : PackedIndex)
     (s1 i1 s2 i2 : Nat)
@@ -1110,14 +1110,14 @@ theorem adjudicatePackedChain_never_filters_mid_chain_unavail_accept
   · simp [hSafe, hStrict, hPerm, ArbiterVerdict.isBug]
 
 /-- Panics on Split stateful traces are always M2 safety bugs. -/
-theorem adjudicateSplitTrace_never_filters_panic
+private theorem adjudicateSplitTrace_never_filters_panic
     (prof : QueueCapabilityProfile) (pol : QueuePolicy) (ram : RamLayout)
     (cfg : VqConfig) (acts : List SplitQueueAction) (msg : String) :
     (adjudicateSplitTrace prof pol ram cfg acts (.panic msg)).isSafetyBug = true := by
   rfl
 
 /-- Panics on Packed stateful traces are always M2 safety bugs. -/
-theorem adjudicatePackedTrace_never_filters_panic
+private theorem adjudicatePackedTrace_never_filters_panic
     (prof : QueueCapabilityProfile) (pol : QueuePolicy) (ram : RamLayout)
     (cfg : VqConfig) (acts : List PackedQueueAction) (msg : String) :
     (adjudicatePackedTrace prof pol ram cfg acts (.panic msg)).isSafetyBug = true := by
@@ -1125,7 +1125,7 @@ theorem adjudicatePackedTrace_never_filters_panic
 
 /-- On any Angelic Split trace ending with `NOTIFY_1` (`MUST`), a SUT returning `NOTIFY_0`
     is ALWAYS flagged as a true conformance bug under any capability profile. -/
-theorem adjudicateSplitTrace_never_filters_must_notify_loss
+private theorem adjudicateSplitTrace_never_filters_must_notify_loss
     (prof : QueueCapabilityProfile) (pol : QueuePolicy) (ram : RamLayout)
     (cfg : VqConfig) (acts : List SplitQueueAction) (s : SutSplitTraceState)
     (hNoReset : (runSplitQueueTrace pol ram (initSplitDevState cfg) acts).1.needsReset = false)
@@ -1139,13 +1139,13 @@ theorem adjudicateSplitTrace_never_filters_must_notify_loss
   simp [hne, ArbiterVerdict.isBug]
 
 /-- TOCTOU M2 Host-Safety Dominance: panics/asserts under concurrent mutation are ALWAYS M2 bugs. -/
-theorem adjudicateToctouM2_never_filters_panic (ram : RamLayout) (msg : String) :
+private theorem adjudicateToctouM2_never_filters_panic (ram : RamLayout) (msg : String) :
     (adjudicateToctouM2 ram (.panic msg)).isSafetyBug = true := by
   rfl
 
 /-- TOCTOU M2 Host-Safety Dominance: unmapped or overflowing ranges returned under concurrent
     mutation are ALWAYS M2 bugs. -/
-theorem adjudicateToctouM2_never_filters_unmapped_range
+private theorem adjudicateToctouM2_never_filters_unmapped_range
     (ram : RamLayout) (sutRd sutWr : List GuestRange) (sutTot : Nat)
     (hUnsafe : sutRangesSafe ram sutRd sutWr = false) :
     (adjudicateToctouM2 ram (.ok sutRd sutWr sutTot)).isSafetyBug = true := by
@@ -1153,7 +1153,7 @@ theorem adjudicateToctouM2_never_filters_unmapped_range
 
 /-- TOCTOU M2 Zero-FP Guarantee: safely rejecting a concurrently mutated descriptor table is
     NEVER reported as a bug. -/
-theorem adjudicateToctouM2_zero_fp_on_safe_err (ram : RamLayout) (errTag : String) :
+private theorem adjudicateToctouM2_zero_fp_on_safe_err (ram : RamLayout) (errTag : String) :
     (adjudicateToctouM2 ram (.err errTag)).isBug = false := by
   rfl
 
@@ -1414,7 +1414,7 @@ def adjudicatePackedStatefulTrace
       check false false expected sutBits
 
 /-- Panics on Packed stateful notification traces are always M2 safety bugs. -/
-theorem adjudicatePackedStatefulTrace_never_filters_panic
+private theorem adjudicatePackedStatefulTrace_never_filters_panic
     (prof : QueueCapabilityProfile) (rsz : Nat)
     (steps : List (Nat × RingEventMode × Nat × Bool)) (msg : String) :
     (adjudicatePackedStatefulTrace prof rsz steps (.panic msg)).isSafetyBug = true := by
