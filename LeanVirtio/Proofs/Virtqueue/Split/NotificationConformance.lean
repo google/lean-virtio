@@ -396,8 +396,8 @@ private theorem usedPreActs_obs (cfg : VqConfig) (forced : Bool)
 /-- Positive witness (`split.notify.dev_used_no_event_idx.should_not`):
     Without `VIRTIO_F_EVENT_IDX`, `stepSplitQueue` satisfies `ShouldConformance` and skips a
     suppressed used-buffer notification on a reachable state (`avail.flags = 1`). -/
-@[oasis "split.notify.dev_used_no_event_idx.should_not" witness]
-private theorem pos_split_used_no_event_idx_should_not :
+@[oasis "split.notify.dev_used_no_event_idx.should_not" witness, oasis_helper]
+theorem pos_split_used_no_event_idx_should_not :
     SplitUsedNotify.ShouldConformance sampleSplitCfgNoEi1
       (stepSplitQueue QueuePolicy.oasisStrict sampleGuestRam256MiB) ∧
     (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
@@ -407,8 +407,8 @@ private theorem pos_split_used_no_event_idx_should_not :
   ⟨splitUsedNotify_ref_recommended _ _ _, by decide⟩
 
 /-- Negative / mandatory-only witness (`split.notify.dev_used_no_event_idx.should_not`). -/
-@[oasis "split.notify.dev_used_no_event_idx.should_not" witness]
-private theorem neg_split_used_no_event_idx_should_not :
+@[oasis "split.notify.dev_used_no_event_idx.should_not" witness, oasis_helper]
+theorem neg_split_used_no_event_idx_should_not :
     let st := (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitDevState sampleSplitCfgNoEi1) usedPreActs).1
     let act := SplitQueueAction.checkUsedNotify VIRTQ_AVAIL_F_NO_INTERRUPT 0
@@ -441,8 +441,8 @@ private theorem neg_split_used_no_event_idx_should_not :
 /-- Positive witness (`split.notify.dev_used_event_idx.should_not`):
     With `VIRTIO_F_EVENT_IDX`, `stepSplitQueue` satisfies `ShouldConformance` and skips a
     suppressed used-buffer notification on a reachable state (`used_event = 5` on `0 → 1`). -/
-@[oasis "split.notify.dev_used_event_idx.should_not" witness]
-private theorem pos_split_used_event_idx_should_not :
+@[oasis "split.notify.dev_used_event_idx.should_not" witness, oasis_helper]
+theorem pos_split_used_event_idx_should_not :
     SplitUsedNotify.ShouldConformance sampleSplitCfgEi1
       (stepSplitQueue QueuePolicy.oasisStrict sampleGuestRam256MiB) ∧
     (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
@@ -451,8 +451,8 @@ private theorem pos_split_used_event_idx_should_not :
   ⟨splitUsedNotify_ref_recommended _ _ _, by decide⟩
 
 /-- Negative / mandatory-only witness (`split.notify.dev_used_event_idx.should_not`). -/
-@[oasis "split.notify.dev_used_event_idx.should_not" witness]
-private theorem neg_split_used_event_idx_should_not :
+@[oasis "split.notify.dev_used_event_idx.should_not" witness, oasis_helper]
+theorem neg_split_used_event_idx_should_not :
     let st := (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitDevState sampleSplitCfgEi1) usedPreActs).1
     let act := SplitQueueAction.checkUsedNotify 0 5
@@ -488,7 +488,7 @@ private theorem neg_split_used_event_idx_should_not :
 /-- Failing-machine witness (`split.notify.dev_used_no_event_idx`):
     Dropping a required notification (`avail.flags = 0`, arbitrary `used_event = 99`) refutes
     `SplitUsedNotify.MustConformance` while `ShouldConformance` still passes. -/
-private theorem neg_split_used_no_event_idx_must_dropped :
+@[oasis_helper] theorem neg_split_used_no_event_idx_must_dropped :
     let st := (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitDevState sampleSplitCfgNoEi1) usedPreActs).1
     let act := SplitQueueAction.checkUsedNotify 0 99
@@ -523,7 +523,7 @@ private theorem neg_split_used_no_event_idx_must_dropped :
     With `VIRTIO_F_EVENT_IDX`, `avail.flags = VIRTQ_AVAIL_F_NO_INTERRUPT` is ignored; dropping
     the required notification on `used_event = 0` (`0 → 1`) refutes `MustConformance` while
     `ShouldConformance` still passes. -/
-private theorem neg_split_used_event_idx_must_dropped :
+@[oasis_helper] theorem neg_split_used_event_idx_must_dropped :
     let st := (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitDevState sampleSplitCfgEi1) usedPreActs).1
     let act := SplitQueueAction.checkUsedNotify VIRTQ_AVAIL_F_NO_INTERRUPT 0
@@ -680,7 +680,7 @@ private theorem devPopCompleteCycles_reach :
     even though `nextUsed = 0 = lastCheckedUsed` so `virtqNeedEvent 42 0 0 = false`, the
     observer tracks `completedSinceCheck = U16_MOD`, requires `.mustNotify`, and
     `stepSplitUsedNeverNotify` fails `SplitUsedNotify.MustConformance`. -/
-private theorem witness_split_used_full_lap_must_notify :
+@[oasis_helper] theorem witness_split_used_full_lap_must_notify :
     virtqNeedEvent 42 0 0 = false ∧
     ∀ (n : Nat), n ≥ U16_MOD →
       let acts := devPopCompleteCycles n ++ [.checkUsedNotify 0 42]
@@ -721,7 +721,7 @@ private theorem witness_split_used_full_lap_must_notify :
 /-- Repeated check with no new work: after one completion and check, a second `.checkUsedNotify`
     has `completedSinceCheck = 0`, yields obligation `none` (not `some .shouldNotNotify`), and
     emitting `.notified true` satisfies both `stepMustOk` and `stepShouldOk`. -/
-example :
+@[oasis_helper] theorem witness_split_used_idle_recheck_no_obligation :
     let res := runWithObs (stepSplitQueue QueuePolicy.oasisStrict sampleGuestRam256MiB)
       SplitUsedNotify.advanceObs (initSplitDevState sampleSplitCfgEi1) {}
       (usedPreActs ++ [.checkUsedNotify 0 0])
@@ -743,7 +743,7 @@ example :
 /-- A prior `.faultTriggered` cannot mask a later `.completed` or a subsequent `.notified false`:
     `advanceObs` clears `halted` on `.completed`, and `stepMustOk` checks `obligation` on every
     `.notified` outcome regardless of `halted`. -/
-example :
+@[oasis_helper] theorem splitUsed_fault_does_not_mask_later_completion :
     let obs1 := SplitUsedNotify.advanceObs {} (.kick 1)
       (.faultTriggered (.availJumpBeyondQueueSize 1 0 1))
     let obs2 := SplitUsedNotify.advanceObs obs1 (.completeUsed 0 0)
@@ -1186,8 +1186,8 @@ def availPreActs (uf ae : BitVec 16) : List SplitCoupledAction :=
 /-- Positive witness (`split.notify.drv_avail_no_event_idx.should_not`):
     Without `VIRTIO_F_EVENT_IDX`, `stepSplitCoupledNoSpurious` satisfies `ShouldConformance`
     and skips a suppressed available-buffer kick (`used.flags = 1`). -/
-@[oasis "split.notify.drv_avail_no_event_idx.should_not" witness]
-private theorem pos_split_avail_no_event_idx_should_not :
+@[oasis "split.notify.drv_avail_no_event_idx.should_not" witness, oasis_helper]
+theorem pos_split_avail_no_event_idx_should_not :
     SplitAvailNotify.ShouldConformance sampleSplitCfgNoEi1
       (stepSplitCoupledNoSpurious QueuePolicy.oasisStrict sampleGuestRam256MiB) ∧
     (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
@@ -1197,8 +1197,8 @@ private theorem pos_split_avail_no_event_idx_should_not :
   ⟨splitAvailNotify_ref_recommended _ _ _, by decide⟩
 
 /-- Negative / mandatory-only witness (`split.notify.drv_avail_no_event_idx.should_not`). -/
-@[oasis "split.notify.drv_avail_no_event_idx.should_not" witness]
-private theorem neg_split_avail_no_event_idx_should_not :
+@[oasis "split.notify.drv_avail_no_event_idx.should_not" witness, oasis_helper]
+theorem neg_split_avail_no_event_idx_should_not :
     let w := (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitCoupledWorld sampleSplitCfgNoEi1) (availPreActs VIRTQ_USED_F_NO_NOTIFY 0)).1
     let act := SplitCoupledAction.drvCheckAndKick false
@@ -1245,8 +1245,8 @@ private theorem neg_split_avail_no_event_idx_should_not :
 /-- Positive witness (`split.notify.drv_avail_event_idx.should_not`):
     With `VIRTIO_F_EVENT_IDX`, `stepSplitCoupledNoSpurious` satisfies `ShouldConformance` and
     skips a suppressed available-buffer kick (`avail_event = 5` on `0 → 1`). -/
-@[oasis "split.notify.drv_avail_event_idx.should_not" witness]
-private theorem pos_split_avail_event_idx_should_not :
+@[oasis "split.notify.drv_avail_event_idx.should_not" witness, oasis_helper]
+theorem pos_split_avail_event_idx_should_not :
     SplitAvailNotify.ShouldConformance sampleSplitCfgEi1
       (stepSplitCoupledNoSpurious QueuePolicy.oasisStrict sampleGuestRam256MiB) ∧
     (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
@@ -1256,8 +1256,8 @@ private theorem pos_split_avail_event_idx_should_not :
   ⟨splitAvailNotify_ref_recommended _ _ _, by decide⟩
 
 /-- Negative / mandatory-only witness (`split.notify.drv_avail_event_idx.should_not`). -/
-@[oasis "split.notify.drv_avail_event_idx.should_not" witness]
-private theorem neg_split_avail_event_idx_should_not :
+@[oasis "split.notify.drv_avail_event_idx.should_not" witness, oasis_helper]
+theorem neg_split_avail_event_idx_should_not :
     let w := (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitCoupledWorld sampleSplitCfgEi1) (availPreActs 0 5)).1
     let act := SplitCoupledAction.drvCheckAndKick false
@@ -1305,7 +1305,7 @@ private theorem neg_split_avail_event_idx_should_not :
 /-- Failing-machine witness (`split.notify.drv_avail_no_event_idx`):
     Dropping a required kick (`used.flags = 0`, arbitrary `avail_event = 42`) refutes
     `SplitAvailNotify.MustConformance` while `ShouldConformance` still passes. -/
-private theorem neg_split_avail_no_event_idx_must_dropped :
+@[oasis_helper] theorem neg_split_avail_no_event_idx_must_dropped :
     let w := (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitCoupledWorld sampleSplitCfgNoEi1) (availPreActs 0 42)).1
     let act := SplitCoupledAction.drvCheckAndKick false
@@ -1338,7 +1338,7 @@ private theorem neg_split_avail_no_event_idx_must_dropped :
 /-- Failing-machine witness (`split.notify.drv_avail_event_idx`):
     With `VIRTIO_F_EVENT_IDX` and `avail_event = 0` on `0 → 1`, dropping the required kick refutes
     `SplitAvailNotify.MustConformance` while `ShouldConformance` still passes. -/
-private theorem neg_split_avail_event_idx_must_dropped :
+@[oasis_helper] theorem neg_split_avail_event_idx_must_dropped :
     let w := (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitCoupledWorld sampleSplitCfgEi1) (availPreActs 0 0)).1
     let act := SplitCoupledAction.drvCheckAndKick false
@@ -1584,7 +1584,7 @@ private theorem drvPublishDrainCycles_reach (ae : BitVec 16) :
     even though `availIdx = 0 = lastCheckedAvail` so `virtqNeedEvent 42 0 0 = false`, the
     observer tracks `publishedSinceNotify = U16_MOD`, requires `.mustNotify`, and
     `stepSplitAvailNeverKick` fails `SplitAvailNotify.MustConformance`. -/
-private theorem witness_split_avail_full_lap_must_notify :
+@[oasis_helper] theorem witness_split_avail_full_lap_must_notify :
     virtqNeedEvent 42 0 0 = false ∧
     ∀ (n : Nat), n ≥ U16_MOD →
       let acts := [.devUpdateAvailEvent 0 42] ++ drvPublishDrainCycles n ++
@@ -1636,7 +1636,7 @@ private theorem witness_split_avail_full_lap_must_notify :
 /-- Repeated driver check with no new publications: after publishing and checking once, a second
     `.drvCheckAndKick` has `publishedSinceNotify = 0`, yields obligation `none` (not
     `some .shouldNotNotify`), and sending `true` satisfies both `stepMustOk` and `stepShouldOk`. -/
-example :
+@[oasis_helper] theorem witness_split_avail_idle_recheck_no_obligation :
     let obsAfter := runWithObs
       (stepSplitCoupledNoSpurious QueuePolicy.oasisStrict sampleGuestRam256MiB)
       SplitAvailNotify.advanceObs (initSplitCoupledWorld sampleSplitCfgEi1) {}
@@ -1660,7 +1660,7 @@ example :
     `VIRTIO_F_EVENT_IDX` (§2.7.10.1): `stepSplitCoupled`'s conforming device never sets
     `used.flags = 1` when `eventIdx = true`, so we witness bit-0 ignoring directly against
     `splitDrvCheckAvailNotify` and `SplitAvailNotify.obligation`. -/
-example :
+@[oasis_helper] theorem witness_split_avail_event_idx_ignores_used_flags_bit0 :
     let ring : SplitSharedRing := {
       initSplitSharedRing sampleSplitCfgEi1 with
       usedFlags := VIRTQ_USED_F_NO_NOTIFY, availEvent := 0 }

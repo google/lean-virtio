@@ -2304,8 +2304,8 @@ theorem splitDrvConsumeUsedBytes_suffixIndependent :
 /-- Negative witness (§2.7.8.3 `split.used.drv_ignore_beyond_len`):
     returning one trailing byte beyond `elem.len.toNat` violates `SplitDrvUsedSuffixIndependent`
     on same-capacity buffers `[10, 20, 30, 99, 88]` and `[10, 20, 30, 0, 1]`. -/
-@[oasis "split.used.drv_ignore_beyond_len" witness]
-private theorem neg_split_drv_assumes_trailing_byte :
+@[oasis "split.used.drv_ignore_beyond_len" witness, oasis_helper]
+theorem neg_split_drv_assumes_trailing_byte :
     ¬ SplitDrvUsedSuffixIndependent
       (fun (elem : UsedElem) (bytes : List UInt8) => bytes.take (elem.len.toNat + 1)) := by
   intro h

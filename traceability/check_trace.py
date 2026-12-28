@@ -2250,8 +2250,10 @@ def _verify_all_impl(
             elif role == "obligation" and (by_name[dname].get("isPrivate") or by_name[dname].get("isInternal")
                                            or by_name[dname].get("isProjection")):
                 errors.append(f"R3 (Roles): obligation `{dname}` of `{rid}` must be public")
-            elif role == "witness" and not by_name[dname].get("isPrivate"):
-                errors.append(f"R3 (Roles): witness `{dname}` of `{rid}` must be private")
+            elif role == "witness" and obligations.get(dname):
+                errors.append(
+                    f"R3 (Roles): witness `{dname}` of `{rid}` cannot also claim obligations {obligations[dname]}"
+                )
             elif role in {"definition", "decision"} and dkind in {"thm", "axiom"}:
                 errors.append(
                     f"R3 (Roles): `@[oasis \"{rid}\" {role}]` on `{dname}` cannot target a `{dkind}`"
@@ -2425,8 +2427,10 @@ def _verify_all_impl(
                         f"R3 (Witnesses): `{rid}` `{field_name}` `{wname}` requires `kind == 'thm'`, got `{wd.get('kind')}`"
                     )
                     continue
-                if field_name != "write_confinement_theorems" and not wd.get("isPrivate"):
-                    errors.append(f"R3 (Witnesses): `{rid}` `{field_name}` `{wname}` must be private")
+                if field_name != "write_confinement_theorems" and obligations.get(wname):
+                    errors.append(
+                        f"R3 (Witnesses): `{rid}` `{field_name}` `{wname}` cannot also claim obligations {obligations[wname]}"
+                    )
                 w_reach = _reachable_closure(list(wd.get("typeDeps", ())), by_name)
                 allowed_targets = (
                     direct_targets | WRITE_FRAME_PRIMITIVES | {"LeanVirtio.GuestRange.disjoint"}

@@ -140,7 +140,7 @@ open NotificationAux
   simp [packedShouldSendNotify, he]
 
 /-- Concrete witness for `eventOff.index = 5 ≥ size = 4`: out-of-range event offsets do not fire. -/
-private example :
+@[oasis_helper] theorem packedShouldSendNotify_desc_out_of_range_witness :
     packedShouldSendNotify .Desc 4 ⟨5, true⟩ ⟨2, true⟩ ⟨1, false⟩ = false ∧
     (PackedIndex.mk 2 true).advance 4 3 = ⟨1, false⟩ ∧
     ∀ k, k < 3 → (PackedIndex.mk 2 true).advance 4 k ≠ ⟨5, true⟩ := by
@@ -149,7 +149,7 @@ private example :
 /-- Full `2 * size`-cycle wraparound drops stateless progress tracking: advancing `2 * size`
     descriptors brings `old.advance size (2 * size)` back to `old`, so `packedShouldSendNotify`
     alone cannot distinguish zero progress from a full `2 * size` cycle. -/
-private example :
+@[oasis_helper] theorem packedShouldSendNotify_desc_full_cycle_wraps :
     let size := 4
     let old : PackedIndex := ⟨2, false⟩
     let n := 2 * size

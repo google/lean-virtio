@@ -883,8 +883,8 @@ theorem T_packed_consumer_adversarial_bounded_and_live {σ : Type}
     disjoint readable (`[0x10000, 8)`) and writable (`[0x20000, 8)`) descriptors passes
     `consumerAccessTraceCheck = true` and leaves `readByteStream` on `readable` unchanged. -/
 @[oasis "split.desc.no_write_readable" witness,
-  oasis "packed.desc.no_write_readable" witness]
-private theorem pos_consumer_write_and_discard_confined :
+  oasis "packed.desc.no_write_readable" witness, oasis_helper]
+theorem pos_consumer_write_and_discard_confined :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 8⟩]
     let ops : List ConsumerMemOp := [
@@ -903,8 +903,8 @@ private theorem pos_consumer_write_and_discard_confined :
     Page-discarding (`discardRange`) a read-only descriptor (`[0x10000, 8)`) is rejected by
     `consumerAccessTraceCheck = false`, and executing it unguarded zeroes out the readable buffer. -/
 @[oasis "split.desc.no_write_readable" witness,
-  oasis "packed.desc.no_write_readable" witness]
-private theorem neg_consumer_discard_readonly_rejected :
+  oasis "packed.desc.no_write_readable" witness, oasis_helper]
+theorem neg_consumer_discard_readonly_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 8⟩]
     let badOps : List ConsumerMemOp := [.discardRange ⟨0x10000, 4⟩]
@@ -917,8 +917,8 @@ private theorem neg_consumer_discard_readonly_rejected :
     Reading a 16-byte request header from an 8-byte readable descriptor (`[0x10000, 16)` vs
     declared `[0x10000, 8)`) reads past declared `[addr, addr + len)` bounds and is rejected by
     `consumerAccessTraceCheck = false`. -/
-@[oasis "split.desc.no_write_readable" witness]
-private theorem neg_consumer_read_past_declared_len_rejected :
+@[oasis "split.desc.no_write_readable" witness, oasis_helper]
+theorem neg_consumer_read_past_declared_len_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 8⟩]
     let oobReadOps : List ConsumerMemOp := [.readRange ⟨0x10000, 16⟩]
@@ -929,8 +929,8 @@ private theorem neg_consumer_read_past_declared_len_rejected :
     Writing a 3-byte response `[0xDE, 0xAD, 0x01]` into an 8-byte writable descriptor and
     reporting exact `used.len = 3` passes `consumerUsedLenCheck = true`, recovers the exact
     3-byte payload via `splitDrvConsumeUsedBytes`, and preserves trailing writable canary bytes. -/
-@[oasis "split.used.len_and_write_bounds" witness]
-private theorem pos_consumer_exact_used_len_roundtrip :
+@[oasis "split.used.len_and_write_bounds" witness, oasis_helper]
+theorem pos_consumer_exact_used_len_roundtrip :
     let writable : List GuestRange := [⟨0x20000, 8⟩]
     let payload : List UInt8 := [0xDE, 0xAD, 0x01]
     let m0 : ByteMem := fun _ => 0xA5
@@ -945,8 +945,8 @@ private theorem pos_consumer_exact_used_len_roundtrip :
     Packed used-descriptor completion sets `VIRTQ_DESC_F_WRITE` iff `written > 0` and recovers
     exact `(bufferId, payload.length)` through `packedDrvConsumeUsedDesc` for both a 3-byte
     write (`(7, 3)`) and a 0-byte completion (`(7, 0)`). -/
-@[oasis "packed.chaining.used_next_ignored" witness]
-private theorem pos_packed_consumer_exact_used_len_roundtrip :
+@[oasis "packed.chaining.used_next_ignored" witness, oasis_helper]
+theorem pos_packed_consumer_exact_used_len_roundtrip :
     let ud3 : PackedDesc := { addr := 0#64, len := 3#32, id := 7#16, flags := packedEncodeUsedFlags (VIRTQ_DESC_F_WRITE) true }
     let ud0 : PackedDesc := { addr := 0#64, len := 0#32, id := 7#16, flags := packedEncodeUsedFlags 0#16 true }
     ud3.isWrite = true ∧
@@ -959,8 +959,8 @@ private theorem pos_packed_consumer_exact_used_len_roundtrip :
     Both silent under-reporting (`payloadLen = 1`, `reportedUsedLen = 0` after writing a 1-byte
     status) and over-reporting (`payloadLen = 1`, `reportedUsedLen = 8` equal to full buffer
     capacity) are rejected by `consumerUsedLenCheck = false`. -/
-@[oasis "split.used.len_and_write_bounds" witness]
-private theorem neg_consumer_used_len_under_and_over_report :
+@[oasis "split.used.len_and_write_bounds" witness, oasis_helper]
+theorem neg_consumer_used_len_under_and_over_report :
     let writable : List GuestRange := [⟨0x20000, 8⟩]
     consumerUsedLenCheck writable 1 0 = false ∧
     consumerUsedLenCheck writable 1 8 = false := by
@@ -970,8 +970,8 @@ private theorem neg_consumer_used_len_under_and_over_report :
     Executing `mkCanonicalEchoConsumer 6 5 64` over a 1+1 descriptor chain vs. a fragmented
     3+2 descriptor chain (including a 0-length middle segment) produces identical `usedLen = 5`,
     identical `allocBytes = 6`, and identical response bytes in guest RAM. -/
-@[oasis "split.framing.representation_independence" witness]
-private theorem pos_consumer_device_framing_equiv_chains :
+@[oasis "split.framing.representation_independence" witness, oasis_helper]
+theorem pos_consumer_device_framing_equiv_chains :
     let r1 : List GuestRange := [⟨0x10000, 6⟩]
     let r2 : List GuestRange := [⟨0x10000, 2⟩, ⟨0x90000, 0⟩, ⟨0x10002, 4⟩]
     let w1 : List GuestRange := [⟨0x20000, 8⟩]
@@ -992,8 +992,8 @@ private theorem pos_consumer_device_framing_equiv_chains :
     A boundary-sensitive handler that inspects only the first descriptor's length (`r.head?`)
     rather than reading the concatenated byte stream diverges (`false != true`) on two
     `FramingEquiv` chains `[⟨0x10000, 16⟩]` vs `[⟨0x10000, 8⟩, ⟨0x10008, 8⟩]`. -/
-@[oasis "split.framing.representation_independence" witness]
-private theorem neg_consumer_boundary_dependent_handler_diverges :
+@[oasis "split.framing.representation_independence" witness, oasis_helper]
+theorem neg_consumer_boundary_dependent_handler_diverges :
     let rSingle : List GuestRange := [⟨0x10000, 16⟩]
     let rSplit : List GuestRange := [⟨0x10000, 8⟩, ⟨0x10008, 8⟩]
     let buggyHeaderReady (rs : List GuestRange) : Bool :=
@@ -1010,8 +1010,8 @@ private theorem neg_consumer_boundary_dependent_handler_diverges :
     `execDeviceConsumer` rejects a `16 MiB` (`0x1000000`) readable chain prior to host buffer
     allocation (`allocBytes = 0`), and caps post-handle host allocation at `4096` when a handler
     requests `8192` bytes over an in-budget readable chain. -/
-@[oasis "split.avail.monotonic_idx" witness]
-private theorem pos_consumer_wraparound_pending_and_bounded_alloc :
+@[oasis "split.avail.monotonic_idx" witness, oasis_helper]
+theorem pos_consumer_wraparound_pending_and_bounded_alloc :
     let nextAvail : BitVec 16 := 65530
     let availIdx : BitVec 16 := nextAvail + 8
     let cPre := mkCanonicalEchoConsumer 64 64 4096
@@ -1028,8 +1028,8 @@ private theorem pos_consumer_wraparound_pending_and_bounded_alloc :
     A naive non-wrapping `nextAvail < availIdx` comparison evaluates to `false` across the 16-bit
     wraparound (`nextAvail = 65530`, `availIdx = 2`, 8 pending descriptors), causing post-restore
     queue stalls. -/
-@[oasis "split.avail.monotonic_idx" witness]
-private theorem neg_consumer_nonwrapping_avail_stalls_on_wrap :
+@[oasis "split.avail.monotonic_idx" witness, oasis_helper]
+theorem neg_consumer_nonwrapping_avail_stalls_on_wrap :
     let nextAvail : BitVec 16 := 65530
     let availIdx : BitVec 16 := 2
     decide (nextAvail < availIdx) = false ∧

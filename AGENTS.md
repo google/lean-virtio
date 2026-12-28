@@ -19,9 +19,9 @@ that the obligation requires of the driver or device.
   local to the proof or in `private` theorems. Mark reusable public helpers
   `@[oasis_helper]`. Never bind a helper to an obligation or list it as a
   requirement proof in the ledgers.
-- Keep concrete non-vacuity witnesses as private examples. When a ledger or
-  test needs a stable name, use a `private theorem` for the example and cite
-  it as a witness, not as a requirement proof.
+- Keep concrete non-vacuity witnesses as private examples by default. Public
+  named witness theorems are also permitted when marked `@[oasis_helper]`.
+  Cite witnesses as witnesses, never as obligations or requirement proofs.
 
 Give each public theorem either one `@[oasis "…" obligation]` binding or
 `@[oasis_helper]`, never both. Use `@[model_check "…"]` for a private proof

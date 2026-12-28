@@ -120,7 +120,7 @@ set_option maxHeartbeats 800000 in
 /-- **Positive Witness 1**: Full PCI single-port Console lifecycle (`F_SIZE | F_EMERG_WRITE`),
     reading 12-byte config (`cols=80, rows=25`), serving `receiveq(0)` (`"hi"`) + `transmitq(0)`
     (`"ok"`, `used.len = 0`), and full `Status = 0` reset. -/
-private theorem pos_console_pci_single_port_rx_tx_and_reset :
+@[oasis_helper] theorem pos_console_pci_single_port_rx_tx_and_reset :
     let extra := featureBit VIRTIO_CONSOLE_F_SIZE ||| featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let pciCfg := mkConsolePciConfig witnessRam 8 false 1 extra false 0 false
     let conCfg : ConsoleConfig := { multiport := false, maxNrPorts := 1, initialCols := 80, initialRows := 25, initialRxPort0 := [0x68, 0x69] }
@@ -153,7 +153,7 @@ set_option maxRecDepth 2000 in
     `DEVICE_READY(1)` on `control_tx (3)` → `DEVICE_ADD(1)` delivered over `control_rx (2)` →
     driver `PORT_READY(1, true)` → `CONSOLE_PORT(1, true)` delivered over `control_rx (2)` →
     `RESIZE`, `PORT_NAME`, device and driver `PORT_OPEN(1, true)`, then port 1 data RX and TX. -/
-private theorem pos_console_mmio_multiport_control_lifecycle_and_port1_io :
+@[oasis_helper] theorem pos_console_mmio_multiport_control_lifecycle_and_port1_io :
     let mmioCfg := mkConsoleMmioConfig witnessRam 8 true 2 0 0x1234
     let conCfg : ConsoleConfig := { multiport := true, maxNrPorts := 2 }
     let devReadyBytes := encodeConsoleControlMsg (.deviceReady true)
@@ -206,7 +206,7 @@ private theorem pos_console_mmio_multiport_control_lifecycle_and_port1_io :
 
 /-- **Positive Witness 3 (`AMB-CON-02`)**: Emergency write works on unconfigured (`status = 0`)
     PCI and MMIO Console devices when `VIRTIO_CONSOLE_F_EMERG_WRITE` is offered, logging the lower byte. -/
-private theorem pos_console_emerg_write_pre_init_pci_and_mmio :
+@[oasis_helper] theorem pos_console_emerg_write_pre_init_pci_and_mmio :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let pciCfg := mkConsolePciConfig witnessRam 8 false 1 extra false 0 false
     let mmioCfg := mkConsoleMmioConfig witnessRam 8 false 1 extra 0
@@ -226,7 +226,7 @@ private theorem pos_console_emerg_write_pre_init_pci_and_mmio :
   decide
 
 /-- **Positive Witness 4**: 12-byte config space & all 8 control message types roundtrip cleanly. -/
-private theorem pos_console_config_and_control_wire_roundtrips :
+@[oasis_helper] theorem pos_console_config_and_control_wire_roundtrips :
     let cfg : ConsoleConfigSpace := { cols := 132, rows := 43, maxNrPorts := 4, emergWr := 0x41 }
     let msgs : List ConsoleControlMsg :=
       [ .deviceReady true, .deviceAdd 2, .deviceRemove 2, .portReady 2 true,
@@ -241,7 +241,7 @@ private theorem pos_console_config_and_control_wire_roundtrips :
   decide
 
 /-- **Positive Witness 5**: §5.3.2 virtqueue index mapping for single-port and multiport (`maxNrPorts = 3`). -/
-private theorem pos_console_queue_index_mapping_single_and_multiport :
+@[oasis_helper] theorem pos_console_queue_index_mapping_single_and_multiport :
     consoleNumQueues false 1 = 2 ∧
     consoleNumQueues true 1 = 4 ∧
     consoleNumQueues true 3 = 8 ∧
@@ -253,7 +253,7 @@ private theorem pos_console_queue_index_mapping_single_and_multiport :
   decide
 
 /-- **Positive Witness 6**: PCI & MMIO Console factories and feature validators accept all 3 §5.3.3 features. -/
-private theorem pos_console_features_and_factories_valid :
+@[oasis_helper] theorem pos_console_features_and_factories_valid :
     let allCon := featureBit VIRTIO_F_VERSION_1 ||| consoleDefinedFeaturesMask
     consoleOfferedFeaturesCheck .pci allCon true = true ∧
     consoleOfferedFeaturesCheck .mmio allCon false = true ∧
@@ -264,7 +264,7 @@ private theorem pos_console_features_and_factories_valid :
 
 /-- **Positive Witness 7 (§5.3.6.1)**: A readable-only `transmitq` chain and a writable-only
     `receiveq` chain both satisfy their strict directional request checks. -/
-private theorem pos_console_directional_requests_accepted :
+@[oasis_helper] theorem pos_console_directional_requests_accepted :
     let rBuf := [GuestRange.mk 0x100030000 2]
     let wBuf := [GuestRange.mk 0x100020000 4]
     consoleReceiveqRequestCheck ConsolePolicy.oasisStrict [] wBuf = true ∧
@@ -275,7 +275,7 @@ private theorem pos_console_directional_requests_accepted :
 
 /-- **Negative Witness 1**: Undefined device-specific feature bits (`3`, `23`, `50`, `127`) and
     PCI-only features on MMIO are rejected by Console feature checks (§2.2, §5.3.3, §6). -/
-private theorem neg_console_undefined_features_and_mmio_pci_only_rejected :
+@[oasis_helper] theorem neg_console_undefined_features_and_mmio_pci_only_rejected :
     let v1 := featureBit VIRTIO_F_VERSION_1
     consoleOfferedFeaturesCheck .pci (v1 ||| featureBit 3) true = false ∧
     consoleOfferedFeaturesCheck .pci (v1 ||| featureBit 23) true = false ∧
@@ -293,7 +293,7 @@ private theorem neg_console_accepts_undefined_feature_rejected :
 
 /-- **Negative Witness 2 (§5.3.6.1)**: Readable buffer on `receiveq(0)` and writable buffer on
     `transmitq(0)` both fault without mutating guest RAM. -/
-private theorem neg_console_receiveq_readable_and_transmitq_writable_fault :
+@[oasis_helper] theorem neg_console_receiveq_readable_and_transmitq_writable_fault :
     let cfg : ConsoleConfig := { multiport := false, maxNrPorts := 1, initialRxPort0 := [0x41] }
     let st0 := initConsoleState cfg
     let rBuf := [GuestRange.mk 0x100020000 4]
@@ -308,7 +308,7 @@ private theorem neg_console_receiveq_readable_and_transmitq_writable_fault :
 
 /-- **Negative Witness 3 (§5.3.6.2.1)**: Duplicate `DEVICE_ADD`, out-of-bounds `DEVICE_ADD` (`≥ max_nr_ports`),
     and `DEVICE_REMOVE` on a non-existent port are all rejected. -/
-private theorem neg_console_multiport_duplicate_add_oob_and_missing_remove_rejected :
+@[oasis_helper] theorem neg_console_multiport_duplicate_add_oob_and_missing_remove_rejected :
     let stInit := initConsoleState { multiport := true, maxNrPorts := 2 }
     let st0 := (applyConsoleDriverControl stInit (.deviceReady true)).getD stInit
     let st1 := (emitConsoleDeviceControl st0 (.deviceAdd 0)).getD st0
@@ -322,7 +322,7 @@ private theorem neg_console_multiport_duplicate_add_oob_and_missing_remove_rejec
 /-- **Negative Witness 4 (§5.3.6.2)**: `PORT_NAME` containing NUL (`0x00`) (both wire decode and
     device emission), unknown event `8`, truncated 7-byte header, and truncated `RESIZE` (2 payload bytes)
     are all rejected. -/
-private theorem neg_console_port_name_nul_and_malformed_control_rejected :
+@[oasis_helper] theorem neg_console_port_name_nul_and_malformed_control_rejected :
     let stInit := initConsoleState { multiport := true, maxNrPorts := 2 }
     let stDrv := (applyConsoleDriverControl stInit (.deviceReady true)).getD stInit
     let stAdd := (emitConsoleDeviceControl stDrv (.deviceAdd 0)).getD stDrv
@@ -342,7 +342,7 @@ private theorem neg_console_port_name_nul_and_malformed_control_rejected :
 
 /-- **Negative Witness 5 (`AMB-CON-02`)**: Emergency write without `VIRTIO_CONSOLE_F_EMERG_WRITE`
     or at an invalid offset/width is rejected on both PCI and MMIO without mutating `emergLog`. -/
-private theorem neg_console_emerg_write_without_feature_or_bad_offset_rejected :
+@[oasis_helper] theorem neg_console_emerg_write_without_feature_or_bad_offset_rejected :
     let pciNoEmerg := mkConsolePciConfig witnessRam 8 false 1 0 false 0 false
     let pciEmerg := mkConsolePciConfig witnessRam 8 false 1 (featureBit VIRTIO_CONSOLE_F_EMERG_WRITE) false 0 false
     let mmioNoEmerg := mkConsoleMmioConfig witnessRam 8 false 1 0 0
@@ -359,7 +359,7 @@ private theorem neg_console_emerg_write_without_feature_or_bad_offset_rejected :
 
 /-- **Negative Witness 6 (`AMB-CON-04`, `AMB-CON-05`)**: Zero-writable-capacity `receiveq`
     and short `control_rx` buffer (< 8B pending message) both fault without dropping messages. -/
-private theorem neg_console_short_control_rx_and_zero_writable_cap_fault :
+@[oasis_helper] theorem neg_console_short_control_rx_and_zero_writable_cap_fault :
     let cfg : ConsoleConfig := { multiport := true, maxNrPorts := 2 }
     let stInit := initConsoleState cfg
     let st0 := (applyConsoleDriverControl stInit (.deviceReady true)).getD stInit
@@ -373,7 +373,7 @@ private theorem neg_console_short_control_rx_and_zero_writable_cap_fault :
 /-- **Negative Witness 7 (§5.3.5 Item 3, `AMB-CON-06`)**: `DEVICE_ADD`, `DEVICE_REMOVE`,
     `PORT_READY`, and `PORT_OPEN` are all rejected before the driver sends `DEVICE_READY(1)`,
     and `DEVICE_READY(1)` is rejected when `VIRTIO_CONSOLE_F_MULTIPORT` is not negotiated. -/
-private theorem neg_console_device_add_before_device_ready_rejected :
+@[oasis_helper] theorem neg_console_device_add_before_device_ready_rejected :
     let stMp := initConsoleState { multiport := true, maxNrPorts := 2 }
     let stSingle := initConsoleState { multiport := false, maxNrPorts := 1 }
     emitConsoleDeviceControl stMp (.deviceAdd 0) = none ∧
@@ -386,7 +386,7 @@ private theorem neg_console_device_add_before_device_ready_rejected :
 /-- **Negative Witness 8 (§5.3.5 Item 3, §5.3.6.2, `AMB-CON-06`)**: After `DEVICE_READY(1)` and
     `DEVICE_ADD(0)`, emitting `PORT_NAME`, `CONSOLE_PORT`, `RESIZE`, or `PORT_OPEN` (or driver
     `PORT_OPEN`) before the driver sends `PORT_READY(0, 1)` is rejected (`= none`). -/
-private theorem neg_console_port_options_before_port_ready_rejected :
+@[oasis_helper] theorem neg_console_port_options_before_port_ready_rejected :
     let stInit := initConsoleState { multiport := true, maxNrPorts := 2 }
     let stDrvReady := (applyConsoleDriverControl stInit (.deviceReady true)).getD stInit
     let stAdded := (emitConsoleDeviceControl stDrvReady (.deviceAdd 0)).getD stDrvReady
@@ -399,7 +399,7 @@ private theorem neg_console_port_options_before_port_ready_rejected :
 
 /-- **Negative Witness 9 (§5.3.6.2)**: `VIRTIO_CONSOLE_RESIZE` is rejected on a driver-ready
     generic (non-console) port until `VIRTIO_CONSOLE_CONSOLE_PORT(id, 1)` marks `isConsole = true`. -/
-private theorem neg_console_resize_on_non_console_port_rejected :
+@[oasis_helper] theorem neg_console_resize_on_non_console_port_rejected :
     let stInit := initConsoleState { multiport := true, maxNrPorts := 2 }
     let stDrvReady := (applyConsoleDriverControl stInit (.deviceReady true)).getD stInit
     let stAdded := (emitConsoleDeviceControl stDrvReady (.deviceAdd 0)).getD stDrvReady
@@ -409,7 +409,7 @@ private theorem neg_console_resize_on_non_console_port_rejected :
 
 /-- **Negative Witness 10 (§5.3.6.1, `AMB-CON-03`)**: Zero-length device-writable descriptors
     on `transmitq(0)` and `control_tx` fault with `.forbiddenWritableBuffers 0` under strict policy. -/
-private theorem neg_console_zero_len_writable_on_transmitq_and_control_tx_fault :
+@[oasis_helper] theorem neg_console_zero_len_writable_on_transmitq_and_control_tx_fault :
     let cfg : ConsoleConfig := { multiport := true, maxNrPorts := 2 }
     let st0 := initConsoleState cfg
     let zBuf := [GuestRange.mk 0x100021000 0]
@@ -422,7 +422,7 @@ private theorem neg_console_zero_len_writable_on_transmitq_and_control_tx_fault 
 
 /-- **Negative Witness 11 (§5.3.6.2)**: Closed/unready multiport data queues neither drain `rxPending`
     on `receiveq` nor record `txLog` / `txBytesConsumed` on `transmitq`. -/
-private theorem neg_console_data_plane_closed_port_no_io :
+@[oasis_helper] theorem neg_console_data_plane_closed_port_no_io :
     let cfg : ConsoleConfig := { multiport := true, maxNrPorts := 2 }
     let stInit := initConsoleState cfg
     let stDrvReady := (applyConsoleDriverControl stInit (.deviceReady true)).getD stInit
@@ -454,7 +454,7 @@ set_option maxHeartbeats 800000 in
        pre-init (`status = 0`) and post-`FEATURES_OK`, updating `emergLog` without mutating
        `configSpace`.
     3. `Status = 0` reset restores initial 12-byte `configSpace.deviceConfig` after `.deviceUpdateConfig`. -/
-private theorem pos_console_single_port_driver_fallback_and_integrated_emerg_wr :
+@[oasis_helper] theorem pos_console_single_port_driver_fallback_and_integrated_emerg_wr :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let pciCfg := mkConsolePciConfig witnessRam 8 true 2 extra false 0 false
     let conCfg : ConsoleConfig :=
@@ -498,7 +498,7 @@ set_option maxRecDepth 2000 in
        and `serveSplit 2` returns `.blockedQueueDisabled`), and preserves port 0 operation.
     2. Writing read-only `cols` (`offset = 0`) via `stepConsolePci` is rejected with
        `.readOnlyRegister 0` without mutating `configSpace`. -/
-private theorem neg_console_unneg_multiport_queue_and_pci_ro_config_rejected :
+@[oasis_helper] theorem neg_console_unneg_multiport_queue_and_pci_ro_config_rejected :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let pciCfg := mkConsolePciConfig witnessRam 8 true 2 extra false 0 false
     let mmioCfg := mkConsoleMmioConfig witnessRam 8 true 2 extra 0
@@ -539,7 +539,7 @@ private theorem neg_console_unneg_multiport_queue_and_pci_ro_config_rejected :
        with `.writeToReadOnlyRegister 0x104` without mutating `configSpace`.
     2. Placeholder MMIO slot (`deviceId = 0`) rejects BOTH `stepConsoleMmioEmergWrite`
        (`.rejectedPlaceholderDevice`) and `stepConsoleMmio` (`.placeholderDevice`). -/
-private theorem neg_console_mmio_ro_config_and_placeholder_emerg_rejected :
+@[oasis_helper] theorem neg_console_mmio_ro_config_and_placeholder_emerg_rejected :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let mmioCfg := mkConsoleMmioConfig witnessRam 8 false 1 extra 0
     let mmioPh : MmioDeviceConfig := { mmioCfg with deviceId := MMIO_DEVICE_ID_PLACEHOLDER }
@@ -561,7 +561,7 @@ private theorem neg_console_mmio_ro_config_and_placeholder_emerg_rejected :
     1. `consolePciConfigValid` and `consoleMmioConfigValid` reject `maxNrPorts = 0` and `U32_MOD`.
     2. `stepConsolePciHost` and `stepConsoleMmioHost` reject emitting `.deviceAdd 0` before
        `DEVICE_READY(1)` (`.controlRejected`). -/
-private theorem neg_console_zero_max_ports_and_host_control_rejected :
+@[oasis_helper] theorem neg_console_zero_max_ports_and_host_control_rejected :
     let pciCfg := mkConsolePciConfig witnessRam 8 true 1 0 false 0 false
     let mmioCfg := mkConsoleMmioConfig witnessRam 8 true 1 0 0
     let conZero : ConsoleConfig := { multiport := true, maxNrPorts := 0 }
@@ -587,7 +587,7 @@ set_option maxHeartbeats 800000 in
     console port 0, synchronizing `configSpace` `cols`/`rows`, marking `configSpace` dirty, and asserting
     config-change IRQs (`PCI_ISR_CONFIG`, `MMIO_INT_CONFIG_CHANGE`), and accept `.enqueueRx 0 [0x41]`.
     Pre-`DRIVER_OK` host control emission and unknown-port RX injection are rejected. -/
-private theorem pos_console_host_control_rx_and_resize_config_sync :
+@[oasis_helper] theorem pos_console_host_control_rx_and_resize_config_sync :
     let featsLo := featureBit VIRTIO_CONSOLE_F_SIZE ||| featureBit VIRTIO_CONSOLE_F_MULTIPORT
     let pciCfg := mkConsolePciConfig witnessRam 8 true 1 (featureBit VIRTIO_CONSOLE_F_SIZE) false 0 false
     let mmioCfg := mkConsoleMmioConfig witnessRam 8 true 1 (featureBit VIRTIO_CONSOLE_F_SIZE) 0
@@ -674,7 +674,7 @@ set_option maxHeartbeats 800000 in
 /-- **Positive Scoped Conformance Witness (§5.3.5.1)**:
     Valid PCI and MMIO configs offering `VIRTIO_CONSOLE_F_EMERG_WRITE`, `StrictConformance`,
     and reachable 4-byte writes at `status = 0` and `DRIVER_OK`. -/
-private theorem pos_console_emerg_write_strict_conformance_pci_and_mmio :
+@[oasis_helper] theorem pos_console_emerg_write_strict_conformance_pci_and_mmio :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let pciCfg := mkConsolePciConfig witnessRam 8 false 1 extra false 0 false
     let mmioCfg := mkConsoleMmioConfig witnessRam 8 false 1 extra 0
@@ -715,7 +715,7 @@ private theorem pos_console_emerg_write_strict_conformance_pci_and_mmio :
     rfl, rfl, rfl, rfl, by decide, by decide, by decide⟩
 
 /-- **Mandatory-Only Separating Witness (PCI, §5.3.5.1)**: accept without output. -/
-private theorem neg_console_emerg_write_drop_output_fails_recommended_pci :
+@[oasis_helper] theorem neg_console_emerg_write_drop_output_fails_recommended_pci :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let pciCfg := mkConsolePciConfig witnessRam 8 false 1 extra false 0 false
     let conCfg : ConsoleConfig := {}
@@ -744,7 +744,7 @@ private theorem neg_console_emerg_write_drop_output_fails_recommended_pci :
 
 set_option maxRecDepth 2000 in
 /-- **Mandatory-Only Separating Witness (MMIO, §5.3.5.1)**: accept without output. -/
-private theorem neg_console_emerg_write_drop_output_fails_recommended_mmio :
+@[oasis_helper] theorem neg_console_emerg_write_drop_output_fails_recommended_mmio :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let mmioCfg := mkConsoleMmioConfig witnessRam 8 false 1 extra 0
     let conCfg : ConsoleConfig := {}
@@ -772,7 +772,7 @@ private theorem neg_console_emerg_write_drop_output_fails_recommended_mmio :
       (h.2 [.transport (.driver (.writeReg (mmioRegisterLayout.size + consoleConfigLayout.offsetOf .emergWr (by decide)) 4 0x1234005A))]).1)
 
 /-- **Failing-Mandatory Separating Witness (PCI, §5.3.5.1)**: pre-init gate rejects `status = 0`. -/
-private theorem neg_console_emerg_write_reject_pre_init_fails_mandatory_pci :
+@[oasis_helper] theorem neg_console_emerg_write_reject_pre_init_fails_mandatory_pci :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let pciCfg := mkConsolePciConfig witnessRam 8 false 1 extra false 0 false
     let conCfg : ConsoleConfig := {}
@@ -795,7 +795,7 @@ private theorem neg_console_emerg_write_reject_pre_init_fails_mandatory_pci :
 
 set_option maxRecDepth 2000 in
 /-- **Failing-Mandatory Separating Witness (MMIO, §5.3.5.1)**: pre-init gate rejects `status = 0`. -/
-private theorem neg_console_emerg_write_reject_pre_init_fails_mandatory_mmio :
+@[oasis_helper] theorem neg_console_emerg_write_reject_pre_init_fails_mandatory_mmio :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let mmioCfg := mkConsoleMmioConfig witnessRam 8 false 1 extra 0
     let conCfg : ConsoleConfig := {}
@@ -833,7 +833,7 @@ private theorem neg_console_emerg_write_reject_pre_init_fails_mandatory_mmio :
     `emergWriteVal?` returns `none` when feature is absent, offset/width is invalid, or MMIO
     placeholder; a candidate that truncates its own `deviceConfig` cannot evade
     `MustConformance`. -/
-private theorem neg_console_emerg_write_truncate_evasion_and_guards :
+@[oasis_helper] theorem neg_console_emerg_write_truncate_evasion_and_guards :
     let extra := featureBit VIRTIO_CONSOLE_F_EMERG_WRITE
     let pciNoEmerg := mkConsolePciConfig witnessRam 8 false 1 0 false 0 false
     let pciEmerg := mkConsolePciConfig witnessRam 8 false 1 extra false 0 false
@@ -860,14 +860,14 @@ private theorem neg_console_emerg_write_truncate_evasion_and_guards :
   exact Bool.noConfusion hRun.2.1
 
 /-- Interleaved replies for two ports need not arrive in receipt order (§5.3.6.2). -/
-private theorem pos_console_port_open_response :
+@[oasis_helper] theorem pos_console_port_open_response :
     ConsolePortOpenResponse (featureBit VIRTIO_CONSOLE_F_MULTIPORT)
       [.receivedConsolePort 0, .receivedConsolePort 1, .sentPortOpen 1 true, .sentPortOpen 0 true] := by
   rw [← consoleUnansweredPorts_empty_iff]
   decide
 
 /-- An early open, a close, and an open for another port do not answer this receipt (§5.3.6.2). -/
-private theorem neg_console_port_open_response :
+@[oasis_helper] theorem neg_console_port_open_response :
     ¬ ConsolePortOpenResponse (featureBit VIRTIO_CONSOLE_F_MULTIPORT)
       [.sentPortOpen 0 true, .receivedConsolePort 0, .sentPortOpen 0 false, .sentPortOpen 1 true] := by
   rw [← consoleUnansweredPorts_empty_iff]
@@ -888,7 +888,7 @@ open ConsoleMultiportDriver
 #guard consoleUnansweredPorts (.receivedConsolePort 1 ::
   replies consoleReplyNextRound none (fun i => some (BitVec.ofNat 32 i)) 1 2) == []
 
-private theorem pos_console_driver_delayed_response (features : Nat) (ok : Bool) :
+@[oasis_helper] theorem pos_console_driver_delayed_response (features : Nat) (ok : Bool) :
     MustConformance features (fun _ => (none, [.deviceReady ok])) consoleReplyNextRound := by
   rw [MustConformance, mustConformance_iff]
   intro _
@@ -898,14 +898,14 @@ private theorem pos_console_driver_delayed_response (features : Nat) (ok : Bool)
   cases i <;> simp [run, consoleReplyNextRound, hRecv]
 
 /-- Correct replies cannot make up for missing `DEVICE_READY`. -/
-private theorem neg_console_driver_missing_ready :
+@[oasis_helper] theorem neg_console_driver_missing_ready :
     ¬ MustConformance (featureBit VIRTIO_CONSOLE_F_MULTIPORT) (fun _ => (none, [])) consoleReplyNextRound := by
   intro h
   obtain ⟨_, hReady⟩ := h.1 (by decide)
   cases hReady
 
 /-- A driver that waits for an idle round can starve a receipt on a busy stream. -/
-private theorem neg_console_driver_starves_response :
+@[oasis_helper] theorem neg_console_driver_starves_response :
     ¬ MustConformance (featureBit VIRTIO_CONSOLE_F_MULTIPORT)
       (fun _ => (none, [.deviceReady true]))
       (fun previous receipt => if receipt.isSome then (receipt, []) else consoleReplyNextRound previous receipt) := by

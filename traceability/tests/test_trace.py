@@ -171,6 +171,10 @@ import LeanVirtio
 #check LeanVirtio.Memory.RC11.sameLoc_iff_loc
 #check LeanVirtio.DriverStar.publish_chain_complete
 #check LeanVirtio.split_reference_device_safe
+#check LeanVirtio.neg_split_drv_missing_sc_lost_irq
+#check LeanVirtio.neg_packed_drv_missing_sc_lost_irq
+#check LeanVirtio.neg_split_dev_missing_sc_lost_irq
+#check LeanVirtio.neg_packed_dev_missing_sc_lost_irq
 """
         env = os.environ.copy()
         env["PATH"] = f"{Path.home() / '.elan' / 'bin'}:{env.get('PATH', '')}"
@@ -270,20 +274,36 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
                     "role": "refinement",
                 }
             )
-            witness = next(t for t in exp_mut["oasisTags"] if t["role"] == "witness")
+            by_name = {d["name"]: d for d in exp_mut["declarations"]}
+            priv_witness = next(
+                t for t in exp_mut["oasisTags"]
+                if t["role"] == "witness" and by_name[t["decl"]].get("isPrivate")
+            )
+            pub_witnesses = [
+                t for t in exp_mut["oasisTags"]
+                if t["role"] == "witness" and not by_name[t["decl"]].get("isPrivate")
+            ]
+            pub_witness = pub_witnesses[0]
+            pub_witness_unmarked = next(t for t in pub_witnesses if t["decl"] != pub_witness["decl"])
             claims = [t for t in exp_mut["oasisTags"] if t["role"] == "obligation"]
             entropy = next(t for t in claims if t["reqId"] == "entropy.op.no_readable_buffers")
-            obligation, both, unmarked = [t for t in claims if t != entropy][:3]
-            by_name = {d["name"]: d for d in exp_mut["declarations"]}
+            obligation, both, unmarked, norm_witness = [t for t in claims if t != entropy][:4]
             by_name[both["decl"]]["isHelper"] = True
+            by_name[pub_witness_unmarked["decl"]]["isHelper"] = False
             exp_mut["oasisTags"].remove(unmarked)
             # A public helper may provide refinement evidence, but cannot cover the sentence.
             entropy["role"] = "refinement"
             by_name[entropy["decl"]]["isHelper"] = True
             exp_mut["oasisTags"].extend([
-                dict(witness, role="obligation"),
+                dict(priv_witness, role="obligation"),
                 dict(obligation, role="witness"),
-                dict(obligation, reqId=witness["reqId"]),
+                dict(obligation, reqId=priv_witness["reqId"]),
+                dict(norm_witness, role="witness"),
+                {
+                    "decl": "LeanVirtio.nonvacuity_T2_splitWF",
+                    "reqId": "split.layout.alignment_and_contiguity",
+                    "role": "obligation",
+                },
             ])
             mut_exp = tdir / "export_bad_role.json"
             mut_exp.write_text(json.dumps(exp_mut), encoding="utf-8")
@@ -295,13 +315,25 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
                 export_path=mut_exp,
             )
             self.assertTrue(any("R3 (Roles)" in e and "MAX_QUEUE_SIZE" in e for e in errs))
-            self.assertTrue(any(witness["decl"] in e and "must be public" in e for e in errs))
-            self.assertTrue(any(obligation["decl"] in e and "must be private" in e for e in errs))
+            self.assertTrue(any(priv_witness["decl"] in e and "must be public" in e for e in errs))
+            self.assertTrue(any(priv_witness["decl"] in e and "cannot also claim obligations" in e for e in errs))
+            self.assertFalse(any(pub_witness["decl"] in e and "R3 (Roles)" in e for e in errs))
+            self.assertTrue(any(pub_witness_unmarked["decl"] in e and "exactly one obligation" in e for e in errs))
+            self.assertTrue(any(norm_witness["decl"] in e and "cannot also claim obligations" in e for e in errs))
+            self.assertTrue(any(obligation["decl"] in e and "cannot also claim obligations" in e for e in errs))
             self.assertTrue(any(obligation["decl"] in e and "exactly one obligation" in e for e in errs))
             self.assertTrue(any(both["decl"] in e and "cannot claim obligations" in e for e in errs))
             self.assertTrue(any(unmarked["decl"] in e and "exactly one obligation" in e for e in errs))
             self.assertFalse(any(entropy["decl"] in e and "R3 (Roles)" in e for e in errs))
             self.assertTrue(any("entropy.op.no_readable_buffers" in e and "lacks a public obligation" in e for e in errs))
+            self.assertTrue(
+                any(
+                    "R3 (Witnesses)" in e
+                    and "LeanVirtio.nonvacuity_T2_splitWF" in e
+                    and "cannot also claim obligations" in e
+                    for e in errs
+                )
+            )
 
     def test_bitvec_literals_do_not_leak_internal_tofin(self) -> None:
         exp = json.loads(self.export_path.read_text(encoding="utf-8"))

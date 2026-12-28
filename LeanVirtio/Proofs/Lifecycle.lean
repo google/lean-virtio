@@ -302,7 +302,7 @@ theorem decodeDriverNotify_ok_iff
 
 /-- §2.9 / §4.1.5.2.1 / §4.2.2.2: `decodeDriverNotify` rejects wrong byte width and
     non-zero upper 16 bits when `VIRTIO_F_NOTIFICATION_DATA` is not negotiated. -/
-private theorem decodeDriverNotify_rejects_wrong_width_and_high_bits :
+@[oasis_helper] theorem decodeDriverNotify_rejects_wrong_width_and_high_bits :
     decodeDriverNotify .pci false false false 0#16 0#16 4 0#32 = .error (.invalidAccessWidth 4) ∧
     decodeDriverNotify .pci true false false 0#16 0#16 2 0#32 = .error (.invalidAccessWidth 2) ∧
     decodeDriverNotify .mmio false false false 0#16 0#16 2 0#32 = .error (.invalidAccessWidth 2) ∧
@@ -1832,7 +1832,7 @@ theorem config_write_in_bounds (cs : ConfigSpaceState kind) (offset width val : 
 
 /-- Independent consequence theorem on `ConfigSpaceState.AccessValidProp` rejecting unaligned,
     wrong-width, and out-of-bounds accesses (§4.1.3.1, §4.2.2.2). -/
-private theorem configAccessValid_rejects_misaligned_and_bad_width :
+@[oasis_helper] theorem configAccessValid_rejects_misaligned_and_bad_width :
     let cs8 : ConfigSpaceState .pci := ConfigSpaceState.init 8
     (¬ cs8.AccessValidProp 2 4) ∧
     (¬ cs8.AccessValidProp 1 2) ∧

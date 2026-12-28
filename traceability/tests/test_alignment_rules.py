@@ -200,7 +200,12 @@ class TestAlignmentRules(unittest.TestCase):
         self.assertTrue(bridge["is_helper"])
         self.assertIn("LeanVirtio.VqConfig.splitWF", {ref["c"] for ref in bridge["refs"]})
         self.assertIn(bridge["name"], {ref["c"] for ref in claims[0]["refs"]})
-        self.assertTrue(self.payload["symbol_index"]["LeanVirtio.neg_split_layout_size_exceeds_max"]["is_private"])
+        wit = self.payload["symbol_index"]["LeanVirtio.neg_split_layout_size_exceeds_max"]
+        self.assertFalse(wit["is_private"])
+        self.assertTrue(wit["is_helper"])
+        self.assertTrue(
+            self.payload["symbol_index"]["LeanVirtio.Transport.neg_lifecycle_failed_blocks_progress"]["is_private"]
+        )
 
     # --- R8 negatives ---------------------------------------------------------------
 
