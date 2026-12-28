@@ -479,6 +479,7 @@ structure PackedDriverState where
 
 /-- Initial Packed Virtqueue Driver state with both `availCursor` and `usedCursor`
     wrap counters initialized to `true` (`1`) and `index = 0` (§2.8.1). -/
+@[oasis "packed.init.wrap_counter_and_zero_ring" decision]
 def initPackedDriverState (cfg : VqConfig) : PackedDriverState :=
   { cfg                       := cfg
     availCursor               := { index := 0, wrapCounter := true }
@@ -854,12 +855,12 @@ def ActiveChain.toDrvActiveReq (ac : ActiveChain) : SplitDrvActiveReq :=
     writableCap := (effWrite.map GuestRange.len).sum
     indirectTableRange := none }
 
-@[simp]
-theorem ActiveChain.toDrvActiveReq_headIdx (ac : ActiveChain) :
+@[local simp]
+private theorem ActiveChain.toDrvActiveReq_headIdx (ac : ActiveChain) :
     ac.toDrvActiveReq.headIdx = ac.headIdx := rfl
 
-@[simp]
-theorem ActiveChain.toDrvActiveReq_slots (ac : ActiveChain) :
+@[local simp]
+private theorem ActiveChain.toDrvActiveReq_slots (ac : ActiveChain) :
     ac.toDrvActiveReq.slots = ac.trace.map Prod.fst := rfl
 
 /-- Symmetric descriptor-slot disjointness between two `ActiveChain`s. -/
@@ -1033,12 +1034,12 @@ inductive DriverStar (ram : RamLayout) (w₁ : DriverWorld) :
   | tail {w₂ w₃ : DriverWorld} :
       DriverStar ram w₁ w₂ → DriverStep ram w₂ w₃ → DriverStar ram w₁ w₃
 
-theorem DriverStar.single {ram : RamLayout}
+private theorem DriverStar.single {ram : RamLayout}
     {w₁ w₂ : DriverWorld}
     (h : DriverStep ram w₁ w₂) : DriverStar ram w₁ w₂ :=
   DriverStar.tail DriverStar.refl h
 
-theorem DriverStar.trans {ram : RamLayout}
+private theorem DriverStar.trans {ram : RamLayout}
     {w₁ w₂ w₃ : DriverWorld}
     (h₁ : DriverStar ram w₁ w₂) (h₂ : DriverStar ram w₂ w₃) :
     DriverStar ram w₁ w₃ := by
@@ -1046,7 +1047,7 @@ theorem DriverStar.trans {ram : RamLayout}
   | refl => exact h₁
   | tail _ hStep ih => exact DriverStar.tail ih hStep
 
-theorem DriverStar.head {ram : RamLayout}
+private theorem DriverStar.head {ram : RamLayout}
     {w₁ w₂ w₃ : DriverWorld}
     (h₁ : DriverStep ram w₁ w₂) (h₂ : DriverStar ram w₂ w₃) :
     DriverStar ram w₁ w₃ :=

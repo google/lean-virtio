@@ -1658,7 +1658,7 @@ negative_witnesses = ["LeanVirtio.neg_packed_worker_trace_violations_rejected"]
 [[requirements.alignments]]
 sentence_id = "packed-ring.tex:dev-packed-virtqueues#3d094395"
 oasis_span = "start processing driver descriptors in the order in which they appear in the ring"
-lean_target = "LeanVirtio.Strong.stepPackedDevice_popAvail_preserves_order"
+lean_target = "LeanVirtio.Strong.stepPackedDevice_popAvail_starts_in_ring_order"
 polarity = "direct"
 
 [[requirements]]

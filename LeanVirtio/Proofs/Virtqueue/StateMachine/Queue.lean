@@ -32,6 +32,9 @@ import all LeanVirtio.Spec.Features
 import all LeanVirtio.Spec.Virtqueue.Common
 import all LeanVirtio.Spec.Virtqueue.Split
 import all LeanVirtio.Spec.Virtqueue.Packed
+import all LeanVirtio.Proofs.Virtqueue.Packed.Index
+import all LeanVirtio.Proofs.Virtqueue.Packed.Indirect
+import all LeanVirtio.Proofs.Virtqueue.Split.Indirect
 
 public section
 
@@ -41,7 +44,7 @@ open LeanVirtio
 
 /-! ## Sub-`size` Chain Limits & `VIRTIO_F_IN_ORDER` Characterizations (§2.7.4.1, §2.7.5.2, §2.8.19) -/
 
-theorem deviceChainLimitOk_iff (maxChainDescriptors : Option Nat) (n : Nat) :
+private theorem deviceChainLimitOk_iff (maxChainDescriptors : Option Nat) (n : Nat) :
     deviceChainLimitOk maxChainDescriptors n = true ↔
       (∀ lim, maxChainDescriptors = some lim → n ≤ lim) := by
   cases maxChainDescriptors <;> simp [deviceChainLimitOk]
@@ -49,25 +52,25 @@ theorem deviceChainLimitOk_iff (maxChainDescriptors : Option Nat) (n : Nat) :
 
 /-! ## `DEVICE_NEEDS_RESET` Totalization & Absorbing Halt Theorems -/
 
-@[simp]
-theorem applySplitFault_cfg (st : SplitDevState) (reason : QueueFaultReason) :
+@[local simp]
+private theorem applySplitFault_cfg (st : SplitDevState) (reason : QueueFaultReason) :
     (applySplitFault st reason).cfg = st.cfg := rfl
 
-@[simp]
-theorem applySplitFault_inFlight (st : SplitDevState) (reason : QueueFaultReason) :
+@[local simp]
+private theorem applySplitFault_inFlight (st : SplitDevState) (reason : QueueFaultReason) :
     (applySplitFault st reason).inFlight = st.inFlight := rfl
 
-@[simp]
-theorem applyPackedFault_cfg (st : PackedDevState) (reason : QueueFaultReason) :
+@[local simp]
+private theorem applyPackedFault_cfg (st : PackedDevState) (reason : QueueFaultReason) :
     (applyPackedFault st reason).cfg = st.cfg := rfl
 
-@[simp]
-theorem applyPackedFault_inFlight (st : PackedDevState) (reason : QueueFaultReason) :
+@[local simp]
+private theorem applyPackedFault_inFlight (st : PackedDevState) (reason : QueueFaultReason) :
     (applyPackedFault st reason).inFlight = st.inFlight := rfl
 
 /-- Once `st.needsReset = true`, any non-reset Split queue action leaves `st` completely
     unchanged and returns `.haltedNeedsReset`. -/
-theorem stepSplitQueue_needsReset_absorbing (pol : QueuePolicy) (ram : RamLayout)
+private theorem stepSplitQueue_needsReset_absorbing (pol : QueuePolicy) (ram : RamLayout)
     (st : SplitDevState) (act : SplitQueueAction)
     (hnr : st.needsReset = true) (hnotReset : act ≠ .resetQueue) :
     stepSplitQueue pol ram st act = (st, .haltedNeedsReset) := by
@@ -77,7 +80,7 @@ theorem stepSplitQueue_needsReset_absorbing (pol : QueuePolicy) (ram : RamLayout
 
 /-- Across any multi-step trace `tr` containing no `.resetQueue` action, a Split queue in
     `needsReset = true` remains frozen in `st` and every step outputs `.haltedNeedsReset`. -/
-theorem runSplitQueueTrace_needsReset_absorbing (pol : QueuePolicy) (ram : RamLayout)
+private theorem runSplitQueueTrace_needsReset_absorbing (pol : QueuePolicy) (ram : RamLayout)
     (st : SplitDevState) (tr : List SplitQueueAction)
     (hnr : st.needsReset = true) (hnoReset : ∀ act ∈ tr, act ≠ .resetQueue) :
     runSplitQueueTrace pol ram st tr = (st, List.replicate tr.length .haltedNeedsReset) := by
@@ -94,7 +97,7 @@ theorem runSplitQueueTrace_needsReset_absorbing (pol : QueuePolicy) (ram : RamLa
 
 /-- Once `st.needsReset = true`, any non-reset Packed queue action leaves `st` completely
     unchanged and returns `.haltedNeedsReset`. -/
-theorem stepPackedQueue_needsReset_absorbing (pol : QueuePolicy) (ram : RamLayout)
+private theorem stepPackedQueue_needsReset_absorbing (pol : QueuePolicy) (ram : RamLayout)
     (st : PackedDevState) (act : PackedQueueAction)
     (hnr : st.needsReset = true) (hnotReset : act ≠ .resetQueue) :
     stepPackedQueue pol ram st act = (st, .haltedNeedsReset) := by
@@ -104,7 +107,7 @@ theorem stepPackedQueue_needsReset_absorbing (pol : QueuePolicy) (ram : RamLayou
 
 /-- Across any multi-step trace `tr` containing no `.resetQueue` action, a Packed queue in
     `needsReset = true` remains frozen in `st` and every step outputs `.haltedNeedsReset`. -/
-theorem runPackedQueueTrace_needsReset_absorbing (pol : QueuePolicy) (ram : RamLayout)
+private theorem runPackedQueueTrace_needsReset_absorbing (pol : QueuePolicy) (ram : RamLayout)
     (st : PackedDevState) (tr : List PackedQueueAction)
     (hnr : st.needsReset = true) (hnoReset : ∀ act ∈ tr, act ≠ .resetQueue) :
     runPackedQueueTrace pol ram st tr = (st, List.replicate tr.length .haltedNeedsReset) := by
@@ -121,7 +124,7 @@ theorem runPackedQueueTrace_needsReset_absorbing (pol : QueuePolicy) (ram : RamL
 
 /-- `applySplitFault` deterministically sets `needsReset = true` and records
     `faultReason = some reason`, leaving `nextAvail`, `nextUsed`, and `usedRing` untouched. -/
-theorem applySplitFault_needsReset (st : SplitDevState) (reason : QueueFaultReason) :
+private theorem applySplitFault_needsReset (st : SplitDevState) (reason : QueueFaultReason) :
     let st' := applySplitFault st reason
     st'.needsReset = true ∧
     st'.faultReason = some reason ∧
@@ -132,7 +135,7 @@ theorem applySplitFault_needsReset (st : SplitDevState) (reason : QueueFaultReas
 
 /-- `applyPackedFault` deterministically sets `needsReset = true` and records
     `faultReason = some reason`, leaving `availCursor` and `usedCursor` untouched. -/
-theorem applyPackedFault_needsReset (st : PackedDevState) (reason : QueueFaultReason) :
+private theorem applyPackedFault_needsReset (st : PackedDevState) (reason : QueueFaultReason) :
     let st' := applyPackedFault st reason
     st'.needsReset = true ∧
     st'.faultReason = some reason ∧
@@ -423,11 +426,12 @@ inductive SplitQueueTraceRel (pol : QueuePolicy) (ram : RamLayout) :
 
 /-- Bidirectional `iff` equivalence between executable `stepSplitQueue` and non-circular
     declarative `SplitQueueStepRel`. -/
-@[oasis "split.notify.dev_avail_flags_event_idx" refinement,
-  oasis "split.notify.dev_avail_flags_no_event_idx" refinement,
-  oasis "split.notify.drv_used_flags_event_idx" refinement,
-  oasis "split.notify.drv_used_flags_no_event_idx" refinement]
-theorem stepSplitQueue_iff_rel (pol : QueuePolicy) (ram : RamLayout)
+@[model_check "split.notify.dev_avail_flags_event_idx",
+  model_check "split.notify.dev_avail_flags_no_event_idx",
+  model_check "split.notify.drv_used_flags_event_idx",
+  model_check "split.notify.drv_used_flags_no_event_idx",
+  model_check "lifecycle.features.vq_feature_projection"]
+private theorem stepSplitQueue_iff_rel (pol : QueuePolicy) (ram : RamLayout)
     (st : SplitDevState) (act : SplitQueueAction) (st' : SplitDevState) (out : SplitStepOutcome) :
     stepSplitQueue pol ram st act = (st', out) ↔
       SplitQueueStepRel pol ram st act st' out := by
@@ -774,7 +778,7 @@ theorem stepSplitQueue_iff_rel (pol : QueuePolicy) (ram : RamLayout)
       simp [hok]
 
 /-- Bidirectional `iff` equivalence between executable `runSplitQueueTrace` and declarative `SplitQueueTraceRel`. -/
-theorem runSplitQueueTrace_iff_rel (pol : QueuePolicy) (ram : RamLayout)
+private theorem runSplitQueueTrace_iff_rel (pol : QueuePolicy) (ram : RamLayout)
     (st : SplitDevState) (tr : List SplitQueueAction) :
     ∀ stFinal outs,
       runSplitQueueTrace pol ram st tr = (stFinal, outs) ↔
@@ -1071,7 +1075,8 @@ inductive PackedQueueTraceRel (pol : QueuePolicy) (ram : RamLayout) :
 
 /-- Bidirectional `iff` equivalence between executable `stepPackedQueue` and non-circular
     declarative `PackedQueueStepRel`. -/
-theorem stepPackedQueue_iff_rel (pol : QueuePolicy) (ram : RamLayout)
+@[model_check "lifecycle.features.vq_feature_projection"]
+private theorem stepPackedQueue_iff_rel (pol : QueuePolicy) (ram : RamLayout)
     (st : PackedDevState) (act : PackedQueueAction) (st' : PackedDevState) (out : PackedStepOutcome) :
     stepPackedQueue pol ram st act = (st', out) ↔
       PackedQueueStepRel pol ram st act st' out := by
@@ -1429,7 +1434,7 @@ theorem stepPackedQueue_iff_rel (pol : QueuePolicy) (ram : RamLayout)
       exact ite_eq_right (by simp only [Bool.and_eq_true, Bool.not_eq_true']; exact hok)
 
 /-- Bidirectional `iff` equivalence between executable `runPackedQueueTrace` and declarative `PackedQueueTraceRel`. -/
-theorem runPackedQueueTrace_iff_rel (pol : QueuePolicy) (ram : RamLayout)
+private theorem runPackedQueueTrace_iff_rel (pol : QueuePolicy) (ram : RamLayout)
     (st : PackedDevState) (tr : List PackedQueueAction) :
     ∀ stFinal outs,
       runPackedQueueTrace pol ram st tr = (stFinal, outs) ↔
@@ -1471,12 +1476,12 @@ theorem runPackedQueueTrace_iff_rel (pol : QueuePolicy) (ram : RamLayout)
 
 /-! ## Parameterized `AMB-07` Writable-Slice & Ring Non-Interference (`AMB-07`) -/
 
-theorem allDisjointFrom_iff (regs : List GuestRange) (target : GuestRange) :
+private theorem allDisjointFrom_iff (regs : List GuestRange) (target : GuestRange) :
     allDisjointFrom regs target = true ↔ ∀ r ∈ regs, GuestRange.disjoint r target := by
   unfold allDisjointFrom
   simp [List.all_eq_true, GuestRange.disjointBool_iff]
 
-theorem pairwiseDisjointBool_iff (regs : List GuestRange) :
+private theorem pairwiseDisjointBool_iff (regs : List GuestRange) :
     pairwiseDisjointBool regs = true ↔ regs.Pairwise GuestRange.disjoint := by
   induction regs with
   | nil => simp [pairwiseDisjointBool]
@@ -1489,7 +1494,7 @@ theorem pairwiseDisjointBool_iff (regs : List GuestRange) :
     · rintro ⟨h1, h2⟩
       exact ⟨fun x hx => GuestRange.disjoint_symm (h1 x hx), h2⟩
 
-theorem splitChainRingDisjoint_iff (cfg : VqConfig) (vc : ValidatedChain) :
+private theorem splitChainRingDisjoint_iff (cfg : VqConfig) (vc : ValidatedChain) :
     splitChainRingDisjoint cfg vc = true ↔
       (∀ r ∈ vc.readable ++ vc.writable,
         GuestRange.disjoint r cfg.splitDescArea ∧
@@ -1503,7 +1508,7 @@ theorem splitChainRingDisjoint_iff (cfg : VqConfig) (vc : ValidatedChain) :
   · intro h
     refine ⟨⟨fun r hr => (h r hr).1, fun r hr => (h r hr).2.1⟩, fun r hr => (h r hr).2.2⟩
 
-theorem packedChainRingDisjoint_iff (cfg : VqConfig) (vc : ValidatedPackedChain) :
+private theorem packedChainRingDisjoint_iff (cfg : VqConfig) (vc : ValidatedPackedChain) :
     packedChainRingDisjoint cfg vc = true ↔
       (∀ r ∈ vc.readable ++ vc.writable,
         GuestRange.disjoint r cfg.packedDescArea ∧
@@ -1517,14 +1522,14 @@ theorem packedChainRingDisjoint_iff (cfg : VqConfig) (vc : ValidatedPackedChain)
   · intro h
     refine ⟨⟨fun r hr => (h r hr).1, fun r hr => (h r hr).2.1⟩, fun r hr => (h r hr).2.2⟩
 
-theorem chainWritableNoSelfAlias_iff (readable writable : List GuestRange) :
+private theorem chainWritableNoSelfAlias_iff (readable writable : List GuestRange) :
     chainWritableNoSelfAlias readable writable = true ↔
       writable.Pairwise GuestRange.disjoint ∧
       (∀ w ∈ writable, ∀ r ∈ readable, GuestRange.disjoint r w) := by
   unfold chainWritableNoSelfAlias
   simp [Bool.and_eq_true, pairwiseDisjointBool_iff, List.all_eq_true, allDisjointFrom_iff]
 
-theorem splitIndirectTableRingDisjoint_iff (cfg : VqConfig) (indRegOpt : Option GuestRange) :
+private theorem splitIndirectTableRingDisjoint_iff (cfg : VqConfig) (indRegOpt : Option GuestRange) :
     splitIndirectTableRingDisjoint cfg indRegOpt = true ↔
       ∀ indReg, indRegOpt = some indReg →
         GuestRange.disjoint indReg cfg.splitDescArea ∧
@@ -1539,7 +1544,7 @@ theorem splitIndirectTableRingDisjoint_iff (cfg : VqConfig) (indRegOpt : Option 
     · rintro ⟨⟨h1, h2⟩, h3⟩ _ rfl; exact ⟨h1, h2, h3⟩
     · intro h; rcases h indReg rfl with ⟨h1, h2, h3⟩; exact ⟨⟨h1, h2⟩, h3⟩
 
-theorem packedIndirectTableRingDisjoint_iff (cfg : VqConfig) (indRegOpt : Option GuestRange) :
+private theorem packedIndirectTableRingDisjoint_iff (cfg : VqConfig) (indRegOpt : Option GuestRange) :
     packedIndirectTableRingDisjoint cfg indRegOpt = true ↔
       ∀ indReg, indRegOpt = some indReg →
         GuestRange.disjoint indReg cfg.packedDescArea ∧
@@ -1554,7 +1559,7 @@ theorem packedIndirectTableRingDisjoint_iff (cfg : VqConfig) (indRegOpt : Option
     · rintro ⟨⟨h1, h2⟩, h3⟩ _ rfl; exact ⟨h1, h2, h3⟩
     · intro h; rcases h indReg rfl with ⟨h1, h2, h3⟩; exact ⟨⟨h1, h2⟩, h3⟩
 
-theorem indirectTableWritableDisjoint_iff (writable : List GuestRange) (indRegOpt : Option GuestRange) :
+private theorem indirectTableWritableDisjoint_iff (writable : List GuestRange) (indRegOpt : Option GuestRange) :
     indirectTableWritableDisjoint writable indRegOpt = true ↔
       ∀ indReg, indRegOpt = some indReg → ∀ w ∈ writable, GuestRange.disjoint w indReg := by
   cases indRegOpt with
@@ -1587,7 +1592,7 @@ def PackedReqNonInterfering (cfg : VqConfig) (req : PackedInFlightReq) : Prop :=
   (∀ w ∈ req.writable, ∀ r ∈ req.readable, GuestRange.disjoint r w)
 
 /-- Helper: `List.erase` preserves membership in a list. -/
-theorem mem_of_mem_erase {α : Type} [BEq α] {x a : α} {l : List α}
+private theorem mem_of_mem_erase {α : Type} [BEq α] {x a : α} {l : List α}
     (h : x ∈ l.erase a) : x ∈ l := by
   induction l with
   | nil => simp [List.erase] at h
@@ -1603,7 +1608,7 @@ theorem mem_of_mem_erase {α : Type} [BEq α] {x a : α} {l : List α}
     Under `pol.forbidBufferRingAliasing = true` and `pol.forbidBufferSelfAliasing = true`,
     `stepSplitQueue` preserves `SplitReqNonInterfering` across all in-flight requests and ensures
     any newly popped request satisfies `SplitReqNonInterfering`. -/
-theorem stepSplitQueue_preserves_nonInterfering
+private theorem stepSplitQueue_preserves_nonInterfering
     {pol : QueuePolicy} {ram : RamLayout} {st st' : SplitDevState}
     {act : SplitQueueAction} {out : SplitStepOutcome}
     (hring : pol.forbidBufferRingAliasing = true)
@@ -1660,7 +1665,7 @@ theorem stepSplitQueue_preserves_nonInterfering
     every in-flight request `req ∈ stFinal.inFlight` is guaranteed to be pairwise disjoint on its
     writable buffers, disjoint between readable and writable buffers, and strictly disjoint from
     `cfg.splitDescArea`, `cfg.splitAvailArea`, and `cfg.splitUsedArea`. -/
-theorem runSplitQueueTrace_inFlight_nonInterfering
+private theorem runSplitQueueTrace_inFlight_nonInterfering
     {pol : QueuePolicy} {ram : RamLayout} {st0 stFinal : SplitDevState}
     {tr : List SplitQueueAction} {outs : List SplitStepOutcome}
     (hring : pol.forbidBufferRingAliasing = true)
@@ -1691,7 +1696,7 @@ theorem runSplitQueueTrace_inFlight_nonInterfering
     For any request `req ∈ stFinal.inFlight` along a trace starting from `initSplitDevState cfg`
     under `QueuePolicy.oasisStrict`, no byte address `a` in any writable slice `w ∈ req.writable`
     can ever belong to the Descriptor Table, Available Ring, Used Ring, or any readable slice `r ∈ req.readable`. -/
-theorem runSplitQueueTrace_oasisStrict_byte_disjoint
+private theorem runSplitQueueTrace_oasisStrict_byte_disjoint
     {ram : RamLayout} {cfg : VqConfig} {tr : List SplitQueueAction}
     {stFinal : SplitDevState} {outs : List SplitStepOutcome}
     (htrace : runSplitQueueTrace QueuePolicy.oasisStrict ram (initSplitDevState cfg) tr = (stFinal, outs))
@@ -1713,7 +1718,7 @@ theorem runSplitQueueTrace_oasisStrict_byte_disjoint
 /-- Single-Step Packed Non-Interference:
     Under `pol.forbidBufferRingAliasing = true` and `pol.forbidBufferSelfAliasing = true`,
     `stepPackedQueue` preserves `PackedReqNonInterfering` across all in-flight requests. -/
-theorem stepPackedQueue_preserves_nonInterfering
+private theorem stepPackedQueue_preserves_nonInterfering
     {pol : QueuePolicy} {ram : RamLayout} {st st' : PackedDevState}
     {act : PackedQueueAction} {out : PackedStepOutcome}
     (hring : pol.forbidBufferRingAliasing = true)
@@ -1766,7 +1771,7 @@ theorem stepPackedQueue_preserves_nonInterfering
     across any arbitrary multi-step trace `runPackedQueueTrace pol ram st0 tr = (stFinal, outs)`
     starting from `initPackedDevState cfg`, every in-flight request `req ∈ stFinal.inFlight`
     satisfies `PackedReqNonInterfering st0.cfg req`. -/
-theorem runPackedQueueTrace_inFlight_nonInterfering
+private theorem runPackedQueueTrace_inFlight_nonInterfering
     {pol : QueuePolicy} {ram : RamLayout} {st0 stFinal : PackedDevState}
     {tr : List PackedQueueAction} {outs : List PackedStepOutcome}
     (hring : pol.forbidBufferRingAliasing = true)
@@ -1800,7 +1805,7 @@ theorem runPackedQueueTrace_inFlight_nonInterfering
     one full `2^16` modular wraparound of Used elements has been produced since `lastCheckedUsed`
     while notifications were unchecked), `splitStatefulShouldNotify` unconditionally
     returns `true` for EVERY `usedEvent`, preventing wrap-boundary interrupt loss! -/
-theorem splitStatefulShouldNotify_multi_lap_no_loss
+private theorem splitStatefulShouldNotify_multi_lap_no_loss
     (st : SplitDevState) (availFlags usedEvent : BitVec 16)
     (hei : st.cfg.features.eventIdx = true)
     (hlap : st.completedSinceCheck ≥ U16_MOD) :
@@ -1812,7 +1817,7 @@ theorem splitStatefulShouldNotify_multi_lap_no_loss
 /-- Sub-Lap Exact Coincidence with `virtqNeedEvent` (§2.7.7.2):
     When `0 < st.completedSinceCheck < U16_MOD` and `st.cfg.features.eventIdx = true`,
     `splitStatefulShouldNotify` coincides identically with `virtqNeedEvent usedEvent st.nextUsed st.lastCheckedUsed`. -/
-theorem splitStatefulShouldNotify_sub_lap_eq_virtqNeedEvent
+private theorem splitStatefulShouldNotify_sub_lap_eq_virtqNeedEvent
     (st : SplitDevState) (availFlags usedEvent : BitVec 16)
     (hei : st.cfg.features.eventIdx = true)
     (hpos : 0 < st.completedSinceCheck)
@@ -1831,7 +1836,7 @@ theorem splitStatefulShouldNotify_sub_lap_eq_virtqNeedEvent
     (with `st.cfg.size > 0`, i.e., at least one full `2 * size` wrap-counter cycle has elapsed
     since `lastCheckedUsed` before the driver re-arms `RING_EVENT_FLAGS_DESC`),
     `packedStatefulShouldNotify st .Desc eventOff = true` holds unconditionally for EVERY `eventOff`! -/
-theorem packedStatefulShouldNotify_multi_lap_no_loss
+private theorem packedStatefulShouldNotify_multi_lap_no_loss
     (st : PackedDevState) (eventOff : PackedIndex)
     (hei : st.cfg.features.eventIdx = true)
     (hsz : st.cfg.size > 0)
@@ -1846,7 +1851,7 @@ theorem packedStatefulShouldNotify_multi_lap_no_loss
     When `0 < st.completedSinceCheck < 2 * st.cfg.size` and `st.cfg.features.eventIdx = true`,
     `packedStatefulShouldNotify st .Desc eventOff` coincides identically with
     `packedShouldSendNotify .Desc st.cfg.size eventOff st.lastCheckedUsed st.usedCursor`. -/
-theorem packedStatefulShouldNotify_sub_lap_eq_dist
+private theorem packedStatefulShouldNotify_sub_lap_eq_dist
     (st : PackedDevState) (eventOff : PackedIndex)
     (hei : st.cfg.features.eventIdx = true)
     (hpos : 0 < st.completedSinceCheck)
@@ -1863,7 +1868,7 @@ theorem packedStatefulShouldNotify_sub_lap_eq_dist
 /-- After any `.checkUsedNotify` step on an active Split queue with valid (or policy-unchecked)
     `availFlags`, `completedSinceCheck` is reset to `0` and `lastCheckedUsed` is synchronized to
     `nextUsed`. -/
-theorem stepSplitQueue_checkUsedNotify_syncs
+private theorem stepSplitQueue_checkUsedNotify_syncs
     (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
     (availFlags usedEvent : BitVec 16) (hactive : st.needsReset = false)
     (hok : ¬ (pol.checkDriverEventParams = true ∧
@@ -1880,7 +1885,7 @@ theorem stepSplitQueue_checkUsedNotify_syncs
 /-- After any `.checkUsedNotify` step on an active Packed queue with valid
     (or policy-unchecked) event parameters, `completedSinceCheck` is reset to `0` and
     `lastCheckedUsed` is synchronized to `usedCursor`. -/
-theorem stepPackedQueue_checkUsedNotify_syncs
+private theorem stepPackedQueue_checkUsedNotify_syncs
     (pol : QueuePolicy) (ram : RamLayout) (st : PackedDevState)
     (mode : RingEventMode) (eventOff : PackedIndex) (hactive : st.needsReset = false)
     (hok : ¬ (pol.checkDriverEventParams = true ∧
@@ -1898,17 +1903,38 @@ theorem stepPackedQueue_checkUsedNotify_syncs
 
 /-- §2.7.4.1 (`split.framing.device_chain_limit`): Bidirectional `iff` equivalence between
     executable `splitDeviceChainLimitCheck` and declarative `SplitDeviceChainLimitOk`. -/
-@[oasis "split.framing.device_chain_limit" refinement]
-theorem splitDeviceChainLimitCheck_iff (pol : QueuePolicy) (stepsVisited : Nat) :
+@[model_check "split.framing.device_chain_limit"]
+private theorem splitDeviceChainLimitCheck_iff (pol : QueuePolicy) (stepsVisited : Nat) :
     splitDeviceChainLimitCheck pol stepsVisited = true ↔
       SplitDeviceChainLimitOk pol stepsVisited := by
   unfold splitDeviceChainLimitCheck SplitDeviceChainLimitOk
   exact deviceChainLimitOk_iff pol.maxChainDescriptors stepsVisited
 
+/-- §2.7.4.1 (`split.framing.device_chain_limit`, MAY): A device may choose not to impose a
+    sub-`size` descriptor limit per chain (`pol.maxChainDescriptors = none`). -/
+@[oasis "split.framing.device_chain_limit" obligation]
+theorem splitDeviceChainLimit_no_limit_allowed
+    {pol : QueuePolicy} (hnone : pol.maxChainDescriptors = none) (stepsVisited : Nat) :
+    SplitDeviceChainLimitOk pol stepsVisited := by
+  intro lim hsome
+  rw [hnone] at hsome
+  cases hsome
+
+/-- §2.7.4.1 (`split.framing.device_chain_limit`, MAY): When a device configures a descriptor
+    limit `pol.maxChainDescriptors = some lim`, `splitDeviceChainLimitCheck` enforces
+    `stepsVisited ≤ lim`. -/
+@[oasis "split.framing.device_chain_limit" obligation]
+theorem splitDeviceChainLimit_chosen_limit_enforced
+    {pol : QueuePolicy} {stepsVisited lim : Nat}
+    (hcheck : splitDeviceChainLimitCheck pol stepsVisited = true)
+    (hlim : pol.maxChainDescriptors = some lim) :
+    stepsVisited ≤ lim :=
+  (splitDeviceChainLimitCheck_iff pol stepsVisited).mp hcheck lim hlim
+
 /-- §2.7.5.2 (`split.desc.in_order_next_offsets`): Bidirectional `iff` equivalence between
     executable `splitChainInOrderNextOffsetsCheck` and declarative `SplitChainInOrderNextOffsetsOk`. -/
-@[oasis "split.desc.in_order_next_offsets" refinement]
-theorem splitChainInOrderNextOffsetsCheck_iff (cfg : VqConfig)
+@[model_check "split.desc.in_order_next_offsets"]
+private theorem splitChainInOrderNextOffsetsCheck_iff (cfg : VqConfig)
     (tr : List (Nat × SplitDesc)) :
     splitChainInOrderNextOffsetsCheck cfg tr = true ↔
       SplitChainInOrderNextOffsetsOk cfg tr := by
@@ -1918,7 +1944,20 @@ theorem splitChainInOrderNextOffsetsCheck_iff (cfg : VqConfig)
   · simp only [Bool.not_true, Bool.false_or, List.all_eq_true, Bool.and_eq_true,
       decide_eq_true_eq, splitRingInOrderNextOk_iff, true_implies]
 
-theorem splitIndirectEntriesSeqOk_iff (inOrder : Bool) :
+/-- §2.7.5.2 (`split.desc.in_order_next_offsets`): Under `VIRTIO_F_IN_ORDER`, any chained
+    descriptor (`hasNext = true`) at offset `p.1` in a validated trace sets `next` to `0` when
+    `p.1 + 1 = cfg.size` and to `p.1 + 1` otherwise. -/
+@[oasis "split.desc.in_order_next_offsets" obligation]
+theorem splitChainInOrderNextOffsets_next_eq
+    {cfg : VqConfig} {tr : List (Nat × SplitDesc)} {p : Nat × SplitDesc}
+    (hcheck : splitChainInOrderNextOffsetsCheck cfg tr = true)
+    (hio : cfg.features.inOrder = true)
+    (hp : p ∈ tr)
+    (hnext : p.2.hasNext = true) :
+    p.2.next.toNat = (if p.1 + 1 = cfg.size then 0 else p.1 + 1) :=
+  ((splitChainInOrderNextOffsetsCheck_iff cfg tr).mp hcheck hio p hp).2 hnext
+
+private theorem splitIndirectEntriesSeqOk_iff (inOrder : Bool) :
     ∀ (base : Nat) (ds : List SplitDesc),
       splitIndirectEntriesSeqOk inOrder base ds = true ↔
         (∀ d ∈ ds, d.isIndirect = false) ∧
@@ -1965,8 +2004,8 @@ theorem splitIndirectEntriesSeqOk_iff (inOrder : Bool) :
 
 /-- §2.7.5.3.1 (`split.indirect.driver_table_rules`): Bidirectional `iff` equivalence between
     executable `splitIndirectDriverRulesCheck` and declarative `SplitIndirectDriverRulesOk`. -/
-@[oasis "split.indirect.driver_table_rules" refinement]
-theorem splitIndirectDriverRulesCheck_iff (cfg : VqConfig)
+@[model_check "split.indirect.driver_table_rules"]
+private theorem splitIndirectDriverRulesCheck_iff (cfg : VqConfig)
     (ptr : SplitDesc) (indTable : List SplitDesc) :
     splitIndirectDriverRulesCheck cfg ptr indTable = true ↔
       SplitIndirectDriverRulesOk cfg ptr indTable := by
@@ -2004,10 +2043,43 @@ theorem splitIndirectDriverRulesCheck_iff (cfg : VqConfig)
       · rcases h3 hp with ⟨ha, hb, hc⟩
         exact Or.inr ⟨⟨ha, hb⟩, hc⟩
 
+/-- §2.7.5.3.1 (`split.indirect.driver_table_rules`): A driver MUST NOT set both
+    `VIRTQ_DESC_F_INDIRECT` and `VIRTQ_DESC_F_NEXT` in the same descriptor's `flags`. -/
+@[oasis "split.indirect.driver_table_rules" obligation]
+theorem splitIndirectDriverRules_no_indirect_with_next
+    {cfg : VqConfig} {ptr : SplitDesc} {indTable : List SplitDesc}
+    (hcheck : splitIndirectDriverRulesCheck cfg ptr indTable = true) :
+    ¬ (ptr.isIndirect = true ∧ ptr.hasNext = true) :=
+  ((splitIndirectDriverRulesCheck_iff cfg ptr indTable).mp hcheck).no_indirect_with_next
+
+/-- §2.7.5.3.1 (`split.indirect.driver_table_rules`): A driver MUST NOT set
+    `VIRTQ_DESC_F_INDIRECT` within an indirect descriptor. -/
+@[oasis "split.indirect.driver_table_rules" obligation]
+theorem splitIndirectDriverRules_no_nested_indirect
+    {cfg : VqConfig} {ptr : SplitDesc} {indTable : List SplitDesc} {d : SplitDesc}
+    (hcheck : splitIndirectDriverRulesCheck cfg ptr indTable = true)
+    (hd : d ∈ indTable) :
+    d.isIndirect = false :=
+  ((splitIndirectDriverRulesCheck_iff cfg ptr indTable).mp hcheck).no_nested_indirect d hd
+
+/-- §2.7.5.3.1 (`split.indirect.driver_table_rules`): Under `VIRTIO_F_IN_ORDER`, indirect
+    descriptors with `VIRTQ_DESC_F_NEXT` set MUST have sequential `next = i + 1` (0-indexed). -/
+@[oasis "split.indirect.driver_table_rules" obligation]
+theorem splitIndirectDriverRules_in_order_sequential_next
+    {cfg : VqConfig} {ptr : SplitDesc} {indTable : List SplitDesc}
+    {i : Nat}
+    (hcheck : splitIndirectDriverRulesCheck cfg ptr indTable = true)
+    (hio : cfg.features.inOrder = true)
+    (hi : i < indTable.length)
+    (hnext : indTable[i].hasNext = true) :
+    indTable[i].next.toNat = i + 1 :=
+  ((splitIndirectDriverRulesCheck_iff cfg ptr indTable).mp hcheck).in_order_sequential_next
+    hio i hi hnext
+
 /-- §2.7.6.1 (`split.avail.monotonic_idx`): Bidirectional `iff` equivalence between executable
     `splitAvailMonotonicOk` and declarative `SplitAvailMonotonicStep`. -/
-@[oasis "split.avail.monotonic_idx" refinement]
-theorem splitAvailMonotonicOk_iff (size inFlightCount : Nat)
+@[model_check "split.avail.monotonic_idx"]
+private theorem splitAvailMonotonicOk_iff (size inFlightCount : Nat)
     (oldAvailIdx newAvailIdx : BitVec 16) :
     splitAvailMonotonicOk size inFlightCount oldAvailIdx newAvailIdx = true ↔
       SplitAvailMonotonicStep size inFlightCount oldAvailIdx newAvailIdx := by
@@ -2018,7 +2090,7 @@ theorem splitAvailMonotonicOk_iff (size inFlightCount : Nat)
     `1 ≤ k` and `size - inFlightCount + k < U16_MOD` (including when `inFlightCount = 0` as well as
     `1 ≤ k ≤ inFlightCount` on any queue of `size ≤ MAX_QUEUE_SIZE`, and any out-of-range
     `size > MAX_QUEUE_SIZE`) is strictly rejected (`splitAvailMonotonicOk = false`). -/
-theorem splitAvailMonotonicOk_rejects_unexpose
+private theorem splitAvailMonotonicOk_rejects_unexpose
     (size inFlightCount k : Nat) (oldAvailIdx : BitVec 16)
     (hk_pos : 1 ≤ k) (hinf : inFlightCount ≤ size)
     (hk_bound : size - inFlightCount + k < U16_MOD) :
@@ -2030,7 +2102,7 @@ theorem splitAvailMonotonicOk_rejects_unexpose
   · right; omega
   · left; exact hs
 
-theorem splitAtFirstIdxWrite_some_iff (evs : List SplitUsedCommitEvent)
+private theorem splitAtFirstIdxWrite_some_iff (evs : List SplitUsedCommitEvent)
     (pre : List SplitUsedCommitEvent) (idxVal : BitVec 16) (post : List SplitUsedCommitEvent) :
     splitAtFirstIdxWrite evs = some (pre, idxVal, post) ↔
       evs = pre ++ (.writeUsedIdx idxVal :: post) ∧
@@ -2130,8 +2202,8 @@ theorem splitAtFirstIdxWrite_some_iff (evs : List SplitUsedCommitEvent)
 
 /-- §2.7.8.2 (`split.used.len_prior_to_idx`): Bidirectional `iff` equivalence between executable
     `splitUsedLenPriorToIdxCheck` and declarative `SplitUsedLenPriorToIdx`. -/
-@[oasis "split.used.len_prior_to_idx" refinement]
-theorem splitUsedLenPriorToIdxCheck_iff (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16)
+@[model_check "split.used.len_prior_to_idx"]
+private theorem splitUsedLenPriorToIdxCheck_iff (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16)
     (evs : List SplitUsedCommitEvent) :
     splitUsedLenPriorToIdxCheck slot elem newIdx evs = true ↔
       SplitUsedLenPriorToIdx slot elem newIdx evs := by
@@ -2160,7 +2232,7 @@ theorem splitUsedLenPriorToIdxCheck_iff (slot : Nat) (elem : UsedElem) (newIdx :
 /-- §2.7.8.2 (`split.used.len_prior_to_idx`): Canonical Used Ring commit `emitSplitUsedCommit`
     always satisfies `SplitUsedLenPriorToIdx` (`lastSlotLenWrite` equals `some elem.len` prior to
     `writeUsedIdx`). -/
-theorem emitSplitUsedCommit_satisfies_lenPriorToIdx (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16) :
+private theorem emitSplitUsedCommit_satisfies_lenPriorToIdx (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16) :
     SplitUsedLenPriorToIdx slot elem newIdx (emitSplitUsedCommit slot elem newIdx) := by
   refine ⟨[.writeUsedId slot elem.id, .writeUsedLen slot elem.len], [], rfl, ?_, ?_, by simp⟩
   · simp [lastSlotLenWrite]
@@ -2173,7 +2245,7 @@ theorem emitSplitUsedCommit_satisfies_lenPriorToIdx (slot : Nat) (elem : UsedEle
 
 /-- Executing the canonical 3-store sequence `emitSplitUsedCommit slot elem newIdx` via
     `applySplitUsedCommit` yields the exact post-commit ring `{ ring with usedRing := ring.usedRing.set slot elem, usedIdx := newIdx }`. -/
-@[simp] theorem applySplitUsedCommit_emitSplitUsedCommit_eq
+@[local simp] private theorem applySplitUsedCommit_emitSplitUsedCommit_eq
     (ring : SplitSharedRing) (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16) :
     applySplitUsedCommit ring (emitSplitUsedCommit slot elem newIdx) =
       { ring with usedRing := ring.usedRing.set slot elem, usedIdx := newIdx } := by
@@ -2200,8 +2272,8 @@ theorem emitSplitUsedCommit_satisfies_lenPriorToIdx (slot : Nat) (elem : UsedEle
 
 /-- §2.7.8.3 (`split.used.drv_ignore_beyond_len`): Bidirectional `iff` equivalence between
     executable `splitDrvUsedSliceCheck` and declarative `SplitDrvUsedSliceValid`. -/
-@[oasis "split.used.drv_ignore_beyond_len" refinement]
-theorem splitDrvUsedSliceCheck_iff (elem : UsedElem)
+@[model_check "split.used.drv_ignore_beyond_len"]
+private theorem splitDrvUsedSliceCheck_iff (elem : UsedElem)
     (writableBytes consumedBytes : List UInt8) :
     splitDrvUsedSliceCheck elem writableBytes consumedBytes = true ↔
       SplitDrvUsedSliceValid elem writableBytes consumedBytes := by
@@ -2216,7 +2288,7 @@ theorem splitDrvUsedSliceCheck_iff (elem : UsedElem)
 
 /-- §2.7.8.3 (`split.used.drv_ignore_beyond_len`): Modifying arbitrary trailing bytes beyond
     `elem.len.toNat` has zero effect on `splitDrvConsumeUsedBytes`. -/
-theorem splitDrvConsumeUsedBytes_suffix_invariant (elem : UsedElem)
+private theorem splitDrvConsumeUsedBytes_suffix_invariant (elem : UsedElem)
     (pfx tail1 tail2 : List UInt8) (hlen : elem.len.toNat ≤ pfx.length) :
     splitDrvConsumeUsedBytes elem (pfx ++ tail1) =
       splitDrvConsumeUsedBytes elem (pfx ++ tail2) := by
@@ -2225,7 +2297,8 @@ theorem splitDrvConsumeUsedBytes_suffix_invariant (elem : UsedElem)
 
 /-- §2.7.8.3 (`split.used.drv_ignore_beyond_len`): `splitDrvConsumeUsedBytes` satisfies
     mandatory observational suffix independence (`SplitDrvUsedSuffixIndependent`). -/
-@[oasis "split.used.drv_ignore_beyond_len" refinement]
+@[oasis "split.used.drv_ignore_beyond_len" obligation,
+  oasis "split.used.drv_ignore_beyond_len" refinement]
 theorem splitDrvConsumeUsedBytes_suffixIndependent :
     SplitDrvUsedSuffixIndependent splitDrvConsumeUsedBytes := by
   intro _ _ _ _ hpre
@@ -2235,7 +2308,7 @@ theorem splitDrvConsumeUsedBytes_suffixIndependent :
     returning one trailing byte beyond `elem.len.toNat` violates `SplitDrvUsedSuffixIndependent`
     on same-capacity buffers `[10, 20, 30, 99, 88]` and `[10, 20, 30, 0, 1]`. -/
 @[oasis "split.used.drv_ignore_beyond_len" witness]
-theorem neg_split_drv_assumes_trailing_byte :
+private theorem neg_split_drv_assumes_trailing_byte :
     ¬ SplitDrvUsedSuffixIndependent
       (fun (elem : UsedElem) (bytes : List UInt8) => bytes.take (elem.len.toNat + 1)) := by
   intro h
@@ -2245,8 +2318,8 @@ theorem neg_split_drv_assumes_trailing_byte :
 
 /-- §2.7.10.2 (`split.notify.dev_handle_spurious`): Bidirectional `iff` equivalence between
     executable `splitDevKickStepCheck` and declarative `SplitDevSpuriousKickHandled`. -/
-@[oasis "split.notify.dev_handle_spurious" refinement]
-theorem splitDevKickStepCheck_iff (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
+@[model_check "split.notify.dev_handle_spurious"]
+private theorem splitDevKickStepCheck_iff (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
     (availIdx : BitVec 16) (st' : SplitDevState) (out : SplitStepOutcome) :
     splitDevKickStepCheck pol ram st availIdx st' out = true ↔
       SplitDevSpuriousKickHandled pol st availIdx st' out := by
@@ -2256,8 +2329,8 @@ theorem splitDevKickStepCheck_iff (pol : QueuePolicy) (ram : RamLayout) (st : Sp
 
 /-- §2.7.10.2 (`split.notify.dev_handle_spurious`): Bidirectional `iff` equivalence between
     executable `stepSplitQueue` on `.kick availIdx` and declarative `SplitDevSpuriousKickHandled`. -/
-@[oasis "split.notify.dev_handle_spurious" refinement]
-theorem stepSplitQueue_kick_iff (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
+@[model_check "split.notify.dev_handle_spurious"]
+private theorem stepSplitQueue_kick_iff (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
     (availIdx : BitVec 16) (st' : SplitDevState) (out : SplitStepOutcome) :
     stepSplitQueue pol ram st (.kick availIdx) = (st', out) ↔
       SplitDevSpuriousKickHandled pol st availIdx st' out := by
@@ -2284,8 +2357,7 @@ theorem stepSplitQueue_kick_iff (pol : QueuePolicy) (ram : RamLayout) (st : Spli
 /-- §2.7.10.2 (`split.notify.dev_handle_spurious`): When `st.needsReset = false`, polling the
     Available Ring on a spurious notification (`availIdx = st.nextAvail`) via `.popAvail` always
     returns `(st, .spuriousKick)` without inspecting `headIdx`, `directDescs`, or `indDescs`. -/
-@[oasis "split.notify.dev_handle_spurious" refinement]
-theorem stepSplitQueue_popAvail_spurious_noop
+private theorem stepSplitQueue_popAvail_spurious_noop
     (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
     (headIdx : BitVec 16) (directDescs indDescs : List (Nat × SplitDesc))
     (hreset : st.needsReset = false) :
@@ -2295,12 +2367,24 @@ theorem stepSplitQueue_popAvail_spurious_noop
   have hne : (SplitQueueAction.popAvail st.nextAvail headIdx directDescs indDescs != .resetQueue) = true := rfl
   simp [hne, hreset]
 
+/-- §2.7.10.2 (`split.notify.dev_handle_spurious`): When the queue is not halted for reset, a
+    spurious driver notification at `st.nextAvail` is handled cleanly as a state-preserving
+    no-op. -/
+@[oasis "split.notify.dev_handle_spurious" obligation]
+theorem stepSplitQueue_kick_spurious_noop
+    (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState)
+    (hreset : st.needsReset = false) :
+    stepSplitQueue pol ram st (.kick st.nextAvail) = (st, .spuriousKick) := by
+  unfold stepSplitQueue
+  have hne : (SplitQueueAction.kick st.nextAvail != .resetQueue) = true := rfl
+  simp [hne, hreset, BitVec.sub_self]
+
 /-! ## Bidirectional `iff` Refinements for Promoted Packed Virtqueue Clauses -/
 
 /-- §2.8.1, §2.8.13 (`packed.init.wrap_counter_and_zero_ring`): Bidirectional `iff` equivalence
     between executable `packedQueueInitCheck` and declarative `PackedQueueInitOk`. -/
-@[oasis "packed.init.wrap_counter_and_zero_ring" refinement]
-theorem packedQueueInitCheck_iff (cfg : VqConfig) (drvWrap devWrap : Bool)
+@[model_check "packed.init.wrap_counter_and_zero_ring"]
+private theorem packedQueueInitCheck_iff (cfg : VqConfig) (drvWrap devWrap : Bool)
     (ring : List PackedDesc) :
     packedQueueInitCheck cfg drvWrap devWrap ring = true ↔
       PackedQueueInitOk cfg drvWrap devWrap ring := by
@@ -2314,7 +2398,7 @@ theorem packedQueueInitCheck_iff (cfg : VqConfig) (drvWrap devWrap : Bool)
 
 /-- §2.8.1, §2.8.13 (`packed.init.wrap_counter_and_zero_ring`): Every slot in a `PackedQueueInitOk`
     ring encodes to 16 zero bytes and is neither available nor used under initial wrap counter `1`. -/
-theorem packedQueueInitOk_slots_unavailable_and_zero_bytes
+private theorem packedQueueInitOk_slots_unavailable_and_zero_bytes
     {cfg : VqConfig} {drvWrap devWrap : Bool} {ring : List PackedDesc}
     (hok : PackedQueueInitOk cfg drvWrap devWrap ring) :
     (initPackedDevState cfg).availCursor.wrapCounter = devWrap ∧
@@ -2328,7 +2412,7 @@ theorem packedQueueInitOk_slots_unavailable_and_zero_bytes
   rw [hzero d hd]
   decide
 
-theorem packedDrvIgnoreUsedNextFlag_preserves_status (d : PackedDesc) (usedWrap : Bool) :
+private theorem packedDrvIgnoreUsedNextFlag_preserves_status (d : PackedDesc) (usedWrap : Bool) :
     let sanitized : PackedDesc := { d with flags := packedDrvIgnoreUsedNextFlag d }
     sanitized.isWrite = d.isWrite ∧
     sanitized.availBit = d.availBit ∧
@@ -2354,8 +2438,8 @@ theorem packedDrvIgnoreUsedNextFlag_preserves_status (d : PackedDesc) (usedWrap 
 /-- §2.8.6 (`packed.chaining.used_next_ignored`): Bidirectional `iff` equivalence between
     executable `packedDrvUsedNextIgnoredCheck` and declarative `PackedDrvUsedNextIgnoredSpec`,
     establishing that `VIRTQ_DESC_F_NEXT` has zero effect on used-descriptor consumption. -/
-@[oasis "packed.chaining.used_next_ignored" refinement]
-theorem packedDrvUsedNextIgnoredCheck_iff (usedWrap : Bool) (d : PackedDesc)
+@[model_check "packed.chaining.used_next_ignored"]
+private theorem packedDrvUsedNextIgnoredCheck_iff (usedWrap : Bool) (d : PackedDesc)
     (res : Option (Nat × Nat)) :
     packedDrvUsedNextIgnoredCheck usedWrap d res = true ↔
       PackedDrvUsedNextIgnoredSpec usedWrap d res := by
@@ -2370,10 +2454,27 @@ theorem packedDrvUsedNextIgnoredCheck_iff (usedWrap : Bool) (d : PackedDesc)
   · simp only [↓reduceIte, true_and, Bool.true_eq_false, false_and, or_false]
     exact ⟨Eq.symm, Eq.symm⟩
 
+/-- §2.8.6 (`packed.chaining.used_next_ignored`, lowercase `should`): Setting or clearing the
+    reserved `VIRTQ_DESC_F_NEXT` bit on a used descriptor has no effect on
+    `packedDrvConsumeUsedDesc`. -/
+@[oasis "packed.chaining.used_next_ignored" obligation]
+theorem packedDrvConsumeUsedDesc_ignores_next_flag (usedWrap : Bool) (d : PackedDesc) :
+    packedDrvConsumeUsedDesc usedWrap { d with flags := d.flags ||| VIRTQ_DESC_F_NEXT } =
+      packedDrvConsumeUsedDesc usedWrap { d with flags := d.flags &&& ~~~VIRTQ_DESC_F_NEXT } := by
+  have hmask :
+      packedDrvIgnoreUsedNextFlag { d with flags := d.flags ||| VIRTQ_DESC_F_NEXT } =
+        packedDrvIgnoreUsedNextFlag { d with flags := d.flags &&& ~~~VIRTQ_DESC_F_NEXT } := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [packedDrvIgnoreUsedNextFlag, BitVec.getLsbD_and, BitVec.getLsbD_or,
+      BitVec.getLsbD_not, hi, decide_true, Bool.true_and]
+    cases (VIRTQ_DESC_F_NEXT).getLsbD i <;> simp
+  simp [packedDrvConsumeUsedDesc, hmask]
+
 /-- §2.8.17, §2.8.18, §2.8.19 (`packed.sg.device_list_limit`): Bidirectional `iff` equivalence
     between executable `packedSgDeviceListLimitCheck` and declarative `PackedSgDeviceListLimitOk`. -/
-@[oasis "packed.sg.device_list_limit" refinement]
-theorem packedSgDeviceListLimitCheck_iff (cfg : VqConfig) (pol : QueuePolicy)
+@[model_check "packed.sg.device_list_limit"]
+private theorem packedSgDeviceListLimitCheck_iff (cfg : VqConfig) (pol : QueuePolicy)
     (directListLen indChainLen : Nat) :
     packedSgDeviceListLimitCheck cfg pol directListLen indChainLen = true ↔
       PackedSgDeviceListLimitOk cfg pol directListLen indChainLen := by
@@ -2385,12 +2486,86 @@ theorem packedSgDeviceListLimitCheck_iff (cfg : VqConfig) (pol : QueuePolicy)
   · rintro ⟨h1, h2, h3, h4⟩
     exact ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
 
+/-- §2.8.18 (`packed.sg.device_list_limit`, MAY): A device may choose not to impose a
+    sub-`size` descriptor limit on scatter-gather lists (`pol.maxChainDescriptors = none`). -/
+@[oasis "packed.sg.device_list_limit" obligation]
+theorem packedSgDeviceListLimit_no_limit_allowed
+    {cfg : VqConfig} {pol : QueuePolicy} {directListLen indChainLen : Nat}
+    (hnone : pol.maxChainDescriptors = none)
+    (hdir : directListLen ≤ cfg.size)
+    (hind : indChainLen ≤ cfg.size) :
+    PackedSgDeviceListLimitOk cfg pol directListLen indChainLen := by
+  refine ⟨hdir, ?_, hind, ?_⟩ <;> (intro lim hsome; rw [hnone] at hsome; cases hsome)
+
+/-- §2.8.17 (`packed.sg.device_list_limit`): Under a device-configured descriptor limit
+    `pol.maxChainDescriptors = some lim`, a validated direct scatter-gather descriptor list does
+    not exceed `lim` (while `none` preserves the device's `MAY` choice to impose no sub-`size`
+    limit). -/
+@[oasis "packed.sg.device_list_limit" obligation]
+theorem packedSgDeviceListLimit_direct_within_device_limit
+    {cfg : VqConfig} {pol : QueuePolicy} {directListLen indChainLen lim : Nat}
+    (hcheck : packedSgDeviceListLimitCheck cfg pol directListLen indChainLen = true)
+    (hlim : pol.maxChainDescriptors = some lim) :
+    directListLen ≤ lim :=
+  ((packedSgDeviceListLimitCheck_iff cfg pol directListLen indChainLen).mp
+    hcheck).direct_within_device_limit lim hlim
+
+/-- §2.8.19 (`packed.sg.device_list_limit`): Under a device-configured descriptor limit
+    `pol.maxChainDescriptors = some lim`, a validated indirect descriptor chain does not exceed
+    `lim` (while `none` preserves the device's `MAY` choice to impose no sub-`size` limit). -/
+@[oasis "packed.sg.device_list_limit" obligation]
+theorem packedSgDeviceListLimit_indirect_within_device_limit
+    {cfg : VqConfig} {pol : QueuePolicy} {directListLen indChainLen lim : Nat}
+    (hcheck : packedSgDeviceListLimitCheck cfg pol directListLen indChainLen = true)
+    (hlim : pol.maxChainDescriptors = some lim) :
+    indChainLen ≤ lim :=
+  ((packedSgDeviceListLimitCheck_iff cfg pol directListLen indChainLen).mp
+    hcheck).indirect_within_device_limit lim hlim
+
+/-- §6.2 (`lifecycle.features.vq_feature_projection`, MUST): Under
+    `VIRTIO_F_IN_ORDER`, any successful `stepSplitQueue` `.completeUsed` step completes the
+    head entry in `st.inFlight` (the oldest popped/in-flight request). -/
+@[oasis "lifecycle.features.vq_feature_projection" obligation]
+theorem stepSplitQueue_completeUsed_inOrder_uses_head
+    {pol : QueuePolicy} {ram : RamLayout} {st st' : SplitDevState}
+    {headIdx : BitVec 16} {bytesWritten : Nat} {elem : UsedElem} {flag : Bool}
+    (hio : st.cfg.features.inOrder = true)
+    (hstep : stepSplitQueue pol ram st (.completeUsed headIdx bytesWritten) =
+      (st', .completed elem flag)) :
+    st.inFlight.head?.map SplitInFlightReq.headIdx = some headIdx := by
+  have hrel := (stepSplitQueue_iff_rel pol ram st (.completeUsed headIdx bytesWritten)
+    st' (.completed elem flag)).mp hstep
+  cases hrel with
+  | completeUsed_ok _ _ hio_ok _ _ =>
+    by_cases h : st.inFlight.head?.map SplitInFlightReq.headIdx = some headIdx
+    · exact h
+    · exact absurd ⟨hio, h⟩ hio_ok
+
+/-- §6.2 (`lifecycle.features.vq_feature_projection`, MUST): Under
+    `VIRTIO_F_IN_ORDER`, any successful `stepPackedQueue` `.completeUsed` step completes the
+    head entry in `st.inFlight` (the oldest popped/in-flight request). -/
+@[oasis "lifecycle.features.vq_feature_projection" obligation]
+theorem stepPackedQueue_completeUsed_inOrder_uses_head
+    {pol : QueuePolicy} {ram : RamLayout} {st st' : PackedDevState}
+    {bufferId bytesWritten outId outBytes : Nat} {usedAt : PackedIndex}
+    (hio : st.cfg.features.inOrder = true)
+    (hstep : stepPackedQueue pol ram st (.completeUsed bufferId bytesWritten) =
+      (st', .completed outId outBytes usedAt)) :
+    st.inFlight.head?.map PackedInFlightReq.bufferId = some bufferId := by
+  have hrel := (stepPackedQueue_iff_rel pol ram st (.completeUsed bufferId bytesWritten)
+    st' (.completed outId outBytes usedAt)).mp hstep
+  cases hrel with
+  | completeUsed_ok _ _ hio_ok _ _ =>
+    by_cases h : st.inFlight.head?.map PackedInFlightReq.bufferId = some bufferId
+    · exact h
+    · exact absurd ⟨hio, h⟩ hio_ok
+
 /-! ## Trace Composition, `ValidUsedElem`, Cursor `WF`, and Notification Sync -/
 
 /-- Conservative Packed `.Desc` notification under unnegotiated `VIRTIO_F_EVENT_IDX`:
     Whenever `st.completedSinceCheck > 0` and `st.cfg.features.eventIdx = false`,
     `packedStatefulShouldNotify st .Desc eventOff = true` so completions are never silently dropped. -/
-theorem packedStatefulShouldNotify_unnegotiated_desc_notifies
+private theorem packedStatefulShouldNotify_unnegotiated_desc_notifies
     (st : PackedDevState) (eventOff : PackedIndex)
     (hpos : st.completedSinceCheck > 0)
     (hnoEi : st.cfg.features.eventIdx = false) :
@@ -2404,7 +2579,7 @@ theorem packedStatefulShouldNotify_unnegotiated_desc_notifies
     Whenever `stepSplitQueue` succeeds with `.completed elem true`, `bytesWritten < U32_MOD`,
     `elem.len.toNat = bytesWritten` (zero 32-bit wraparound truncation), and if `headIdx.toNat < st.cfg.size`,
     `elem` satisfies `ValidUsedElem st.cfg headIdx.toNat bytesWritten req.writableCap elem`. -/
-theorem stepSplitQueue_completeUsed_validUsedElem
+private theorem stepSplitQueue_completeUsed_validUsedElem
     {pol : QueuePolicy} {ram : RamLayout} {st st' : SplitDevState}
     {headIdx : BitVec 16} {bytesWritten : Nat} {elem : UsedElem}
     (hstep : stepSplitQueue pol ram st (.completeUsed headIdx bytesWritten) = (st', .completed elem true)) :
@@ -2426,7 +2601,7 @@ theorem stepSplitQueue_completeUsed_validUsedElem
     exact ⟨hhead, hid_eq, Nat.le_of_eq hlen_eq, hcap_ok⟩
 
 /-- Multi-step Split trace concatenation theorem. -/
-theorem runSplitQueueTrace_append
+private theorem runSplitQueueTrace_append
     (pol : QueuePolicy) (ram : RamLayout) (st0 : SplitDevState)
     (tr1 tr2 : List SplitQueueAction) :
     let (st1, outs1) := runSplitQueueTrace pol ram st0 tr1
@@ -2449,7 +2624,7 @@ theorem runSplitQueueTrace_append
     rw [hrec]
 
 /-- Relational Split trace concatenation theorem (`2-4`). -/
-theorem SplitQueueTraceRel_append
+private theorem SplitQueueTraceRel_append
     {pol : QueuePolicy} {ram : RamLayout} {st0 st1 st2 : SplitDevState}
     {tr1 tr2 : List SplitQueueAction} {outs1 outs2 : List SplitStepOutcome}
     (h1 : SplitQueueTraceRel pol ram st0 tr1 st1 outs1)
@@ -2464,7 +2639,7 @@ theorem SplitQueueTraceRel_append
   exact (runSplitQueueTrace_iff_rel pol ram st0 (tr1 ++ tr2) st2 (outs1 ++ outs2)).mp happ
 
 /-- Multi-step Packed trace concatenation theorem (`2-4`). -/
-theorem runPackedQueueTrace_append
+private theorem runPackedQueueTrace_append
     (pol : QueuePolicy) (ram : RamLayout) (st0 : PackedDevState)
     (tr1 tr2 : List PackedQueueAction) :
     let (st1, outs1) := runPackedQueueTrace pol ram st0 tr1
@@ -2487,7 +2662,7 @@ theorem runPackedQueueTrace_append
     rw [hrec]
 
 /-- Relational Packed trace concatenation theorem (`2-4`). -/
-theorem PackedQueueTraceRel_append
+private theorem PackedQueueTraceRel_append
     {pol : QueuePolicy} {ram : RamLayout} {st0 st1 st2 : PackedDevState}
     {tr1 tr2 : List PackedQueueAction} {outs1 outs2 : List PackedStepOutcome}
     (h1 : PackedQueueTraceRel pol ram st0 tr1 st1 outs1)
@@ -2507,18 +2682,18 @@ def PackedCursorsWF (st : PackedDevState) : Prop :=
   st.usedCursor.WF st.cfg.size ∧
   st.lastCheckedUsed.WF st.cfg.size
 
-theorem initPackedDevState_cursorsWF {cfg : VqConfig} (hsz : cfg.size > 0) :
+private theorem initPackedDevState_cursorsWF {cfg : VqConfig} (hsz : cfg.size > 0) :
     PackedCursorsWF (initPackedDevState cfg) :=
   ⟨⟨hsz, hsz⟩, ⟨hsz, hsz⟩, ⟨hsz, hsz⟩⟩
 
-theorem applyPackedFault_preserves_cursorsWF
+private theorem applyPackedFault_preserves_cursorsWF
     {st : PackedDevState} {reason : QueueFaultReason}
     (hwf : PackedCursorsWF st) :
     PackedCursorsWF (applyPackedFault st reason) := by
   simpa [PackedCursorsWF, applyPackedFault] using hwf
 
 /-- Single-step preservation of `PackedCursorsWF` across `stepPackedQueue`. -/
-theorem stepPackedQueue_preserves_cursorsWF
+private theorem stepPackedQueue_preserves_cursorsWF
     {pol : QueuePolicy} {ram : RamLayout} {st st' : PackedDevState}
     {act : PackedQueueAction} {out : PackedStepOutcome}
     (hwf : PackedCursorsWF st)
@@ -2558,7 +2733,7 @@ theorem stepPackedQueue_preserves_cursorsWF
     exact ⟨rfl, hav, hus, hus⟩
 
 /-- Multi-step preservation of `PackedCursorsWF` across arbitrary traces. -/
-theorem runPackedQueueTrace_preserves_cursorsWF
+private theorem runPackedQueueTrace_preserves_cursorsWF
     {pol : QueuePolicy} {ram : RamLayout} {st0 stFinal : PackedDevState}
     {tr : List PackedQueueAction} {outs : List PackedStepOutcome}
     (hwf : PackedCursorsWF st0)
@@ -2587,7 +2762,7 @@ theorem runPackedQueueTrace_preserves_cursorsWF
 def SplitUsedNotifySync (st : SplitDevState) : Prop :=
   st.nextUsed = st.lastCheckedUsed + BitVec.ofNat 16 st.completedSinceCheck
 
-theorem applySplitFault_preserves_usedNotifySync
+private theorem applySplitFault_preserves_usedNotifySync
     {st : SplitDevState} {reason : QueueFaultReason}
     (hsync : SplitUsedNotifySync st) :
     SplitUsedNotifySync (applySplitFault st reason) := by
@@ -2595,7 +2770,7 @@ theorem applySplitFault_preserves_usedNotifySync
 
 /-- Single-step preservation of `SplitUsedNotifySync` across all `stepSplitQueue` transitions
     (including `.resetQueue`, `.completeUsed`, and `.checkUsedNotify`). -/
-theorem stepSplitQueue_preserves_usedNotifySync
+private theorem stepSplitQueue_preserves_usedNotifySync
     {pol : QueuePolicy} {ram : RamLayout} {st st' : SplitDevState}
     {act : SplitQueueAction} {out : SplitStepOutcome}
     (hsync : SplitUsedNotifySync st)
@@ -2639,7 +2814,7 @@ theorem stepSplitQueue_preserves_usedNotifySync
   | updateAvailEvent_ok => exact hsync
 
 /-- Multi-step preservation of `SplitUsedNotifySync` across arbitrary traces. -/
-theorem runSplitQueueTrace_preserves_usedNotifySync
+private theorem runSplitQueueTrace_preserves_usedNotifySync
     {pol : QueuePolicy} {ram : RamLayout} {st0 stFinal : SplitDevState}
     {tr : List SplitQueueAction} {outs : List SplitStepOutcome}
     (hsync : SplitUsedNotifySync st0)
@@ -2666,14 +2841,14 @@ theorem runSplitQueueTrace_preserves_usedNotifySync
 def PackedUsedNotifySync (st : PackedDevState) : Prop :=
   st.usedCursor = st.lastCheckedUsed.advance st.cfg.size st.completedSinceCheck
 
-theorem applyPackedFault_preserves_usedNotifySync
+private theorem applyPackedFault_preserves_usedNotifySync
     {st : PackedDevState} {reason : QueueFaultReason}
     (hsync : PackedUsedNotifySync st) :
     PackedUsedNotifySync (applyPackedFault st reason) := by
   simpa [PackedUsedNotifySync, applyPackedFault] using hsync
 
 /-- Single-step preservation of `PackedUsedNotifySync` across all `stepPackedQueue` transitions. -/
-theorem stepPackedQueue_preserves_usedNotifySync
+private theorem stepPackedQueue_preserves_usedNotifySync
     {pol : QueuePolicy} {ram : RamLayout} {st st' : PackedDevState}
     {act : PackedQueueAction} {out : PackedStepOutcome}
     (hsync : PackedUsedNotifySync st)
@@ -2709,7 +2884,7 @@ theorem stepPackedQueue_preserves_usedNotifySync
     rfl
 
 /-- Multi-step preservation of `PackedUsedNotifySync` across arbitrary traces. -/
-theorem runPackedQueueTrace_preserves_usedNotifySync
+private theorem runPackedQueueTrace_preserves_usedNotifySync
     {pol : QueuePolicy} {ram : RamLayout} {st0 stFinal : PackedDevState}
     {tr : List PackedQueueAction} {outs : List PackedStepOutcome}
     (hsync : PackedUsedNotifySync st0)
@@ -2737,7 +2912,7 @@ theorem runPackedQueueTrace_preserves_usedNotifySync
     (§2.7.7.2): notifications fire ONLY when `0 < st.completedSinceCheck`, and match either the
     multi-lap wraparound guard (`≥ U16_MOD`), `virtqNeedEvent` under `eventIdx`, or
     `!VIRTQ_AVAIL_F_NO_INTERRUPT` without `eventIdx`. -/
-theorem splitStatefulShouldNotify_eq_true_iff
+private theorem splitStatefulShouldNotify_eq_true_iff
     (st : SplitDevState) (availFlags usedEvent : BitVec 16) :
     splitStatefulShouldNotify st availFlags usedEvent = true ↔
       0 < st.completedSinceCheck ∧
@@ -2756,7 +2931,7 @@ theorem splitStatefulShouldNotify_eq_true_iff
 
 /-- Zero-used quietness and exact bidirectional characterization of `packedStatefulShouldNotify`
     (§2.8.10): notifications never fire when `st.completedSinceCheck = 0`, `.Disable`, or `.Reserved`. -/
-theorem packedStatefulShouldNotify_eq_true_iff
+private theorem packedStatefulShouldNotify_eq_true_iff
     (st : PackedDevState) (mode : RingEventMode) (eventOff : PackedIndex) :
     packedStatefulShouldNotify st mode eventOff = true ↔
       0 < st.completedSinceCheck ∧
@@ -2796,8 +2971,7 @@ private theorem packedRingDistance_le_ringSize_iff
     For any well-formed cursor `availCur.WF ringSize`, `packedKickPayloadReachable` accepts
     `(notifOff, notifWrap)` if and only if `(notifOff, notifWrap)` is reachable from `availCur`
     by advancing `k` slots with `0 ≤ k ≤ ringSize`. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" refinement]
-theorem packedKickPayloadReachable_iff_exists_advance
+private theorem packedKickPayloadReachable_iff_exists_advance
     {ringSize : Nat} {availCur : PackedIndex} {notifOff : Nat} {notifWrap : Bool}
     (hwf : availCur.WF ringSize) :
     packedKickPayloadReachable ringSize availCur notifOff notifWrap = true ↔
@@ -2910,9 +3084,7 @@ theorem packedKickPayloadReachable_iff_exists_advance
     request `id = 1` out-of-order writes the used descriptor at `usedCursor = ⟨0, true⟩`, releases
     slot `0` (`packedChainSlots st.cfg.size st.usedCursor.index req.slotCount`), and preserves
     device ownership of slot `1` until the second completion occurs. -/
-@[oasis "packed.ring.processing_and_completion_order" refinement,
-  oasis "packed.desc.ownership_transitions" refinement]
-theorem stepPackedQueue_ooo_completion_preserves_inflight_slots :
+private theorem stepPackedQueue_ooo_completion_preserves_inflight_slots :
     let cfg : VqConfig := {
       size := 4, features := { ringPacked := true },
       descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
@@ -2933,8 +3105,7 @@ theorem stepPackedQueue_ooo_completion_preserves_inflight_slots :
     of size `4`), a driver kick payload `(notifOff = 1, notifWrap = false)` — which would represent
     `5 > 4` unconsumed slots beyond `usedCursor` — is rejected with `.invalidNotificationWrap` even
     though its distance from `availCursor` is `3 ≤ 4`. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" refinement]
-theorem stepPackedQueue_kick_validates_against_usedCursor :
+private theorem stepPackedQueue_kick_validates_against_usedCursor :
     let cfg : VqConfig := {
       size := 4, features := { ringPacked := true },
       descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
@@ -2954,8 +3125,7 @@ theorem stepPackedQueue_kick_validates_against_usedCursor :
     Under `pol.checkDriverEventParams = true` and `st.cfg.features.eventIdx = true`, passing
     `availFlags = VIRTQ_AVAIL_F_NO_INTERRUPT` (`1`) to `.checkUsedNotify` does NOT trigger a
     protocol fault, whereas setting any reserved upper bit (`availFlags = 2`) still faults. -/
-@[oasis "split.notify.dev_used_event_idx" refinement]
-theorem stepSplitQueue_eventIdx_ignores_no_interrupt_flag :
+private example :
     let cfg : VqConfig := {
       size := 4, features := { eventIdx := true },
       descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
