@@ -2261,10 +2261,12 @@ def _verify_all_impl(
                     f"R3 (Roles): `@[oasis \"{rid}\" {role}]` on `{dname}` cannot target an `axiom`"
                 )
 
-    # A second row for the same sentence can describe a checker or an invariant.
-    # Do not duplicate its theorem, or claim the behavior of an explicit gap.
+    # A second row for the same sentence, actor, and modality can describe a
+    # checker or an invariant. Do not duplicate its theorem, or claim the
+    # behavior of an explicit gap for that same actor and modality.
     claimed_or_deferred = {
-        sid for rid, row in reqs_by_id.items()
+        (sid, row.get("actor"), row.get("modality"))
+        for rid, row in reqs_by_id.items()
         if tags_by_req.get(rid, {}).get("obligation") or row.get("disposition") == "gap"
         for sid in row.get("sentence_ids", [])
     }
@@ -2274,8 +2276,12 @@ def _verify_all_impl(
         if (disp in {"formalized", "implied"} and not role_map.get("obligation")
                 and r.get("modality") in NORMATIVE_WITNESS_MODALITIES | RECOMMENDED_WITNESS_MODALITIES):
             # Chapter 7 conformance lists refer back to the individual device clauses.
-            unclaimed = [sid for sid in r.get("sentence_ids", []) if sid not in claimed_or_deferred
-                         and not sid.partition(":")[0].endswith("-conformance.tex")]
+            actor, modality = r.get("actor"), r.get("modality")
+            unclaimed = [
+                sid for sid in r.get("sentence_ids", [])
+                if (sid, actor, modality) not in claimed_or_deferred
+                and not sid.partition(":")[0].endswith("-conformance.tex")
+            ]
             if unclaimed:
                 errors.append(f"R3 (Roles): `{rid}` lacks a public obligation for {unclaimed}")
 

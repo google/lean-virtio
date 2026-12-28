@@ -1378,6 +1378,12 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
                 [f"LeanVirtio.Device.ConsoleMultiportDriver.{predicate}"],
             )
             self.assertFalse(req["roles"].get("obligation"))
+        dev_ready = reqs["console.multiport.driver_device_ready"]
+        self.assertEqual(
+            (dev_ready["actor"], dev_ready["modality"], dev_ready["disposition"]),
+            ("invariant", "descriptive", "formalized"),
+        )
+        self.assertFalse(dev_ready["roles"].get("obligation"))
         self.assertFalse(any(
             a.get("oasis_span") == "SHOULD ignore this data"
             for a in reqs["split.used.drv_ignore_beyond_len"]["alignment"]
@@ -1385,6 +1391,34 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
         irq_sid = reqs["mmio.irq.used_bit_each_active_queue"]["sentences"][0]["id"]
         status_sids = [s["id"] for s in reqs["mmio.irq.status_ack_and_reset_clear"]["sentences"]]
         self.assertNotIn(irq_sid, status_sids)
+
+    def test_r3_gap_masking_requires_exact_actor_and_modality(self) -> None:
+        """A `gap` on another actor or modality must not mask a missing obligation."""
+        target_rid = "console.multiport.driver_sends_device_ready"
+        peer_rid = "console.multiport.driver_sends_device_ready_exec"
+        sid = "device-types/console/description.tex:drv-multiport-device-operation#a73ab2d9"
+        expected_err = f"R3 (Roles): `{target_rid}` lacks a public obligation for ['{sid}']"
+        base_console = (self.requirements_path / "device_console.toml").read_text(encoding="utf-8")
+        head, sep, tail = base_console.partition(f'id = "{peer_rid}"\n')
+        self.assertTrue(sep)
+        for field, old, new in (("actor", "driver", "device"), ("modality", "must", "must_not")):
+            old_line = f'{field} = "{old}"\n'
+            self.assertIn(old_line, tail)
+            mut_console = head + sep + tail.replace(old_line, f'{field} = "{new}"\n', 1)
+            with tempfile.TemporaryDirectory() as tmp:
+                mut_req_dir = _copy_requirements_dir(
+                    self.requirements_path,
+                    Path(tmp) / "requirements",
+                    extra_files={"device_console.toml": mut_console},
+                )
+                errs, _ = check_trace.verify_all(
+                    lean_root=LEAN_VIRTIO_DIR,
+                    oasis_dir=self.oasis_dir,
+                    sentences_path=self.sentences_path,
+                    requirements_path=mut_req_dir,
+                    export_path=self.export_path,
+                )
+                self.assertIn(expected_err, errs)
 
 
 if __name__ == "__main__":
