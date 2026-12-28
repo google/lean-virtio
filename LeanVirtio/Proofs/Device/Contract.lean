@@ -49,7 +49,7 @@ open LeanVirtio.Transport
 
 /-- Every allowed completion exposes its exact response bytes when writable guest addresses do not
     alias (`Nodup`), including across scatter-gather descriptor chains (§2.7.4.1, §2.7.8.2). -/
-theorem ChainRequest.observe_commit (r : ChainRequest) (bs : List UInt8) (n : Nat)
+@[oasis_helper] theorem ChainRequest.observe_commit (r : ChainRequest) (bs : List UInt8) (n : Nat)
     (hd : (flatRanges r.writable).Nodup) (bounds : ConsumerUsedLenSound r.writable bs n) :
     r.observed (writeConsumerStream r.mem r.writable bs) n = bs := by
   unfold ChainRequest.observed readByteStream writeConsumerStream
@@ -60,7 +60,7 @@ theorem ChainRequest.observe_commit (r : ChainRequest) (bs : List UInt8) (n : Na
 
 /-- Recover `ResponseValid` and `Next` on the actual guest-memory-observed prefix from any
     `DeviceContract.Allowed` completion under `Nodup`. -/
-theorem DeviceContract.observed {Cfg St : Type} {d : DeviceSpec Cfg St}
+@[oasis_helper] theorem DeviceContract.observed {Cfg St : Type} {d : DeviceSpec Cfg St}
     {C : DeviceContract d} {cfg : Cfg} {s t : St} {r : ChainRequest}
     {m : ByteMem} {n : Nat} (hd : (flatRanges r.writable).Nodup)
     (ha : C.Allowed cfg s r (.completed t m n)) :
@@ -167,7 +167,7 @@ section DeviceCertifiedTheorems
 variable {Cfg St : Type} {d : DeviceSpec Cfg St} {C : DeviceContract d}
 
 /-- Extract all static OASIS profile hygiene facts and modern PCI Device ID positivity. -/
-theorem DeviceCertified.profile_invariants (hCert : DeviceCertified d C) :
+@[oasis_helper] theorem DeviceCertified.profile_invariants (hCert : DeviceCertified d C) :
     d.profile.deviceId ≠ VIRTIO_DEV_ID_RESERVED ∧
     PCI_MODERN_DEVICE_ID_BASE < pciModernDeviceId d.profile.deviceId ∧
     0 < d.profile.minQueues ∧
@@ -186,19 +186,19 @@ theorem DeviceCertified.profile_invariants (hCert : DeviceCertified d C) :
   exact ⟨hId, hPciPos, hMinPos, hMinLt, hMax, hFeat, hDeps, hCfg⟩
 
 /-- `exec ↔ decl` equivalence for combined PCI configuration validity. -/
-theorem DeviceCertified.pciConfigValid_iff (hCert : DeviceCertified d C) (cfg : Cfg) (pciCfg : PciDeviceConfig) :
+@[oasis_helper] theorem DeviceCertified.pciConfigValid_iff (hCert : DeviceCertified d C) (cfg : Cfg) (pciCfg : PciDeviceConfig) :
     d.pciConfigValid cfg pciCfg = true ↔
       DeviceSpecPciConfigProp d C.ConfigValid C.TransportConfigCompat cfg pciCfg :=
   DeviceSpec.pciConfigValid_iff hCert.configValid_iff hCert.transportConfigCompat_iff cfg pciCfg
 
 /-- `exec ↔ decl` equivalence for combined MMIO configuration validity. -/
-theorem DeviceCertified.mmioConfigValid_iff (hCert : DeviceCertified d C) (cfg : Cfg) (mmioCfg : MmioDeviceConfig) :
+@[oasis_helper] theorem DeviceCertified.mmioConfigValid_iff (hCert : DeviceCertified d C) (cfg : Cfg) (mmioCfg : MmioDeviceConfig) :
     d.mmioConfigValid cfg mmioCfg = true ↔
       DeviceSpecMmioConfigProp d C.ConfigValid C.TransportConfigCompat cfg mmioCfg :=
   DeviceSpec.mmioConfigValid_iff hCert.configValid_iff hCert.transportConfigCompat_iff cfg mmioCfg
 
 /-- Every protocol-reachable state satisfies `C.Inv` for any valid configuration `cfg`. -/
-theorem DeviceCertified.reachable_inv (hCert : DeviceCertified d C) {cfg : Cfg} (hCfg : C.ConfigValid cfg)
+@[oasis_helper] theorem DeviceCertified.reachable_inv (hCert : DeviceCertified d C) {cfg : Cfg} (hCfg : C.ConfigValid cfg)
     {s : St} (hReach : ProtocolReachable d C cfg s) :
     C.Inv cfg s := by
   induction hReach with
@@ -214,7 +214,7 @@ theorem DeviceCertified.reachable_inv (hCert : DeviceCertified d C) {cfg : Cfg} 
 
 /-- Whenever `¬ C.MayStart cfg s r.qIdx`, chain execution returns `.deferred s r.mem` without
     invoking `handleChain` or mutating state or guest memory. -/
-theorem DeviceCertified.deferred_noop (hCert : DeviceCertified d C) {cfg : Cfg} (hCfg : C.ConfigValid cfg)
+@[oasis_helper] theorem DeviceCertified.deferred_noop (hCert : DeviceCertified d C) {cfg : Cfg} (hCfg : C.ConfigValid cfg)
     (s : St) (r : ChainRequest) (hNotStart : ¬ C.MayStart cfg s r.qIdx) :
     r.run (d.protocol cfg) s = .deferred s r.mem := by
   have hFalse : (d.protocol cfg).canStart s r.qIdx = false := by
@@ -225,7 +225,7 @@ theorem DeviceCertified.deferred_noop (hCert : DeviceCertified d C) {cfg : Cfg} 
 
 /-- One-step liveness (progress): on any serviceable configuration, a valid, ready request from an
     invariant state completes cleanly (neither faulting nor deferring). -/
-theorem DeviceCertified.progress (hCert : DeviceCertified d C) {cfg : Cfg} (hServ : C.Serviceable cfg)
+@[oasis_helper] theorem DeviceCertified.progress (hCert : DeviceCertified d C) {cfg : Cfg} (hServ : C.Serviceable cfg)
     (s : St) (r : ChainRequest)
     (hInv : C.Inv cfg s) (hVal : C.DriverValid cfg s r) (hReady : C.Ready cfg s r) :
     ∃ s' mem' n, r.run (d.protocol cfg) s = .completed s' mem' n := by
@@ -245,7 +245,7 @@ theorem DeviceCertified.progress (hCert : DeviceCertified d C) {cfg : Cfg} (hSer
     non-aliasing request completes with a contract-allowed response, preserves `C.Inv`, commits
     `bs` verbatim into guest memory (`r.observed mem' n = bs`), and leaves all bytes outside
     `(flatRanges r.writable).take n` intact. -/
-theorem DeviceCertified.serves (hCert : DeviceCertified d C) {cfg : Cfg} (hServ : C.Serviceable cfg)
+@[oasis_helper] theorem DeviceCertified.serves (hCert : DeviceCertified d C) {cfg : Cfg} (hServ : C.Serviceable cfg)
     (s : St) (r : ChainRequest)
     (hInv : C.Inv cfg s) (hVal : C.DriverValid cfg s r) (hReady : C.Ready cfg s r)
     (hNodup : (flatRanges r.writable).Nodup) :
@@ -270,7 +270,7 @@ theorem DeviceCertified.serves (hCert : DeviceCertified d C) {cfg : Cfg} (hServ 
 /-- Meta-theorem: no always-faulting device can ever satisfy `DeviceCertified` (because
     `transport_inhabited` ensures a serviceable config exists, and `witnesses` requires a
     reachable completion for every `op : C.Op` with `Nonempty C.Op`). -/
-theorem DeviceCertified.rejects_always_fault
+@[oasis_helper] theorem DeviceCertified.rejects_always_fault
     (hf : ∀ cfg s (r : ChainRequest), ∃ t m why, r.run (d.protocol cfg) s = .faulted t m why) :
     ¬ DeviceCertified d C := by
   intro hCert

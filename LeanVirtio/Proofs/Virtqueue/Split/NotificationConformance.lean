@@ -226,8 +226,8 @@ private theorem splitUsed_adm_tail :
 
 /-- Reference `stepSplitQueue` satisfies `SplitUsedNotify.MustConformance` across all
     policies, RAM layouts, and configurations (§2.7.7.2). -/
-@[oasis "split.notify.dev_used_no_event_idx" refinement,
-  oasis "split.notify.dev_used_event_idx" refinement]
+@[model_check "split.notify.dev_used_event_idx",
+  model_check "split.notify.dev_used_no_event_idx", oasis_helper]
 theorem splitUsedNotify_ref_mandatory (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitUsedNotify.MustConformance cfg (stepSplitQueue pol ram) :=
   fun acts hadm =>
@@ -254,10 +254,28 @@ theorem splitUsedNotify_ref_mandatory (pol : QueuePolicy) (ram : RamLayout) (cfg
         | _ => trivial)
       acts (initSplitDevState cfg) {} ⟨rfl, rfl, rfl, rfl, rfl⟩ hadm
 
+/-- §2.7.7.2: without `VIRTIO_F_EVENT_IDX`, reference `stepSplitQueue` satisfies
+    `SplitUsedNotify.MustConformance`. -/
+@[oasis "split.notify.dev_used_no_event_idx" obligation]
+theorem splitUsedNotify_ref_mandatory_no_eventIdx
+    (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+    (_hno : cfg.features.eventIdx = false) :
+    SplitUsedNotify.MustConformance cfg (stepSplitQueue pol ram) :=
+  splitUsedNotify_ref_mandatory pol ram cfg
+
+/-- §2.7.7.2: with `VIRTIO_F_EVENT_IDX`, reference `stepSplitQueue` satisfies
+    `SplitUsedNotify.MustConformance`. -/
+@[oasis "split.notify.dev_used_event_idx" obligation]
+theorem splitUsedNotify_ref_mandatory_eventIdx
+    (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+    (_hei : cfg.features.eventIdx = true) :
+    SplitUsedNotify.MustConformance cfg (stepSplitQueue pol ram) :=
+  splitUsedNotify_ref_mandatory pol ram cfg
+
 /-- Reference `stepSplitQueue` satisfies `SplitUsedNotify.ShouldConformance` across all
     policies, RAM layouts, and configurations (§2.7.7.2). -/
-@[oasis "split.notify.dev_used_no_event_idx.should_not" refinement,
-  oasis "split.notify.dev_used_event_idx.should_not" refinement]
+@[model_check "split.notify.dev_used_event_idx.should_not",
+  model_check "split.notify.dev_used_no_event_idx.should_not", oasis_helper]
 theorem splitUsedNotify_ref_recommended (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitUsedNotify.ShouldConformance cfg (stepSplitQueue pol ram) :=
   fun acts hadm =>
@@ -282,15 +300,33 @@ theorem splitUsedNotify_ref_recommended (pol : QueuePolicy) (ram : RamLayout) (c
         | _ => trivial)
       acts (initSplitDevState cfg) {} ⟨rfl, rfl, rfl, rfl, rfl⟩ hadm
 
+/-- §2.7.7.2: without `VIRTIO_F_EVENT_IDX`, reference `stepSplitQueue` satisfies
+    `SplitUsedNotify.ShouldConformance`. -/
+@[oasis "split.notify.dev_used_no_event_idx.should_not" obligation]
+theorem splitUsedNotify_ref_recommended_no_eventIdx
+    (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+    (_hno : cfg.features.eventIdx = false) :
+    SplitUsedNotify.ShouldConformance cfg (stepSplitQueue pol ram) :=
+  splitUsedNotify_ref_recommended pol ram cfg
+
+/-- §2.7.7.2: with `VIRTIO_F_EVENT_IDX`, reference `stepSplitQueue` satisfies
+    `SplitUsedNotify.ShouldConformance`. -/
+@[oasis "split.notify.dev_used_event_idx.should_not" obligation]
+theorem splitUsedNotify_ref_recommended_eventIdx
+    (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+    (_hei : cfg.features.eventIdx = true) :
+    SplitUsedNotify.ShouldConformance cfg (stepSplitQueue pol ram) :=
+  splitUsedNotify_ref_recommended pol ram cfg
+
 /-- Reference `stepSplitQueue` satisfies `SplitUsedNotify.StrictConformance` across all
     policies, RAM layouts, and configurations (§2.7.7.2). -/
-theorem splitUsedNotify_ref_strict (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
+@[oasis_helper] theorem splitUsedNotify_ref_strict (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitUsedNotify.StrictConformance cfg (stepSplitQueue pol ram) :=
   ⟨splitUsedNotify_ref_mandatory pol ram cfg, splitUsedNotify_ref_recommended pol ram cfg⟩
 
 /-- A device that always notifies on non-faulting checks still satisfies
     `SplitUsedNotify.MustConformance` across all policies, RAM layouts, and configs. -/
-theorem splitUsedNotify_alwaysNotify_mandatory (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem splitUsedNotify_alwaysNotify_mandatory (pol : QueuePolicy) (ram : RamLayout)
     (cfg : VqConfig) :
     SplitUsedNotify.MustConformance cfg (stepSplitUsedAlwaysNotify pol ram) :=
   fun acts hadm =>
@@ -317,7 +353,7 @@ theorem splitUsedNotify_alwaysNotify_mandatory (pol : QueuePolicy) (ram : RamLay
 
 /-- A device that never notifies satisfies `SplitUsedNotify.ShouldConformance` across all
     policies, RAM layouts, and configs (it never sends a discouraged notification). -/
-theorem splitUsedNotify_neverNotify_recommended (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem splitUsedNotify_neverNotify_recommended (pol : QueuePolicy) (ram : RamLayout)
     (cfg : VqConfig) :
     SplitUsedNotify.ShouldConformance cfg (stepSplitUsedNeverNotify pol ram) :=
   fun acts hadm =>
@@ -361,7 +397,7 @@ private theorem usedPreActs_obs (cfg : VqConfig) (forced : Bool)
     Without `VIRTIO_F_EVENT_IDX`, `stepSplitQueue` satisfies `ShouldConformance` and skips a
     suppressed used-buffer notification on a reachable state (`avail.flags = 1`). -/
 @[oasis "split.notify.dev_used_no_event_idx.should_not" witness]
-theorem pos_split_used_no_event_idx_should_not :
+private theorem pos_split_used_no_event_idx_should_not :
     SplitUsedNotify.ShouldConformance sampleSplitCfgNoEi1
       (stepSplitQueue QueuePolicy.oasisStrict sampleGuestRam256MiB) ∧
     (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
@@ -372,7 +408,7 @@ theorem pos_split_used_no_event_idx_should_not :
 
 /-- Negative / mandatory-only witness (`split.notify.dev_used_no_event_idx.should_not`). -/
 @[oasis "split.notify.dev_used_no_event_idx.should_not" witness]
-theorem neg_split_used_no_event_idx_should_not :
+private theorem neg_split_used_no_event_idx_should_not :
     let st := (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitDevState sampleSplitCfgNoEi1) usedPreActs).1
     let act := SplitQueueAction.checkUsedNotify VIRTQ_AVAIL_F_NO_INTERRUPT 0
@@ -406,7 +442,7 @@ theorem neg_split_used_no_event_idx_should_not :
     With `VIRTIO_F_EVENT_IDX`, `stepSplitQueue` satisfies `ShouldConformance` and skips a
     suppressed used-buffer notification on a reachable state (`used_event = 5` on `0 → 1`). -/
 @[oasis "split.notify.dev_used_event_idx.should_not" witness]
-theorem pos_split_used_event_idx_should_not :
+private theorem pos_split_used_event_idx_should_not :
     SplitUsedNotify.ShouldConformance sampleSplitCfgEi1
       (stepSplitQueue QueuePolicy.oasisStrict sampleGuestRam256MiB) ∧
     (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
@@ -416,7 +452,7 @@ theorem pos_split_used_event_idx_should_not :
 
 /-- Negative / mandatory-only witness (`split.notify.dev_used_event_idx.should_not`). -/
 @[oasis "split.notify.dev_used_event_idx.should_not" witness]
-theorem neg_split_used_event_idx_should_not :
+private theorem neg_split_used_event_idx_should_not :
     let st := (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitDevState sampleSplitCfgEi1) usedPreActs).1
     let act := SplitQueueAction.checkUsedNotify 0 5
@@ -452,7 +488,7 @@ theorem neg_split_used_event_idx_should_not :
 /-- Failing-machine witness (`split.notify.dev_used_no_event_idx`):
     Dropping a required notification (`avail.flags = 0`, arbitrary `used_event = 99`) refutes
     `SplitUsedNotify.MustConformance` while `ShouldConformance` still passes. -/
-theorem neg_split_used_no_event_idx_must_dropped :
+private theorem neg_split_used_no_event_idx_must_dropped :
     let st := (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitDevState sampleSplitCfgNoEi1) usedPreActs).1
     let act := SplitQueueAction.checkUsedNotify 0 99
@@ -487,7 +523,7 @@ theorem neg_split_used_no_event_idx_must_dropped :
     With `VIRTIO_F_EVENT_IDX`, `avail.flags = VIRTQ_AVAIL_F_NO_INTERRUPT` is ignored; dropping
     the required notification on `used_event = 0` (`0 → 1`) refutes `MustConformance` while
     `ShouldConformance` still passes. -/
-theorem neg_split_used_event_idx_must_dropped :
+private theorem neg_split_used_event_idx_must_dropped :
     let st := (runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitDevState sampleSplitCfgEi1) usedPreActs).1
     let act := SplitQueueAction.checkUsedNotify VIRTQ_AVAIL_F_NO_INTERRUPT 0
@@ -644,7 +680,7 @@ private theorem devPopCompleteCycles_reach :
     even though `nextUsed = 0 = lastCheckedUsed` so `virtqNeedEvent 42 0 0 = false`, the
     observer tracks `completedSinceCheck = U16_MOD`, requires `.mustNotify`, and
     `stepSplitUsedNeverNotify` fails `SplitUsedNotify.MustConformance`. -/
-theorem witness_split_used_full_lap_must_notify :
+private theorem witness_split_used_full_lap_must_notify :
     virtqNeedEvent 42 0 0 = false ∧
     ∀ (n : Nat), n ≥ U16_MOD →
       let acts := devPopCompleteCycles n ++ [.checkUsedNotify 0 42]
@@ -685,7 +721,7 @@ theorem witness_split_used_full_lap_must_notify :
 /-- Repeated check with no new work: after one completion and check, a second `.checkUsedNotify`
     has `completedSinceCheck = 0`, yields obligation `none` (not `some .shouldNotNotify`), and
     emitting `.notified true` satisfies both `stepMustOk` and `stepShouldOk`. -/
-theorem witness_split_used_idle_recheck_no_obligation :
+example :
     let res := runWithObs (stepSplitQueue QueuePolicy.oasisStrict sampleGuestRam256MiB)
       SplitUsedNotify.advanceObs (initSplitDevState sampleSplitCfgEi1) {}
       (usedPreActs ++ [.checkUsedNotify 0 0])
@@ -707,7 +743,7 @@ theorem witness_split_used_idle_recheck_no_obligation :
 /-- A prior `.faultTriggered` cannot mask a later `.completed` or a subsequent `.notified false`:
     `advanceObs` clears `halted` on `.completed`, and `stepMustOk` checks `obligation` on every
     `.notified` outcome regardless of `halted`. -/
-theorem splitUsed_fault_does_not_mask_later_completion :
+example :
     let obs1 := SplitUsedNotify.advanceObs {} (.kick 1)
       (.faultTriggered (.availJumpBeyondQueueSize 1 0 1))
     let obs2 := SplitUsedNotify.advanceObs obs1 (.completeUsed 0 0)
@@ -1034,29 +1070,46 @@ private theorem splitAvail_noSpurious_runStrict (pol : QueuePolicy) (ram : RamLa
 
 /-- Reference `stepSplitCoupledNoSpurious` satisfies `SplitAvailNotify.MustConformance`
     across all policies, RAM layouts, and configurations (§2.7.10.1). -/
-@[oasis "split.notify.drv_avail_no_event_idx" refinement,
-  oasis "split.notify.drv_avail_event_idx" refinement]
+@[model_check "split.notify.drv_avail_event_idx", oasis_helper]
 theorem splitAvailNotify_ref_mandatory (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitAvailNotify.MustConformance cfg (stepSplitCoupledNoSpurious pol ram) :=
   (splitAvail_noSpurious_runStrict pol ram cfg).1
 
 /-- Reference `stepSplitCoupledNoSpurious` satisfies `SplitAvailNotify.ShouldConformance`
     across all policies, RAM layouts, and configurations (§2.7.10.1). -/
-@[oasis "split.notify.drv_avail_no_event_idx.should_not" refinement,
-  oasis "split.notify.drv_avail_event_idx.should_not" refinement]
+@[model_check "split.notify.drv_avail_event_idx.should_not",
+  model_check "split.notify.drv_avail_no_event_idx.should_not", oasis_helper]
 theorem splitAvailNotify_ref_recommended (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitAvailNotify.ShouldConformance cfg (stepSplitCoupledNoSpurious pol ram) :=
   (splitAvail_noSpurious_runStrict pol ram cfg).2
 
+/-- §2.7.10.1: without `VIRTIO_F_EVENT_IDX`, reference `stepSplitCoupledNoSpurious` satisfies
+    `SplitAvailNotify.ShouldConformance`. -/
+@[oasis "split.notify.drv_avail_no_event_idx.should_not" obligation]
+theorem splitAvailNotify_ref_recommended_no_eventIdx
+    (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+    (_hno : cfg.features.eventIdx = false) :
+    SplitAvailNotify.ShouldConformance cfg (stepSplitCoupledNoSpurious pol ram) :=
+  splitAvailNotify_ref_recommended pol ram cfg
+
+/-- §2.7.10.1: with `VIRTIO_F_EVENT_IDX`, reference `stepSplitCoupledNoSpurious` satisfies
+    `SplitAvailNotify.ShouldConformance`. -/
+@[oasis "split.notify.drv_avail_event_idx.should_not" obligation]
+theorem splitAvailNotify_ref_recommended_eventIdx
+    (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+    (_hei : cfg.features.eventIdx = true) :
+    SplitAvailNotify.ShouldConformance cfg (stepSplitCoupledNoSpurious pol ram) :=
+  splitAvailNotify_ref_recommended pol ram cfg
+
 /-- Reference `stepSplitCoupledNoSpurious` satisfies `SplitAvailNotify.StrictConformance` across
     all policies, RAM layouts, and configurations (§2.7.10.1). -/
-theorem splitAvailNotify_ref_strict (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
+@[oasis_helper] theorem splitAvailNotify_ref_strict (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitAvailNotify.StrictConformance cfg (stepSplitCoupledNoSpurious pol ram) :=
   splitAvail_noSpurious_runStrict pol ram cfg
 
 /-- Unmodified `stepSplitCoupled` satisfies `SplitAvailNotify.MustConformance` across all
     policies, RAM layouts, and configurations — even when `forceSpurious = true` (§2.7.10.1). -/
-theorem splitAvailNotify_coupled_mandatory (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
+@[oasis_helper] theorem splitAvailNotify_coupled_mandatory (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitAvailNotify.MustConformance cfg (stepSplitCoupled pol ram) :=
   fun acts =>
     runNotifyChecks_of_inv (stepSplitCoupled pol ram) SplitAvailNotify.advanceObs
@@ -1068,9 +1121,27 @@ theorem splitAvailNotify_coupled_mandatory (pol : QueuePolicy) (ram : RamLayout)
          splitAvailObsMatches_step pol ram cfg w obs act hmatch, trivial⟩)
       acts (initSplitCoupledWorld cfg) {} ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ trivial
 
+/-- §2.7.10.1: without `VIRTIO_F_EVENT_IDX`, unmodified `stepSplitCoupled` satisfies
+    `SplitAvailNotify.MustConformance` even when `forceSpurious = true`. -/
+@[oasis "split.notify.drv_avail_no_event_idx" obligation]
+theorem splitAvailNotify_coupled_mandatory_no_eventIdx
+    (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+    (_hno : cfg.features.eventIdx = false) :
+    SplitAvailNotify.MustConformance cfg (stepSplitCoupled pol ram) :=
+  splitAvailNotify_coupled_mandatory pol ram cfg
+
+/-- §2.7.10.1: with `VIRTIO_F_EVENT_IDX`, unmodified `stepSplitCoupled` satisfies
+    `SplitAvailNotify.MustConformance` even when `forceSpurious = true`. -/
+@[oasis "split.notify.drv_avail_event_idx" obligation]
+theorem splitAvailNotify_coupled_mandatory_eventIdx
+    (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+    (_hei : cfg.features.eventIdx = true) :
+    SplitAvailNotify.MustConformance cfg (stepSplitCoupled pol ram) :=
+  splitAvailNotify_coupled_mandatory pol ram cfg
+
 /-- `stepSplitAvailAlwaysKick` satisfies `SplitAvailNotify.MustConformance` across all
     policies, RAM layouts, and configurations. -/
-theorem splitAvailNotify_alwaysKick_mandatory (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem splitAvailNotify_alwaysKick_mandatory (pol : QueuePolicy) (ram : RamLayout)
     (cfg : VqConfig) :
     SplitAvailNotify.MustConformance cfg (stepSplitAvailAlwaysKick pol ram) :=
   fun acts =>
@@ -1085,7 +1156,7 @@ theorem splitAvailNotify_alwaysKick_mandatory (pol : QueuePolicy) (ram : RamLayo
 
 /-- `stepSplitAvailNeverKick` satisfies `SplitAvailNotify.ShouldConformance` across all
     policies, RAM layouts, and configurations. -/
-theorem splitAvailNotify_neverKick_recommended (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem splitAvailNotify_neverKick_recommended (pol : QueuePolicy) (ram : RamLayout)
     (cfg : VqConfig) :
     SplitAvailNotify.ShouldConformance cfg (stepSplitAvailNeverKick pol ram) :=
   fun acts =>
@@ -1116,7 +1187,7 @@ def availPreActs (uf ae : BitVec 16) : List SplitCoupledAction :=
     Without `VIRTIO_F_EVENT_IDX`, `stepSplitCoupledNoSpurious` satisfies `ShouldConformance`
     and skips a suppressed available-buffer kick (`used.flags = 1`). -/
 @[oasis "split.notify.drv_avail_no_event_idx.should_not" witness]
-theorem pos_split_avail_no_event_idx_should_not :
+private theorem pos_split_avail_no_event_idx_should_not :
     SplitAvailNotify.ShouldConformance sampleSplitCfgNoEi1
       (stepSplitCoupledNoSpurious QueuePolicy.oasisStrict sampleGuestRam256MiB) ∧
     (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
@@ -1127,7 +1198,7 @@ theorem pos_split_avail_no_event_idx_should_not :
 
 /-- Negative / mandatory-only witness (`split.notify.drv_avail_no_event_idx.should_not`). -/
 @[oasis "split.notify.drv_avail_no_event_idx.should_not" witness]
-theorem neg_split_avail_no_event_idx_should_not :
+private theorem neg_split_avail_no_event_idx_should_not :
     let w := (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitCoupledWorld sampleSplitCfgNoEi1) (availPreActs VIRTQ_USED_F_NO_NOTIFY 0)).1
     let act := SplitCoupledAction.drvCheckAndKick false
@@ -1175,7 +1246,7 @@ theorem neg_split_avail_no_event_idx_should_not :
     With `VIRTIO_F_EVENT_IDX`, `stepSplitCoupledNoSpurious` satisfies `ShouldConformance` and
     skips a suppressed available-buffer kick (`avail_event = 5` on `0 → 1`). -/
 @[oasis "split.notify.drv_avail_event_idx.should_not" witness]
-theorem pos_split_avail_event_idx_should_not :
+private theorem pos_split_avail_event_idx_should_not :
     SplitAvailNotify.ShouldConformance sampleSplitCfgEi1
       (stepSplitCoupledNoSpurious QueuePolicy.oasisStrict sampleGuestRam256MiB) ∧
     (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
@@ -1186,7 +1257,7 @@ theorem pos_split_avail_event_idx_should_not :
 
 /-- Negative / mandatory-only witness (`split.notify.drv_avail_event_idx.should_not`). -/
 @[oasis "split.notify.drv_avail_event_idx.should_not" witness]
-theorem neg_split_avail_event_idx_should_not :
+private theorem neg_split_avail_event_idx_should_not :
     let w := (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitCoupledWorld sampleSplitCfgEi1) (availPreActs 0 5)).1
     let act := SplitCoupledAction.drvCheckAndKick false
@@ -1234,7 +1305,7 @@ theorem neg_split_avail_event_idx_should_not :
 /-- Failing-machine witness (`split.notify.drv_avail_no_event_idx`):
     Dropping a required kick (`used.flags = 0`, arbitrary `avail_event = 42`) refutes
     `SplitAvailNotify.MustConformance` while `ShouldConformance` still passes. -/
-theorem neg_split_avail_no_event_idx_must_dropped :
+private theorem neg_split_avail_no_event_idx_must_dropped :
     let w := (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitCoupledWorld sampleSplitCfgNoEi1) (availPreActs 0 42)).1
     let act := SplitCoupledAction.drvCheckAndKick false
@@ -1267,7 +1338,7 @@ theorem neg_split_avail_no_event_idx_must_dropped :
 /-- Failing-machine witness (`split.notify.drv_avail_event_idx`):
     With `VIRTIO_F_EVENT_IDX` and `avail_event = 0` on `0 → 1`, dropping the required kick refutes
     `SplitAvailNotify.MustConformance` while `ShouldConformance` still passes. -/
-theorem neg_split_avail_event_idx_must_dropped :
+private theorem neg_split_avail_event_idx_must_dropped :
     let w := (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
       (initSplitCoupledWorld sampleSplitCfgEi1) (availPreActs 0 0)).1
     let act := SplitCoupledAction.drvCheckAndKick false
@@ -1513,7 +1584,7 @@ private theorem drvPublishDrainCycles_reach (ae : BitVec 16) :
     even though `availIdx = 0 = lastCheckedAvail` so `virtqNeedEvent 42 0 0 = false`, the
     observer tracks `publishedSinceNotify = U16_MOD`, requires `.mustNotify`, and
     `stepSplitAvailNeverKick` fails `SplitAvailNotify.MustConformance`. -/
-theorem witness_split_avail_full_lap_must_notify :
+private theorem witness_split_avail_full_lap_must_notify :
     virtqNeedEvent 42 0 0 = false ∧
     ∀ (n : Nat), n ≥ U16_MOD →
       let acts := [.devUpdateAvailEvent 0 42] ++ drvPublishDrainCycles n ++
@@ -1565,7 +1636,7 @@ theorem witness_split_avail_full_lap_must_notify :
 /-- Repeated driver check with no new publications: after publishing and checking once, a second
     `.drvCheckAndKick` has `publishedSinceNotify = 0`, yields obligation `none` (not
     `some .shouldNotNotify`), and sending `true` satisfies both `stepMustOk` and `stepShouldOk`. -/
-theorem witness_split_avail_idle_recheck_no_obligation :
+example :
     let obsAfter := runWithObs
       (stepSplitCoupledNoSpurious QueuePolicy.oasisStrict sampleGuestRam256MiB)
       SplitAvailNotify.advanceObs (initSplitCoupledWorld sampleSplitCfgEi1) {}
@@ -1589,7 +1660,7 @@ theorem witness_split_avail_idle_recheck_no_obligation :
     `VIRTIO_F_EVENT_IDX` (§2.7.10.1): `stepSplitCoupled`'s conforming device never sets
     `used.flags = 1` when `eventIdx = true`, so we witness bit-0 ignoring directly against
     `splitDrvCheckAvailNotify` and `SplitAvailNotify.obligation`. -/
-theorem witness_split_avail_event_idx_ignores_used_flags_bit0 :
+example :
     let ring : SplitSharedRing := {
       initSplitSharedRing sampleSplitCfgEi1 with
       usedFlags := VIRTQ_USED_F_NO_NOTIFY, availEvent := 0 }
@@ -1607,7 +1678,7 @@ theorem witness_split_avail_event_idx_ignores_used_flags_bit0 :
     executable decision `splitShouldSendAvailNotify`: after any prefix trace reaching `r`
     with pending publications below a full `2^16` lap, a conformant `.drvCheckAndKick` must send
     whenever `splitShouldSendAvailNotify` returns `true` (§2.7.10.1). -/
-@[oasis "split.notify.drv_avail_no_event_idx" refinement]
+@[model_check "split.notify.drv_avail_no_event_idx", oasis_helper]
 theorem splitAvailNotify_mandatory_links_shouldSend
     (cfg : VqConfig) (step : SplitAvailNotify.Step)
     (hconf : SplitAvailNotify.MustConformance cfg step)

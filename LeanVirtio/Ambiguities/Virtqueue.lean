@@ -61,14 +61,14 @@ def strictChainCheck (seenWritable isWrite : Bool) (_len : Nat) : Bool :=
 /-- Theorem AMB-01: Under a chain with a zero-length read-only descriptor following
     a writable descriptor, Interpretation A accepts while Interpretation B rejects. -/
 @[oasis "split.framing.writable_after_readable" ambiguity]
-theorem AMB_01_divergence :
+private theorem AMB_01_divergence :
     permissiveChainCheck true false 0 = true ∧
     strictChainCheck true false 0 = false :=
   ⟨rfl, rfl⟩
 
 /-- The walker's read-after-write test under `ChainPolicy.oasis true` is `strictChainCheck`. -/
 @[oasis "split.framing.writable_after_readable" ambiguity]
-theorem AMB_01_oasis_strict_is_strictChainCheck (seenWritable isWrite : Bool) (len : Nat) :
+private theorem AMB_01_oasis_strict_is_strictChainCheck (seenWritable isWrite : Bool) (len : Nat) :
     (!(seenWritable && !isWrite &&
         ((ChainPolicy.oasis true).zeroLenReadAfterWriteIsViolation || decide (len > 0)))) =
       strictChainCheck seenWritable isWrite len := by
@@ -76,7 +76,7 @@ theorem AMB_01_oasis_strict_is_strictChainCheck (seenWritable isWrite : Bool) (l
 
 /-- The walker's read-after-write test under `ChainPolicy.oasis false` is `permissiveChainCheck`. -/
 @[oasis "split.framing.writable_after_readable" ambiguity]
-theorem AMB_01_oasis_permissive_is_permissiveChainCheck (seenWritable isWrite : Bool) (len : Nat) :
+private theorem AMB_01_oasis_permissive_is_permissiveChainCheck (seenWritable isWrite : Bool) (len : Nat) :
     (!(seenWritable && !isWrite &&
         ((ChainPolicy.oasis false).zeroLenReadAfterWriteIsViolation || decide (len > 0)))) =
       permissiveChainCheck seenWritable isWrite len := by
@@ -95,7 +95,7 @@ def sampleZeroLenWriteThenReadOracle : SplitDescOracle
     descriptor is rejected under `ChainPolicy.oasis true` (`WriteFollowedByRead 1`) and
     accepted under `ChainPolicy.oasis false` (`zeroLenReadAfterWriteIsViolation = false`). -/
 @[oasis "split.framing.writable_after_readable" ambiguity]
-theorem AMB_01_zero_len_writable_before_readable_symmetry :
+private theorem AMB_01_zero_len_writable_before_readable_symmetry :
     chainSpec (.oasis true)
       { size := 4, descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000, features := {} }
       { ranges := [⟨0, 0x100000⟩] } sampleZeroLenWriteThenReadOracle 0 =
@@ -118,14 +118,14 @@ def exactPackedSlot (startIdx count size : Nat) : Nat :=
 /-- Theorem AMB-02: for a non-power-of-two packed ring size `3`, after `2^16` descriptors from
     slot 0 the free-running 16-bit counter wraps to slot 0, whereas the true slot is `1`. -/
 @[oasis "split.layout.queue_size_power_of_two" ambiguity]
-theorem AMB_02_non_pow2_wrap_drift :
+private theorem AMB_02_non_pow2_wrap_drift :
     freeRunningMod16 0 U16_MOD 3 ≠ exactPackedSlot 0 U16_MOD 3 := by
   decide
 
 /-- Connection to `PackedIndex.advanceClosed`: our Packed cursor computes `exactPackedSlot`, avoiding
     the 16-bit wrap drift of `freeRunningMod16` on non-power-of-two rings. -/
 @[oasis "packed.wrap.counter_and_avail_used_bits" ambiguity]
-theorem AMB_02_advanceClosed_matches_exactPackedSlot
+private theorem AMB_02_advanceClosed_matches_exactPackedSlot
     (idx : PackedIndex) (size count : Nat) (hpos : size > 0) :
     (idx.advanceClosed size count).index = exactPackedSlot idx.index count size := by
   have hne : (size == 0) = false := by cases size <;> simp_all
@@ -149,7 +149,7 @@ def strictUnavailableChain (step : Nat) (avail : Bool) : Except ChainErr (Option
 /-- Theorem AMB-03: At `step > 0`, encountering an unavailable descriptor causes Interpretation A
     to return `ok none` (masking the framing fault) while Interpretation B returns a protocol error. -/
 @[oasis "packed.sg.mid_chain_unavailability" interpretation]
-theorem AMB_03_midchain_divergence :
+private theorem AMB_03_midchain_divergence :
     quietUnavailableChain 1 false = .ok none ∧
     strictUnavailableChain 1 false = .error (.MidChainUnavailable 0) :=
   ⟨rfl, rfl⟩
@@ -158,7 +158,7 @@ theorem AMB_03_midchain_divergence :
     (`Interpretation B`), returning `.ok none` iff `step = 0` and `.error (.MidChainUnavailable _)`
     whenever `step > 0`. -/
 @[oasis "packed.sg.mid_chain_unavailability" interpretation]
-theorem AMB_03_walkPackedChain_uses_strictUnavailableChain
+private theorem AMB_03_walkPackedChain_uses_strictUnavailableChain
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : PackedDescOracle)
     (fuel step : Nat) (cur : PackedIndex) (sw : Bool) (ra wa : List GuestRange) (tb : Nat)
     (d : PackedDesc)

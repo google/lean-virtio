@@ -161,6 +161,25 @@ class TestKernelReflectionHygiene(unittest.TestCase):
                 check=True,
             )
 
+    def test_public_helpers_through_library_import(self) -> None:
+        """A consumer needs neither import all nor knowledge of individual modules."""
+        script = """
+import LeanVirtio
+#check LeanVirtio.flatRanges_length
+#check LeanVirtio.GuestRange.mem_flat_iff
+#check LeanVirtio.splitWF_iff_layoutOk
+#check LeanVirtio.Memory.RC11.sameLoc_iff_loc
+#check LeanVirtio.DriverStar.publish_chain_complete
+#check LeanVirtio.split_reference_device_safe
+"""
+        env = os.environ.copy()
+        env["PATH"] = f"{Path.home() / '.elan' / 'bin'}:{env.get('PATH', '')}"
+        result = subprocess.run(
+            ["lake", "env", "lean", "--stdin"], cwd=LEAN_VIRTIO_DIR, env=env,
+            input=script, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_kernel_alpha_and_comment_invariance_via_lean_frontend(self) -> None:
         """Verify at the Lean kernel Expr level that binder names/mdata preserve hashes and `by native_decide` is caught."""
         lean_bin = Path.home() / ".elan" / "bin" / "lean"
@@ -251,6 +270,21 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
                     "role": "refinement",
                 }
             )
+            witness = next(t for t in exp_mut["oasisTags"] if t["role"] == "witness")
+            claims = [t for t in exp_mut["oasisTags"] if t["role"] == "obligation"]
+            entropy = next(t for t in claims if t["reqId"] == "entropy.op.no_readable_buffers")
+            obligation, both, unmarked = [t for t in claims if t != entropy][:3]
+            by_name = {d["name"]: d for d in exp_mut["declarations"]}
+            by_name[both["decl"]]["isHelper"] = True
+            exp_mut["oasisTags"].remove(unmarked)
+            # A public helper may provide refinement evidence, but cannot cover the sentence.
+            entropy["role"] = "refinement"
+            by_name[entropy["decl"]]["isHelper"] = True
+            exp_mut["oasisTags"].extend([
+                dict(witness, role="obligation"),
+                dict(obligation, role="witness"),
+                dict(obligation, reqId=witness["reqId"]),
+            ])
             mut_exp = tdir / "export_bad_role.json"
             mut_exp.write_text(json.dumps(exp_mut), encoding="utf-8")
             errs, _ = check_trace.verify_all(
@@ -261,6 +295,13 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
                 export_path=mut_exp,
             )
             self.assertTrue(any("R3 (Roles)" in e and "MAX_QUEUE_SIZE" in e for e in errs))
+            self.assertTrue(any(witness["decl"] in e and "must be public" in e for e in errs))
+            self.assertTrue(any(obligation["decl"] in e and "must be private" in e for e in errs))
+            self.assertTrue(any(obligation["decl"] in e and "exactly one obligation" in e for e in errs))
+            self.assertTrue(any(both["decl"] in e and "cannot claim obligations" in e for e in errs))
+            self.assertTrue(any(unmarked["decl"] in e and "exactly one obligation" in e for e in errs))
+            self.assertFalse(any(entropy["decl"] in e and "R3 (Roles)" in e for e in errs))
+            self.assertTrue(any("entropy.op.no_readable_buffers" in e and "lacks a public obligation" in e for e in errs))
 
     def test_bitvec_literals_do_not_leak_internal_tofin(self) -> None:
         exp = json.loads(self.export_path.read_text(encoding="utf-8"))
@@ -1324,10 +1365,19 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
             required_gap_obligations <= gap_obligations,
             f"Missing gap obligations: {sorted(required_gap_obligations - gap_obligations)}",
         )
-        for rid in ("console.multiport.driver_sends_device_ready", "console.multiport.console_port_open_on_receipt"):
+        for rid, predicate in (
+            ("console.multiport.driver_sends_device_ready", "SendsDeviceReady"),
+            ("console.multiport.console_port_open_on_receipt", "OpensConsolePortOnReceipt"),
+        ):
             req = reqs[rid]
             self.assertEqual((req["actor"], req["modality"], req["disposition"]), ("driver", "must", "formalized"))
-            self.assertNotIn((req["sentences"][0]["id"], "driver", "must"), gap_obligations)
+            self.assertEqual(reqs[f"{rid}_exec"]["disposition"], "gap")
+            self.assertIn((req["sentences"][0]["id"], "driver", "must"), gap_obligations)
+            self.assertEqual(
+                [a["decl"] for a in req["alignment"] if a.get("oasis_span")],
+                [f"LeanVirtio.Device.ConsoleMultiportDriver.{predicate}"],
+            )
+            self.assertFalse(req["roles"].get("obligation"))
         self.assertFalse(any(
             a.get("oasis_span") == "SHOULD ignore this data"
             for a in reqs["split.used.drv_ignore_beyond_len"]["alignment"]

@@ -63,7 +63,7 @@ def fromWireTag? : String → Option DeviceCommandKind
   | _                        => none
 
 /-- Every `DeviceCommandKind` round-trips cleanly through `wireTag` and `fromWireTag?`. -/
-theorem fromWireTag?_wireTag (k : DeviceCommandKind) :
+@[oasis_helper] theorem fromWireTag?_wireTag (k : DeviceCommandKind) :
     fromWireTag? k.wireTag = some k := by
   cases k <;> rfl
 

@@ -147,8 +147,7 @@ def advanceClosed (idx : PackedIndex) (size n : Nat) : PackedIndex :=
     ⟨total % size, if (total / size) % 2 == 1 then !idx.wrapCounter else idx.wrapCounter⟩
 
 /-- Single-step Packed cursor advance preserves `PackedIndex.WF size` (§2.8.1). -/
-@[oasis "packed.wrap.counter_and_avail_used_bits" refinement]
-theorem stepOne_wf {idx : PackedIndex} {size : Nat} (h : idx.WF size) :
+@[oasis_helper] theorem stepOne_wf {idx : PackedIndex} {size : Nat} (h : idx.WF size) :
     (stepOne idx size).WF size := by
   unfold stepOne WF at *
   rcases h with ⟨hidx, hpos⟩
@@ -159,8 +158,7 @@ theorem stepOne_wf {idx : PackedIndex} {size : Nat} (h : idx.WF size) :
   split <;> simp_all
 
 /-- Multi-step Packed cursor advance preserves `PackedIndex.WF size` for any `n` (§2.8.1). -/
-@[oasis "packed.wrap.counter_and_avail_used_bits" refinement]
-theorem advance_wf {idx : PackedIndex} {size : Nat} (h : idx.WF size) (n : Nat) :
+@[oasis_helper] theorem advance_wf {idx : PackedIndex} {size : Nat} (h : idx.WF size) (n : Nat) :
     (advance idx size n).WF size := by
   induction n with
   | zero => exact h
@@ -342,7 +340,7 @@ def PackedRingFeatureNegotiated (cfg : VqConfig) : Prop :=
 def packedRingFeatureCheck (cfg : VqConfig) : Bool :=
   cfg.features.ringPacked
 
-@[oasis "packed.feature.ring_packed" refinement]
+@[model_check "packed.feature.ring_packed", oasis_helper]
 theorem packedRingFeatureCheck_iff (cfg : VqConfig) :
     packedRingFeatureCheck cfg = true ↔ PackedRingFeatureNegotiated cfg :=
   Iff.rfl
@@ -358,7 +356,7 @@ def packedIndirectFlagCheck (cfg : VqConfig) (d : PackedDesc) : Bool :=
   !(d.isIndirect && !cfg.features.indirectDesc)
 
 /-- Exact equivalence between `packedIndirectFlagCheck` and `PackedIndirectFlagValid` (§2.8.19). -/
-@[oasis "packed.indirect.negotiated" refinement]
+@[model_check "packed.indirect.negotiated", oasis_helper]
 theorem packedIndirectFlagCheck_iff (cfg : VqConfig) (d : PackedDesc) :
     packedIndirectFlagCheck cfg d = true ↔ PackedIndirectFlagValid cfg d := by
   unfold packedIndirectFlagCheck PackedIndirectFlagValid
@@ -383,7 +381,7 @@ structure PackedQueueLayoutOk (cfg : VqConfig) (ram : RamLayout) : Prop where
   driver_device_event_disjoint : GuestRange.disjoint cfg.packedDriverArea cfg.packedDeviceArea
 
 /-- Exact equivalence between executable `cfg.packedWF ram = true` and `PackedQueueLayoutOk cfg ram` (§2.8, §2.8.10.1, §2.8.11). -/
-@[oasis "packed.layout.alignment_and_size" refinement]
+@[model_check "packed.layout.alignment_and_size", oasis_helper]
 theorem packedWF_iff_layoutOk (cfg : VqConfig) (ram : RamLayout) :
     cfg.packedWF ram = true ↔ PackedQueueLayoutOk cfg ram := by
   simp only [VqConfig.packedWF, VqConfig.packedAreasDisjoint, VqConfig.packedDescArea,
@@ -632,7 +630,8 @@ def walkPackedDirectChainNoIndirect
 
 /-- Top-level Packed descriptor chain walker with 1-level `VIRTIO_F_INDIRECT_DESC` support (§2.8.7, §2.8.19). -/
 @[oasis "packed.indirect.table_and_chaining_rules" decision,
-  oasis "packed.indirect.negotiated" decision]
+  oasis "packed.indirect.negotiated" decision,
+  oasis "packed.sg.max_list_len_queue_size" decision]
 def packedChainSpecWithIndirect
     (pol : ChainPolicy)
     (cfg : VqConfig)
@@ -755,7 +754,9 @@ structure PackedIndirectAndChainingRulesOk (cfg : VqConfig)
 /-- §2.8.19 (`packed.indirect.table_and_chaining_rules`): Executable checker for Packed indirect
     table entry flags, ring-size bound, and exclusion of `VIRTQ_DESC_F_INDIRECT` from
     `VIRTQ_DESC_F_NEXT`-linked lists. -/
-@[oasis "packed.indirect.table_and_chaining_rules" decision]
+@[oasis "packed.indirect.table_and_chaining_rules" decision,
+  oasis "packed.indirect.negotiated" decision,
+  oasis "packed.sg.max_list_len_queue_size" decision]
 def packedIndirectAndChainingRulesCheck (cfg : VqConfig)
     (directList : List PackedDesc) (indTable : List PackedDesc) : Bool :=
   let indUsed := directList.any PackedDesc.isIndirect
@@ -787,10 +788,17 @@ def packedEventModeCheck (features : VqFeatures) (mode : RingEventMode) : Bool :
   | .Reserved => false
 
 /-- Exact equivalence between `packedEventModeCheck` and `PackedEventModeValid` (§2.8.10). -/
-@[oasis "packed.notify.event_suppression_protocol" refinement]
+@[model_check "packed.notify.event_suppression_protocol", oasis_helper]
 theorem packedEventModeCheck_iff (features : VqFeatures) (mode : RingEventMode) :
     packedEventModeCheck features mode = true ↔ PackedEventModeValid features mode := by
   cases mode <;> simp [packedEventModeCheck, PackedEventModeValid]
+
+/-- `RING_EVENT_FLAGS_DESC` (`0x2`) is valid only if `VIRTIO_F_EVENT_IDX` was negotiated (§2.8.10). -/
+@[oasis "packed.notify.event_suppression_protocol" obligation]
+theorem packedEventModeCheck_desc_requires_eventIdx
+    {features : VqFeatures} (h : packedEventModeCheck features .Desc = true) :
+    features.eventIdx = true :=
+  (packedEventModeCheck_iff features .Desc).mp h
 
 /-- Forward distance from `fromIdx` to `toIdx` on the `2 * ringSize` wrap-extended Packed ring
     (§2.8.1, §2.8.10). -/
@@ -843,7 +851,7 @@ def packedNotifyObligation
 
 /-- Under `PackedEventModeValid`, `(packedNotifyObligation ...).shouldSend` agrees identically
     with `packedShouldSendNotify`. -/
-@[oasis "packed.notify.event_suppression_protocol" refinement]
+@[model_check "packed.notify.event_suppression_protocol", oasis_helper]
 theorem packedNotifyObligation_shouldSend_eq
     {features : VqFeatures} {mode : RingEventMode}
     (hvalid : PackedEventModeValid features mode)

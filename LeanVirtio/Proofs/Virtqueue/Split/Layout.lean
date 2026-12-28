@@ -37,8 +37,7 @@ import all LeanVirtio.Spec.Virtqueue.Packed
 namespace LeanVirtio
 
 /-- Split Ring alignment and confinement soundness (§2.7.1). -/
-@[oasis "split.layout.alignment_and_contiguity" refinement]
-theorem T2_split_ring_alignment_and_confinement
+@[oasis_helper] theorem T2_split_ring_alignment_and_confinement
     (cfg : VqConfig)
     (ram : RamLayout)
     (h_wf : cfg.splitWF ram = true) :
@@ -56,12 +55,71 @@ theorem T2_split_ring_alignment_and_confinement
     RamLayout.validRange_sound ha_seg,
     RamLayout.validRange_sound hu_seg⟩
 
+/-- §2.7.1: a well-formed Split Virtqueue aligns the Descriptor Table to a 16-byte boundary. -/
+@[oasis "split.layout.alignment_and_contiguity" obligation]
+theorem split_layout_desc_aligned
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true) :
+    cfg.descTableAddr % 16 = 0 :=
+  (T2_split_ring_alignment_and_confinement cfg ram h_wf).1
+
+/-- §2.7.1: a well-formed Split Virtqueue aligns the Available Ring to a 2-byte boundary. -/
+@[oasis "split.layout.alignment_and_contiguity" obligation]
+theorem split_layout_avail_aligned
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true) :
+    cfg.availRingAddr % 2 = 0 :=
+  (T2_split_ring_alignment_and_confinement cfg ram h_wf).2.1
+
+/-- §2.7.1: a well-formed Split Virtqueue aligns the Used Ring to a 4-byte boundary. -/
+@[oasis "split.layout.alignment_and_contiguity" obligation]
+theorem split_layout_used_aligned
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true) :
+    cfg.usedRingAddr % 4 = 0 :=
+  (T2_split_ring_alignment_and_confinement cfg ram h_wf).2.2.1
+
+/-- §2.7: a well-formed Split Virtqueue's Descriptor Table (`16 * size` bytes) is physically
+    contiguous in guest RAM. -/
+@[oasis "split.layout.alignment_and_contiguity" obligation]
+theorem split_layout_desc_contiguous
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true) :
+    ram.Covers ⟨cfg.descTableAddr, cfg.splitDescTableBytes⟩ :=
+  (T2_split_ring_alignment_and_confinement cfg ram h_wf).2.2.2.1
+
+/-- §2.7: a well-formed Split Virtqueue's Available Ring (`6 + 2 * size` bytes) is physically
+    contiguous in guest RAM. -/
+@[oasis "split.layout.alignment_and_contiguity" obligation]
+theorem split_layout_avail_contiguous
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true) :
+    ram.Covers ⟨cfg.availRingAddr, cfg.splitAvailRingBytes⟩ :=
+  (T2_split_ring_alignment_and_confinement cfg ram h_wf).2.2.2.2.1
+
+/-- §2.7: a well-formed Split Virtqueue's Used Ring (`6 + 8 * size` bytes) is physically
+    contiguous in guest RAM. -/
+@[oasis "split.layout.alignment_and_contiguity" obligation]
+theorem split_layout_used_contiguous
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true) :
+    ram.Covers ⟨cfg.usedRingAddr, cfg.splitUsedRingBytes⟩ :=
+  (T2_split_ring_alignment_and_confinement cfg ram h_wf).2.2.2.2.2
+
+/-- §2.7: a well-formed Split Virtqueue's Queue Size is a power of two. -/
+@[oasis "split.layout.queue_size_power_of_two" obligation]
+theorem split_layout_queue_size_power_of_two
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true) :
+    ∃ k, cfg.size = 2 ^ k :=
+  ((splitWF_iff_layoutOk cfg ram).mp h_wf).size_pow2
+
+/-- §2.7: a well-formed Split Virtqueue's Queue Size is at most `MAX_QUEUE_SIZE` (`32768`). -/
+@[oasis "split.layout.max_queue_size" obligation]
+theorem split_layout_max_queue_size
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true) :
+    cfg.size ≤ MAX_QUEUE_SIZE :=
+  ((splitWF_iff_layoutOk cfg ram).mp h_wf).size_le_max
+
 /-! ## Part 4: Used Buffer Recording Theorems (§2.7.8.2) -/
 
 /-- Used buffer bounds accuracy and 32-bit field exactness (§2.7.8, §2.7.8.2; see
     `mkUsedElem_sound_ValidUsedElem` and `Strong.mkUsedElem_eq_some_iff` for the full relational
     and biconditional characterizations). -/
-theorem T4_mkUsedElem_bounds_exact
+@[oasis_helper] theorem T4_mkUsedElem_bounds_exact
     (headIdx bytesWritten writableCap : Nat)
     (elem : UsedElem)
     (h_some : mkUsedElem headIdx bytesWritten writableCap = some elem) :
@@ -81,7 +139,7 @@ theorem T4_mkUsedElem_bounds_exact
 
 /-- Rejection of over-capacity writes and of lengths the `le32 len` field cannot hold (§2.7.8;
     see `Strong.mkUsedElem_eq_none_iff` for the biconditional characterization). -/
-theorem T4_oversized_write_rejected
+@[oasis_helper] theorem T4_oversized_write_rejected
     (headIdx bytesWritten writableCap : Nat)
     (h_bad : bytesWritten > writableCap ∨ bytesWritten ≥ U32_MOD) :
     mkUsedElem headIdx bytesWritten writableCap = none := by
@@ -96,8 +154,7 @@ open LeanVirtio
 
 /-- Split rings (power-of-two Queue Size, §2.7) can use the free-running 16-bit `idx` modulo the
     Queue Size as the ring slot. -/
-@[oasis "split.layout.queue_size_power_of_two" refinement]
-theorem splitWF_free_running_idx {cfg : VqConfig} {ram : RamLayout}
+@[oasis_helper] theorem splitWF_free_running_idx {cfg : VqConfig} {ram : RamLayout}
     (h : cfg.splitWF ram = true) (a : Nat) : a % 65536 % cfg.size = a % cfg.size := by
   simp only [VqConfig.splitWF, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hmax, hpow⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
@@ -106,8 +163,7 @@ theorem splitWF_free_running_idx {cfg : VqConfig} {ram : RamLayout}
 /-! ## Ring well-formedness, exactly -/
 
 /-- Closed-form equivalence for `VqConfig.splitWF` without `RamLayout.validRange` indirection (§2.7, §2.7.1). -/
-@[oasis "split.layout.max_queue_size" refinement,
-  oasis "split.layout.alignment_and_contiguity" refinement]
+@[model_check "split.layout.alignment_and_contiguity", oasis_helper]
 theorem splitWF_iff (cfg : VqConfig) (ram : RamLayout) :
     cfg.splitWF ram = true ↔
       0 < cfg.size ∧ cfg.size ≤ MAX_QUEUE_SIZE ∧ (∃ k, cfg.size = 2 ^ k) ∧
@@ -130,7 +186,7 @@ theorem splitWF_iff (cfg : VqConfig) (ram : RamLayout) :
 /-! ## Every ring field the device accesses is guest RAM and naturally aligned -/
 
 /-- Split descriptor table entry `i` (§2.7.5): 16 bytes, 16-byte aligned. -/
-theorem splitWF_desc_entry {cfg : VqConfig} {ram : RamLayout} (h : cfg.splitWF ram = true)
+@[oasis_helper] theorem splitWF_desc_entry {cfg : VqConfig} {ram : RamLayout} (h : cfg.splitWF ram = true)
     (i : Nat) (hi : i < cfg.size) :
     ram.Covers ⟨cfg.descTableAddr + 16 * i, 16⟩ ∧ (cfg.descTableAddr + 16 * i) % 16 = 0 := by
   obtain ⟨_, _, _, hd, _, _, hcd, _, _, _, _, _⟩ := (splitWF_iff cfg ram).mp h
@@ -138,7 +194,7 @@ theorem splitWF_desc_entry {cfg : VqConfig} {ram : RamLayout} (h : cfg.splitWF r
 
 /-- Split available ring (§2.7.6): `flags`, `idx`, `ring[i]` and `used_event`, each 2 bytes and
     2-byte aligned. -/
-theorem splitWF_avail_fields {cfg : VqConfig} {ram : RamLayout} (h : cfg.splitWF ram = true) :
+@[oasis_helper] theorem splitWF_avail_fields {cfg : VqConfig} {ram : RamLayout} (h : cfg.splitWF ram = true) :
     ram.Covers ⟨cfg.availRingAddr, 2⟩ ∧ cfg.availRingAddr % 2 = 0 ∧
     ram.Covers ⟨cfg.availRingAddr + 2, 2⟩ ∧ (cfg.availRingAddr + 2) % 2 = 0 ∧
     (∀ i, i < cfg.size →
@@ -153,7 +209,7 @@ theorem splitWF_avail_fields {cfg : VqConfig} {ram : RamLayout} (h : cfg.splitWF
 
 /-- Split used ring (§2.7.8): `flags`, `idx` (2 bytes, 2-aligned), `ring[i].id` and `ring[i].len`
     (4 bytes, 4-aligned) and `avail_event` (2 bytes, 2-aligned). -/
-theorem splitWF_used_fields {cfg : VqConfig} {ram : RamLayout} (h : cfg.splitWF ram = true) :
+@[oasis_helper] theorem splitWF_used_fields {cfg : VqConfig} {ram : RamLayout} (h : cfg.splitWF ram = true) :
     ram.Covers ⟨cfg.usedRingAddr, 2⟩ ∧ cfg.usedRingAddr % 2 = 0 ∧
     ram.Covers ⟨cfg.usedRingAddr + 2, 2⟩ ∧ (cfg.usedRingAddr + 2) % 2 = 0 ∧
     (∀ i, i < cfg.size →
@@ -171,7 +227,7 @@ theorem splitWF_used_fields {cfg : VqConfig} {ram : RamLayout} (h : cfg.splitWF 
 /-! ## Used elements (§2.7.8), exactly -/
 
 /-- Exact `iff` characterization of `mkUsedElem headIdx bytesWritten writableCap = some e` (§2.7.8). -/
-@[oasis "split.used.len_and_write_bounds" refinement]
+@[model_check "split.used.len_and_write_bounds", oasis_helper]
 theorem mkUsedElem_eq_some_iff (headIdx bytesWritten writableCap : Nat) (e : UsedElem) :
     mkUsedElem headIdx bytesWritten writableCap = some e ↔
       headIdx < MAX_QUEUE_SIZE ∧ bytesWritten ≤ writableCap ∧ bytesWritten < U32_MOD ∧
@@ -181,14 +237,14 @@ theorem mkUsedElem_eq_some_iff (headIdx bytesWritten writableCap : Nat) (e : Use
   · rintro ⟨hh, hb, hu, rfl, rfl⟩
     simp [mkUsedElem, hh, hb, hu]
 
-theorem mkUsedElem_eq_none_iff (headIdx bytesWritten writableCap : Nat) :
+@[oasis_helper] theorem mkUsedElem_eq_none_iff (headIdx bytesWritten writableCap : Nat) :
     mkUsedElem headIdx bytesWritten writableCap = none ↔
       ¬ (headIdx < MAX_QUEUE_SIZE ∧ bytesWritten ≤ writableCap ∧ bytesWritten < U32_MOD) := by
   unfold mkUsedElem
   split <;> simp_all
 
 /-- Injectivity of `mkUsedElem` in `(headIdx, bytesWritten)`. -/
-theorem T4_mkUsedElem_injective
+@[oasis_helper] theorem T4_mkUsedElem_injective
     {h1 b1 c1 h2 b2 c2 : Nat} {e : UsedElem}
     (he1 : mkUsedElem h1 b1 c1 = some e)
     (he2 : mkUsedElem h2 b2 c2 = some e) :
@@ -199,7 +255,7 @@ theorem T4_mkUsedElem_injective
 
 /-- `Ambiguities.freeRunningMod16` agrees with `Ambiguities.exactPackedSlot` for all `(idx, delta)`
     iff `size ∣ U16_MOD` (`AMB-02`). -/
-theorem AMB_02_freeRunningMod16_exact_iff_dvd (size : Nat) :
+@[oasis_helper] theorem AMB_02_freeRunningMod16_exact_iff_dvd (size : Nat) :
     (∀ idx delta : Nat,
       Ambiguities.freeRunningMod16 idx delta size = Ambiguities.exactPackedSlot idx delta size) ↔
     size ∣ U16_MOD := by
@@ -213,7 +269,7 @@ theorem AMB_02_freeRunningMod16_exact_iff_dvd (size : Nat) :
 
 /-- For any queue size `size ≤ MAX_QUEUE_SIZE`, `freeRunningMod16` agrees with `exactPackedSlot`
     on all inputs iff `isPowerOfTwo size = true` (`AMB-02`). -/
-@[oasis "split.layout.queue_size_power_of_two" ambiguity]
+@[oasis "split.layout.queue_size_power_of_two" ambiguity, oasis_helper]
 theorem AMB_02_freeRunningMod16_exact_iff_isPowerOfTwo {size : Nat} (hsz : size ≤ MAX_QUEUE_SIZE) :
     (∀ idx delta : Nat,
       Ambiguities.freeRunningMod16 idx delta size = Ambiguities.exactPackedSlot idx delta size) ↔
@@ -223,7 +279,7 @@ theorem AMB_02_freeRunningMod16_exact_iff_isPowerOfTwo {size : Nat} (hsz : size 
   rw [← mod_65536_mod_eq_iff, (free_running_idx_iff_isPowerOfTwo hsz).1]
 
 /-- Every well-formed Split queue executes `freeRunningMod16` without wrap-boundary drift. -/
-theorem splitWF_freeRunningMod16_exact
+@[oasis_helper] theorem splitWF_freeRunningMod16_exact
     (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true) (idx delta : Nat) :
     Ambiguities.freeRunningMod16 idx delta cfg.size =
       Ambiguities.exactPackedSlot idx delta cfg.size := by
@@ -231,14 +287,14 @@ theorem splitWF_freeRunningMod16_exact
   exact splitWF_free_running_idx h_wf (idx + delta)
 
 /-- Wire `BitVec 16` counter reduction modulo `cfg.size` is exact on any well-formed Split queue. -/
-theorem splitWF_ring_index_exact_uint16
+@[oasis_helper] theorem splitWF_ring_index_exact_uint16
     (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true) (counter : Nat) :
     (BitVec.ofNat 16 counter).toNat % cfg.size = counter % cfg.size := by
   rw [BitVec.toNat_ofNat]
   exact splitWF_free_running_idx h_wf counter
 
 /-- Well-formedness of a Split queue implies 64-bit wrap-freedom of all three ring tables. -/
-theorem T2_splitWF_iff_and_no_wrap (cfg : VqConfig) (ram : RamLayout)
+@[oasis_helper] theorem T2_splitWF_iff_and_no_wrap (cfg : VqConfig) (ram : RamLayout)
     (h_wf : cfg.splitWF ram = true) :
     cfg.descTableAddr + 16 * cfg.size ≤ U64_MOD ∧
     cfg.availRingAddr + (6 + 2 * cfg.size) ≤ U64_MOD ∧
@@ -250,8 +306,7 @@ theorem T2_splitWF_iff_and_no_wrap (cfg : VqConfig) (ram : RamLayout)
 
 /-- Every individual descriptor slot, available ring entry, and used ring entry of a well-formed
     Split queue is aligned, covered by guest RAM, and 64-bit wrap-free (`< U64_MOD`). -/
-@[oasis "split.layout.alignment_and_contiguity" refinement]
-theorem T2_split_slot_confinement_and_alignment
+@[oasis_helper] theorem T2_split_slot_confinement_and_alignment
     (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.splitWF ram = true)
     (i : Nat) (hi : i < cfg.size) :
     ram.Covers ⟨cfg.descTableAddr + 16 * i, 16⟩ ∧
@@ -275,8 +330,7 @@ theorem T2_split_slot_confinement_and_alignment
 
 /-- Byte-level pairwise disjointness of all three Split Virtqueue ring parts (`AMB-07`):
     on any well-formed Split queue, no physical byte address belongs to more than one ring part. -/
-@[oasis "split.layout.alignment_and_contiguity" refinement]
-theorem splitWF_rings_byte_disjoint {cfg : VqConfig} {ram : RamLayout}
+@[oasis_helper] theorem splitWF_rings_byte_disjoint {cfg : VqConfig} {ram : RamLayout}
     (h_wf : cfg.splitWF ram = true) (a : Nat) :
     ¬ (cfg.splitDescArea.containsAddr a ∧ cfg.splitAvailArea.containsAddr a) ∧
     ¬ (cfg.splitDescArea.containsAddr a ∧ cfg.splitUsedArea.containsAddr a) ∧

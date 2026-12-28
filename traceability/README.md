@@ -50,6 +50,14 @@ Each ledger file sets `schema_version = 1` and contains four top-level tables:
 - `[[flows]]` — Protocol and algorithm walkthroughs used by the Spec Viewer, with `sentence_ids`, operational `declarations`, `related_requirements`, `[[flows.alignments]]`, `[[flows.unaligned]]` reasons, and `[[flows.state_map]]`.
 - `[[glossary]]` — Term-to-declaration mappings resolved against the pinned OASIS text.
 
+A ledger row can cover several obligations. Each `@[oasis "…" obligation]`
+theorem states one of them. Mark public helpers with `@[oasis_helper]`.
+Helpers can supply `refinement` evidence, as can private `@[model_check "…"]`
+proofs. Neither counts toward obligation coverage. A `witness` supplies a
+private example. The exporter records helper status in `isHelper` and Lean
+visibility in `isPrivate`, and keeps private proofs available by their unique
+source names.
+
 ## Verification Rules (R1–R13)
 
 `check_trace.py` fails closed on any violation across thirteen rules:
@@ -58,7 +66,7 @@ Each ledger file sets `schema_version = 1` and contains four top-level tables:
 | :--- | :--- |
 | **R1 (Pin)** | All 14 pinned OASIS source files in `third_party/virtio-spec/` match their SHA-256 digests and `build/sentences.json`. |
 | **R2 (Exhaustive)** | 100% of required sentences (`required == true`) are classified in `ledgers/*.toml` with zero orphan IDs or unmapped `@[oasis]` tags. |
-| **R3 (Roles)** | Every `formalized` / `implied` requirement has `definition`, `refinement`, and `witness` declarations; every `interpretation` requirement has an `interpretation` declaration. |
+| **R3 (Roles)** | Each authored public theorem has either exactly one `obligation` binding or `@[oasis_helper]`, never both. Witnesses are private. Each `formalized` / `implied` requirement has `definition`, `refinement`, and `witness` declarations; every `interpretation` requirement has an `interpretation` declaration. |
 | **R4 (Conditions)** | Every feature-gated requirement reaches its `@[oasis_condition]` projection in the kernel dependency graph. |
 | **R5 (Hygiene)** | Every exported Lean declaration depends only on standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`) with zero `native_decide`, `partial`, `unsafe`, `extern`, or `implemented_by`. |
 | **R6 (Resolution)** | Every `§x.y...` citation across Lean sources, `README.md`, and `ledgers/*.toml` resolves in the OASIS section table. |

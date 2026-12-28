@@ -198,7 +198,7 @@ private theorem walkSplitChainWithIndirect_writable_covers
                   · cases hOk; exact hAcc
 
 /-- Every writable buffer range accepted by `chainSpecWithIndirect` is covered by guest RAM (§2.7.5.1). -/
-theorem chainSpecWithIndirect_writable_covers
+@[oasis_helper] theorem chainSpecWithIndirect_writable_covers
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (directRd : SplitDescOracle) (indRd : SplitIndirectOracle)
     (headIdx : Nat) (vc : ValidatedChain)
@@ -319,7 +319,7 @@ private theorem walkPackedDirectChainNoIndirect_writable_covers
                 · cases hOk; exact hAcc
 
 /-- Every writable buffer range accepted by `packedChainSpecWithIndirect` is covered by guest RAM (§2.8.15). -/
-theorem packedChainSpecWithIndirect_writable_covers
+@[oasis_helper] theorem packedChainSpecWithIndirect_writable_covers
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (directRd : PackedDescOracle) (indRd : PackedIndirectOracle)
     (avail : PackedIndex) (vc : ValidatedPackedChain)
@@ -369,14 +369,14 @@ theorem packedChainSpecWithIndirect_writable_covers
   | .split st  => ∀ req ∈ st.inFlight, ∀ w ∈ req.writable, ram.Covers w
   | .packed st => ∀ req ∈ st.inFlight, ∀ w ∈ req.writable, ram.Covers w
 
-theorem initActiveQueueRuntime_inFlight_ram (ram : RamLayout) (q : QueueSlotConfig) (features : Nat) :
+@[oasis_helper] theorem initActiveQueueRuntime_inFlight_ram (ram : RamLayout) (q : QueueSlotConfig) (features : Nat) :
     ActiveQueueInFlightRamValid ram (initActiveQueueRuntime q features) := by
   unfold initActiveQueueRuntime
   split
   · intro req hMem; cases hMem
   · intro req hMem; cases hMem
 
-theorem markActiveQueueNeedsReset_core (ram : RamLayout) (aq : ActiveQueueRuntime) :
+@[oasis_helper] theorem markActiveQueueNeedsReset_core (ram : RamLayout) (aq : ActiveQueueRuntime) :
     (markActiveQueueNeedsReset aq).vqConfig = aq.vqConfig ∧
     (markActiveQueueNeedsReset aq).isPacked = aq.isPacked ∧
     (markActiveQueueNeedsReset aq).needsReset = true ∧
@@ -385,7 +385,7 @@ theorem markActiveQueueNeedsReset_core (ram : RamLayout) (aq : ActiveQueueRuntim
   | split st => exact ⟨rfl, rfl, rfl, id⟩
   | packed st => exact ⟨rfl, rfl, rfl, id⟩
 
-theorem stepSplitQueue_preserves_inFlight_ram
+@[oasis_helper] theorem stepSplitQueue_preserves_inFlight_ram
     (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState) (act : SplitQueueAction)
     (hRam : ∀ req ∈ st.inFlight, ∀ w ∈ req.writable, ram.Covers w) :
     ∀ req ∈ (stepSplitQueue pol ram st act).1.inFlight, ∀ w ∈ req.writable, ram.Covers w := by
@@ -448,7 +448,7 @@ theorem stepSplitQueue_preserves_inFlight_ram
       dsimp only at hMem
       split at hMem <;> exact hRam req hMem w hw
 
-theorem stepPackedQueue_preserves_inFlight_ram
+@[oasis_helper] theorem stepPackedQueue_preserves_inFlight_ram
     (pol : QueuePolicy) (ram : RamLayout) (st : PackedDevState) (act : PackedQueueAction)
     (hRam : ∀ req ∈ st.inFlight, ∀ w ∈ req.writable, ram.Covers w) :
     ∀ req ∈ (stepPackedQueue pol ram st act).1.inFlight, ∀ w ∈ req.writable, ram.Covers w := by
@@ -514,20 +514,20 @@ theorem stepPackedQueue_preserves_inFlight_ram
       dsimp only at hMem
       split at hMem <;> exact hRam req hMem w hw
 
-theorem activeQueueInFlightCount_nil (qIdx : Nat) :
+@[oasis_helper] theorem activeQueueInFlightCount_nil (qIdx : Nat) :
     activeQueueInFlightCount [] qIdx = 0 := rfl
 
-theorem activeQueueInFlightCount_erase_eq (aqs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) :
+@[oasis_helper] theorem activeQueueInFlightCount_erase_eq (aqs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) :
     activeQueueInFlightCount (eraseActiveQueue aqs qIdx) qIdx = 0 := by
   unfold activeQueueInFlightCount
   rw [lookupActiveQueue_erase_eq]
 
-theorem lookupSplitInFlight_erase_eq (aqs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) (headIdx : BitVec 16) :
+@[oasis_helper] theorem lookupSplitInFlight_erase_eq (aqs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) (headIdx : BitVec 16) :
     lookupSplitInFlight (eraseActiveQueue aqs qIdx) qIdx headIdx = none := by
   unfold lookupSplitInFlight
   rw [lookupActiveQueue_erase_eq]
 
-theorem lookupPackedInFlight_erase_eq (aqs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) (bufferId : Nat) :
+@[oasis_helper] theorem lookupPackedInFlight_erase_eq (aqs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) (bufferId : Nat) :
     lookupPackedInFlight (eraseActiveQueue aqs qIdx) qIdx bufferId = none := by
   unfold lookupPackedInFlight
   rw [lookupActiveQueue_erase_eq]
@@ -566,7 +566,7 @@ private theorem stepMmio_deviceSignalNeedsReset_inv_and_core
 
 /-- `latchPciDeviceFault` preserves `PciBridgedInv` and in-flight RAM coverage while setting
     `VIRTIO_STATUS_DEVICE_NEEDS_RESET` (§2.1.2). -/
-theorem latchPciDeviceFault_preserves_inv
+@[oasis_helper] theorem latchPciDeviceFault_preserves_inv
     (cfg : PciDeviceConfig) {bs : PciBridgedState} (qIdx : Nat)
     (hInv : PciBridgedInv cfg bs)
     (hRam : ∀ p ∈ bs.activeQueues, ActiveQueueInFlightRamValid cfg.ram p.2) :
@@ -651,7 +651,7 @@ theorem latchPciDeviceFault_preserves_inv
 
 /-- `latchMmioDeviceFault` preserves `MmioBridgedInv` and in-flight RAM coverage while setting
     `VIRTIO_STATUS_DEVICE_NEEDS_RESET` (§2.1.2). -/
-theorem latchMmioDeviceFault_preserves_inv
+@[oasis_helper] theorem latchMmioDeviceFault_preserves_inv
     (cfg : MmioDeviceConfig) {bs : MmioBridgedState} (qIdx : Nat)
     (hInv : MmioBridgedInv cfg bs)
     (hRam : ∀ p ∈ bs.activeQueues, ActiveQueueInFlightRamValid cfg.ram p.2) :
@@ -725,7 +725,7 @@ theorem latchMmioDeviceFault_preserves_inv
       · exact hCore.2.2.2 (hRam (qIdx, aq) hMemAq)
       · exact hRam p hOld
 
-theorem stepPciBridgedQueueOp_preserves_inFlight_ram
+@[oasis_helper] theorem stepPciBridgedQueueOp_preserves_inFlight_ram
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState)
     (qIdx : Nat) (op : BridgedQueueOp)
     (hRam : ∀ p ∈ bs.activeQueues, ActiveQueueInFlightRamValid cfg.ram p.2) :
@@ -763,7 +763,7 @@ theorem stepPciBridgedQueueOp_preserves_inFlight_ram
             · exact stepPackedQueue_preserves_inFlight_ram pol cfg.ram st act (hRam (qIdx, .packed st) hMemAq)
             · exact hRam p hOld
 
-theorem stepPciBridged_preserves_inFlight_ram
+@[oasis_helper] theorem stepPciBridged_preserves_inFlight_ram
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState)
     (act : PciAction) (memAvailIdx : Option (BitVec 16) := none)
     (hRam : ∀ p ∈ bs.activeQueues, ActiveQueueInFlightRamValid cfg.ram p.2) :
@@ -813,7 +813,7 @@ theorem stepPciBridged_preserves_inFlight_ram
     case device.completeSuspend _ =>
       dsimp only; split <;> exact hRam
 
-theorem stepMmioBridgedQueueOp_preserves_inFlight_ram
+@[oasis_helper] theorem stepMmioBridgedQueueOp_preserves_inFlight_ram
     (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState)
     (qIdx : Nat) (op : BridgedQueueOp)
     (hRam : ∀ p ∈ bs.activeQueues, ActiveQueueInFlightRamValid cfg.ram p.2) :
@@ -851,7 +851,7 @@ theorem stepMmioBridgedQueueOp_preserves_inFlight_ram
             · exact stepPackedQueue_preserves_inFlight_ram pol cfg.ram st act (hRam (qIdx, .packed st) hMemAq)
             · exact hRam p hOld
 
-theorem stepMmioBridged_preserves_inFlight_ram
+@[oasis_helper] theorem stepMmioBridged_preserves_inFlight_ram
     (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState)
     (act : MmioAction) (memAvailIdx : Option (BitVec 16) := none)
     (hRam : ∀ p ∈ bs.activeQueues, ActiveQueueInFlightRamValid cfg.ram p.2) :
@@ -941,7 +941,7 @@ private theorem stepMmio_deviceSignalNeedsReset_features_unchanged
   exact ⟨rfl, rfl⟩
 
 /-- `latchPciDeviceFault` leaves `featuresLocked` and `driverFeatures` unmodified (§2.1.2). -/
-theorem latchPciDeviceFault_features_unchanged
+@[oasis_helper] theorem latchPciDeviceFault_features_unchanged
     (cfg : PciDeviceConfig) (bs : PciBridgedState) (qIdx : Nat) :
     (latchPciDeviceFault cfg bs qIdx).1.transport.featuresLocked = bs.transport.featuresLocked ∧
     (latchPciDeviceFault cfg bs qIdx).1.transport.driverFeatures = bs.transport.driverFeatures := by
@@ -952,7 +952,7 @@ theorem latchPciDeviceFault_features_unchanged
   · exact ⟨rfl, rfl⟩
 
 /-- `latchMmioDeviceFault` leaves `featuresLocked` and `driverFeatures` unmodified (§2.1.2). -/
-theorem latchMmioDeviceFault_features_unchanged
+@[oasis_helper] theorem latchMmioDeviceFault_features_unchanged
     (cfg : MmioDeviceConfig) (bs : MmioBridgedState) (qIdx : Nat) :
     (latchMmioDeviceFault cfg bs qIdx).1.transport.featuresLocked = bs.transport.featuresLocked ∧
     (latchMmioDeviceFault cfg bs qIdx).1.transport.driverFeatures = bs.transport.driverFeatures := by
@@ -963,7 +963,7 @@ theorem latchMmioDeviceFault_features_unchanged
   · exact ⟨rfl, rfl⟩
 
 /-- `stepPciBridgedQueueOp` leaves `featuresLocked` and `driverFeatures` unmodified (§2.2, §4.1). -/
-theorem stepPciBridgedQueueOp_features_unchanged
+@[oasis_helper] theorem stepPciBridgedQueueOp_features_unchanged
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState) (qIdx : Nat) (op : BridgedQueueOp) :
     (stepPciBridgedQueueOp cfg pol bs qIdx op).1.transport.featuresLocked = bs.transport.featuresLocked ∧
     (stepPciBridgedQueueOp cfg pol bs qIdx op).1.transport.driverFeatures = bs.transport.driverFeatures := by
@@ -1002,7 +1002,7 @@ theorem stepPciBridgedQueueOp_features_unchanged
               dsimp only; split <;> simp [stepPci_deviceSignalNeedsReset_features_unchanged]
 
 /-- `stepMmioBridgedQueueOp` leaves `featuresLocked` and `driverFeatures` unmodified (§2.2, §4.2). -/
-theorem stepMmioBridgedQueueOp_features_unchanged
+@[oasis_helper] theorem stepMmioBridgedQueueOp_features_unchanged
     (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState) (qIdx : Nat) (op : BridgedQueueOp) :
     (stepMmioBridgedQueueOp cfg pol bs qIdx op).1.transport.featuresLocked = bs.transport.featuresLocked ∧
     (stepMmioBridgedQueueOp cfg pol bs qIdx op).1.transport.driverFeatures = bs.transport.driverFeatures := by
@@ -1538,17 +1538,17 @@ private theorem stepMmioBridged_preserves_profile_features_locked {σ : Type}
 
 /-! ## 4. Full Inductive Device Invariants (`PciDeviceInv` & `MmioDeviceInv`) -/
 
-theorem applyQueueFeatureMask_length (allow : Nat → Bool) (qs : List QueueSlotConfig) :
+@[oasis_helper] theorem applyQueueFeatureMask_length (allow : Nat → Bool) (qs : List QueueSlotConfig) :
     (applyQueueFeatureMask allow qs).length = qs.length := by
   simp [applyQueueFeatureMask]
 
-theorem applyQueueFeatureMask_getElem? (allow : Nat → Bool) (qs : List QueueSlotConfig) (i : Nat) :
+@[oasis_helper] theorem applyQueueFeatureMask_getElem? (allow : Nat → Bool) (qs : List QueueSlotConfig) (i : Nat) :
     (applyQueueFeatureMask allow qs)[i]? =
       qs[i]?.map (fun q => if allow i then q else { q with maxSize := 0, size := 0 }) := by
   unfold applyQueueFeatureMask
   rw [List.getElem?_mapIdx]
 
-theorem applyQueueFeatureMask_bounds (allow : Nat → Bool) (qs : List QueueSlotConfig)
+@[oasis_helper] theorem applyQueueFeatureMask_bounds (allow : Nat → Bool) (qs : List QueueSlotConfig)
     {i : Nat} {q' : QueueSlotConfig}
     (h : (applyQueueFeatureMask allow qs)[i]? = some q') :
     ∃ q, qs[i]? = some q ∧
@@ -1791,7 +1791,7 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
     proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
       ds.bridged.transport.driverFeatures cfg.featureDeps false = true)
 
-theorem initPciDeviceState_inv {σ : Type}
+@[oasis_helper] theorem initPciDeviceState_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (mem : ByteMem := fun _ => 0)
     (hCfg : proto.profile.pciConfigValid cfg = true) :
     PciDeviceInv proto cfg (initPciDeviceState proto cfg mem) := by
@@ -1804,7 +1804,7 @@ theorem initPciDeviceState_inv {σ : Type}
       (fun _ hp => by cases hp),
       (fun h => by simp [initPciBridgedState, initPciState] at h)⟩
 
-theorem initMmioDeviceState_inv {σ : Type}
+@[oasis_helper] theorem initMmioDeviceState_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (mem : ByteMem := fun _ => 0)
     (hCfg : proto.profile.mmioConfigValid cfg = true) :
     MmioDeviceInv proto cfg (initMmioDeviceState proto cfg mem) := by
@@ -1817,7 +1817,7 @@ theorem initMmioDeviceState_inv {σ : Type}
       (fun _ hp => by cases hp),
       (fun h => by simp [initMmioBridgedState, initMmioState] at h)⟩
 
-theorem stepPciDevicePopSplit_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepPciDevicePopSplit_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {ds : PciDeviceState σ} (hInv : PciDeviceInv proto cfg ds)
     (qIdx : Nat) (availIdx availHead : BitVec 16) (directDescs indDescs : List (Nat × SplitDesc)) :
@@ -1829,7 +1829,7 @@ theorem stepPciDevicePopSplit_preserves_inv {σ : Type}
     stepPciBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
     by simpa [stepPciDevicePopSplit, hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem stepPciDeviceCompleteSplit_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepPciDeviceCompleteSplit_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {ds : PciDeviceState σ} (hInv : PciDeviceInv proto cfg ds)
     (qIdx : Nat) (headIdx : BitVec 16) :
@@ -1884,7 +1884,7 @@ theorem stepPciDeviceCompleteSplit_preserves_inv {σ : Type}
                     stepPciBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
                     by simpa [hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem stepPciDeviceCheckSplitNotify_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepPciDeviceCheckSplitNotify_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {ds : PciDeviceState σ} (hInv : PciDeviceInv proto cfg ds)
     (qIdx : Nat) (availFlags usedEvent : BitVec 16) :
@@ -1896,7 +1896,7 @@ theorem stepPciDeviceCheckSplitNotify_preserves_inv {σ : Type}
     stepPciBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
     by simpa [stepPciDeviceCheckSplitNotify, hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem stepPciDevicePopPacked_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepPciDevicePopPacked_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {ds : PciDeviceState σ} (hInv : PciDeviceInv proto cfg ds)
     (qIdx : Nat) (directDescs indDescs : List (Nat × PackedDesc)) :
@@ -1908,7 +1908,7 @@ theorem stepPciDevicePopPacked_preserves_inv {σ : Type}
     stepPciBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
     by simpa [stepPciDevicePopPacked, hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem stepPciDeviceCompletePacked_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepPciDeviceCompletePacked_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {ds : PciDeviceState σ} (hInv : PciDeviceInv proto cfg ds)
     (qIdx : Nat) (bufferId : Nat) :
@@ -1963,7 +1963,7 @@ theorem stepPciDeviceCompletePacked_preserves_inv {σ : Type}
                     stepPciBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
                     by simpa [hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem stepPciDeviceCheckPackedNotify_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepPciDeviceCheckPackedNotify_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {ds : PciDeviceState σ} (hInv : PciDeviceInv proto cfg ds)
     (qIdx : Nat) (mode : RingEventMode) (eventOff : PackedIndex) :
@@ -1975,7 +1975,7 @@ theorem stepPciDeviceCheckPackedNotify_preserves_inv {σ : Type}
     stepPciBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
     by simpa [stepPciDeviceCheckPackedNotify, hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem serveSplit_step_prop {S : Type} {P : S → Prop}
+@[oasis_helper] theorem serveSplit_step_prop {S : Type} {P : S → Prop}
     (popRes : S × DeviceQueueOutcome)
     (comp : SplitInFlightReq → S × DeviceQueueOutcome)
     (notif : S → S × DeviceQueueOutcome)
@@ -2003,7 +2003,7 @@ theorem serveSplit_step_prop {S : Type} {P : S → Prop}
     | _ => exact h2 req hPop
   | _ => exact h1
 
-theorem servePacked_step_prop {S : Type} {P : S → Prop}
+@[oasis_helper] theorem servePacked_step_prop {S : Type} {P : S → Prop}
     (popRes : S × DeviceQueueOutcome)
     (comp : PackedInFlightReq → S × DeviceQueueOutcome)
     (notif : S → S × DeviceQueueOutcome)
@@ -2031,7 +2031,7 @@ theorem servePacked_step_prop {S : Type} {P : S → Prop}
     | _ => exact h2 req hPop
   | _ => exact h1
 
-theorem stepPciDeviceQueue_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepPciDeviceQueue_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {ds : PciDeviceState σ} (hInv : PciDeviceInv proto cfg ds)
     (act : DeviceQueueAction) :
@@ -2086,7 +2086,7 @@ theorem stepPciDeviceQueue_preserves_inv {σ : Type}
           stepPciDeviceCheckPackedNotify_preserves_inv proto cfg pol
             (stepPciDeviceCompletePacked_preserves_inv proto cfg pol h1 qIdx req.bufferId) qIdx mode evOff)
 
-theorem stepPciDevice_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepPciDevice_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {ds : PciDeviceState σ} (hInv : PciDeviceInv proto cfg ds)
     (act : PciDeviceAction) :
@@ -2210,7 +2210,7 @@ theorem stepPciDevice_preserves_inv {σ : Type}
 /-- **Inductive PCI Device Trace Invariant Preservation (§4.1, §5)**:
     any finite sequence of `PciDeviceAction`s starting from a valid `PciDeviceInv` state
     preserves `PciDeviceInv`. -/
-theorem T_pciDevice_trace_preserves_inv {σ : Type}
+@[oasis_helper] theorem T_pciDevice_trace_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ) (acts : List PciDeviceAction)
     (hInv : PciDeviceInv proto cfg ds) :
@@ -2229,7 +2229,7 @@ theorem T_pciDevice_trace_preserves_inv {σ : Type}
       exact ih _ _ (stepPciDevice_preserves_inv proto cfg pol h a)
   exact hFold acts ds [] hInv
 
-theorem stepMmioDevicePopSplit_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepMmioDevicePopSplit_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {ds : MmioDeviceState σ} (hInv : MmioDeviceInv proto cfg ds)
     (qIdx : Nat) (availIdx availHead : BitVec 16) (directDescs indDescs : List (Nat × SplitDesc)) :
@@ -2241,7 +2241,7 @@ theorem stepMmioDevicePopSplit_preserves_inv {σ : Type}
     stepMmioBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
     by simpa [stepMmioDevicePopSplit, hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem stepMmioDeviceCompleteSplit_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepMmioDeviceCompleteSplit_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {ds : MmioDeviceState σ} (hInv : MmioDeviceInv proto cfg ds)
     (qIdx : Nat) (headIdx : BitVec 16) :
@@ -2296,7 +2296,7 @@ theorem stepMmioDeviceCompleteSplit_preserves_inv {σ : Type}
                     stepMmioBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
                     by simpa [hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem stepMmioDeviceCheckSplitNotify_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepMmioDeviceCheckSplitNotify_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {ds : MmioDeviceState σ} (hInv : MmioDeviceInv proto cfg ds)
     (qIdx : Nat) (availFlags usedEvent : BitVec 16) :
@@ -2308,7 +2308,7 @@ theorem stepMmioDeviceCheckSplitNotify_preserves_inv {σ : Type}
     stepMmioBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
     by simpa [stepMmioDeviceCheckSplitNotify, hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem stepMmioDevicePopPacked_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepMmioDevicePopPacked_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {ds : MmioDeviceState σ} (hInv : MmioDeviceInv proto cfg ds)
     (qIdx : Nat) (directDescs indDescs : List (Nat × PackedDesc)) :
@@ -2320,7 +2320,7 @@ theorem stepMmioDevicePopPacked_preserves_inv {σ : Type}
     stepMmioBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
     by simpa [stepMmioDevicePopPacked, hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem stepMmioDeviceCompletePacked_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepMmioDeviceCompletePacked_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {ds : MmioDeviceState σ} (hInv : MmioDeviceInv proto cfg ds)
     (qIdx : Nat) (bufferId : Nat) :
@@ -2375,7 +2375,7 @@ theorem stepMmioDeviceCompletePacked_preserves_inv {σ : Type}
                     stepMmioBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
                     by simpa [hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem stepMmioDeviceCheckPackedNotify_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepMmioDeviceCheckPackedNotify_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {ds : MmioDeviceState σ} (hInv : MmioDeviceInv proto cfg ds)
     (qIdx : Nat) (mode : RingEventMode) (eventOff : PackedIndex) :
@@ -2387,7 +2387,7 @@ theorem stepMmioDeviceCheckPackedNotify_preserves_inv {σ : Type}
     stepMmioBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
     by simpa [stepMmioDeviceCheckPackedNotify, hF.1, hF.2] using hInv.2.2.2⟩
 
-theorem stepMmioDeviceQueue_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepMmioDeviceQueue_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {ds : MmioDeviceState σ} (hInv : MmioDeviceInv proto cfg ds)
     (act : DeviceQueueAction) :
@@ -2442,7 +2442,7 @@ theorem stepMmioDeviceQueue_preserves_inv {σ : Type}
           stepMmioDeviceCheckPackedNotify_preserves_inv proto cfg pol
             (stepMmioDeviceCompletePacked_preserves_inv proto cfg pol h1 qIdx req.bufferId) qIdx mode evOff)
 
-theorem stepMmioDevice_preserves_inv {σ : Type}
+@[oasis_helper] theorem stepMmioDevice_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {ds : MmioDeviceState σ} (hInv : MmioDeviceInv proto cfg ds)
     (act : MmioDeviceAction) :
@@ -2626,7 +2626,7 @@ theorem stepMmioDevice_preserves_inv {σ : Type}
 /-- **Inductive MMIO Device Trace Invariant Preservation (§4.2, §5)**:
     any finite sequence of `MmioDeviceAction`s starting from a valid `MmioDeviceInv` state
     preserves `MmioDeviceInv`. -/
-theorem T_mmioDevice_trace_preserves_inv {σ : Type}
+@[oasis_helper] theorem T_mmioDevice_trace_preserves_inv {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ) (acts : List MmioDeviceAction)
     (hInv : MmioDeviceInv proto cfg ds) :
@@ -2651,7 +2651,7 @@ theorem T_mmioDevice_trace_preserves_inv {σ : Type}
     Writing `0` to PCI `device_status` from ANY state wipes ALL active queues and in-flight
     requests (`activeQueues = []`, `activeQueueInFlightCount = 0`), invokes `proto.onReset`,
     sets `status = 0`, and leaves guest `ByteMem` completely unmodified. -/
-theorem T_pciDevice_reset_wipes_queues_and_resets_dev {σ : Type}
+@[oasis_helper] theorem T_pciDevice_reset_wipes_queues_and_resets_dev {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ) (qIdx : Nat) :
     let res := stepPciDevice proto cfg pol ds (.transport (.driver (.writeCommonField .deviceStatus 0)))
@@ -2671,7 +2671,7 @@ theorem T_pciDevice_reset_wipes_queues_and_resets_dev {σ : Type}
     On any non-placeholder MMIO device (`cfg.deviceId ≠ 0`), writing `0` to MMIO `Status` wipes
     ALL active queues and in-flight requests, invokes `proto.onReset`, sets `status = 0`, and
     leaves guest `ByteMem` completely unmodified. -/
-theorem T_mmioDevice_reset_wipes_queues_and_resets_dev {σ : Type}
+@[oasis_helper] theorem T_mmioDevice_reset_wipes_queues_and_resets_dev {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ) (qIdx : Nat)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER) :
@@ -2693,7 +2693,7 @@ theorem T_mmioDevice_reset_wipes_queues_and_resets_dev {σ : Type}
     Completing a per-queue reset on a resetting queue `qIdx` erases `qIdx` (wiping all its
     in-flight requests), calls `proto.onQueueReset qIdx`, leaves every sibling queue `j ≠ qIdx`
     completely intact, and leaves guest `ByteMem` unmodified. -/
-theorem T_pciDevice_ring_reset_wipes_inflight_and_isolates_siblings {σ : Type}
+@[oasis_helper] theorem T_pciDevice_ring_reset_wipes_inflight_and_isolates_siblings {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ) (qIdx : Nat) {q : QueueSlotConfig}
     (hCanRst : canResetQueueStatus ds.bridged.transport.status = true)
@@ -2722,7 +2722,7 @@ theorem T_pciDevice_ring_reset_wipes_inflight_and_isolates_siblings {σ : Type}
     Completing a per-queue reset on a resetting MMIO queue `qIdx` erases `qIdx` (wiping all its
     in-flight requests), calls `proto.onQueueReset qIdx`, leaves every sibling queue `j ≠ qIdx`
     intact, and leaves guest `ByteMem` unmodified. -/
-theorem T_mmioDevice_ring_reset_wipes_inflight_and_isolates_siblings {σ : Type}
+@[oasis_helper] theorem T_mmioDevice_ring_reset_wipes_inflight_and_isolates_siblings {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ) (qIdx : Nat) {q : QueueSlotConfig}
     (hCanRst : canResetQueueStatus ds.bridged.transport.status = true)
@@ -2774,7 +2774,7 @@ private theorem stepMmioBridgedQueueOp_not_live
     Whenever `isDeviceLive = false` and `isDeviceSuspendingDrain = false` (before `DRIVER_OK`,
     `STATUS_SUSPENDED`, `FAILED`, or `DEVICE_NEEDS_RESET`), EVERY `DeviceQueueAction` returns
     `.blockedNotOperational` and leaves state and guest `ByteMem` completely unchanged. -/
-theorem T_pciDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
+@[oasis_helper] theorem T_pciDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ) (qAct : DeviceQueueAction)
     (hNotLive : isDeviceLive ds.bridged.transport.status = false)
@@ -2833,7 +2833,7 @@ theorem T_pciDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
 /-- **MMIO Pre-`DRIVER_OK` / Non-Live Gating Theorem (§2.1.2, §3.4)**:
     Whenever `isDeviceLive = false` and `isDeviceSuspendingDrain = false`, EVERY `DeviceQueueAction`
     returns `.blockedNotOperational` and leaves state and guest `ByteMem` completely unchanged. -/
-theorem T_mmioDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
+@[oasis_helper] theorem T_mmioDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ) (qAct : DeviceQueueAction)
     (hNotLive : isDeviceLive ds.bridged.transport.status = false)
@@ -2894,7 +2894,7 @@ theorem T_mmioDevice_pre_driver_ok_blocked_and_mem_unchanged {σ : Type}
     `VIRTIO_STATUS_DEVICE_NEEDS_RESET`, delivers a PCI config-change IRQ iff
     `pciConfigIrqWillDeliver cfg ds.bridged.transport`, and halts ALL subsequent
     `DeviceQueueAction`s with `.blockedNotOperational` while leaving guest `ByteMem` intact. -/
-theorem T_pciDevice_fault_propagates_needs_reset_and_halts {σ : Type}
+@[oasis_helper] theorem T_pciDevice_fault_propagates_needs_reset_and_halts {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ) (qIdx : Nat) (nextAct : DeviceQueueAction)
     (hLive : isDeviceLive ds.bridged.transport.status = true) :
@@ -2946,7 +2946,7 @@ theorem T_pciDevice_fault_propagates_needs_reset_and_halts {σ : Type}
     `VIRTIO_STATUS_DEVICE_NEEDS_RESET` AND `MMIO_INT_CONFIG_CHANGE` (`cfgIrq = true`), and
     halts ALL subsequent `DeviceQueueAction`s with `.blockedNotOperational` while leaving
     guest `ByteMem` intact. -/
-theorem T_mmioDevice_fault_propagates_needs_reset_and_halts {σ : Type}
+@[oasis_helper] theorem T_mmioDevice_fault_propagates_needs_reset_and_halts {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ) (qIdx : Nat) (nextAct : DeviceQueueAction)
     (hLive : isDeviceLive ds.bridged.transport.status = true) :
@@ -2998,7 +2998,7 @@ theorem T_mmioDevice_fault_propagates_needs_reset_and_halts {σ : Type}
     the negotiated `driverFeatures` is guaranteed to satisfy `DeviceProfileAcceptedFeaturesProp`
     (no undefined device-specific feature bit or unsatisfied device feature dependency can ever
     be negotiated). -/
-theorem T_pciDevice_profile_features_enforced {σ : Type}
+@[oasis_helper] theorem T_pciDevice_profile_features_enforced {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (ds : PciDeviceState σ)
     (hInv : PciDeviceInv proto cfg ds)
     (hLocked : ds.bridged.transport.featuresLocked = true) :
@@ -3012,7 +3012,7 @@ theorem T_pciDevice_profile_features_enforced {σ : Type}
     `deviceFeatureDeps`), once `FEATURES_OK` locks features, the negotiated `driverFeatures` is
     guaranteed to satisfy `DeviceProfileAcceptedFeaturesProp` (no undefined device-specific,
     PCI-only, or dependency-violating bit can ever be negotiated). -/
-theorem T_mmioDevice_profile_features_enforced {σ : Type}
+@[oasis_helper] theorem T_mmioDevice_profile_features_enforced {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (ds : MmioDeviceState σ)
     (hInv : MmioDeviceInv proto cfg ds)
     (hLocked : ds.bridged.transport.featuresLocked = true) :
@@ -3026,7 +3026,7 @@ theorem T_mmioDevice_profile_features_enforced {σ : Type}
     and preserves state whenever `proto.profile.offeredFeaturesValid` or
     `proto.profile.acceptedFeaturesValid` fails (including `deviceFeatureDeps` violations or
     undefined device-specific bits on non-compliant configs). -/
-theorem T_pciDevice_features_ok_enforces_profile {σ : Type}
+@[oasis_helper] theorem T_pciDevice_features_ok_enforces_profile {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ)
     (hSt : ds.bridged.transport.status = STATUS_INIT_DRIVER)
@@ -3048,7 +3048,7 @@ theorem T_pciDevice_features_ok_enforces_profile {σ : Type}
     On any non-placeholder MMIO device, writing `STATUS_INIT_FEATURES_OK` from `STATUS_INIT_DRIVER`
     rejects with `.featuresRejected` and preserves state whenever `proto.profile.offeredFeaturesValid`
     or `proto.profile.acceptedFeaturesValid` fails. -/
-theorem T_mmioDevice_features_ok_enforces_profile {σ : Type}
+@[oasis_helper] theorem T_mmioDevice_features_ok_enforces_profile {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
@@ -3075,7 +3075,7 @@ theorem T_mmioDevice_features_ok_enforces_profile {σ : Type}
     Even if transport status is live, if the target active Split or Packed queue already has
     `st.needsReset = true`, `completeSplit` / `completePacked` return `.blockedNotOperational`
     without invoking `proto` or mutating guest `ByteMem`. -/
-theorem T_pciDevice_halted_queue_blocks_complete {σ : Type}
+@[oasis_helper] theorem T_pciDevice_halted_queue_blocks_complete {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ) (qIdx : Nat) :
     (∀ st headIdx,
@@ -3110,7 +3110,7 @@ theorem T_pciDevice_halted_queue_blocks_complete {σ : Type}
     Even if transport status is live, if the target active Split or Packed queue already has
     `st.needsReset = true`, `completeSplit` / `completePacked` return `.blockedNotOperational`
     without invoking `proto` or mutating guest `ByteMem`. -/
-theorem T_mmioDevice_halted_queue_blocks_complete {σ : Type}
+@[oasis_helper] theorem T_mmioDevice_halted_queue_blocks_complete {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ) (qIdx : Nat) :
     (∀ st headIdx,
@@ -3254,7 +3254,7 @@ private theorem stepPciDeviceCompletePacked_writes_confined_to_ram {σ : Type}
     Under `PciDeviceInv proto cfg ds`, ANY `PciDeviceAction` leaves every address outside
     `cfg.ram` completely unmodified; equivalently, every modified guest byte lies in `cfg.ram`
     (and strictly below `2^64`). -/
-theorem T_pciDevice_step_writes_confined_to_ram {σ : Type}
+@[oasis_helper] theorem T_pciDevice_step_writes_confined_to_ram {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ) (act : PciDeviceAction)
     (hInv : PciDeviceInv proto cfg ds)
@@ -3433,7 +3433,7 @@ private theorem stepMmioDeviceCompletePacked_writes_confined_to_ram {σ : Type}
 /-- **End-to-End MMIO Guest-RAM Spatial Confinement Theorem (§2.7.5.1, §2.8.15, §4.2, §5)**:
     Under `MmioDeviceInv proto cfg ds`, ANY `MmioDeviceAction` leaves every address outside
     `cfg.ram` completely unmodified. -/
-theorem T_mmioDevice_step_writes_confined_to_ram {σ : Type}
+@[oasis_helper] theorem T_mmioDevice_step_writes_confined_to_ram {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ) (act : MmioDeviceAction)
     (hInv : MmioDeviceInv proto cfg ds)
@@ -3529,7 +3529,7 @@ theorem T_mmioDevice_step_writes_confined_to_ram {σ : Type}
        `proto.onFeaturesLocked ds.bridged.transport.driverFeatures ds.devState`, and preserves `mem`.
     2. When either profile or transport rejects features, leaves `devState`, `featuresLocked`,
        and `mem` unmodified (never invoking `proto.onFeaturesLocked`). -/
-theorem T_pciDevice_features_ok_onFeaturesLocked {σ : Type}
+@[oasis_helper] theorem T_pciDevice_features_ok_onFeaturesLocked {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ)
     (hSt : ds.bridged.transport.status = STATUS_INIT_DRIVER) :
@@ -3600,7 +3600,7 @@ theorem T_pciDevice_features_ok_onFeaturesLocked {σ : Type}
 
 /-- **MMIO `FEATURES_OK` `onFeaturesLocked` Lifecycle Hook Soundness (§2.2, §3.1.1, §4.2, §5)**:
     Symmetric MMIO proof that `proto.onFeaturesLocked` runs iff `FEATURES_OK` succeeds. -/
-theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
+@[oasis_helper] theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
@@ -3701,7 +3701,7 @@ theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
        `DEVICE_NEEDS_RESET` (clearing both `isDeviceLive` and `isDeviceSuspendingDrain`), emits
        config-change IRQ (`pciConfigIrqWillDeliver`), and halts ALL subsequent `DeviceQueueAction`s
        (including `completeSplit`/`completePacked`/`checkSplitNotify`/`checkPackedNotify`). -/
-theorem T_pciDevice_suspending_drain_sound {σ : Type}
+@[oasis_helper] theorem T_pciDevice_suspending_drain_sound {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ)
     (hDrain : isDeviceSuspendingDrain ds.bridged.transport.status ds.bridged.transport.suspendTransition = true) :
@@ -3791,7 +3791,7 @@ theorem T_pciDevice_suspending_drain_sound {σ : Type}
     Symmetric MMIO proof that during `isDeviceSuspendingDrain = true`, new-buffer pops/serves are
     blocked while protocol faults still latch `DEVICE_NEEDS_RESET` + `MMIO_INT_CONFIG_CHANGE`
     and halt all subsequent queue operations. -/
-theorem T_mmioDevice_suspending_drain_sound {σ : Type}
+@[oasis_helper] theorem T_mmioDevice_suspending_drain_sound {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ)
     (hDrain : isDeviceSuspendingDrain ds.bridged.transport.status ds.bridged.transport.suspendTransition = true) :
@@ -3922,7 +3922,7 @@ private theorem deviceSpec_mmioConfigValid_parts {Cfg St : Type} {d : DeviceSpec
   exact ⟨hValid.1.2, (hCert.configValid_iff cfg).mp hValid.1.1,
     (hCert.transportConfigCompat_iff cfg _ _ _).mp hValid.2⟩
 
-theorem initPciDeviceState_certified_inv {Cfg St : Type} {d : DeviceSpec Cfg St}
+@[oasis_helper] theorem initPciDeviceState_certified_inv {Cfg St : Type} {d : DeviceSpec Cfg St}
     {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (pciCfg : PciDeviceConfig) (mem : ByteMem := fun _ => 0)
     (hValid : d.pciConfigValid cfg pciCfg = true) :
@@ -3935,7 +3935,7 @@ theorem initPciDeviceState_certified_inv {Cfg St : Type} {d : DeviceSpec Cfg St}
   dsimp only at hLocked
   split at hLocked <;> simp [initPciBridgedState, initPciState] at hLocked
 
-theorem initMmioDeviceState_certified_inv {Cfg St : Type} {d : DeviceSpec Cfg St}
+@[oasis_helper] theorem initMmioDeviceState_certified_inv {Cfg St : Type} {d : DeviceSpec Cfg St}
     {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (mem : ByteMem := fun _ => 0)
     (hValid : d.mmioConfigValid cfg mmioCfg = true) :
@@ -4266,7 +4266,7 @@ private theorem stepPciBridged_featuresOk_ok_df
   | false => simp [hB, hRej] at hOk
   | true => simp [hAdv, hNe0]
 
-theorem stepPciDevice_preserves_certified_inv {Cfg St : Type}
+@[oasis_helper] theorem stepPciDevice_preserves_certified_inv {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     {cfg : Cfg} {pciCfg : PciDeviceConfig} (pol : QueuePolicy)
     {ds : PciDeviceState St} (hInv : DevicePciInv C cfg pciCfg ds)
@@ -4846,7 +4846,7 @@ private theorem stepMmioBridged_featuresOk_ok_df
     rw [hStep]
     simp [hMod, hNe0, hNotReady, hNotNotif, hNotQ]
 
-theorem stepMmioDevice_preserves_certified_inv {Cfg St : Type}
+@[oasis_helper] theorem stepMmioDevice_preserves_certified_inv {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     {cfg : Cfg} {mmioCfg : MmioDeviceConfig} (pol : QueuePolicy)
     {ds : MmioDeviceState St} (hInv : DeviceMmioInv C cfg mmioCfg ds)
@@ -5123,7 +5123,7 @@ theorem stepMmioDevice_preserves_certified_inv {Cfg St : Type}
 /-- **Universal PCI Certified Trace Invariant (§4.1, §5)**:
     any finite trace starting from a certified `DevicePciInv` state preserves `DevicePciInv`
     (`PciDeviceInv`, `C.Inv`, `ProtocolReachable`, and post-`FEATURES_OK` `C.FeaturesLockedInv`). -/
-theorem T_device_pci_trace_preserves_inv {Cfg St : Type}
+@[oasis_helper] theorem T_device_pci_trace_preserves_inv {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState St) (acts : List PciDeviceAction)
@@ -5144,7 +5144,7 @@ theorem T_device_pci_trace_preserves_inv {Cfg St : Type}
 /-- **Universal MMIO Certified Trace Invariant (§4.2, §5)**:
     any finite trace starting from a certified `DeviceMmioInv` state preserves `DeviceMmioInv`
     (`MmioDeviceInv`, `C.Inv`, `ProtocolReachable`, and post-`FEATURES_OK` `C.FeaturesLockedInv`). -/
-theorem T_device_mmio_trace_preserves_inv {Cfg St : Type}
+@[oasis_helper] theorem T_device_mmio_trace_preserves_inv {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState St) (acts : List MmioDeviceAction)
@@ -5165,7 +5165,7 @@ theorem T_device_mmio_trace_preserves_inv {Cfg St : Type}
 /-- **Universal PCI Multi-Step Guest RAM Spatial Confinement (§2.7, §2.8, §4.1, §5)**:
     every finite trace of a certified PCI device leaves all guest physical addresses outside
     `pciCfg.ram` completely unmodified. -/
-theorem T_device_pci_trace_writes_confined_to_ram {Cfg St : Type}
+@[oasis_helper] theorem T_device_pci_trace_writes_confined_to_ram {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState St) (acts : List PciDeviceAction)
@@ -5189,7 +5189,7 @@ theorem T_device_pci_trace_writes_confined_to_ram {Cfg St : Type}
 /-- **Universal MMIO Multi-Step Guest RAM Spatial Confinement (§2.7, §2.8, §4.2, §5)**:
     every finite trace of a certified MMIO device leaves all guest physical addresses outside
     `mmioCfg.ram` completely unmodified. -/
-theorem T_device_mmio_trace_writes_confined_to_ram {Cfg St : Type}
+@[oasis_helper] theorem T_device_mmio_trace_writes_confined_to_ram {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState St) (acts : List MmioDeviceAction)
@@ -5482,7 +5482,7 @@ private theorem stepPciDevicePopPacked_popped_queues {σ : Type}
     whenever any PCI step yields `.queueStep .deferred`, the entire `PciDeviceState`
     (`bridged`, `mem`, and `devState`) is completely unchanged (no descriptor consumed, no
     guest RAM written, no device state mutated). -/
-theorem T_device_pci_step_deferred_preserves_all {σ : Type}
+@[oasis_helper] theorem T_device_pci_step_deferred_preserves_all {σ : Type}
     (proto : DeviceProtocol σ) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ) (act : PciDeviceAction)
     (hDef : (stepPciDevice proto pciCfg pol ds act).2 = .queueStep .deferred) :
@@ -5818,7 +5818,7 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
 /-- **Universal MMIO Deferral No-Op Theorem (§2.7, §2.8, §4.2, §5)**:
     whenever any MMIO step yields `.queueStep .deferred`, the entire `MmioDeviceState`
     (`bridged`, `mem`, and `devState`) is completely unchanged. -/
-theorem T_device_mmio_step_deferred_preserves_all {σ : Type}
+@[oasis_helper] theorem T_device_mmio_step_deferred_preserves_all {σ : Type}
     (proto : DeviceProtocol σ) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ) (act : MmioDeviceAction)
     (hDef : (stepMmioDevice proto mmioCfg pol ds act).2 = .queueStep .deferred) :
@@ -5967,7 +5967,7 @@ theorem T_device_mmio_step_deferred_preserves_all {σ : Type}
     every completed Split request on a certified PCI device satisfies `C.Allowed` on the in-flight
     request's `ChainRequest` and leaves all guest bytes outside `(flatRanges req.writable).take usedLen`
     unmodified. -/
-theorem T_device_pci_completeSplit_allowed {Cfg St : Type}
+@[oasis_helper] theorem T_device_pci_completeSplit_allowed {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState St) (qIdx : Nat) (headIdx : BitVec 16)
@@ -6041,7 +6041,7 @@ theorem T_device_pci_completeSplit_allowed {Cfg St : Type}
     every completed Packed request on a certified PCI device satisfies `C.Allowed` on the in-flight
     request's `ChainRequest` and leaves all guest bytes outside `(flatRanges req.writable).take usedLen`
     unmodified. -/
-theorem T_device_pci_completePacked_allowed {Cfg St : Type}
+@[oasis_helper] theorem T_device_pci_completePacked_allowed {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState St) (qIdx : Nat) (bufferId : Nat)
@@ -6136,7 +6136,7 @@ theorem T_device_pci_completePacked_allowed {Cfg St : Type}
                   | _ => simp [hOp] at hC
 
 /-- **Universal MMIO Split Completion Contract Refinement (§2.7.8, §4.2, §5)**. -/
-theorem T_device_mmio_completeSplit_allowed {Cfg St : Type}
+@[oasis_helper] theorem T_device_mmio_completeSplit_allowed {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState St) (qIdx : Nat) (headIdx : BitVec 16)
@@ -6207,7 +6207,7 @@ theorem T_device_mmio_completeSplit_allowed {Cfg St : Type}
                   | _ => simp [hOp] at hC
 
 /-- **Universal MMIO Packed Completion Contract Refinement (§2.8.4, §4.2, §5)**. -/
-theorem T_device_mmio_completePacked_allowed {Cfg St : Type}
+@[oasis_helper] theorem T_device_mmio_completePacked_allowed {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState St) (qIdx : Nat) (bufferId : Nat)
@@ -6304,7 +6304,7 @@ theorem T_device_mmio_completePacked_allowed {Cfg St : Type}
 /-- **Universal PCI Full Reset Soundness (§2.4, §2.5, §4.1.4.3.1)**:
     writing `0` to PCI `device_status` wipes all active queues, restores `initConfigBytes` of
     exact length `pciCfg.configSpaceSize`, invokes `onReset`, preserves `C.Inv`, and preserves `mem`. -/
-theorem T_device_pci_reset_sound {Cfg St : Type}
+@[oasis_helper] theorem T_device_pci_reset_sound {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState St) (qIdx : Nat)
@@ -6341,7 +6341,7 @@ theorem T_device_pci_reset_sound {Cfg St : Type}
 /-- **Universal MMIO Full Reset Soundness (§2.4, §2.5, §4.2.2.1)**:
     writing `0` to MMIO `Status` wipes all active queues, restores `initConfigBytes` of
     exact length `mmioCfg.configSpaceSize`, invokes `onReset`, preserves `C.Inv`, and preserves `mem`. -/
-theorem T_device_mmio_reset_sound {Cfg St : Type}
+@[oasis_helper] theorem T_device_mmio_reset_sound {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState St) (qIdx : Nat)
@@ -6382,7 +6382,7 @@ theorem T_device_mmio_reset_sound {Cfg St : Type}
     by rw [hBase.2.2.2.1]; exact (hCert.reset_sound cfg ds.devState hCfg hInv.2.2.1).1, hBase.2.2.2.2⟩
 
 /-- **Universal PCI Per-Queue Reset Isolation (§2.6.1, §4.1.4.3.1)**. -/
-theorem T_device_pci_ring_reset_isolates_siblings {Cfg St : Type}
+@[oasis_helper] theorem T_device_pci_ring_reset_isolates_siblings {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (_hCert : DeviceCertified d C)
     (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState St) (qIdx : Nat) {q : QueueSlotConfig}
@@ -6399,7 +6399,7 @@ theorem T_device_pci_ring_reset_isolates_siblings {Cfg St : Type}
   T_pciDevice_ring_reset_wipes_inflight_and_isolates_siblings (d.protocol cfg) pciCfg pol ds qIdx hCanRst hq hRst
 
 /-- **Universal MMIO Per-Queue Reset Isolation (§2.6.1, §4.2.2.1)**. -/
-theorem T_device_mmio_ring_reset_isolates_siblings {Cfg St : Type}
+@[oasis_helper] theorem T_device_mmio_ring_reset_isolates_siblings {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (_hCert : DeviceCertified d C)
     (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState St) (qIdx : Nat) {q : QueueSlotConfig}
@@ -6416,7 +6416,7 @@ theorem T_device_mmio_ring_reset_isolates_siblings {Cfg St : Type}
   T_mmioDevice_ring_reset_wipes_inflight_and_isolates_siblings (d.protocol cfg) mmioCfg pol ds qIdx hCanRst hq hRst
 
 /-- **Universal PCI Pre-`DRIVER_OK` / Non-Live Queue Gating (§2.1, §3.1.1, §4.1)**. -/
-theorem T_device_pci_pre_driver_ok_blocked {Cfg St : Type}
+@[oasis_helper] theorem T_device_pci_pre_driver_ok_blocked {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (_hCert : DeviceCertified d C)
     (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState St) (qAct : DeviceQueueAction)
@@ -6428,7 +6428,7 @@ theorem T_device_pci_pre_driver_ok_blocked {Cfg St : Type}
   T_pciDevice_pre_driver_ok_blocked_and_mem_unchanged (d.protocol cfg) pciCfg pol ds qAct hNotLive hNotDrain
 
 /-- **Universal MMIO Pre-`DRIVER_OK` / Non-Live Queue Gating (§2.1, §3.1.1, §4.2)**. -/
-theorem T_device_mmio_pre_driver_ok_blocked {Cfg St : Type}
+@[oasis_helper] theorem T_device_mmio_pre_driver_ok_blocked {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (_hCert : DeviceCertified d C)
     (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState St) (qAct : DeviceQueueAction)
@@ -6443,7 +6443,7 @@ theorem T_device_mmio_pre_driver_ok_blocked {Cfg St : Type}
     while `VIRTIO_STATUS_SUSPEND` is set, EVERY driver write to PCI device-specific configuration
     space is rejected and leaves `ds` (`bridged`, `mem`, and `devState`) completely unchanged,
     regardless of how `proto.onConfigWrite` is implemented. -/
-theorem T_device_pci_config_write_suspended_rejected {σ : Type}
+@[oasis_helper] theorem T_device_pci_config_write_suspended_rejected {σ : Type}
     (proto : DeviceProtocol σ) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ) (offset width val : Nat)
     (hSusp : statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = true) :
@@ -6476,7 +6476,7 @@ theorem T_device_pci_config_write_suspended_rejected {σ : Type}
 /-- **Universal MMIO Suspended Config-Write Rejection (§3.4.1, §4.2)**:
     while `VIRTIO_STATUS_SUSPEND` is set, EVERY driver write to MMIO device-specific configuration
     space (`offset ≥ mmioRegisterLayout.size`) is rejected and leaves `ds` completely unchanged. -/
-theorem T_device_mmio_config_write_suspended_rejected {σ : Type}
+@[oasis_helper] theorem T_device_mmio_config_write_suspended_rejected {σ : Type}
     (proto : DeviceProtocol σ) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ) (offset width val : Nat)
     (hCfgOff : mmioRegisterLayout.size ≤ offset)
@@ -6524,7 +6524,7 @@ theorem T_device_mmio_config_write_suspended_rejected {σ : Type}
 /-- **Universal PCI Zero-Config-Space Invariant (§2.5, §4.1)**:
     when `d.profile.hasConfigSpace = false`, both `deviceUpdateConfig` and driver
     `writeDeviceConfig` (when `configSpace.deviceConfig.isEmpty`) are rejected without mutating state. -/
-theorem T_device_pci_zero_config_space_invariant {Cfg St : Type}
+@[oasis_helper] theorem T_device_pci_zero_config_space_invariant {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState St)
@@ -6537,7 +6537,7 @@ theorem T_device_pci_zero_config_space_invariant {Cfg St : Type}
   simp [hCert.protocol_profile_eq cfg, hNoCfg]
 
 /-- **Universal MMIO Zero-Config-Space Invariant (§2.5, §4.2)**. -/
-theorem T_device_mmio_zero_config_space_invariant {Cfg St : Type}
+@[oasis_helper] theorem T_device_mmio_zero_config_space_invariant {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState St)
@@ -6554,7 +6554,7 @@ theorem T_device_mmio_zero_config_space_invariant {Cfg St : Type}
     `C.FeaturesLockedInv` is established on `onFeaturesLocked`, and every queue slot `i` has
     `maxSize = 0` when `queueAllowedAfterFeatures driverFeatures i = false` while allowed slots
     retain their exact pre-lock configuration. -/
-theorem T_device_pci_features_ok_locks_and_narrows {Cfg St : Type}
+@[oasis_helper] theorem T_device_pci_features_ok_locks_and_narrows {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState St)
@@ -6607,7 +6607,7 @@ theorem T_device_pci_features_ok_locks_and_narrows {Cfg St : Type}
   exact ⟨hBase.1, hBase.2.1, hBase.2.2.1, by rw [hBase.2.2.1]; exact hFL, hQueues, hBase.2.2.2⟩
 
 /-- **Universal MMIO `FEATURES_OK` Lock & Least-Privilege Queue Narrowing (§2.2, §3.1.1, §4.2, §5)**. -/
-theorem T_device_mmio_features_ok_locks_and_narrows {Cfg St : Type}
+@[oasis_helper] theorem T_device_mmio_features_ok_locks_and_narrows {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState St)

@@ -147,6 +147,7 @@ DOMAIN_META: dict[str, tuple[str, str, str, str]] = {
 }
 
 ROLE_FOLDS = (
+    ("obligation", "Normative obligations"),
     ("decision", "Executable checks (decision)"),
     ("refinement", "Refinement & equivalence theorems"),
     ("witness", "Examples & witnesses"),
@@ -167,7 +168,7 @@ PERSPECTIVE_META: dict[str, tuple[str, str]] = {
     "data-layout": ("data layout", "Shared-memory descriptor, ring, capability, or register layout field"),
 }
 
-# Kernel-derived granular theorem shapes (rendered ONLY inside role == "refinement").
+# Kernel-derived theorem shapes for obligations and model refinements.
 SHAPE_KIND_META: dict[str, tuple[str, str, str]] = {
     "iff": ("iff", "⇔ equivalence", "decision procedure ⇔ declarative Prop (kernel Iff equivalence)"),
     "implication": ("sk-implication", "→ implication", "one-directional kernel implication theorem"),
@@ -1388,12 +1389,12 @@ def shape_badge(
     ctx: RenderCtx | None = None,
     ref_info: dict[str, Any] | None = None,
 ) -> str:
-    """Kernel-derived theorem shape badge, rendered inside `role == "refinement"` ONLY.
+    """Kernel-derived shape of an obligation or a model refinement.
 
     Keeps `⇔ equivalence` strictly for kernel `Iff` (`shape == "iff"`). Never renders
     shape badges on `witness` or `ambiguity` theorems.
     """
-    if role != "refinement":
+    if role not in {"obligation", "refinement"}:
         return ""
     shape = d.get("shape")
     sk = d.get("shape_kind")
@@ -1862,6 +1863,8 @@ def _render_decl_box(
             formalizes = f'<div class="decl-formalizes"><span class="lbl">{lbl}</span>{all_chips}</div>'
 
     kind_label = KIND_LABEL.get(kind, kind)
+    if d.get("is_private"):
+        kind_label = "private " + kind_label
     examples_html = _example_tables(d, role, ctx)
     vectors_html = _vector_tables(d["name"], ctx)
     if tables_first and kind == "thm" and examples_html and parts:
@@ -2329,20 +2332,13 @@ def render_assurance_strip(
     ev = r.get("evidence") if isinstance(r.get("evidence"), dict) else {}
     n_prop = len(roles.get("definition", []))
     n_interp = len(roles.get("interpretation", []))
-    n_ref = len(roles.get("refinement", []))
-    if role_items is not None:
-        n_dec = len(role_items.get("decision", []))
-        has_ref_fold = bool(role_items.get("refinement"))
-        n_wit = len(role_items.get("witness", []))
-        n_amb = len(role_items.get("ambiguity", []))
-    else:
-        n_dec = len(roles.get("decision", []))
-        has_ref_fold = bool(roles.get("refinement"))
-        n_wit = len(roles.get("witness", []))
-        n_amb = len(roles.get("ambiguity", []))
-    if n_wit_override is not None:
-        n_wit = n_wit_override
-    ref_href = f"#{esc(aid)}-role-refinement" if has_ref_fold else f"#{esc(aid)}-def"
+    visible = role_items if role_items is not None else roles
+    n_obligations = len(visible.get("obligation", []))
+    n_ref = len(visible.get("refinement", []))
+    n_dec = len(visible.get("decision", []))
+    n_wit = len(visible.get("witness", [])) if n_wit_override is None else n_wit_override
+    n_amb = len(visible.get("ambiguity", []))
+    ref_href = f"#{esc(aid)}-role-refinement"
     refs = ev.get("refinements") if isinstance(ev.get("refinements"), list) else None
     iff_names = [x.get("name", "") for x in (refs or []) if x.get("shape") == "iff"]
     if refs is None:
@@ -2355,6 +2351,10 @@ def render_assurance_strip(
         pills.append(f'<a class="ev-pill def" href="#{esc(aid)}-def">Spec rule (Prop) <span class="count">{n_prop}</span></a>')
     if n_interp:
         pills.append(f'<a class="ev-pill interp" href="#{esc(aid)}-def">Interpretation <span class="count">{n_interp}</span></a>')
+    if n_obligations:
+        pills.append(
+            f'<a class="ev-pill ref" href="#{esc(aid)}-role-obligation">Obligations <span class="count">{n_obligations}</span></a>'
+        )
     if n_ref:
         if has_iff:
             short = ", ".join(x.rsplit(".", 1)[-1] for x in iff_names[:2]) + (" …" if len(iff_names) > 2 else "")
@@ -2526,8 +2526,9 @@ def render_requirement_card(
         role_items: dict[str, list[dict[str, Any]]] = {}
         folds_parts: list[str] = []
 
-        # 1. Decision & Refinement folds
+        # 1. Public obligations and supporting evidence
         for role, label, short_role in (
+            ("obligation", "Normative obligations", "Obligation"),
             ("decision", "Executable checks (decision)", "Executable check"),
             ("refinement", "Refinement & equivalence theorems", "Refinement"),
         ):
@@ -4821,6 +4822,7 @@ _SYMBOL_FIELDS = (
     "literal",
     "parent",
     "is_projection",
+    "is_private",
     "in_trust_surface",
     "axioms",
 )
@@ -4843,6 +4845,8 @@ def decode_symbol_index(raw: dict[str, Any]) -> dict[str, dict[str, Any]]:
             e["user_name"] = name
         if isinstance(e.get("file_rel"), int):
             e["file_rel"] = stab[e["file_rel"]]
+        if isinstance(e.get("source_snippet"), list):
+            e["source_snippet"] = "\n".join(stab[x] if isinstance(x, int) else x for x in e["source_snippet"])
         if isinstance(e.get("parent"), int):
             e["parent"] = stab[e["parent"]]
         if e.get("line_end") is None and e.get("line_start") is not None:
@@ -4882,6 +4886,7 @@ def render_symbol_index_json(ctx: RenderCtx) -> str:
     and `decode_symbol_index`):
     - Repeated strings (`refs[*].c`, `file_rel`, `parent`, `reqs[*]`, `flows[*]`, `axioms[*]`)
       are interned into a frequency-sorted string table `_s` and stored as integer indices.
+    - Source snippets can be lists of literal lines and interned line indices, joined with LF.
     - Same-line `refs` omit `end_line` (4-tuple `[sym_idx, line, col, end_col]` instead of 5-tuple).
     - Redundant defaults (`user_name == name`, `line_end == line_start`, empty `pp`/`doc`/`reqs`/`axioms`,
       `is_projection == False`) are omitted.
@@ -4892,6 +4897,7 @@ def render_symbol_index_json(ctx: RenderCtx) -> str:
 
     expanded: dict[str, dict[str, Any]] = {}
     freq: Counter[str] = Counter()
+    source_lines: Counter[str] = Counter()
 
     for name, d in ctx.symbol_index.items():
         if not isinstance(d, dict):
@@ -4902,6 +4908,7 @@ def render_symbol_index_json(ctx: RenderCtx) -> str:
         if isinstance(d.get("source_snippet"), str) and d["source_snippet"]:
             clean_src, stripped_nl = _strip_decl_header(d["source_snippet"], (d.get("doc_string") or "").strip())
             entry["source_snippet"] = clean_src
+            source_lines.update(clean_src.split("\n"))
             if stripped_nl and isinstance(d.get("line_start"), int):
                 entry["code_line"] = d["line_start"] + stripped_nl
         entry["pp"] = d.get("pp_type_short") or d.get("pp_type") or ""
@@ -4940,6 +4947,11 @@ def render_symbol_index_json(ctx: RenderCtx) -> str:
     if not expanded:
         return '<script id="symbol-index" type="application/json">{}</script>'
 
+    # Private proofs and their public corollaries often repeat long binders.
+    # Short or unique lines cost more to intern than to keep inline.
+    for line, count in source_lines.items():
+        if count > 1 and len(line) > 12:
+            freq[line] += count
     stab = [s for s, _ in freq.most_common()]
     sidx = {s: i for i, s in enumerate(stab)}
 
@@ -4959,13 +4971,17 @@ def render_symbol_index_json(ctx: RenderCtx) -> str:
         if e.get("code_line") is not None:
             c["code_line"] = e["code_line"]
         if e.get("source_snippet"):
-            c["source_snippet"] = e["source_snippet"]
+            src = e["source_snippet"]
+            lines = [sidx.get(line, line) for line in src.split("\n")]
+            c["source_snippet"] = lines if any(isinstance(x, int) for x in lines) else src
         if e.get("literal") is not None:
             c["literal"] = e["literal"]
         if isinstance(e.get("parent"), str):
             c["parent"] = sidx[e["parent"]]
         if e.get("is_projection"):
             c["is_projection"] = True
+        if e.get("is_private"):
+            c["is_private"] = True
         if "in_trust_surface" in e:
             c["in_trust_surface"] = e["in_trust_surface"]
         if e.get("axioms"):

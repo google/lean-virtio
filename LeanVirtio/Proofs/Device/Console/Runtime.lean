@@ -63,6 +63,8 @@ private theorem hasFeatureBit_or_true_right_con {a b idx : Nat}
     fits in `le16` (`< U16_MOD`), `notifyCap` covers all queues (which holds for default `4096`
     when `numQ ≤ 1024`), `qMax` is power-of-two or `VIRTIO_F_RING_PACKED` is offered, and
     offered features are console-valid (§4.1.4.3.1, §4.1.4.4.1, §5.3). -/
+@[model_check "console.conformance.driver_and_device_clauses",
+  model_check "console.ports.one_or_more_and_queues", oasis_helper]
 theorem T_console_pci_config_valid_mk
     (ram : RamLayout) (qMax : Nat) (multiport : Bool := false) (maxNrPorts : Nat := 1)
     (extraFeatures : Nat := 0) (msixEnabled : Bool := false)
@@ -130,6 +132,8 @@ theorem T_console_pci_config_valid_mk
 /-- **§5.3 MMIO Factory Soundness**: `mkConsoleMmioConfig` satisfies `consoleProfile.mmioConfigValid`
     and `DeviceProfileMmioConfigProp` whenever `0 < qMax ≤ MAX_QUEUE_SIZE`, `consoleNumQueues ≤ U16_MOD`,
     and offered features are console-valid on MMIO (§4.2, §5.3). -/
+@[model_check "console.conformance.driver_and_device_clauses",
+  model_check "console.ports.one_or_more_and_queues", oasis_helper]
 theorem T_console_mmio_config_valid_mk
     (ram : RamLayout) (qMax : Nat) (multiport : Bool := false) (maxNrPorts : Nat := 1)
     (extraFeatures : Nat := 0) (vendorId : BitVec 32 := 0)
@@ -207,6 +211,7 @@ private theorem initMmioDeviceState_configBytes_eq {σ : Type}
 /-- `initConsolePciState` populates a valid `virtio_console_config` (preserving any trailing
     `pciCfg.configSpaceSize` padding) and satisfies `PciDeviceInv` and `ConsolePortLifecycleInv`
     (§4.1, §5.3.4, §5.3.6.2.1). -/
+@[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_pci_init_config_space_sound
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (mem : ByteMem)
     (hCfg : consoleProfile.pciConfigValid pciCfg = true) :
@@ -235,6 +240,7 @@ theorem T_console_pci_init_config_space_sound
 /-- `initConsoleMmioState` populates a valid `virtio_console_config` (preserving any trailing
     `mmioCfg.configSpaceSize` padding) and satisfies `MmioDeviceInv` and `ConsolePortLifecycleInv`
     (§4.2, §5.3.4, §5.3.6.2.1). -/
+@[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_mmio_init_config_space_sound
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (mem : ByteMem)
     (hCfg : consoleProfile.mmioConfigValid mmioCfg = true) :
@@ -330,7 +336,7 @@ private theorem mmioWrite_featuresLocked_transition_is_status
             | split at hNow))
 
 /-- **Single-Step Bridged PCI Console Invariant Preservation**. -/
-theorem stepConsolePci_preserves_inv
+@[oasis_helper] theorem stepConsolePci_preserves_inv
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     {ds : ConsolePciState} (hInv : PciDeviceInv (consoleProtocol conCfg) pciCfg ds)
     (act : PciDeviceAction) :
@@ -338,6 +344,7 @@ theorem stepConsolePci_preserves_inv
   stepPciDevice_preserves_inv (consoleProtocol conCfg) pciCfg pol hInv act
 
 /-- **Bridged PCI Console Trace Invariant & RAM Confinement Theorem**. -/
+@[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_pci_trace_preserves_inv
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (acts : List PciDeviceAction)
@@ -346,7 +353,7 @@ theorem T_console_pci_trace_preserves_inv
   T_pciDevice_trace_preserves_inv (consoleProtocol conCfg) pciCfg pol ds acts hInv
 
 /-- **Single-Step Bridged MMIO Console Invariant Preservation**. -/
-theorem stepConsoleMmio_preserves_inv
+@[oasis_helper] theorem stepConsoleMmio_preserves_inv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     {ds : ConsoleMmioState} (hInv : MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds)
     (act : MmioDeviceAction) :
@@ -354,6 +361,7 @@ theorem stepConsoleMmio_preserves_inv
   stepMmioDevice_preserves_inv (consoleProtocol conCfg) mmioCfg pol hInv act
 
 /-- **Bridged MMIO Console Trace Invariant & RAM Confinement Theorem**. -/
+@[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_mmio_trace_preserves_inv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (acts : List MmioDeviceAction)
@@ -362,6 +370,7 @@ theorem T_console_mmio_trace_preserves_inv
   T_mmioDevice_trace_preserves_inv (consoleProtocol conCfg) mmioCfg pol ds acts hInv
 
 /-- Every bridged PCI Console step confines all guest memory writes strictly to configured `pciCfg.ram`. -/
+@[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_pci_step_writes_confined_to_ram
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (act : PciDeviceAction)
@@ -371,6 +380,7 @@ theorem T_console_pci_step_writes_confined_to_ram
   T_pciDevice_step_writes_confined_to_ram (consoleProtocol conCfg) pciCfg pol ds act hInv
 
 /-- Every bridged MMIO Console step confines all guest memory writes strictly to configured `mmioCfg.ram`. -/
+@[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_mmio_step_writes_confined_to_ram
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (act : MmioDeviceAction)
@@ -406,6 +416,7 @@ private theorem console_emerg_config_access_valid {kind : TransportKind} (cs : C
     and preserves `PciDeviceInv`, `ConsolePortLifecycleInv`, and `ds.mem`.
     When `VIRTIO_STATUS_SUSPEND` is set, it returns `.rejectedSuspended`; when `F_EMERG_WRITE` is
     NOT offered (and not suspended), it returns `.rejectedFeatureNotOffered`. -/
+@[model_check "console.emerg.allow_unconfigured_write", oasis_helper]
 theorem T_console_pci_emergWrite_pre_init_sound
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig)
     (ds : ConsolePciState) (offset width : Nat) (val : BitVec 32)
@@ -445,6 +456,7 @@ theorem T_console_pci_emergWrite_pre_init_sound
     simp [hNoSusp, hNoFeat]
 
 /-- **§5.3.5.1 MMIO Pre-Init Emergency Write Soundness (`AMB-CON-02`)**. -/
+@[model_check "console.emerg.allow_unconfigured_write", oasis_helper]
 theorem T_console_mmio_emergWrite_pre_init_sound
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig)
     (ds : ConsoleMmioState) (offset width : Nat) (val : BitVec 32)
@@ -491,7 +503,7 @@ theorem T_console_mmio_emergWrite_pre_init_sound
 /-- **§4.2.2.2 + §5.3.5.1 MMIO Placeholder Rejection on Emergency Write**:
     On a placeholder MMIO slot (`deviceId = 0`), `stepConsoleMmioEmergWrite` and
     `stepConsoleMmio` both reject emergency writes without mutating `emergLog` or `mem`. -/
-theorem T_console_mmio_emergWrite_placeholder_rejected
+@[oasis_helper] theorem T_console_mmio_emergWrite_placeholder_rejected
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (offset width : Nat) (val : BitVec 32)
     (hPh : mmioCfg.deviceId = MMIO_DEVICE_ID_PLACEHOLDER) :
@@ -521,7 +533,7 @@ theorem T_console_mmio_emergWrite_placeholder_rejected
     - Writing read-only `cols`/`rows`/`max_nr_ports` (`offset < 8`, valid in-bounds width)
       through `stepConsolePci` is rejected with `.readOnlyRegister offset` leaving state unchanged.
     - Writing `device_status = 0` restores `configSpace.deviceConfig = initConsoleConfigBytes conCfg`. -/
-theorem T_console_pci_config_ro_emerg_and_reset
+@[oasis_helper] theorem T_console_pci_config_ro_emerg_and_reset
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) :
     (∀ width val,
@@ -563,7 +575,7 @@ theorem T_console_pci_config_ro_emerg_and_reset
     · rfl
 
 /-- **§5.3.4 + §5.3.5.1 + §2.4 MMIO Integrated `emerg_wr`, RO Config Protection, & Reset Restoration**. -/
-theorem T_console_mmio_config_ro_emerg_and_reset
+@[oasis_helper] theorem T_console_mmio_config_ro_emerg_and_reset
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState)
     (hDev : mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER) :
@@ -618,6 +630,10 @@ theorem T_console_mmio_config_ro_emerg_and_reset
     `configureConsoleFeatures` activates multiport iff BOTH `conCfg.multiport = true` and
     `VIRTIO_CONSOLE_F_MULTIPORT` is set in `driverFeatures`, falls back to open single-port `0`
     otherwise, preserves pre-init `emergLog`, and always preserves `ConsolePortLifecycleInv`. -/
+@[model_check "console.multiport.device_add_unique_and_bounded",
+  model_check "console.multiport.device_remove_existing_only",
+  model_check "console.multiport.driver_device_ready",
+  model_check "console.multiport.multiple_console_ports", oasis_helper]
 theorem T_console_configureFeatures_sound
     (conCfg : ConsoleConfig) (driverFeatures : Nat) (st : ConsoleState) :
     let st' := configureConsoleFeatures conCfg driverFeatures st
@@ -643,13 +659,13 @@ theorem T_console_configureFeatures_sound
 /-! ## 5. `ConsoleConfig` Bounds, Anti-Wrap, & Bridged Host Action Proofs (§5.3.2, §5.3.4, §5.3.6.2) -/
 
 /-- Biconditional equivalence between executable `consoleConfigValid` and declarative `ConsoleConfigValid`. -/
-theorem consoleConfigValid_iff (conCfg : ConsoleConfig) :
+@[oasis_helper] theorem consoleConfigValid_iff (conCfg : ConsoleConfig) :
     consoleConfigValid conCfg = true ↔ ConsoleConfigValid conCfg := by
   simp [consoleConfigValid, ConsoleConfigValid]
 
 /-- Any valid `ConsoleConfig` (`1 ≤ maxNrPorts < 2^32`) encodes `max_nr_ports` without silent
     `BitVec 32` wrap and always exposes `≥ 4` queues (including control queues `2, 3`) in multiport mode. -/
-theorem T_console_configValid_no_u32_wrap (conCfg : ConsoleConfig)
+@[oasis_helper] theorem T_console_configValid_no_u32_wrap (conCfg : ConsoleConfig)
     (hValid : consoleConfigValid conCfg = true) :
     (BitVec.ofNat 32 (max 1 conCfg.maxNrPorts)).toNat = conCfg.maxNrPorts ∧
     (conCfg.multiport = true →
@@ -671,6 +687,7 @@ theorem T_console_configValid_no_u32_wrap (conCfg : ConsoleConfig)
 /-- Combined PCI/MMIO config validators reject `maxNrPorts = 0`, `maxNrPorts ≥ 2^32`, any
     multiport transport configuration lacking control virtqueues (`< 4` queues), and any
     single-port configuration (`multiport = false`) that spuriously offers `VIRTIO_CONSOLE_F_MULTIPORT`. -/
+@[model_check "console.ports.one_or_more_and_queues", oasis_helper]
 theorem T_console_bridged_config_valid_rejects_bad_ports
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (mmioCfg : MmioDeviceConfig) :
     (conCfg.maxNrPorts = 0 ∨ U32_MOD ≤ conCfg.maxNrPorts →
@@ -860,6 +877,7 @@ private theorem stepMmio_deviceUpdateConfig_ok_preserves_deviceInv
 
 /-- `stepConsolePciHost` preserves `PciDeviceInv`, `ConsolePortLifecycleInv`, and guest `ByteMem`
     across all control emissions, single-port resizes, and host RX injections (§5.3.6.2, §2.5). -/
+@[model_check "console.multiport.init_handshake_order", oasis_helper]
 theorem stepConsolePciHost_preserves_inv
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig)
     {ds : ConsolePciState}
@@ -920,6 +938,7 @@ theorem stepConsolePciHost_preserves_inv
 
 /-- `stepConsoleMmioHost` preserves `MmioDeviceInv`, `ConsolePortLifecycleInv`, and guest `ByteMem`
     across all control emissions, single-port resizes, and host RX injections (§5.3.6.2, §2.5). -/
+@[model_check "console.multiport.init_handshake_order", oasis_helper]
 theorem stepConsoleMmioHost_preserves_inv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig)
     {ds : ConsoleMmioState}
@@ -987,6 +1006,7 @@ theorem stepConsoleMmioHost_preserves_inv
        and fires the transport config-change interrupt (PCI INT#x/MSI-X, MMIO `MMIO_INT_CONFIG_CHANGE`).
     2. When NOT live (e.g., pre-`DRIVER_OK` or suspended per §3.4.2), `.emitControl` and
        `.resizeSinglePort` are rejected with `.controlRejected` leaving state & `configSpace` untouched. -/
+@[model_check "console.multiport.multiple_console_ports", oasis_helper]
 theorem T_console_resize_port0_syncs_config_space
     (pciCfg : PciDeviceConfig) (mmioCfg : MmioDeviceConfig)
     (dsP : ConsolePciState) (dsM : ConsoleMmioState)
@@ -1363,7 +1383,7 @@ private theorem emitConsoleDeviceControl_preserves_multiport
   cases msg <;> unfold emitConsoleDeviceControl at hEmit <;>
     repeat (first | contradiction | (cases hEmit; rfl) | split at hEmit)
 
-theorem initConsolePciState_consoleInv
+@[oasis_helper] theorem initConsolePciState_consoleInv
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (mem : ByteMem)
     (hCfg : consoleProfile.pciConfigValid pciCfg = true) :
     ConsolePciInv conCfg pciCfg (initConsolePciState conCfg pciCfg mem) := by
@@ -1378,7 +1398,7 @@ theorem initConsolePciState_consoleInv
     dsimp only at hL
     split at hL <;> simp [initPciBridgedState, initPciState] at hL
 
-theorem initConsoleMmioState_consoleInv
+@[oasis_helper] theorem initConsoleMmioState_consoleInv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (mem : ByteMem)
     (hCfg : consoleProfile.mmioConfigValid mmioCfg = true) :
     ConsoleMmioInv conCfg mmioCfg (initConsoleMmioState conCfg mmioCfg mem) := by
@@ -2435,7 +2455,7 @@ private theorem ite_bool_imp {α : Type} (b : Bool) (t e : α) (P Q : α → Pro
 /-- **Single-Step Full PCI Console Invariant Preservation (`ConsolePciInv`)**:
     Every `stepConsolePci` step preserves `PciDeviceInv`, `ConsolePortLifecycleInv`,
     `≥ 12`-byte `configSpace`/`pendingConfigSpace`, and `FEATURES_OK` multiport consistency. -/
-theorem stepConsolePci_preserves_consoleInv
+@[oasis_helper] theorem stepConsolePci_preserves_consoleInv
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     {ds : ConsolePciState} (hInv : ConsolePciInv conCfg pciCfg ds)
     (act : PciDeviceAction) :
@@ -2719,7 +2739,7 @@ theorem stepConsolePci_preserves_consoleInv
       exact hNonCfgBranch trivial
 
 /-- **Full PCI Console Trace Invariant Preservation (`ConsolePciInv`)**. -/
-theorem T_console_pci_trace_preserves_consoleInv
+@[oasis_helper] theorem T_console_pci_trace_preserves_consoleInv
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (acts : List PciDeviceAction)
     (hInv : ConsolePciInv conCfg pciCfg ds) :
@@ -2741,7 +2761,7 @@ theorem T_console_pci_trace_preserves_consoleInv
 /-- **Single-Step Full MMIO Console Invariant Preservation (`ConsoleMmioInv`)**:
     Every `stepConsoleMmio` step preserves `MmioDeviceInv`, `ConsolePortLifecycleInv`,
     `≥ 12`-byte `configSpace`/`pendingConfigSpace`, and `FEATURES_OK` multiport consistency. -/
-theorem stepConsoleMmio_preserves_consoleInv
+@[oasis_helper] theorem stepConsoleMmio_preserves_consoleInv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     {ds : ConsoleMmioState} (hInv : ConsoleMmioInv conCfg mmioCfg ds)
     (act : MmioDeviceAction) :
@@ -3046,7 +3066,7 @@ theorem stepConsoleMmio_preserves_consoleInv
       exact hNonCfgBranch trivial
 
 /-- **Full MMIO Console Trace Invariant Preservation (`ConsoleMmioInv`)**. -/
-theorem T_console_mmio_trace_preserves_consoleInv
+@[oasis_helper] theorem T_console_mmio_trace_preserves_consoleInv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (acts : List MmioDeviceAction)
     (hInv : ConsoleMmioInv conCfg mmioCfg ds) :
@@ -3117,14 +3137,14 @@ private theorem consoleQueueRole_eq_controlRx_iff (q : Nat) :
             split at h <;> cases h
   · rintro rfl; rfl
 
-theorem console_request_iff (s : ConsoleState) (r : ChainRequest) :
+@[oasis_helper] theorem console_request_iff (s : ConsoleState) (r : ChainRequest) :
     consoleCheckRequest s r = true ↔ consoleDriverValid s r := by
   unfold consoleCheckRequest consoleDriverValid
   cases consoleQueueRole r.qIdx <;>
     simp only [Bool.and_eq_true, consoleQueueValid_iff, consoleReceiveqRequestCheck_iff,
       consoleTransmitqRequestCheck_iff, consoleCtlCheck_iff]
 
-theorem console_response_iff (s : ConsoleState) (r : ChainRequest) (bs : List UInt8) (n : Nat) :
+@[oasis_helper] theorem console_response_iff (s : ConsoleState) (r : ChainRequest) (bs : List UInt8) (n : Nat) :
     consoleCheckReply s r bs n = true ↔ consoleReply s r bs n := by
   unfold consoleCheckReply consoleReply
   cases consoleQueueRole r.qIdx <;>
@@ -3670,16 +3690,17 @@ private theorem console_faultWitness (cfg : ConsoleConfig) (hCfg : ConsoleConfig
   have hRun : rBad.run (consoleSpec.protocol cfg) s = .faulted s rBad.mem (.forbiddenReadableBuffers 1) := by
     unfold ChainRequest.run execDeviceProtocolChain consoleSpec consoleProtocol handleConsoleChain
     simp [rBad, hCfg.2, ConsolePolicy.oasisStrict, hQValid, consoleQueueRole,
-      readByteStream, flatRanges]
+      readByteStream, flatRanges, GuestRange.flat]
   refine ⟨s, rBad, s, .forbiddenReadableBuffers 1, .init, hRun, rfl, ?_⟩
   unfold consoleFault
-  simp [rBad, hQValid, consoleQueueRole, ChainRequest.input, readByteStream, flatRanges]
+  simp [rBad, hQValid, consoleQueueRole, ChainRequest.input, readByteStream, flatRanges, GuestRange.flat]
 
 /-- **Mandatory Chapter 5 Certificate for OASIS VIRTIO 1.4 §5.3 Console Device (`T_console_certified`)**:
     discharges all 21 obligations of `DeviceCertified consoleSpec consoleContract` — static profile
     hygiene, config & transport compatibility equivalences, lifecycle / config-write / host
     invariant & `FeaturesLockedInv` preservation, protocol refinement, liveness, universal driver
     acceptance over all allowed partial fills, and constructive dual-polarity non-vacuity. -/
+@[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_certified : DeviceCertified consoleSpec consoleContract where
   profile_wf := by decide
   protocol_profile_eq := fun _ => rfl
@@ -3742,7 +3763,7 @@ theorem T_console_certified : DeviceCertified consoleSpec consoleContract where
 
 /-! ## 8. Scoped Machine-Level `emerg_wr` Conformance Proofs (§5.3.5.1) -/
 
-theorem consoleForallSteps_of_inv {State Action Result : Type}
+@[oasis_helper] theorem consoleForallSteps_of_inv {State Action Result : Type}
     (step : State → Action → State × Result)
     (Inv : State → Prop)
     (P : State → Action → State → Result → Prop)
@@ -3861,6 +3882,7 @@ private theorem mmioCfgValid_of_consoleMmioConfigValid {conCfg : ConsoleConfig} 
   unfold consoleMmioConfigValid at h; simp only [Bool.and_eq_true] at h; exact h.1.1.2
 
 /-- **§5.3.5.1 Reference PCI Console `emerg_wr` Mandatory Conformance**. -/
+@[oasis "console.emerg.allow_unconfigured_write" refinement]
 theorem T_console_pci_emergWrite_must_conformance
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
     (hValid : consolePciConfigValid conCfg pciCfg = true) :
@@ -3873,6 +3895,7 @@ theorem T_console_pci_emergWrite_must_conformance
 
 /-- **§5.3.5.1 Reference PCI Console `emerg_wr` Recommended Behavior**
     (`emergLog` is a model output log, not proof of external delivery). -/
+@[oasis "console.emerg.transmit_lower_byte" refinement]
 theorem T_console_pci_emergWrite_should_conformance
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
     (hValid : consolePciConfigValid conCfg pciCfg = true) :
@@ -3884,7 +3907,7 @@ theorem T_console_pci_emergWrite_should_conformance
     _ acts (initConsolePciState_consoleInv conCfg pciCfg mem (pciCfgValid_of_consolePciConfigValid hValid))
 
 /-- **§5.3.5.1 Reference PCI Console `emerg_wr` Strict Conformance**. -/
-theorem T_console_pci_emergWrite_strict_conformance
+@[oasis_helper] theorem T_console_pci_emergWrite_strict_conformance
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
     (hValid : consolePciConfigValid conCfg pciCfg = true) :
     ConsolePciEmergWrite.StrictConformance pciCfg
@@ -3893,6 +3916,7 @@ theorem T_console_pci_emergWrite_strict_conformance
    T_console_pci_emergWrite_should_conformance conCfg pciCfg pol mem hValid⟩
 
 /-- **§5.3.5.1 Reference MMIO Console `emerg_wr` Mandatory Conformance**. -/
+@[oasis "console.emerg.allow_unconfigured_write" refinement]
 theorem T_console_mmio_emergWrite_must_conformance
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
     (hValid : consoleMmioConfigValid conCfg mmioCfg = true) :
@@ -3905,6 +3929,7 @@ theorem T_console_mmio_emergWrite_must_conformance
 
 /-- **§5.3.5.1 Reference MMIO Console `emerg_wr` Recommended Behavior**
     (`emergLog` is a model output log, not proof of external delivery). -/
+@[oasis "console.emerg.transmit_lower_byte" refinement]
 theorem T_console_mmio_emergWrite_should_conformance
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
     (hValid : consoleMmioConfigValid conCfg mmioCfg = true) :
@@ -3916,7 +3941,7 @@ theorem T_console_mmio_emergWrite_should_conformance
     _ acts (initConsoleMmioState_consoleInv conCfg mmioCfg mem (mmioCfgValid_of_consoleMmioConfigValid hValid))
 
 /-- **§5.3.5.1 Reference MMIO Console `emerg_wr` Strict Conformance**. -/
-theorem T_console_mmio_emergWrite_strict_conformance
+@[oasis_helper] theorem T_console_mmio_emergWrite_strict_conformance
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (mem : ByteMem)
     (hValid : consoleMmioConfigValid conCfg mmioCfg = true) :
     ConsoleMmioEmergWrite.StrictConformance mmioCfg
@@ -3926,37 +3951,10 @@ theorem T_console_mmio_emergWrite_strict_conformance
 
 /-! ## OASIS §5.3 Bridged Proof Traceability Bindings -/
 
-attribute [oasis "console.emerg.allow_unconfigured_write" refinement] T_console_pci_emergWrite_pre_init_sound
-attribute [oasis "console.emerg.allow_unconfigured_write" refinement] T_console_mmio_emergWrite_pre_init_sound
-attribute [oasis "console.emerg.allow_unconfigured_write" refinement] T_console_pci_emergWrite_must_conformance
-attribute [oasis "console.emerg.allow_unconfigured_write" refinement] T_console_mmio_emergWrite_must_conformance
-attribute [oasis "console.emerg.transmit_lower_byte" refinement] T_console_pci_emergWrite_pre_init_sound
-attribute [oasis "console.emerg.transmit_lower_byte" refinement] T_console_mmio_emergWrite_pre_init_sound
-attribute [oasis "console.emerg.transmit_lower_byte" refinement] T_console_pci_emergWrite_should_conformance
-attribute [oasis "console.emerg.transmit_lower_byte" refinement] T_console_mmio_emergWrite_should_conformance
-attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_pci_config_valid_mk
-attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_mmio_config_valid_mk
-attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_bridged_config_valid_rejects_bad_ports
-attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_configureFeatures_sound
+attribute [oasis "console.emerg.allow_unconfigured_write" obligation] T_console_pci_emergWrite_must_conformance
+attribute [oasis "console.emerg.allow_unconfigured_write" obligation] T_console_mmio_emergWrite_must_conformance
+attribute [oasis "console.emerg.transmit_lower_byte" obligation] T_console_pci_emergWrite_should_conformance
+attribute [oasis "console.emerg.transmit_lower_byte" obligation] T_console_mmio_emergWrite_should_conformance
 
-attribute [oasis "console.multiport.init_handshake_order" refinement] stepConsolePciHost_preserves_inv
-attribute [oasis "console.multiport.init_handshake_order" refinement] stepConsoleMmioHost_preserves_inv
-attribute [oasis "console.multiport.multiple_console_ports" refinement] T_console_configureFeatures_sound
-attribute [oasis "console.multiport.multiple_console_ports" refinement] T_console_resize_port0_syncs_config_space
-attribute [oasis "console.multiport.device_add_unique_and_bounded" refinement] T_console_configureFeatures_sound
-attribute [oasis "console.multiport.device_remove_existing_only" refinement] T_console_configureFeatures_sound
-attribute [oasis "console.multiport.driver_device_ready" refinement] T_console_configureFeatures_sound
-
-attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_pci_config_valid_mk
-attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_mmio_config_valid_mk
-attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_pci_init_config_space_sound
-attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_mmio_init_config_space_sound
-attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_pci_trace_preserves_inv
-attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_mmio_trace_preserves_inv
-attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_pci_trace_preserves_consoleInv
-attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_mmio_trace_preserves_consoleInv
-attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_pci_step_writes_confined_to_ram
-attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_mmio_step_writes_confined_to_ram
-attribute [oasis "console.conformance.driver_and_device_clauses" refinement] T_console_certified
 
 end LeanVirtio.Device

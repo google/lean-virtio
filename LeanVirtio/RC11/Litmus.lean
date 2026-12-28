@@ -53,44 +53,44 @@ open LeanVirtio.Memory.RC11
 
 section Helpers
 
-theorem po_of_lt {G : Graph} {a b : Event}
+@[oasis_helper] theorem po_of_lt {G : Graph} {a b : Event}
     (ha : a ∈ G.events) (hb : b ∈ G.events)
     (htid : a.tid = b.tid) (_hne : a.tid ≠ initTid) (hidx : a.idx < b.idx) :
     G.po a b :=
   ⟨ha, hb, htid, hidx⟩
 
-theorem poNeLoc_of_po {G : Graph} {a b : Event}
+@[oasis_helper] theorem poNeLoc_of_po {G : Graph} {a b : Event}
     (hpo : G.po a b) (hne : a.sameLoc b = false) : G.poNeLoc a b :=
   ⟨hpo, hne⟩
 
-theorem hb_of_po {G : Graph} {a b : Event} (h : G.po a b) : G.hb a b :=
+@[oasis_helper] theorem hb_of_po {G : Graph} {a b : Event} (h : G.po a b) : G.hb a b :=
   .single (Or.inl h)
 
-theorem hb_of_sw {G : Graph} {a b : Event} (h : G.sw a b) : G.hb a b :=
+@[oasis_helper] theorem hb_of_sw {G : Graph} {a b : Event} (h : G.sw a b) : G.hb a b :=
   .single (Or.inr h)
 
-theorem hb_trans {G : Graph} {a b c : Event}
+@[oasis_helper] theorem hb_trans {G : Graph} {a b c : Event}
     (hab : G.hb a b) (hbc : G.hb b c) : G.hb a c :=
   Rel.transGen_trans hab hbc
 
-theorem eco_of_rf {G : Graph} {a b : Event} (h : G.rf a b) : G.eco a b :=
+@[oasis_helper] theorem eco_of_rf {G : Graph} {a b : Event} (h : G.rf a b) : G.eco a b :=
   .single (Or.inl (Or.inl h))
 
-theorem eco_of_mo {G : Graph} {a b : Event} (h : G.mo a b) : G.eco a b :=
+@[oasis_helper] theorem eco_of_mo {G : Graph} {a b : Event} (h : G.mo a b) : G.eco a b :=
   .single (Or.inl (Or.inr h))
 
-theorem eco_of_fr {G : Graph} {a b : Event} (h : G.fr a b) : G.eco a b :=
+@[oasis_helper] theorem eco_of_fr {G : Graph} {a b : Event} (h : G.fr a b) : G.eco a b :=
   .single (Or.inr h)
 
-theorem eco_trans {G : Graph} {a b c : Event}
+@[oasis_helper] theorem eco_trans {G : Graph} {a b c : Event}
     (hab : G.eco a b) (hbc : G.eco b c) : G.eco a c :=
   Rel.transGen_trans hab hbc
 
-theorem fr_of_rf_mo {G : Graph} {w r w' : Event}
+@[oasis_helper] theorem fr_of_rf_mo {G : Graph} {w r w' : Event}
     (hrf : G.rf w r) (hmo : G.mo w w') : G.fr r w' :=
   ⟨w, hrf, hmo⟩
 
-theorem sw_intro {G : Graph} {a w r b : Event}
+@[oasis_helper] theorem sw_intro {G : Graph} {a w r b : Event}
     (ha : a ∈ G.events) (hb : b ∈ G.events)
     (hrel : a.lab.isRel = true) (hacq : b.lab.isAcq = true)
     (hw : w ∈ G.events) (hwAt : w.lab.isAtomicWrite = true)
@@ -101,7 +101,7 @@ theorem sw_intro {G : Graph} {a w r b : Event}
   refine ⟨ha, hb, hrel, hacq, w, hw, haPre, w, hw, ?_, r, hr, hrAt, hrf, hbPost⟩
   exact ⟨hw, hwAt, w, hw, hwAt, Or.inl rfl, Or.inl rfl⟩
 
-theorem sw_write_read {G : Graph} {w r : Event}
+@[oasis_helper] theorem sw_write_read {G : Graph} {w r : Event}
     (hw : w ∈ G.events) (hr : r ∈ G.events)
     (hwW : w.lab.isWrite = true) (hwAt : w.lab.isAtomicWrite = true)
     (hwRel : w.lab.isRel = true)
@@ -110,7 +110,7 @@ theorem sw_write_read {G : Graph} {w r : Event}
     G.sw w r :=
   sw_intro hw hr hwRel hrAcq hw hwAt (Or.inl ⟨hwW, rfl⟩) hr hrAt hrf (Or.inl rfl)
 
-theorem sw_fence_fence {G : Graph} {fRel w r fAcq : Event}
+@[oasis_helper] theorem sw_fence_fence {G : Graph} {fRel w r fAcq : Event}
     (hfRel : fRel ∈ G.events) (hfAcq : fAcq ∈ G.events)
     (hrel : fRel.lab.isRel = true) (hrelF : fRel.lab.isFence = true)
     (hacq : fAcq.lab.isAcq = true) (hacqF : fAcq.lab.isFence = true)
@@ -121,39 +121,39 @@ theorem sw_fence_fence {G : Graph} {fRel w r fAcq : Event}
   sw_intro hfRel hfAcq hrel hacq hw hwAt (Or.inr ⟨hrelF, hpoW⟩) hr hrAt hrf
     (Or.inr ⟨hacqF, hpoR⟩)
 
-theorem psc_of_pscF_eco {G : Graph} {f1 a b f2 : Event}
+@[oasis_helper] theorem psc_of_pscF_eco {G : Graph} {f1 a b f2 : Event}
     (hf1 : f1 ∈ G.events) (hf1Sc : f1.lab.isScFence = true)
     (hf2 : f2 ∈ G.events) (hf2Sc : f2.lab.isScFence = true)
     (h1 : G.hb f1 a) (heco : G.eco a b) (h2 : G.hb b f2) :
     G.psc f1 f2 :=
   Or.inr ⟨hf1, hf1Sc, hf2, hf2Sc, Or.inr ⟨a, h1, b, heco, h2⟩⟩
 
-theorem psc_of_pscBase_sc {G : Graph} {a b : Event}
+@[oasis_helper] theorem psc_of_pscBase_sc {G : Graph} {a b : Event}
     (ha : a ∈ G.events) (haSc : a.lab.isSc = true)
     (hb : b ∈ G.events) (hbSc : b.lab.isSc = true)
     (hscb : G.scb a b) :
     G.psc a b :=
   Or.inl ⟨a, b, Or.inl ⟨ha, haSc, rfl⟩, hscb, Or.inl ⟨hb, hbSc, rfl⟩⟩
 
-theorem transGen_cycle2 {α : Type} {r : Rel α} {a b : α}
+@[oasis_helper] theorem transGen_cycle2 {α : Type} {r : Rel α} {a b : α}
     (h1 : r a b) (h2 : r b a) : Relation.TransGen r a a :=
   .tail (.single h1) h2
 
-theorem transGen_cycle4 {α : Type} {r : Rel α} {a b c d : α}
+@[oasis_helper] theorem transGen_cycle4 {α : Type} {r : Rel α} {a b c d : α}
     (h1 : r a b) (h2 : r b c) (h3 : r c d) (h4 : r d a) :
     Relation.TransGen r a a :=
   .tail (.tail (.tail (.single h1) h2) h3) h4
 
-theorem transGen_cycle6 {α : Type} {r : Rel α} {a b c d e f : α}
+@[oasis_helper] theorem transGen_cycle6 {α : Type} {r : Rel α} {a b c d e f : α}
     (h1 : r a b) (h2 : r b c) (h3 : r c d) (h4 : r d e) (h5 : r e f) (h6 : r f a) :
     Relation.TransGen r a a :=
   .tail (.tail (.tail (.tail (.tail (.single h1) h2) h3) h4) h5) h6
 
-theorem no_hb_eco_cycle {G : Graph} (hc : ConsistentNoNTA G) {a b : Event}
+@[oasis_helper] theorem no_hb_eco_cycle {G : Graph} (hc : ConsistentNoNTA G) {a b : Event}
     (hhb : G.hb a b) (heco : G.eco b a) : False :=
   hc.coherence a ⟨b, hhb, Or.inr heco⟩
 
-theorem po_writes_mo {G : Graph} (hc : ConsistentNoNTA G) {w1 w2 : Event}
+@[oasis_helper] theorem po_writes_mo {G : Graph} (hc : ConsistentNoNTA G) {w1 w2 : Event}
     (hw1 : w1 ∈ G.events) (hw2 : w2 ∈ G.events) (hne : w1 ≠ w2)
     (hw1W : w1.lab.isWrite = true) (hw2W : w2.lab.isWrite = true)
     (hsl : w1.sameLoc w2 = true) (hpo : G.po w1 w2) :
@@ -162,7 +162,7 @@ theorem po_writes_mo {G : Graph} (hc : ConsistentNoNTA G) {w1 w2 : Event}
   · exact h12
   · exact absurd ⟨w2, hb_of_po hpo, Or.inr (eco_of_mo h21)⟩ (hc.coherence w1)
 
-theorem rf_unique_of {G : Graph} (hwf : G.WellFormed) {r w0 : Event}
+@[oasis_helper] theorem rf_unique_of {G : Graph} (hwf : G.WellFormed) {r w0 : Event}
     (hr : r ∈ G.events) (hread : r.lab.isRead = true)
     (huniq : ∀ w ∈ G.events, w.lab.isWrite = true → w.sameLoc r = true →
       w.lab.val? = r.lab.val? → w = w0) :
@@ -172,7 +172,7 @@ theorem rf_unique_of {G : Graph} (hwf : G.WellFormed) {r w0 : Event}
   rw [huniq w hwMem hwW hsl hval] at hrf
   exact hrf
 
-theorem fr_of_init_rf {G : Graph} (hwf : G.WellFormed) {initW r w : Event}
+@[oasis_helper] theorem fr_of_init_rf {G : Graph} (hwf : G.WellFormed) {initW r w : Event}
     (hinitMem : initW ∈ G.events) (hinitTid : initW.tid = initTid)
     (hwMem : w ∈ G.events) (hwTid : w.tid ≠ initTid)
     (hsl : initW.sameLoc w = true) (hrf : G.rf initW r)
@@ -222,10 +222,10 @@ abbrev sbWitness : Graph :=
     [(initX, sbW1), (initY, sbW2)]
     []
 
-theorem sb_allowed_consistent : Consistent sbWitness := by
+private example : Consistent sbWitness := by
   decide
 
-theorem sb_disallowed_sc : ¬ SCConsistent sbWitness := by
+private example : ¬ SCConsistent sbWitness := by
   decide
 
 def sbCase : LitmusCase :=
@@ -245,7 +245,7 @@ def sbScFencesEvents : List Event :=
   [initX, initY, sbScFencesW1, sbScFencesF1, sbScFencesR1,
     sbScFencesW2, sbScFencesF2, sbScFencesR2]
 
-theorem sbScFences_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem sbScFences_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = sbScFencesEvents) : False := by
   have hwf := hc.wf
   have hInitX : initX ∈ G.events := by simp [hEv, sbScFencesEvents]
@@ -291,7 +291,7 @@ def sbScAccW2 : Event := ⟨2, 0, .write locY 1 .sc⟩
 def sbScAccR2 : Event := ⟨2, 1, .read locX 0 .sc⟩
 def sbScAccEvents : List Event := [initX, initY, sbScAccW1, sbScAccR1, sbScAccW2, sbScAccR2]
 
-theorem sbScAccesses_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem sbScAccesses_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = sbScAccEvents) : False := by
   have hwf := hc.wf
   have hInitX : initX ∈ G.events := by simp [hEv, sbScAccEvents]
@@ -347,10 +347,10 @@ abbrev mpWitness : Graph :=
     [(initX, mpWx), (initY, mpWy)]
     []
 
-theorem mp_allowed_consistent : Consistent mpWitness := by
+private example : Consistent mpWitness := by
   decide
 
-theorem mp_disallowed_sc : ¬ SCConsistent mpWitness := by
+private example : ¬ SCConsistent mpWitness := by
   decide
 
 def mpCase : LitmusCase :=
@@ -366,7 +366,7 @@ def mpAcqRy : Event := ⟨2, 0, .read locY 1 .acq⟩
 def mpAcqRx : Event := ⟨2, 1, .read locX 0 .rlx⟩
 def mpRelAcqEvents : List Event := [initX, initY, mpRelWx, mpRelWy, mpAcqRy, mpAcqRx]
 
-theorem mpRelAcq_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem mpRelAcq_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = mpRelAcqEvents) : False := by
   have hwf := hc.wf
   have hInitX : initX ∈ G.events := by simp [hEv, mpRelAcqEvents]
@@ -407,7 +407,7 @@ def mpFRx : Event := ⟨2, 2, .read locX 0 .rlx⟩
 def mpFencesEvents : List Event :=
   [initX, initY, mpFWx, mpFRel, mpFWy, mpFRy, mpFAcq, mpFRx]
 
-theorem mpRelAcqFences_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem mpRelAcqFences_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = mpFencesEvents) : False := by
   have hwf := hc.wf
   have hInitX : initX ∈ G.events := by simp [hEv, mpFencesEvents]
@@ -461,13 +461,13 @@ abbrev lbWitness : Graph :=
     [(initX, lbW2), (initY, lbW1)]
     []
 
-theorem lb_allowed_nonta : ConsistentNoNTA lbWitness := by
+private example : ConsistentNoNTA lbWitness := by
   decide
 
-theorem lb_disallowed_consistent_witness : ¬ Consistent lbWitness := by
+private example : ¬ Consistent lbWitness := by
   decide
 
-theorem lb_forbidden_consistent {G : Graph} (hc : Consistent G)
+@[oasis_helper] theorem lb_forbidden_consistent {G : Graph} (hc : Consistent G)
     (hEv : G.events = lbEvents) : False := by
   have hwf := hc.wf
   have hR1 : lbR1 ∈ G.events := by simp [hEv, lbEvents]
@@ -507,7 +507,7 @@ def coRRR1 : Event := ⟨2, 0, .read locX 2 .rlx⟩
 def coRRR2 : Event := ⟨2, 1, .read locX 1 .rlx⟩
 def coRREvents : List Event := [initX, coRRW1, coRRW2, coRRR1, coRRR2]
 
-theorem coRR_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem coRR_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = coRREvents) : False := by
   have hwf := hc.wf
   have hW1 : coRRW1 ∈ G.events := by simp [hEv, coRREvents]
@@ -541,7 +541,7 @@ def coWRW1 : Event := ⟨1, 0, .write locX 1 .rlx⟩
 def coWRR1 : Event := ⟨1, 1, .read locX 0 .rlx⟩
 def coWREvents : List Event := [initX, coWRW1, coWRR1]
 
-theorem coWR_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem coWR_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = coWREvents) : False := by
   have hwf := hc.wf
   have hInit : initX ∈ G.events := by simp [hEv, coWREvents]
@@ -567,7 +567,7 @@ def coRW1R1 : Event := ⟨1, 0, .read locX 1 .rlx⟩
 def coRW1W1 : Event := ⟨1, 1, .write locX 1 .rlx⟩
 def coRW1Events : List Event := [initX, coRW1R1, coRW1W1]
 
-theorem coRW1_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem coRW1_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = coRW1Events) : False := by
   have hwf := hc.wf
   have hR1 : coRW1R1 ∈ G.events := by simp [hEv, coRW1Events]
@@ -597,13 +597,13 @@ abbrev coRW2AllowedWitness : Graph :=
     [(initX, coRW2W2), (initX, coRW2W1), (coRW2W2, coRW2W1)]
     []
 
-theorem coRW2_allowed_consistent : Consistent coRW2AllowedWitness := by
+private example : Consistent coRW2AllowedWitness := by
   decide
 
-theorem coRW2_allowed_sc : SCConsistent coRW2AllowedWitness := by
+private example : SCConsistent coRW2AllowedWitness := by
   decide
 
-theorem coRW2_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem coRW2_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = coRW2Events) (hFinalX : IsMoMax G locX coRW2W2) : False := by
   have hwf := hc.wf
   have hR1 : coRW2R1 ∈ G.events := by simp [hEv, coRW2Events]
@@ -653,10 +653,10 @@ abbrev twoPlusTwoWWitness : Graph :=
      (initY, t2W1y), (initY, t2W2y), (t2W1y, t2W2y)]
     []
 
-theorem twoPlusTwoW_allowed_consistent : Consistent twoPlusTwoWWitness := by
+private example : Consistent twoPlusTwoWWitness := by
   decide
 
-theorem twoPlusTwoW_disallowed_sc : ¬ SCConsistent twoPlusTwoWWitness := by
+private example : ¬ SCConsistent twoPlusTwoWWitness := by
   decide
 
 def twoPlusTwoWCase : LitmusCase :=
@@ -676,7 +676,7 @@ def t2ScW2x : Event := ⟨2, 2, .write locX 2 .rlx⟩
 def twoPlusTwoWScFencesEvents : List Event :=
   [initX, initY, t2ScW1x, t2ScF1, t2ScW1y, t2ScW2y, t2ScF2, t2ScW2x]
 
-theorem twoPlusTwoWScFences_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem twoPlusTwoWScFences_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = twoPlusTwoWScFencesEvents)
     (hFinalX : IsMoMax G locX t2ScW1x) (hFinalY : IsMoMax G locY t2ScW2y) : False := by
   have hW1x : t2ScW1x ∈ G.events := by simp [hEv, twoPlusTwoWScFencesEvents]
@@ -725,10 +725,10 @@ abbrev rWitness : Graph :=
     [(initX, rW1x), (initY, rW1y), (initY, rW2y), (rW1y, rW2y)]
     []
 
-theorem r_allowed_consistent : Consistent rWitness := by
+private example : Consistent rWitness := by
   decide
 
-theorem r_disallowed_sc : ¬ SCConsistent rWitness := by
+private example : ¬ SCConsistent rWitness := by
   decide
 
 def rCase : LitmusCase :=
@@ -747,7 +747,7 @@ def rScF2  : Event := ⟨2, 1, .fence .sc⟩
 def rScRx  : Event := ⟨2, 2, .read locX 0 .rlx⟩
 def rScFencesEvents : List Event := [initX, initY, rScW1x, rScF1, rScW1y, rScW2y, rScF2, rScRx]
 
-theorem rScFences_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem rScFences_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = rScFencesEvents) (hFinalY : IsMoMax G locY rScW2y) : False := by
   have hwf := hc.wf
   have hInitX : initX ∈ G.events := by simp [hEv, rScFencesEvents]
@@ -801,10 +801,10 @@ abbrev sWitness : Graph :=
     [(initX, sW2x), (initX, sW1x), (sW2x, sW1x), (initY, sW1y)]
     []
 
-theorem s_allowed_consistent : Consistent sWitness := by
+private example : Consistent sWitness := by
   decide
 
-theorem s_disallowed_sc : ¬ SCConsistent sWitness := by
+private example : ¬ SCConsistent sWitness := by
   decide
 
 def sCase : LitmusCase :=
@@ -821,7 +821,7 @@ def sAcqRy  : Event := ⟨2, 0, .read locY 1 .acq⟩
 def sAcqW2x : Event := ⟨2, 1, .write locX 2 .rlx⟩
 def sRelAcqEvents : List Event := [initX, initY, sRelW1x, sRelW1y, sAcqRy, sAcqW2x]
 
-theorem sRelAcq_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem sRelAcq_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = sRelAcqEvents) (hFinalX : IsMoMax G locX sRelW1x) : False := by
   have hwf := hc.wf
   have hW1x : sRelW1x ∈ G.events := by simp [hEv, sRelAcqEvents]
@@ -868,10 +868,10 @@ abbrev iriwWitness : Graph :=
     [(initX, iriwWx), (initY, iriwWy)]
     []
 
-theorem iriw_allowed_consistent : Consistent iriwWitness := by
+private example : Consistent iriwWitness := by
   decide
 
-theorem iriw_disallowed_sc : ¬ SCConsistent iriwWitness := by
+private example : ¬ SCConsistent iriwWitness := by
   decide
 
 def iriwCase : LitmusCase :=
@@ -896,10 +896,10 @@ abbrev iriwRelAcqWitness : Graph :=
     [(initX, iriwRelWx), (initY, iriwRelWy)]
     []
 
-theorem iriwRelAcq_allowed_consistent : Consistent iriwRelAcqWitness := by
+private example : Consistent iriwRelAcqWitness := by
   decide
 
-theorem iriwRelAcq_disallowed_sc : ¬ SCConsistent iriwRelAcqWitness := by
+private example : ¬ SCConsistent iriwRelAcqWitness := by
   decide
 
 def iriwRelAcqCase : LitmusCase :=
@@ -920,7 +920,7 @@ def iriwFR4x : Event := ⟨4, 2, .read locX 0 .rlx⟩
 def iriwScFencesEvents : List Event :=
   [initX, initY, iriwFWx, iriwFWy, iriwFR3x, iriwF3, iriwFR3y, iriwFR4y, iriwF4, iriwFR4x]
 
-theorem iriwScFences_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem iriwScFences_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = iriwScFencesEvents) : False := by
   have hwf := hc.wf
   have hInitX : initX ∈ G.events := by simp [hEv, iriwScFencesEvents]
@@ -981,7 +981,7 @@ def iriwScR4x : Event := ⟨4, 1, .read locX 0 .sc⟩
 def iriwScAccEvents : List Event :=
   [initX, initY, iriwScWx, iriwScWy, iriwScR3x, iriwScR3y, iriwScR4y, iriwScR4x]
 
-theorem iriwScAccesses_forbidden {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem iriwScAccesses_forbidden {G : Graph} (hc : ConsistentNoNTA G)
     (hEv : G.events = iriwScAccEvents) : False := by
   have hwf := hc.wf
   have hInitX : initX ∈ G.events := by simp [hEv, iriwScAccEvents]

@@ -38,8 +38,7 @@ import all LeanVirtio.Spec.Virtqueue.Packed
 namespace LeanVirtio
 
 /-- Spatial memory confinement to valid guest physical RAM (§2.7.5.1). -/
-@[oasis "split.desc.index_bounds_and_ram" refinement]
-theorem T2_spatial_confinement
+@[oasis_helper] theorem T2_spatial_confinement
     (pol : ChainPolicy)
     (cfg : VqConfig)
     (ram : RamLayout)
@@ -69,7 +68,7 @@ theorem T2_spatial_confinement
     `Strong.T2_writeBytes_preserves_readable_stream`). -/
 @[oasis "split.desc.no_write_readable" interpretation,
   oasis "split.desc.no_write_desc_table" interpretation,
-  oasis "packed.desc.no_write_readable" interpretation]
+  oasis "packed.desc.no_write_readable" interpretation, oasis_helper]
 theorem T2_write_preserves_disjoint_region
     (m : ByteMem)
     (wReg roReg : GuestRange)
@@ -91,7 +90,7 @@ theorem T2_write_preserves_disjoint_region
 
 /-- Basic OASIS §2.7.4.1 Representation Independence: `readByteStream` depends solely on
     `flatRanges` (`FramingEquiv` / `framingEquiv`) and never on descriptor segmentation. -/
-@[oasis "split.framing.representation_independence" refinement]
+@[model_check "split.framing.representation_independence", oasis_helper]
 theorem T3_representation_independence :
     FramingIndependent (fun rs mem => readByteStream mem rs) ∧
     (∀ rs1 rs2 mem, framingEquiv rs1 rs2 = true → readByteStream mem rs1 = readByteStream mem rs2) := by
@@ -111,28 +110,26 @@ open LeanVirtio
 /-! ## Multi-segment framing independence (§2.7.4.1) -/
 
 /-- Prefix slicing of `readByteStream` is representation-independent (§2.7.4.1). -/
-@[oasis "split.framing.representation_independence" refinement]
-theorem readByteStream_take_framingIndependent (k : Nat) :
+@[oasis_helper] theorem readByteStream_take_framingIndependent (k : Nat) :
     FramingIndependent (fun rs mem => (readByteStream mem rs).take k) := by
   intro rs1 rs2 mem h
   simp only [readByteStream, FramingEquiv] at h ⊢
   rw [h]
 
 /-- Suffix slicing of `readByteStream` is representation-independent (§2.7.4.1). -/
-@[oasis "split.framing.representation_independence" refinement]
-theorem readByteStream_drop_framingIndependent (k : Nat) :
+@[oasis_helper] theorem readByteStream_drop_framingIndependent (k : Nat) :
     FramingIndependent (fun rs mem => (readByteStream mem rs).drop k) := by
   intro rs1 rs2 mem h
   simp only [readByteStream, FramingEquiv] at h ⊢
   rw [h]
 
 /-- Concatenating scatter-gather range lists concatenates their read byte streams (§2.7.4.1). -/
-theorem readByteStream_append (m : ByteMem) (rs1 rs2 : List GuestRange) :
+@[oasis_helper] theorem readByteStream_append (m : ByteMem) (rs1 rs2 : List GuestRange) :
     readByteStream m (rs1 ++ rs2) = readByteStream m rs1 ++ readByteStream m rs2 := by
   simp [readByteStream, flatRanges_append, List.map_append]
 
 /-- Total byte capacity is additive across range list concatenation. -/
-theorem totalRangeBytes_append (rs1 rs2 : List GuestRange) :
+@[oasis_helper] theorem totalRangeBytes_append (rs1 rs2 : List GuestRange) :
     totalRangeBytes (rs1 ++ rs2) = totalRangeBytes rs1 + totalRangeBytes rs2 := by
   rw [← flatRanges_length, ← flatRanges_length, ← flatRanges_length, flatRanges_append,
     List.length_append]
@@ -148,8 +145,7 @@ def writeBytes (m : ByteMem) : List Nat → List UInt8 → ByteMem
   | _, _ => m
 
 /-- Frame property of multi-byte writes (generalizes `T2_write_preserves_disjoint_region`). -/
-@[oasis "split.desc.no_write_desc_table" interpretation,
-  oasis "split.desc.no_write_desc_table" refinement]
+@[oasis "split.desc.no_write_desc_table" interpretation, oasis_helper]
 theorem writeBytes_frame (m : ByteMem) (addrs : List Nat) (vals : List UInt8) (a : Nat)
     (h : a ∉ addrs) : writeBytes m addrs vals a = m a := by
   induction addrs generalizing m vals with
@@ -164,8 +160,7 @@ theorem writeBytes_frame (m : ByteMem) (addrs : List Nat) (vals : List UInt8) (a
       simp [writeByte, h.1]
 
 /-- Writing bytes along `flatRanges rs` is representation-independent (§2.7.4.1). -/
-@[oasis "split.framing.representation_independence" refinement]
-theorem writeBytes_flatRanges_framingIndependent (vals : List UInt8) :
+@[oasis_helper] theorem writeBytes_flatRanges_framingIndependent (vals : List UInt8) :
     FramingIndependent (fun rs mem => writeBytes mem (flatRanges rs) vals) := by
   intro rs1 rs2 mem h
   simp only [FramingEquiv] at h
@@ -174,8 +169,7 @@ theorem writeBytes_flatRanges_framingIndependent (vals : List UInt8) :
 
 /-- A device that writes only through the writable buffers of an accepted split chain never
     modifies memory outside guest RAM, whatever it writes. -/
-@[oasis "split.desc.no_write_readable" interpretation,
-  oasis "split.desc.no_write_readable" refinement]
+@[oasis "split.desc.no_write_readable" interpretation, oasis_helper]
 theorem chainSpec_ok_writes_stay_in_ram {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : SplitDescOracle} {head : Nat} {chain : ValidatedChain}
     (h : chainSpec pol cfg ram rd head = .ok chain)
@@ -202,14 +196,14 @@ def overlapChain : ValidatedChain :=
     stepsVisited := 2 }
 
 /-- The strict OASIS policy accepts the overlapping chain (kernel evaluation of the walker). -/
-theorem overlap_strict :
+@[oasis_helper] theorem overlap_strict :
     chainSpec (.oasis true) sampleSplitCfg sampleGuestRam256MiB overlapOracle 0 =
       .ok overlapChain := by
   rfl
 
 /-- The overlapping chain lives on a well-formed split queue, is accepted with the same result
     under both `AMB-01` readings, and its writable bytes are exactly its readable bytes. -/
-theorem overlap_accepted_all_policies :
+@[oasis_helper] theorem overlap_accepted_all_policies :
     sampleSplitCfg.splitWF sampleGuestRam256MiB = true ∧
     (∀ strictAmb01 : Bool,
       chainSpec (.oasis strictAmb01) sampleSplitCfg sampleGuestRam256MiB overlapOracle 0 =
@@ -228,7 +222,7 @@ end ByteStreamAux
     writes bytes of a device-readable buffer (cf. §2.7.5.1 "A device MUST NOT write to a
     device-readable buffer"). -/
 @[oasis "split.desc.no_write_readable" ambiguity,
-  oasis "packed.desc.no_write_readable" ambiguity]
+  oasis "packed.desc.no_write_readable" ambiguity, oasis_helper]
 theorem overlapping_readable_writable_accepted :
     ∃ (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle) (chain : ValidatedChain),
       chainSpec (.oasis true) cfg ram rd 0 = .ok chain ∧
@@ -254,7 +248,7 @@ end ByteStreamAux
     device-writable buffer is descriptor table entry 0, so a device that writes its writable
     buffer writes a descriptor table entry (§2.7.5.1: "A device MUST NOT write to any descriptor
     table entry"). -/
-@[oasis "split.desc.no_write_desc_table" ambiguity]
+@[oasis "split.desc.no_write_desc_table" ambiguity, oasis_helper]
 theorem writable_aliases_descriptor_table_accepted :
     sampleSplitCfg.splitWF sampleGuestRam256MiB = true ∧
     chainSpec (.oasis true) sampleSplitCfg sampleGuestRam256MiB ByteStreamAux.descAliasOracle 0 =
@@ -265,7 +259,7 @@ theorem writable_aliases_descriptor_table_accepted :
 /-- `AMB-07`, used ring: on a well-formed queue, `chainSpec` accepts a chain whose
     device-readable buffer covers the used ring. To return any buffer the device must write the
     used ring's `idx` (§2.7.8), which lies inside this device-readable buffer (§2.7.5.1). -/
-@[oasis "split.desc.no_write_readable" ambiguity]
+@[oasis "split.desc.no_write_readable" ambiguity, oasis_helper]
 theorem readable_aliases_used_ring_accepted :
     sampleSplitCfg.splitWF sampleGuestRam256MiB = true ∧
     chainSpec (.oasis true) sampleSplitCfg sampleGuestRam256MiB ByteStreamAux.usedAliasOracle 0 =
@@ -277,7 +271,7 @@ theorem readable_aliases_used_ring_accepted :
 
 /-- Two range lists are pairwise `GuestRange.disjoint` iff their flattened byte-address streams
     share no common address (§2.7.5.1, §2.8.15). -/
-theorem T2_pairwise_disjoint_iff_flatRanges_disjoint (ws rs : List GuestRange) :
+@[oasis_helper] theorem T2_pairwise_disjoint_iff_flatRanges_disjoint (ws rs : List GuestRange) :
     (∀ w ∈ ws, ∀ r ∈ rs, GuestRange.disjoint w r) ↔
     (∀ a, a ∈ flatRanges ws → a ∉ flatRanges rs) := by
   constructor
@@ -309,9 +303,7 @@ theorem T2_pairwise_disjoint_iff_flatRanges_disjoint (ws rs : List GuestRange) :
     readable byte stream `(flatRanges readable).map m` invariant whenever `readable` and
     `writable` are pairwise disjoint (§2.7.5.1, §2.8.15). -/
 @[oasis "split.desc.no_write_readable" interpretation,
-  oasis "split.desc.no_write_readable" refinement,
-  oasis "packed.desc.no_write_readable" interpretation,
-  oasis "packed.desc.no_write_readable" refinement]
+  oasis "packed.desc.no_write_readable" interpretation, oasis_helper]
 theorem T2_writeBytes_preserves_readable_stream
     (m : ByteMem) (readable writable : List GuestRange)
     (addrs : List Nat) (vals : List UInt8)

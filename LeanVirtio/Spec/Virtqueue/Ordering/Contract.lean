@@ -81,9 +81,7 @@ def pairsSeparatedByFenceBool (pA pB : Label → Bool) (pFence : Mode → Bool)
       | _, _ => true
 
 /-- Refinement bridge proving `pairsSeparatedByFenceBool` decides `PairsSeparatedByFence`. -/
-@[oasis "split.ordering.memory_barriers" refinement,
-  oasis "packed.ordering.memory_barriers" refinement]
-theorem pairsSeparatedByFenceBool_iff (pA pB : Label → Bool) (pFence : Mode → Bool)
+@[oasis_helper] theorem pairsSeparatedByFenceBool_iff (pA pB : Label → Bool) (pFence : Mode → Bool)
     (tr : List Label) :
     pairsSeparatedByFenceBool pA pB pFence tr = true ↔ PairsSeparatedByFence pA pB pFence tr := by
   unfold pairsSeparatedByFenceBool PairsSeparatedByFence
@@ -118,7 +116,8 @@ theorem pairsSeparatedByFenceBool_iff (pA pB : Label → Bool) (pFence : Mode �
 
 instance (pA pB : Label → Bool) (pFence : Mode → Bool) (tr : List Label) :
     Decidable (PairsSeparatedByFence pA pB pFence tr) :=
-  decidable_of_iff _ (pairsSeparatedByFenceBool_iff pA pB pFence tr)
+  decidable_of_iff (pairsSeparatedByFenceBool pA pB pFence tr = true)
+    (by exact pairsSeparatedByFenceBool_iff pA pB pFence tr)
 
 /-! ## Label Matchers -/
 
@@ -142,10 +141,10 @@ instance (pA pB : Label → Bool) (pFence : Mode → Bool) (tr : List Label) :
   | .write l _ _ => locPred l
   | _ => false
 
-theorem isReadAt_fence_false (loc : Nat) (m : Mode) : isReadAt loc (.fence m) = false := rfl
-theorem isWriteAt_fence_false (loc : Nat) (m : Mode) : isWriteAt loc (.fence m) = false := rfl
-theorem isReadIn_fence_false (p : Nat → Bool) (m : Mode) : isReadIn p (.fence m) = false := rfl
-theorem isWriteIn_fence_false (p : Nat → Bool) (m : Mode) : isWriteIn p (.fence m) = false := rfl
+@[oasis_helper] theorem isReadAt_fence_false (loc : Nat) (m : Mode) : isReadAt loc (.fence m) = false := rfl
+@[oasis_helper] theorem isWriteAt_fence_false (loc : Nat) (m : Mode) : isWriteAt loc (.fence m) = false := rfl
+@[oasis_helper] theorem isReadIn_fence_false (p : Nat → Bool) (m : Mode) : isReadIn p (.fence m) = false := rfl
+@[oasis_helper] theorem isWriteIn_fence_false (p : Nat → Bool) (m : Mode) : isWriteIn p (.fence m) = false := rfl
 
 /-! ## Atomic Access Discipline for Control & Suppression Locations -/
 
@@ -161,13 +160,14 @@ def ControlAccessesAtomic (locPred : Nat → Bool) (tr : List Label) : Prop :=
 def controlAccessesAtomicBool (locPred : Nat → Bool) (tr : List Label) : Bool :=
   tr.all (isControlAccessAtomic locPred)
 
-theorem controlAccessesAtomicBool_iff (locPred : Nat → Bool) (tr : List Label) :
+@[oasis_helper] theorem controlAccessesAtomicBool_iff (locPred : Nat → Bool) (tr : List Label) :
     controlAccessesAtomicBool locPred tr = true ↔ ControlAccessesAtomic locPred tr :=
   List.all_eq_true
 
 instance (locPred : Nat → Bool) (tr : List Label) :
     Decidable (ControlAccessesAtomic locPred tr) :=
-  decidable_of_iff _ (controlAccessesAtomicBool_iff locPred tr)
+  decidable_of_iff (controlAccessesAtomicBool locPred tr = true)
+    (by exact controlAccessesAtomicBool_iff locPred tr)
 
 /-! ## Concrete-Graph Bounded `fr` Predicate (`ReadsBefore`) -/
 
@@ -177,7 +177,7 @@ instance (locPred : Nat → Bool) (tr : List Label) :
 def ReadsBefore (G : Graph) (r w : Event) : Prop :=
   ∃ w₀ ∈ G.events, G.rf w₀ r ∧ G.mo w₀ w
 
-theorem ReadsBefore.toFr {G : Graph} {r w : Event} (h : ReadsBefore G r w) : G.fr r w :=
+@[oasis_helper] theorem ReadsBefore.toFr {G : Graph} {r w : Event} (h : ReadsBefore G r w) : G.fr r w :=
   let ⟨w₀, _, hrf, hmo⟩ := h
   ⟨w₀, hrf, hmo⟩
 
@@ -185,7 +185,7 @@ def readsBeforeBool (events : List Event) (rfB moB : Event → Event → Bool)
     (r w : Event) : Bool :=
   events.any fun w₀ => rfB w₀ r && moB w₀ w
 
-theorem readsBeforeBool_iff {G : Graph} {rfB moB : Event → Event → Bool}
+@[oasis_helper] theorem readsBeforeBool_iff {G : Graph} {rfB moB : Event → Event → Bool}
     (hrf : ∀ x y, rfB x y = true ↔ G.rf x y)
     (hmo : ∀ x y, moB x y = true ↔ G.mo x y)
     (r w : Event) :
@@ -214,7 +214,7 @@ def staleSBOutcomeBool (events : List Event) (rfB moB : Event → Event → Bool
           readsBeforeBool events rfB moB rA wA &&
           readsBeforeBool events rfB moB rB wB
 
-theorem staleSBOutcomeBool_iff {G : Graph} {rfB moB : Event → Event → Bool}
+@[oasis_helper] theorem staleSBOutcomeBool_iff {G : Graph} {rfB moB : Event → Event → Bool}
     (hrf : ∀ x y, rfB x y = true ↔ G.rf x y)
     (hmo : ∀ x y, moB x y = true ↔ G.mo x y)
     (tidA tidB : Nat) (pWA pRA pWB pRB : Label → Bool) :
@@ -239,8 +239,8 @@ instance (events : List Event) (rfEdges moEdges rmwEdges : List (Event × Event)
     (tidA tidB : Nat) (pWA pRA pWB pRB : Label → Bool) :
     Decidable (StaleSBOutcome (Graph.ofLists events rfEdges moEdges rmwEdges)
       tidA tidB pWA pRA pWB pRB) :=
-  decidable_of_iff _ (staleSBOutcomeBool_iff (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl)
-    tidA tidB pWA pRA pWB pRB)
+  decidable_of_iff (staleSBOutcomeBool events (fun a b => rfEdges.contains (a, b)) (fun a b => moEdges.contains (a, b)) tidA tidB pWA pRA pWB pRB = true) (by
+    exact staleSBOutcomeBool_iff (G := Graph.ofLists events rfEdges moEdges rmwEdges) (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl) tidA tidB pWA pRA pWB pRB)
 
 /-- Generic Message-Passing (`MP`) stale-read failure pattern from `tidProd` to `tidCons`. -/
 def StaleMPOutcome (G : Graph) (tidProd tidCons : Nat) (pWD pWP pRP pRD : Label → Bool) : Prop :=
@@ -262,7 +262,7 @@ def staleMPOutcomeBool (events : List Event) (rfB moB : Event → Event → Bool
           rData.tid == tidCons && pRD rData.lab && decide (rPub.idx < rData.idx) &&
           readsBeforeBool events rfB moB rData wData
 
-theorem staleMPOutcomeBool_iff {G : Graph} {rfB moB : Event → Event → Bool}
+@[oasis_helper] theorem staleMPOutcomeBool_iff {G : Graph} {rfB moB : Event → Event → Bool}
     (hrf : ∀ x y, rfB x y = true ↔ G.rf x y)
     (hmo : ∀ x y, moB x y = true ↔ G.mo x y)
     (tidProd tidCons : Nat) (pWD pWP pRP pRD : Label → Bool) :
@@ -287,8 +287,8 @@ instance (events : List Event) (rfEdges moEdges rmwEdges : List (Event × Event)
     (tidProd tidCons : Nat) (pWD pWP pRP pRD : Label → Bool) :
     Decidable (StaleMPOutcome (Graph.ofLists events rfEdges moEdges rmwEdges)
       tidProd tidCons pWD pWP pRP pRD) :=
-  decidable_of_iff _ (staleMPOutcomeBool_iff (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl)
-    tidProd tidCons pWD pWP pRP pRD)
+  decidable_of_iff (staleMPOutcomeBool events (fun a b => rfEdges.contains (a, b)) (fun a b => moEdges.contains (a, b)) tidProd tidCons pWD pWP pRP pRD = true) (by
+    exact staleMPOutcomeBool_iff (G := Graph.ofLists events rfEdges moEdges rmwEdges) (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl) tidProd tidCons pWD pWP pRP pRD)
 
 /-! ## Bridge from `G.thread tid` Trace Ordering to `G.po` -/
 
@@ -349,7 +349,7 @@ private theorem idx_le_of_pairwise_lt {es : List Event}
 
 /-- Extracts a graph-level fence event `f ∈ G.events` with `G.po a f` and `G.po f b` from
     `PairsSeparatedByFence pA pB pFence (G.thread tid)` whenever `G.po a b` on thread `tid`. -/
-theorem traceFenceBetween_of_po
+@[oasis_helper] theorem traceFenceBetween_of_po
     {G : Graph} (hwf : G.WellFormed) {tid : Nat}
     {pA pB : Label → Bool} {pFence : Mode → Bool}
     (hSep : PairsSeparatedByFence pA pB pFence (G.thread tid))
@@ -431,7 +431,7 @@ private theorem controlAccess_of_mem {G : Graph} {tid : Nat} {locPred : Nat → 
     exact ⟨he, beq_iff_eq.mpr hTid⟩
   exact hAt e.lab (List.mem_map_of_mem hEv)
 
-theorem atomicWrite_of_controlAtomic {G : Graph} {tid loc : Nat} {locPred : Nat → Bool}
+@[oasis_helper] theorem atomicWrite_of_controlAtomic {G : Graph} {tid loc : Nat} {locPred : Nat → Bool}
     (hAt : ControlAccessesAtomic locPred (G.thread tid)) (hLoc : locPred loc = true)
     {e : Event} (he : e ∈ G.events) (hTid : e.tid = tid) (hW : isWriteAt loc e.lab = true) :
     e.lab.isAtomicWrite = true := by
@@ -447,7 +447,7 @@ theorem atomicWrite_of_controlAtomic {G : Graph} {tid loc : Nat} {locPred : Nat 
     have hm : m.isAtomic = true := hCtrl.resolve_left (fun hneq => hneq rfl)
     simp [Label.isAtomicWrite, Label.isWrite, Label.isAtomic, Label.mode, hm]
 
-theorem atomicRead_of_controlAtomic {G : Graph} {tid loc : Nat} {locPred : Nat → Bool}
+@[oasis_helper] theorem atomicRead_of_controlAtomic {G : Graph} {tid loc : Nat} {locPred : Nat → Bool}
     (hAt : ControlAccessesAtomic locPred (G.thread tid)) (hLoc : locPred loc = true)
     {e : Event} (he : e ∈ G.events) (hTid : e.tid = tid) (hR : isReadAt loc e.lab = true) :
     e.lab.isAtomicRead = true := by
@@ -479,7 +479,7 @@ private theorem eco_of_fr' {G : Graph} {a b : Event} (h : G.fr a b) : G.eco a b 
     if producer orders write `wData` before atomic write `wPub` with a `.rel`-capable fence `fRel`,
     consumer reads `wPub` at atomic read `rPub` and orders `rPub` after `.acq`-capable fence `fAcq`
     before reading stale `rData` (`G.fr rData wData`), `ConsistentNoNTA G` is impossible. -/
-theorem generic_mp_no_stale {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem generic_mp_no_stale {G : Graph} (hc : ConsistentNoNTA G)
     {wData fRel wPub rPub fAcq rData : Event}
     (hpoDF : G.po wData fRel) (hpoFW : G.po fRel wPub)
     (hmRel : ∃ m, fRel.lab = .fence m ∧ m.isRel = true)
@@ -515,7 +515,7 @@ theorem generic_mp_no_stale {G : Graph} (hc : ConsistentNoNTA G)
     two threads each separating a store (`wA`, `wB`) from a subsequent load (`rB`, `rA`) with
     an `.sc` fence (`fA`, `fB`) cannot both miss the peer's write (`G.fr rB wB` and `G.fr rA wA`)
     under `ConsistentNoNTA G` (explicit `psc_F` 2-cycle `fA → fB → fA`). -/
-theorem generic_sb_no_lost_event {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem generic_sb_no_lost_event {G : Graph} (hc : ConsistentNoNTA G)
     {wA fA rB wB fB rA : Event}
     (hpoWA : G.po wA fA) (hpoAR : G.po fA rB) (hfASc : fA.lab = .fence .sc)
     (hpoWB : G.po wB fB) (hpoBR : G.po fB rA) (hfBSc : fB.lab = .fence .sc)
@@ -535,7 +535,7 @@ theorem generic_sb_no_lost_event {G : Graph} (hc : ConsistentNoNTA G)
   exact hc.sc fA (.tail (.single hpscAB) hpscBA)
 
 /-- Reusable Store-Buffering impossibility bridge directly from trace fence predicates. -/
-theorem staleSBOutcome_false_of_fences {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem staleSBOutcome_false_of_fences {G : Graph} (hc : ConsistentNoNTA G)
     {tidA tidB : Nat} {pWA pRA pWB pRB : Label → Bool}
     (hNoFWA : ∀ m, pWA (.fence m) = false) (hNoFRA : ∀ m, pRA (.fence m) = false)
     (hNoFWB : ∀ m, pWB (.fence m) = false) (hNoFRB : ∀ m, pRB (.fence m) = false)
@@ -554,7 +554,7 @@ theorem staleSBOutcome_false_of_fences {G : Graph} (hc : ConsistentNoNTA G)
   exact generic_sb_no_lost_event hc hpoA1 hpoA2 hfALab hpoB1 hpoB2 hfBLab hrbB.toFr hrbA.toFr
 
 /-- Reusable Message-Passing impossibility bridge directly from trace fence & atomic predicates. -/
-theorem staleMPOutcome_false_of_fences {G : Graph} (hc : ConsistentNoNTA G)
+@[oasis_helper] theorem staleMPOutcome_false_of_fences {G : Graph} (hc : ConsistentNoNTA G)
     {tidProd tidCons : Nat} {pWD pWP pRP pRD : Label → Bool}
     {ctrlProd ctrlCons : Nat → Bool}
     (hNoFWD : ∀ m, pWD (.fence m) = false) (hNoFWP : ∀ m, pWP (.fence m) = false)

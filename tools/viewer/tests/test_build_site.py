@@ -794,7 +794,8 @@ class TestViewerBuild(unittest.TestCase):
         sig_links = sum(t.count('class="lk-sym"') for t in sig_tables)
         self.assertGreater(sig_links, 1000)
 
-        # 5. Granular shape_kind badges inside role == "refinement" ONLY (never witness/ambiguity).
+        # 5. Public obligations and model refinements show shapes, never witnesses or ambiguities.
+        self.assertIn('class="role-fold role-obligation"', text)
         for badge_txt in (
             "⇔ equivalence",
             "→ implication",
@@ -2660,7 +2661,7 @@ class TestTier2Features(unittest.TestCase):
         self.assertIn('<span class="lk-sym" data-sym="LeanVirtio.VqConfig">VqConfig</span>', sig_html)
         self.assertEqual(sig_html.count('data-sym="LeanVirtio.ValidCfg"'), 2)
 
-    def test_shape_kind_refinement_only_and_strict_iff(self) -> None:
+    def test_shape_kind_obligations_and_refinements_strict_iff(self) -> None:
         expected = {
             "iff": ("iff", "⇔ equivalence"),
             "implication": ("sk-implication", "→ implication"),
@@ -2677,9 +2678,10 @@ class TestTier2Features(unittest.TestCase):
                 shape="iff" if sk == "iff" else "non_iff",
                 shape_kind=sk,
             )
-            badge = build_site.shape_badge(d, role="refinement")
-            self.assertIn(f'class="shape-badge {cls}"', badge, sk)
-            self.assertIn(f">{lbl}</span>", badge, sk)
+            for role in ("obligation", "refinement"):
+                badge = build_site.shape_badge(d, role=role)
+                self.assertIn(f'class="shape-badge {cls}"', badge, sk)
+                self.assertIn(f">{lbl}</span>", badge, sk)
             # NEVER rendered on witness, ambiguity, definition, or decision roles.
             for forbidden_role in ("witness", "ambiguity", "definition", "decision"):
                 self.assertEqual(build_site.shape_badge(d, role=forbidden_role), "", (sk, forbidden_role))
@@ -2852,6 +2854,7 @@ class TestTier2Features(unittest.TestCase):
                 "file_rel": "LeanVirtio/Core.lean",
                 "line_start": 12,
                 "line_end": 15,
+                "source_snippet": "def f (s : S) :=\n  s.value.toNat +\n  s.value.toNat +\n  1\n",
                 "parent": "LeanVirtio.S",
                 "is_projection": True,
                 "lock_surface": None,
@@ -2888,6 +2891,8 @@ class TestTier2Features(unittest.TestCase):
             [["LeanVirtio.S", 10, 0, 10, 9], ["LeanVirtio.S.f", 10, 10, 11, 2]],
         )
         self.assertEqual(decoded["LeanVirtio.S.f"]["parent"], "LeanVirtio.S")
+        self.assertIsInstance(wire["d"]["LeanVirtio.S.f"]["source_snippet"][1], int)
+        self.assertEqual(decoded["LeanVirtio.S.f"]["source_snippet"], si["LeanVirtio.S.f"]["source_snippet"])
         self.assertFalse(decoded["LeanVirtio.S.f"]["in_trust_surface"])
         self.assertEqual(decoded["LeanVirtio.S.f"]["axioms"], ["Classical.choice", "propext"])
 

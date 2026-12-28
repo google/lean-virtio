@@ -45,12 +45,33 @@ open LeanVirtio.Memory.RC11
 private theorem descFlags_isCtrl (L : PackedLocs) : L.isControlLoc L.descFlags = true := by
   simp [PackedLocs.isControlLoc]
 
-/-! ## 1. Universal Headline Safety Theorems (`ConsistentNoNTA`) -/
+/-! ## 1. Accepted-Trace Normative Driver Ordering Theorems -/
+
+/-- OASIS §2.8.21.1.1 (`MUST`, accepted-trace soundness): any driver trace accepted by
+    `packedDriverOrderingCheck` separates every descriptor or readable-payload write before a
+    descriptor `flags` update with a suitable barrier (`Mode.isRel`).
+    States a property of accepted traces only, not barrier generation by a concrete driver. -/
+@[oasis "packed.ordering.memory_barriers" obligation]
+theorem packed_avail_publish_ordered {L : PackedLocs} {tr : List Label}
+    (h_ok : packedDriverOrderingCheck L tr = true) :
+    PackedDriverPublishOrdered L tr :=
+  ((packedDriverOrderingCheck_iff L tr).mp h_ok).2.1
+
+/-- OASIS §2.8.21.3.1 (`MUST`, accepted-trace soundness): any driver trace accepted by
+    `packedDriverOrderingCheck` separates every descriptor `flags` write before a read of the
+    Device Event Suppression structure with a suitable barrier (`Mode.isSc`).
+    States a property of accepted traces only, not barrier generation by a concrete driver. -/
+@[oasis "packed.ordering.memory_barriers" obligation]
+theorem packed_kick_check_ordered {L : PackedLocs} {tr : List Label}
+    (h_ok : packedDriverOrderingCheck L tr = true) :
+    PackedDriverKickCheckOrdered L tr :=
+  ((packedDriverOrderingCheck_iff L tr).mp h_ok).2.2.1
+
+/-! ## 2. Universal Ordering Lemmas (`ConsistentNoNTA`, `AMB-13`/§2.8.22, Private) -/
 
 /-- Any conforming driver paired with the Packed reference device never suffers a lost
     available-buffer kick under `ConsistentNoNTA` (§2.8.14, §2.8.15, §2.8.21.3.1). -/
-@[oasis "packed.ordering.memory_barriers" refinement]
-theorem packed_reference_device_no_lost_kick {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem packed_reference_device_no_lost_kick {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : PackedDriverOrderingSpec L (G.thread drvTid))
     (hDev : PackedDeviceOrderingSpec L (G.thread devTid)) :
@@ -62,8 +83,7 @@ theorem packed_reference_device_no_lost_kick {G : Graph} {L : PackedLocs} {drvTi
 
 /-- Any conforming driver paired with the Packed reference device never suffers a lost
     used-buffer interrupt under `ConsistentNoNTA` (§2.8.15, §2.8.22). -/
-@[oasis "packed.ordering.memory_barriers" refinement]
-theorem packed_reference_device_no_lost_interrupt {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem packed_reference_device_no_lost_interrupt {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : PackedDriverOrderingSpec L (G.thread drvTid))
     (hDev : PackedDeviceOrderingSpec L (G.thread devTid)) :
@@ -75,8 +95,7 @@ theorem packed_reference_device_no_lost_interrupt {G : Graph} {L : PackedLocs} {
 
 /-- Any conforming driver paired with the Packed reference device never observes a stale
     descriptor field or readable buffer under `ConsistentNoNTA` (§2.8.15, §2.8.21.1.1). -/
-@[oasis "packed.ordering.memory_barriers" refinement]
-theorem packed_reference_device_no_stale_avail_ring {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem packed_reference_device_no_stale_avail_ring {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : PackedDriverOrderingSpec L (G.thread drvTid))
     (hDev : PackedDeviceOrderingSpec L (G.thread devTid)) :
@@ -91,8 +110,7 @@ theorem packed_reference_device_no_stale_avail_ring {G : Graph} {L : PackedLocs}
 
 /-- Any conforming driver paired with the Packed reference device never observes a stale
     completed descriptor or writable buffer under `ConsistentNoNTA` (§2.8.15, §2.8.22). -/
-@[oasis "packed.ordering.memory_barriers" refinement]
-theorem packed_reference_device_no_stale_used_ring {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem packed_reference_device_no_stale_used_ring {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : PackedDriverOrderingSpec L (G.thread drvTid))
     (hDev : PackedDeviceOrderingSpec L (G.thread devTid)) :
@@ -108,8 +126,7 @@ theorem packed_reference_device_no_stale_used_ring {G : Graph} {L : PackedLocs} 
 /-- Combined Packed Virtqueue ordering safety theorem: no lost kick, no lost interrupt, and
     no stale ring observation occurs when driver and reference device follow their ordering
     disciplines under `ConsistentNoNTA`. -/
-@[oasis "packed.ordering.memory_barriers" refinement]
-theorem packed_reference_device_safe {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem packed_reference_device_safe {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : PackedDriverOrderingSpec L (G.thread drvTid))
     (hDev : PackedDeviceOrderingSpec L (G.thread devTid)) :
@@ -154,7 +171,7 @@ abbrev posPackedAvailGraph : Graph :=
     []
 
 @[oasis "packed.ordering.memory_barriers" witness]
-theorem pos_packed_avail_ordering_conforming :
+private theorem pos_packed_avail_ordering_conforming :
     ConsistentNoNTA posPackedAvailGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (posPackedAvailGraph.thread 1) ∧
     PackedDeviceOrderingSpec samplePackedLocs (posPackedAvailGraph.thread 2) := by
@@ -179,7 +196,7 @@ abbrev posPackedUsedGraph : Graph :=
     []
 
 @[oasis "packed.ordering.memory_barriers" witness]
-theorem pos_packed_used_ordering_conforming :
+private theorem pos_packed_used_ordering_conforming :
     ConsistentNoNTA posPackedUsedGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (posPackedUsedGraph.thread 1) ∧
     PackedDeviceOrderingSpec samplePackedLocs (posPackedUsedGraph.thread 2) := by
@@ -202,7 +219,7 @@ abbrev negPackedDrvMissingRelGraph : Graph :=
     []
 
 @[oasis "packed.ordering.memory_barriers" witness]
-theorem neg_packed_drv_missing_rel_stale_avail_ring :
+private theorem neg_packed_drv_missing_rel_stale_avail_ring :
     ConsistentNoNTA negPackedDrvMissingRelGraph ∧
     PackedDeviceOrderingSpec samplePackedLocs (negPackedDrvMissingRelGraph.thread 2) ∧
     PackedStaleAvailRing samplePackedLocs 1 2 negPackedDrvMissingRelGraph ∧
@@ -225,7 +242,7 @@ abbrev negPackedDrvMissingScGraph : Graph :=
     []
 
 @[oasis "packed.ordering.memory_barriers" witness]
-theorem neg_packed_drv_missing_sc_lost_kick :
+private theorem neg_packed_drv_missing_sc_lost_kick :
     ConsistentNoNTA negPackedDrvMissingScGraph ∧
     PackedDeviceOrderingSpec samplePackedLocs (negPackedDrvMissingScGraph.thread 2) ∧
     PackedLostKick samplePackedLocs 1 2 negPackedDrvMissingScGraph ∧
@@ -248,7 +265,7 @@ abbrev negPackedDrvMissingAcqGraph : Graph :=
     []
 
 @[oasis "packed.ordering.memory_barriers" witness]
-theorem neg_packed_drv_missing_acq_stale_used_ring :
+private theorem neg_packed_drv_missing_acq_stale_used_ring :
     ConsistentNoNTA negPackedDrvMissingAcqGraph ∧
     PackedDeviceOrderingSpec samplePackedLocs (negPackedDrvMissingAcqGraph.thread 2) ∧
     PackedStaleUsedRing samplePackedLocs 1 2 negPackedDrvMissingAcqGraph ∧
@@ -271,7 +288,7 @@ abbrev negPackedDrvMissingScIrqGraph : Graph :=
     []
 
 @[oasis "packed.ordering.memory_barriers" witness]
-theorem neg_packed_drv_missing_sc_lost_irq :
+private theorem neg_packed_drv_missing_sc_lost_irq :
     ConsistentNoNTA negPackedDrvMissingScIrqGraph ∧
     PackedDeviceOrderingSpec samplePackedLocs (negPackedDrvMissingScIrqGraph.thread 2) ∧
     PackedLostInterrupt samplePackedLocs 1 2 negPackedDrvMissingScIrqGraph ∧
@@ -294,7 +311,7 @@ abbrev negPackedDevMissingAcqGraph : Graph :=
     []
 
 @[oasis "packed.ordering.memory_barriers" witness]
-theorem neg_packed_dev_missing_acq_stale_avail_ring :
+private theorem neg_packed_dev_missing_acq_stale_avail_ring :
     ConsistentNoNTA negPackedDevMissingAcqGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (negPackedDevMissingAcqGraph.thread 1) ∧
     PackedStaleAvailRing samplePackedLocs 1 2 negPackedDevMissingAcqGraph ∧
@@ -317,7 +334,7 @@ abbrev negPackedDevMissingRelGraph : Graph :=
     []
 
 @[oasis "packed.ordering.memory_barriers" witness]
-theorem neg_packed_dev_missing_rel_stale_used_ring :
+private theorem neg_packed_dev_missing_rel_stale_used_ring :
     ConsistentNoNTA negPackedDevMissingRelGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (negPackedDevMissingRelGraph.thread 1) ∧
     PackedStaleUsedRing samplePackedLocs 1 2 negPackedDevMissingRelGraph ∧
@@ -341,7 +358,7 @@ abbrev negPackedDevMissingScIrqGraph : Graph :=
     []
 
 @[oasis "packed.ordering.memory_barriers" witness]
-theorem neg_packed_dev_missing_sc_lost_irq :
+private theorem neg_packed_dev_missing_sc_lost_irq :
     ConsistentNoNTA negPackedDevMissingScIrqGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (negPackedDevMissingScIrqGraph.thread 1) ∧
     PackedLostInterrupt samplePackedLocs 1 2 negPackedDevMissingScIrqGraph ∧
@@ -366,7 +383,7 @@ abbrev negPackedDevScBeforeSupprGraph : Graph :=
     []
 
 @[oasis "packed.ordering.memory_barriers" witness]
-theorem neg_packed_dev_sc_before_suppression_lost_kick :
+private theorem neg_packed_dev_sc_before_suppression_lost_kick :
     ConsistentNoNTA negPackedDevScBeforeSupprGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (negPackedDevScBeforeSupprGraph.thread 1) ∧
     PackedLostKick samplePackedLocs 1 2 negPackedDevScBeforeSupprGraph ∧

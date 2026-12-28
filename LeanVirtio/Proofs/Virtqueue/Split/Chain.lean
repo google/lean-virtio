@@ -39,7 +39,7 @@ namespace LeanVirtio
 /-! ## Part 1: Chain Formation Theorems (§2.7.4.2, §2.7.5, §2.8.6, §2.8.17) -/
 
 /-- Invariant maintained across every recursive step of `walkSplitChain`. -/
-theorem walkSplitChain_sound
+@[oasis_helper] theorem walkSplitChain_sound
     (pol : ChainPolicy)
     (cfg : VqConfig)
     (ram : RamLayout)
@@ -147,8 +147,7 @@ theorem walkSplitChain_sound
                     · simp
 
 /-- Top-level Split chain formation soundness (§2.7.5). -/
-@[oasis "split.desc.max_chain_len_queue_size" refinement]
-theorem T1_split_chainSpec_sound
+@[oasis_helper] theorem T1_split_chainSpec_sound
     (pol : ChainPolicy)
     (cfg : VqConfig)
     (ram : RamLayout)
@@ -168,10 +167,42 @@ theorem T1_split_chainSpec_sound
   dsimp [StepIdx] at *
   exact ⟨htot, hr, hw, by omega, by omega⟩
 
+/-- §2.7.5.3.1: an accepted Split descriptor chain visits at most `cfg.size` descriptors. -/
+@[oasis "split.desc.max_chain_len_queue_size" obligation]
+theorem split_chainSpec_steps_le_queue_size
+    (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
+    (head : Nat) (chain : ValidatedChain)
+    (h_ok : chainSpec pol cfg ram rd head = .ok chain) :
+    chain.stepsVisited ≤ cfg.size :=
+  (T1_split_chainSpec_sound pol cfg ram rd head chain h_ok).2.2.2.2
+
+/-- §2.7.5.2: an accepted Split descriptor chain has total byte length at most `2^32`. -/
+@[oasis "split.desc.total_len_and_no_loops" obligation]
+theorem split_chainSpec_totalBytes_le_u32
+    (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
+    (head : Nat) (chain : ValidatedChain)
+    (h_ok : chainSpec pol cfg ram rd head = .ok chain) :
+    chain.totalBytes ≤ U32_MOD :=
+  (T1_split_chainSpec_sound pol cfg ram rd head chain h_ok).1
+
+/-- §2.7.5 (implied): every non-empty buffer in an accepted Split descriptor chain lies inside
+    guest RAM without 64-bit address wrap. -/
+@[oasis "split.desc.index_bounds_and_ram" obligation]
+theorem split_chainSpec_buffers_in_ram
+    (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
+    (head : Nat) (chain : ValidatedChain)
+    (h_ok : chainSpec pol cfg ram rd head = .ok chain) :
+    ∀ b ∈ chain.readable ++ chain.writable, ram.Covers b := by
+  have h := T1_split_chainSpec_sound pol cfg ram rd head chain h_ok
+  intro b hb
+  rw [List.mem_append] at hb
+  rcases hb with hr | hw
+  · exact RamLayout.validRange_sound (h.2.1 b hr).2
+  · exact RamLayout.validRange_sound (h.2.2.1 b hw).2
+
 /-- Under the strict AMB-01 reading, a zero-length read-only descriptor after a writable one
     is rejected (§2.7.4.2). -/
-@[oasis "split.framing.writable_after_readable" refinement]
-theorem T1_zero_len_readonly_after_writable_rejected
+@[oasis_helper] theorem T1_zero_len_readonly_after_writable_rejected
     (pol : ChainPolicy)
     (h_strict : pol.zeroLenReadAfterWriteIsViolation = true)
     (cfg : VqConfig)
@@ -195,7 +226,7 @@ theorem T1_zero_len_readonly_after_writable_rejected
   simp [h_not_ge, h_rd, h_ind, h_ro, h_strict]
 
 /-- Single-descriptor request completeness (§2.7.5). -/
-theorem T1_split_chainSpec_complete_single
+@[oasis_helper] theorem T1_split_chainSpec_complete_single
     (pol : ChainPolicy)
     (cfg : VqConfig)
     (ram : RamLayout)
@@ -236,7 +267,7 @@ theorem T1_split_chainSpec_complete_single
 /-! ## Part 1b: Policy Refinement (`AMB-01`) -/
 
 /-- Generalized accumulator lemma for `walkSplitChain_stricter` allowing `seenW_q = true → seenW_p = true`. -/
-theorem walkSplitChain_stricter_aux
+@[oasis_helper] theorem walkSplitChain_stricter_aux
     {p q : ChainPolicy} (h : p.Stricter q)
     (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
     (fuel : Nat) (step : StepIdx) (idx : Nat) (seenW_p seenW_q : Bool)
@@ -292,7 +323,7 @@ theorem walkSplitChain_stricter_aux
                     exact h_ok
 
 /-- A stricter policy accepts only chains that the laxer policy accepts, with the same result. -/
-theorem walkSplitChain_stricter
+@[oasis_helper] theorem walkSplitChain_stricter
     {p q : ChainPolicy} (h : p.Stricter q)
     (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
     (fuel : Nat) (step : StepIdx) (idx : Nat) (seenWritable : Bool)
@@ -302,13 +333,13 @@ theorem walkSplitChain_stricter
   walkSplitChain_stricter_aux h cfg ram rd fuel step idx seenWritable seenWritable (fun h => h)
     readAcc writeAcc totalBytes chain h_ok
 
-theorem ChainPolicy.strict_amb01_stricter :
+@[oasis_helper] theorem ChainPolicy.strict_amb01_stricter :
     (ChainPolicy.oasis true).Stricter (ChainPolicy.oasis false) :=
   fun _ => rfl
 
 /-- AMB-01 on the walker itself: under the permissive reading a zero-length read-only
     descriptor after a writable one is not a violation and the walk continues. -/
-@[oasis "split.framing.writable_after_readable" refinement]
+@[model_check "split.framing.writable_after_readable", oasis_helper]
 theorem T1_zero_len_readonly_after_writable_permissive
     (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
     (fuel : Nat) (step : StepIdx) (idx : Nat)
@@ -356,7 +387,7 @@ def EarlierWrite (pol : ChainPolicy) (d : SplitDesc) : Prop :=
 def earlierWriteBool (pol : ChainPolicy) (d : SplitDesc) : Bool :=
   d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))
 
-theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : SplitDesc) :
+@[oasis_helper] theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : SplitDesc) :
     earlierWriteBool pol d = true ↔ EarlierWrite pol d := by
   unfold earlierWriteBool EarlierWrite
   simp [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
@@ -366,7 +397,7 @@ def LaterRead (pol : ChainPolicy) (d : SplitDesc) : Prop :=
   d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)
 
 /-- `ReadAfterWrite` in terms of `EarlierWrite` and `LaterRead`. -/
-theorem not_readAfterWrite_iff {pol : ChainPolicy} {a b : SplitDesc} :
+@[oasis_helper] theorem not_readAfterWrite_iff {pol : ChainPolicy} {a b : SplitDesc} :
     ¬ ReadAfterWrite pol a b ↔ (EarlierWrite pol a → ¬ LaterRead pol b) := by
   unfold ReadAfterWrite EarlierWrite LaterRead
   constructor
@@ -401,12 +432,12 @@ def resultFrom (step : Nat) (readAcc writeAcc : List GuestRange) (total : Nat)
   totalBytes := total + (ds.map (fun d => d.len.toNat)).sum
   stepsVisited := step + ds.length
 
-theorem accFrom_nil {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {total : Nat} :
+@[oasis_helper] theorem accFrom_nil {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {total : Nat} :
     AccFrom pol ram sw total [] ↔ total ≤ U32_MOD := by
   simp [AccFrom]
 
 /-- Peeling one descriptor off the suffix, exactly as one walker step updates its context. -/
-theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {total : Nat}
+@[oasis_helper] theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {total : Nat}
     {d : SplitDesc} {ds : List SplitDesc} :
     AccFrom pol ram sw total (d :: ds) ↔
       SplitDescLocalOk ram d ∧ ¬ (sw = true ∧ LaterRead pol d) ∧
@@ -427,7 +458,7 @@ theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {total : 
         rw [Bool.or_eq_true, earlierWriteBool_eq_true_iff]; exact Or.inr hw) e he), hp⟩, by omega⟩
 
 /-- From the initial walker context, `AccFrom` is `SplitChainAccepted`. -/
-theorem accFrom_init_iff {pol : ChainPolicy} {ram : RamLayout} {ds : List SplitDesc} :
+@[oasis_helper] theorem accFrom_init_iff {pol : ChainPolicy} {ram : RamLayout} {ds : List SplitDesc} :
     AccFrom pol ram false 0 ds ↔ SplitChainAccepted pol ram ds := by
   unfold AccFrom
   constructor
@@ -436,13 +467,13 @@ theorem accFrom_init_iff {pol : ChainPolicy} {ram : RamLayout} {ds : List SplitD
   · rintro ⟨h1, h3, h4⟩
     exact ⟨h1, fun h => absurd h Bool.false_ne_true, h3, by omega⟩
 
-theorem resultFrom_nil (step : Nat) (readAcc writeAcc : List GuestRange) (total : Nat) :
+@[oasis_helper] theorem resultFrom_nil (step : Nat) (readAcc writeAcc : List GuestRange) (total : Nat) :
     resultFrom step readAcc writeAcc total [] =
       { readable := readAcc, writable := writeAcc, totalBytes := total, stepsVisited := step } := by
   simp [resultFrom]
 
 /-- Peeling one descriptor off the suffix, exactly as one walker step updates its accumulators. -/
-theorem resultFrom_cons (step : Nat) (readAcc writeAcc : List GuestRange) (total : Nat)
+@[oasis_helper] theorem resultFrom_cons (step : Nat) (readAcc writeAcc : List GuestRange) (total : Nat)
     (d : SplitDesc) (ds : List SplitDesc) :
     resultFrom step readAcc writeAcc total (d :: ds) =
       resultFrom (step + 1)
@@ -454,16 +485,16 @@ theorem resultFrom_cons (step : Nat) (readAcc writeAcc : List GuestRange) (total
     simp [h1, h2, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
 
 /-- From the initial walker accumulators, `resultFrom` is `splitChainView`. -/
-theorem resultFrom_init (ds : List SplitDesc) : resultFrom 0 [] [] 0 ds = splitChainView ds := by
+@[oasis_helper] theorem resultFrom_init (ds : List SplitDesc) : resultFrom 0 [] [] 0 ds = splitChainView ds := by
   simp [resultFrom, splitChainView]
 
-theorem ite_error_eq_ok {c : Prop} [Decidable c] {e : ChainErr}
+@[oasis_helper] theorem ite_error_eq_ok {c : Prop} [Decidable c] {e : ChainErr}
     {x : Except ChainErr ValidatedChain} {v : ValidatedChain} :
     ((if c then Except.error e else x) = Except.ok v) ↔ (¬ c ∧ x = Except.ok v) := by
   by_cases h : c <;> simp [h]
 
 /-- One step of the walker, with its checks stated declaratively. -/
-theorem walk_succ_ok_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
+@[oasis_helper] theorem walk_succ_ok_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd : SplitDescOracle) (n step idx : Nat) (sw : Bool) (ra wa : List GuestRange) (tot : Nat)
     (chain : ValidatedChain) :
     walkSplitChain pol cfg ram rd (n + 1) step idx sw ra wa tot = .ok chain ↔
@@ -527,7 +558,7 @@ theorem walk_succ_ok_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     simp [hidx]
 
 /-- The walker from an arbitrary state, characterized by the remaining suffix `tr` of the chain. -/
-theorem walk_ok_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle) :
+@[oasis_helper] theorem walk_ok_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle) :
     ∀ (fuel step idx : Nat) (sw : Bool) (ra wa : List GuestRange) (tot : Nat)
       (chain : ValidatedChain),
     walkSplitChain pol cfg ram rd fuel step idx sw ra wa tot = .ok chain ↔
@@ -587,7 +618,7 @@ theorem walk_ok_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd :
             exact ⟨rest, hl', by omega, hacc', rfl⟩
 
 /-- `chainSpec` in terms of the structural trace. -/
-theorem chainSpec_ok_iff_links (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
+@[oasis_helper] theorem chainSpec_ok_iff_links (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd : SplitDescOracle) (head : Nat) (chain : ValidatedChain) :
     chainSpec pol cfg ram rd head = .ok chain ↔
       ∃ tr, Links cfg rd 0 head tr ∧ tr.length ≤ cfg.size ∧
@@ -599,7 +630,7 @@ theorem chainSpec_ok_iff_links (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLa
 
 /-- `Links` implies the index form of a trace (every condition of `SplitChainTrace` but the
     length bound), with the first entry fetched at step `step`. -/
-theorem links_to_index (cfg : VqConfig) (rd : SplitDescOracle) :
+@[oasis_helper] theorem links_to_index (cfg : VqConfig) (rd : SplitDescOracle) :
     ∀ (tr : List (Nat × SplitDesc)) (step idx : Nat), Links cfg rd step idx tr →
       tr.head?.map Prod.fst = some idx ∧ (∀ p ∈ tr, p.1 < cfg.size) ∧
       (∀ (k : Nat) (h : k < tr.length), rd (step + k) tr[k].1 = some tr[k].2) ∧
@@ -652,7 +683,7 @@ theorem links_to_index (cfg : VqConfig) (rd : SplitDescOracle) :
           exact hlast
 
 /-- Converse of `links_to_index`. -/
-theorem index_to_links (cfg : VqConfig) (rd : SplitDescOracle) :
+@[oasis_helper] theorem index_to_links (cfg : VqConfig) (rd : SplitDescOracle) :
     ∀ (tr : List (Nat × SplitDesc)) (step idx : Nat),
       tr.head?.map Prod.fst = some idx → (∀ p ∈ tr, p.1 < cfg.size) →
       (∀ (k : Nat) (h : k < tr.length), rd (step + k) tr[k].1 = some tr[k].2) →
@@ -695,7 +726,7 @@ theorem index_to_links (cfg : VqConfig) (rd : SplitDescOracle) :
         exact hlast
 
 /-- `SplitChainTrace` is `Links` from step 0 plus the Queue Size bound. -/
-theorem trace_iff_links {cfg : VqConfig} {rd : SplitDescOracle} {head : Nat}
+@[oasis_helper] theorem trace_iff_links {cfg : VqConfig} {rd : SplitDescOracle} {head : Nat}
     {tr : List (Nat × SplitDesc)} :
     SplitChainTrace cfg rd head tr ↔ Links cfg rd 0 head tr ∧ tr.length ≤ cfg.size := by
   constructor
@@ -708,7 +739,7 @@ theorem trace_iff_links {cfg : VqConfig} {rd : SplitDescOracle} {head : Nat}
 
 /-- `Links` determines the trace: each entry is the value fetched at the index named by the
     previous entry, and NEXT decides whether the trace continues. -/
-theorem links_unique {cfg : VqConfig} {rd : SplitDescOracle} :
+@[oasis_helper] theorem links_unique {cfg : VqConfig} {rd : SplitDescOracle} :
     ∀ (tr₁ tr₂ : List (Nat × SplitDesc)) (step idx : Nat),
       Links cfg rd step idx tr₁ → Links cfg rd step idx tr₂ → tr₁ = tr₂ := by
   intro tr₁
@@ -741,10 +772,10 @@ end SplitChainAux
 /-- **Main theorem.** The split walker accepts exactly the chains described declaratively, and
     returns exactly their device view. Implies soundness (all bounds of `T1_split_chainSpec_sound`)
     and completeness for chains of any length (generalizing `T1_split_chainSpec_complete_single`). -/
-@[oasis "split.framing.writable_after_readable" refinement,
-  oasis "split.desc.total_len_and_no_loops" refinement,
-  oasis "split.desc.max_chain_len_queue_size" refinement,
-  oasis "split.desc.index_bounds_and_ram" refinement]
+@[model_check "split.desc.index_bounds_and_ram",
+  model_check "split.desc.max_chain_len_queue_size",
+  model_check "split.desc.total_len_and_no_loops",
+  model_check "split.framing.writable_after_readable", oasis_helper]
 theorem chainSpec_ok_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd : SplitDescOracle) (head : Nat) (chain : ValidatedChain) :
     chainSpec pol cfg ram rd head = .ok chain ↔
@@ -759,7 +790,7 @@ theorem chainSpec_ok_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     exact ⟨tr, hl, hlen, hacc, rfl⟩
 
 /-- The chain is uniquely determined by the head index and the fetched descriptors. -/
-theorem _root_.LeanVirtio.SplitChainTrace.unique {cfg : VqConfig} {rd : SplitDescOracle} {head : Nat}
+@[oasis_helper] theorem _root_.LeanVirtio.SplitChainTrace.unique {cfg : VqConfig} {rd : SplitDescOracle} {head : Nat}
     {tr₁ tr₂ : List (Nat × SplitDesc)}
     (h₁ : SplitChainTrace cfg rd head tr₁) (h₂ : SplitChainTrace cfg rd head tr₂) : tr₁ = tr₂ :=
   SplitChainAux.links_unique tr₁ tr₂ 0 head (SplitChainAux.trace_iff_links.mp h₁).1
@@ -774,7 +805,7 @@ namespace SplitChainAux
 /-- The verdict depends on the queue configuration only through the Queue Size. In particular,
     negotiating INDIRECT never makes a chain acceptable: indirect tables are outside the model, so
     only the error reported for an INDIRECT descriptor depends on the feature bit. -/
-theorem chainSpec_ok_iff_of_size_eq (pol : ChainPolicy) {cfg cfg' : VqConfig}
+@[oasis_helper] theorem chainSpec_ok_iff_of_size_eq (pol : ChainPolicy) {cfg cfg' : VqConfig}
     (hsize : cfg.size = cfg'.size) (ram : RamLayout) (rd : SplitDescOracle) (head : Nat)
     (chain : ValidatedChain) :
     chainSpec pol cfg ram rd head = .ok chain ↔ chainSpec pol cfg' ram rd head = .ok chain := by
@@ -790,11 +821,11 @@ theorem chainSpec_ok_iff_of_size_eq (pol : ChainPolicy) {cfg cfg' : VqConfig}
   · rintro ⟨tr, htr, hacc, rfl⟩
     exact ⟨tr, key tr hsize.symm htr, hacc, rfl⟩
 
-theorem totalRangeBytes_cons (r : GuestRange) (rs : List GuestRange) :
+@[oasis_helper] theorem totalRangeBytes_cons (r : GuestRange) (rs : List GuestRange) :
     totalRangeBytes (r :: rs) = r.len + totalRangeBytes rs := rfl
 
 /-- The total length splits into the bytes of the non-empty readable and writable buffers. -/
-theorem sum_len_eq (ds : List SplitDesc) :
+@[oasis_helper] theorem sum_len_eq (ds : List SplitDesc) :
     (ds.map (fun d => d.len.toNat)).sum =
       totalRangeBytes ((ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange) +
       totalRangeBytes ((ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map SplitDesc.toRange) := by
@@ -806,7 +837,7 @@ theorem sum_len_eq (ds : List SplitDesc) :
 
 /-- §2.7.4.2 ordering as a list shape: cut the chain before its first effective device-writable
     descriptor (`EarlierWrite pol d`). -/
-theorem reads_then_writes_aux (pol : ChainPolicy) :
+@[oasis_helper] theorem reads_then_writes_aux (pol : ChainPolicy) :
     ∀ (ds : List SplitDesc), ds.Pairwise (fun a b => ¬ ReadAfterWrite pol a b) →
       ∃ rs ws, ds = rs ++ ws ∧
         (∀ d ∈ rs, d.isWrite = false ∨ (d.len.toNat = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) ∧
@@ -847,7 +878,7 @@ theorem reads_then_writes_aux (pol : ChainPolicy) :
       · exact hrs e he
 
 /-- Pigeonhole: a duplicate-free list of naturals below `n` has at most `n` elements. -/
-theorem length_le_of_nodup : ∀ (n : Nat) (l : List Nat), l.Nodup → (∀ x ∈ l, x < n) → l.length ≤ n
+@[oasis_helper] theorem length_le_of_nodup : ∀ (n : Nat) (l : List Nat), l.Nodup → (∀ x ∈ l, x < n) → l.length ≤ n
   | 0, [], _, _ => Nat.le_refl 0
   | 0, x :: _, _, h => absurd (h x List.mem_cons_self) (Nat.not_lt_zero x)
   | n + 1, l, hnd, h => by
@@ -867,7 +898,7 @@ theorem length_le_of_nodup : ∀ (n : Nat) (l : List Nat), l.Nodup → (∀ x �
 /-- In a chain read from a static table, the entry `j` positions before the end cannot repeat an
     earlier table index: from a repeat, the chain would continue identically until the copy of the
     last entry, which has NEXT clear, appears at a position that must have NEXT set. -/
-theorem no_repeat {tr : List (Nat × SplitDesc)} {tbl : Nat → Option SplitDesc}
+@[oasis_helper] theorem no_repeat {tr : List (Nat × SplitDesc)} {tbl : Nat → Option SplitDesc}
     (hfetch : ∀ (k : Nat) (h : k < tr.length), tbl tr[k].1 = some tr[k].2)
     (hlink : ∀ (k : Nat) (h : k + 1 < tr.length),
       tr[k].2.hasNext = true ∧ tr[k].2.next.toNat = tr[k+1].1)
@@ -903,7 +934,7 @@ theorem no_repeat {tr : List (Nat × SplitDesc)} {tbl : Nat → Option SplitDesc
     exact ih (i + 1) (j + 1) (by omega) (by omega) (by omega) (by rw [← hi1, ← hj1, h2])
 
 /-- Index form of `no_repeat`. -/
-theorem nodup_of_static {tr : List (Nat × SplitDesc)} {tbl : Nat → Option SplitDesc}
+@[oasis_helper] theorem nodup_of_static {tr : List (Nat × SplitDesc)} {tbl : Nat → Option SplitDesc}
     (hfetch : ∀ (k : Nat) (h : k < tr.length), tbl tr[k].1 = some tr[k].2)
     (hlink : ∀ (k : Nat) (h : k + 1 < tr.length),
       tr[k].2.hasNext = true ∧ tr[k].2.next.toNat = tr[k+1].1)
@@ -918,7 +949,7 @@ theorem nodup_of_static {tr : List (Nat × SplitDesc)} {tbl : Nat → Option Spl
 end SplitChainAux
 
 /-- The head index of an accepted chain is a valid table index (needed for `used.id`). -/
-theorem chainSpec_ok_head_lt {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+@[oasis_helper] theorem chainSpec_ok_head_lt {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : SplitDescOracle} {head : Nat} {chain : ValidatedChain}
     (h : chainSpec pol cfg ram rd head = .ok chain) : head < cfg.size := by
   obtain ⟨tr, hl, -, -, -⟩ := (SplitChainAux.chainSpec_ok_iff_links ..).mp h
@@ -928,18 +959,127 @@ theorem chainSpec_ok_head_lt {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayo
 
 /-- Zero-length descriptors contribute nothing: the total length is exactly the number of bytes
     in the readable and writable buffers the device sees. -/
-theorem chainSpec_ok_totalBytes_eq {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+@[oasis_helper] theorem chainSpec_ok_totalBytes_eq {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : SplitDescOracle} {head : Nat} {chain : ValidatedChain}
     (h : chainSpec pol cfg ram rd head = .ok chain) :
     chain.totalBytes = totalRangeBytes chain.readable + totalRangeBytes chain.writable := by
   obtain ⟨tr, -, -, rfl⟩ := (chainSpec_ok_iff ..).mp h
   exact SplitChainAux.sum_len_eq _
 
+/-- Pure link-following index projection along `rd` starting from `head` (no bounds, RAM,
+    policy, or length checks). -/
+def splitChainIndex (rd : SplitDescOracle) (head : Nat) (step : Nat) : Option Nat :=
+  match step with
+  | 0 => some head
+  | k + 1 => do
+    let idx ← splitChainIndex rd head k
+    let d ← rd k idx
+    if d.hasNext then some d.next.toNat else none
+
+/-- Pure descriptor projection at step `step` along `rd` starting from `head`. -/
+def splitChainDesc (rd : SplitDescOracle) (head step : Nat) : Option SplitDesc :=
+  (splitChainIndex rd head step).bind (rd step)
+
+private theorem splitChainIndex_eq_getElem {cfg : VqConfig} {rd : SplitDescOracle} {head : Nat}
+    {tr : List (Nat × SplitDesc)} (htr : SplitChainTrace cfg rd head tr) :
+    ∀ k (hk : k < tr.length), splitChainIndex rd head k = some tr[k].1 := by
+  intro k
+  induction k with
+  | zero =>
+    intro hk
+    have hh := htr.head_eq
+    rw [List.head?_eq_getElem?, List.getElem?_eq_getElem hk] at hh
+    simp only [Option.map_some, Option.some.injEq] at hh
+    simp [splitChainIndex, hh]
+  | succ k ih =>
+    intro hk
+    have hprev := ih (by omega)
+    have hfetch := htr.fetched k (by omega)
+    have hlink := htr.linked k hk
+    simp [splitChainIndex, hprev, hfetch, hlink.1, hlink.2]
+
+private theorem splitChainIndex_none_of_ge {cfg : VqConfig} {rd : SplitDescOracle} {head : Nat}
+    {tr : List (Nat × SplitDesc)} (htr : SplitChainTrace cfg rd head tr) :
+    ∀ k, tr.length ≤ k → splitChainIndex rd head k = none := by
+  have hlen : 0 < tr.length := by
+    cases tr with
+    | nil => have := htr.head_eq; simp at this
+    | cons _ _ => simp
+  have hbase : splitChainIndex rd head tr.length = none := by
+    have hlast_idx : tr.length - 1 < tr.length := by omega
+    rw [show tr.length = (tr.length - 1) + 1 by omega]
+    have hprev := splitChainIndex_eq_getElem htr (tr.length - 1) hlast_idx
+    have hfetch := htr.fetched (tr.length - 1) hlast_idx
+    have hlast := htr.last
+    rw [List.getLast?_eq_getElem?, List.getElem?_eq_getElem hlast_idx] at hlast
+    simp only [Option.map_some, Option.some.injEq] at hlast
+    simp [splitChainIndex, hprev, hfetch, hlast]
+  intro k hk
+  obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le hk
+  induction m with
+  | zero => simpa using hbase
+  | succ m ih =>
+    simp [splitChainIndex, ih]
+
+private theorem splitChainIndex_eq_of_trace {cfg : VqConfig} {rd : SplitDescOracle} {head : Nat}
+    {tr : List (Nat × SplitDesc)} (htr : SplitChainTrace cfg rd head tr)
+    {k idx : Nat} (hidx : splitChainIndex rd head k = some idx) :
+    ∃ hk : k < tr.length, idx = tr[k].1 := by
+  rcases Nat.lt_or_ge k tr.length with hk | hge
+  · exact ⟨hk, Option.some.inj (hidx.symm.trans (splitChainIndex_eq_getElem htr k hk))⟩
+  · have hn := splitChainIndex_none_of_ge htr k hge
+    rw [hn] at hidx
+    cases hidx
+
+/-- §2.7.5 (implied): every descriptor index traversed by an accepted Split chain is strictly
+    less than `cfg.size`. -/
+@[oasis "split.desc.index_bounds_and_ram" obligation]
+theorem split_chainSpec_indices_in_bounds
+    (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
+    (head : Nat) (chain : ValidatedChain)
+    (h_ok : chainSpec pol cfg ram rd head = .ok chain)
+    (k idx : Nat) (hidx : splitChainIndex rd head k = some idx) :
+    idx < cfg.size := by
+  obtain ⟨tr, htr, -, -⟩ := (chainSpec_ok_iff pol cfg ram rd head chain).mp h_ok
+  obtain ⟨hk, rfl⟩ := splitChainIndex_eq_of_trace htr hidx
+  exact htr.inBounds tr[k] (List.getElem_mem hk)
+
+/-- §2.7.4.2 (`split.framing.writable_after_readable`): in an accepted Split chain, no
+    device-readable descriptor follows a device-writable descriptor (parameterized by `AMB-01`
+    policy `pol`). -/
+@[oasis "split.framing.writable_after_readable" obligation]
+theorem split_chainSpec_writable_after_readable
+    (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
+    (head : Nat) (chain : ValidatedChain)
+    (h_ok : chainSpec pol cfg ram rd head = .ok chain)
+    (i j : Nat) (hij : i < j) (di dj : SplitDesc)
+    (hdi : splitChainDesc rd head i = some di)
+    (hdj : splitChainDesc rd head j = some dj) :
+    ¬ ReadAfterWrite pol di dj := by
+  obtain ⟨tr, htr, hacc, -⟩ := (chainSpec_ok_iff pol cfg ram rd head chain).mp h_ok
+  unfold splitChainDesc at hdi hdj
+  cases hi : splitChainIndex rd head i with
+  | none => simp [hi] at hdi
+  | some idxi =>
+    cases hj : splitChainIndex rd head j with
+    | none => simp [hj] at hdj
+    | some idxj =>
+      simp [hi] at hdi
+      simp [hj] at hdj
+      obtain ⟨hki, rfl⟩ := splitChainIndex_eq_of_trace htr hi
+      obtain ⟨hkj, rfl⟩ := splitChainIndex_eq_of_trace htr hj
+      have hfi := htr.fetched i hki
+      have hfj := htr.fetched j hkj
+      have hdei : tr[i].2 = di := Option.some.inj (hfi.symm.trans hdi)
+      have hdej : tr[j].2 = dj := Option.some.inj (hfj.symm.trans hdj)
+      have hpw := List.pairwise_iff_getElem.mp hacc.order i j
+        (by simpa using hki) (by simpa using hkj) hij
+      simpa [hdei, hdej] using hpw
+
 /-- §2.7.4.2 as a list shape: an accepted chain is a block of device-readable descriptors followed
     by a block of device-writable descriptors; zero-length descriptors of the opposite polarity
     may appear only under the permissive AMB-01 reading. -/
-@[oasis "split.framing.writable_after_readable" refinement]
-theorem chainSpec_ok_reads_then_writes {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+@[oasis_helper] theorem chainSpec_ok_reads_then_writes {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : SplitDescOracle} {head : Nat} {chain : ValidatedChain}
     (h : chainSpec pol cfg ram rd head = .ok chain) :
     ∃ tr, SplitChainTrace cfg rd head tr ∧
@@ -954,7 +1094,7 @@ theorem chainSpec_ok_reads_then_writes {pol : ChainPolicy} {cfg : VqConfig} {ram
 /-- With a descriptor table that does not change during the walk, a chain never visits the same
     table entry twice (§2.7.5.2: "this implies that loops in the descriptor chain are forbidden!").
     Holds for any trace, accepted or not. -/
-@[oasis "split.desc.total_len_and_no_loops" refinement]
+@[oasis "split.desc.total_len_and_no_loops" obligation]
 theorem _root_.LeanVirtio.SplitChainTrace.nodup_of_static {cfg : VqConfig} {rd : SplitDescOracle} {head : Nat}
     {tr : List (Nat × SplitDesc)} (tbl : Nat → Option SplitDesc)
     (h_static : ∀ s i, rd s i = tbl i) (h : SplitChainTrace cfg rd head tr) :
@@ -967,8 +1107,7 @@ abbrev SplitChainTrace.nodup_of_static := @LeanVirtio.SplitChainTrace.nodup_of_s
 /-- Fuel adequacy: for a descriptor table that does not change during the walk, the Queue Size
     bound is implied by the link structure, so the walker's fuel (`cfg.size`) never rejects a chain
     that OASIS allows. The right-hand side has no length bound. -/
-@[oasis "split.desc.total_len_and_no_loops" refinement]
-theorem chainSpec_ok_iff_static (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
+@[oasis_helper] theorem chainSpec_ok_iff_static (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (tbl : Nat → Option SplitDesc) (head : Nat) (chain : ValidatedChain) :
     chainSpec pol cfg ram (fun _ i => tbl i) head = .ok chain ↔
       ∃ tr : List (Nat × SplitDesc),
@@ -999,7 +1138,7 @@ theorem chainSpec_ok_iff_static (pol : ChainPolicy) (cfg : VqConfig) (ram : RamL
 /-- Single fetch: the verdict on an accepted chain depends only on the entries the walker fetched.
     Any oracle that returns the same values at the visited `(step, index)` pairs gives the same
     result, whatever it returns elsewhere (e.g. after a concurrent guest write). -/
-theorem chainSpec_ok_congr {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+@[oasis_helper] theorem chainSpec_ok_congr {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd rd' : SplitDescOracle} {head : Nat} {chain : ValidatedChain}
     (h : chainSpec pol cfg ram rd head = .ok chain)
     {tr : List (Nat × SplitDesc)} (htr : SplitChainTrace cfg rd head tr)
@@ -1017,7 +1156,7 @@ theorem chainSpec_ok_congr {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout
 
 /-- Exactly what the strict AMB-01 reading rejects beyond the permissive one: any device-readable
     descriptor (even zero-length) after a device-writable one. -/
-theorem chainSpec_strict_ok_iff (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
+@[oasis_helper] theorem chainSpec_strict_ok_iff (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
     (head : Nat) (chain : ValidatedChain) :
     chainSpec (.oasis true) cfg ram rd head = .ok chain ↔
       chainSpec (.oasis false) cfg ram rd head = .ok chain ∧
@@ -1039,7 +1178,7 @@ theorem chainSpec_strict_ok_iff (cfg : VqConfig) (ram : RamLayout) (rd : SplitDe
 
 /-- For an accepted chain, a used element for its head can be built exactly when the reported
     length is at most the writable capacity and fits `le32 len`. -/
-theorem chainSpec_ok_usedElem_isSome_iff {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+@[oasis_helper] theorem chainSpec_ok_usedElem_isSome_iff {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : SplitDescOracle} {head : Nat} {chain : ValidatedChain}
     (h : chainSpec pol cfg ram rd head = .ok chain) (hsz : cfg.size ≤ MAX_QUEUE_SIZE) (b : Nat) :
     (mkUsedElem head b (totalRangeBytes chain.writable)).isSome = true ↔
@@ -1058,7 +1197,7 @@ theorem chainSpec_ok_usedElem_isSome_iff {pol : ChainPolicy} {cfg : VqConfig} {r
 
 /-- Whenever the written byte count fits `le32 len` (`b < U32_MOD`) and stays within the writable
     capacity (`b ≤ totalRangeBytes chain.writable`), it can be reported in the used ring. -/
-theorem chainSpec_ok_usedElem_reportable {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+@[oasis_helper] theorem chainSpec_ok_usedElem_reportable {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : SplitDescOracle} {head : Nat} {chain : ValidatedChain}
     (h : chainSpec pol cfg ram rd head = .ok chain) (hsz : cfg.size ≤ MAX_QUEUE_SIZE)
     (b : Nat) (hb : b ≤ totalRangeBytes chain.writable) (hb_u32 : b < U32_MOD) :
@@ -1091,7 +1230,7 @@ end SplitChainAux
 
 /-- Under OASIS this fails: OASIS accepts a chain with 2^32 writable bytes, and a device that
     writes all of them cannot report that in `le32 len`. -/
-@[oasis "split.desc.total_len_and_no_loops" ambiguity]
+@[oasis "split.desc.total_len_and_no_loops" ambiguity, oasis_helper]
 theorem oasis_full_write_unreportable :
     ∃ (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle) (head : Nat) (chain : ValidatedChain),
       chainSpec (.oasis true) cfg ram rd head = .ok chain ∧
@@ -1108,7 +1247,7 @@ theorem oasis_full_write_unreportable :
 
 /-- Fuel monotonicity for `walkSplitChain`: once `walkSplitChain` succeeds with fuel `f₁`,
     increasing the fuel to any `f₂ ≥ f₁` leaves the returned `ValidatedChain` unchanged. -/
-theorem walkSplitChain_ok_fuel_mono
+@[oasis_helper] theorem walkSplitChain_ok_fuel_mono
     {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout} {rd : SplitDescOracle}
     {f₁ f₂ : Nat} (hf : f₁ ≤ f₂)
     {step idx : Nat} {sw : Bool} {ra wa : List GuestRange} {tot : Nat}
@@ -1122,7 +1261,7 @@ theorem walkSplitChain_ok_fuel_mono
 
 /-- Fuel irrelevance for `chainSpec`: if a chain is accepted with `chain.stepsVisited ≤ f`,
     any fuel `f` produces the exact same `ValidatedChain` as `chainSpec` (`fuel = cfg.size`). -/
-theorem chainSpec_fuel_irrelevant
+@[oasis_helper] theorem chainSpec_fuel_irrelevant
     {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout} {rd : SplitDescOracle}
     {head : Nat} {chain : ValidatedChain}
     (h : chainSpec pol cfg ram rd head = .ok chain)
@@ -1139,7 +1278,7 @@ theorem chainSpec_fuel_irrelevant
 
 /-- Any successful `walkSplitChain` from the initial state whose visited length is at most
     `cfg.size` is accepted by `chainSpec` (the converse of `chainSpec_fuel_irrelevant`). -/
-theorem chainSpec_of_walk
+@[oasis_helper] theorem chainSpec_of_walk
     {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout} {rd : SplitDescOracle}
     {f head : Nat} {chain : ValidatedChain}
     (h : walkSplitChain pol cfg ram rd f 0 head false [] [] 0 = .ok chain)
@@ -1157,8 +1296,7 @@ theorem chainSpec_of_walk
 /-- Order-preserving partition lemma: for any accepted Split descriptor list, all positive-length
     readable descriptors precede all positive-length writable descriptors, so
     `readable ++ writable` preserves the exact scatter-gather order (§2.7.4.2). -/
-@[oasis "split.framing.writable_after_readable" refinement]
-theorem T1_split_trace_regions_in_order
+@[oasis_helper] theorem T1_split_trace_regions_in_order
     {pol : ChainPolicy} {ram : RamLayout} {ds : List SplitDesc}
     (hacc : SplitChainAccepted pol ram ds) :
     (ds.filter (fun d => decide (d.len.toNat > 0))).map SplitDesc.toRange =
@@ -1201,7 +1339,7 @@ theorem T1_split_trace_regions_in_order
 /-- Under the strict AMB-01 reading (`pol.zeroLenReadAfterWriteIsViolation = true`), an accepted
     chain splits into a purely readable prefix (`isWrite = false`) followed by a purely writable
     suffix (`isWrite = true`), with no zero-length readable descriptors in the suffix (§2.7.4.2). -/
-theorem chainSpec_readable_then_writable_strict
+@[oasis_helper] theorem chainSpec_readable_then_writable_strict
     {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : SplitDescOracle} {head : Nat} {chain : ValidatedChain}
     (hpol : pol.zeroLenReadAfterWriteIsViolation = true)
@@ -1221,7 +1359,7 @@ theorem chainSpec_readable_then_writable_strict
 
 /-- High-level strengthened soundness theorem for `chainSpec` combining head bounds, byte
     conservation, buffer confinement, bounded steps, and positive region lengths. -/
-theorem T1_split_chainSpec_sound_strong
+@[oasis_helper] theorem T1_split_chainSpec_sound_strong
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
     (head : Nat) (chain : ValidatedChain)
     (h_ok : chainSpec pol cfg ram rd head = .ok chain) :
@@ -1251,7 +1389,7 @@ theorem T1_split_chainSpec_sound_strong
 /-- Exact characterization of when the strict and permissive AMB-01 read-after-write checks differ:
     they differ on `(earlier, later)` if and only if `earlier` is writable, `later` is readable,
     and `earlier.len = 0 ∨ later.len = 0` (§2.7.4.2, AMB-01). -/
-@[oasis "split.framing.writable_after_readable" ambiguity]
+@[oasis "split.framing.writable_after_readable" ambiguity, oasis_helper]
 theorem AMB_01_check_differs_iff (earlier later : SplitDesc) :
     (ReadAfterWrite (.oasis true) earlier later ↔ ¬ ReadAfterWrite (.oasis false) earlier later) ↔
       (earlier.isWrite = true ∧ later.isWrite = false ∧ (earlier.len.toNat = 0 ∨ later.len.toNat = 0)) := by
@@ -1262,7 +1400,7 @@ theorem AMB_01_check_differs_iff (earlier later : SplitDesc) :
 /-- **Scope of AMB-01.** For a driver that never submits zero-length descriptors, the strict and
     the permissive reading of §2.7.4.2 accept exactly the same chains with the same result: the
     ambiguity is observable only through zero-length descriptors. -/
-theorem AMB_01_irrelevant_without_zero_length (cfg : VqConfig) (ram : RamLayout)
+@[oasis_helper] theorem AMB_01_irrelevant_without_zero_length (cfg : VqConfig) (ram : RamLayout)
     (rd : SplitDescOracle)
     (hrd : ∀ (s : StepIdx) (i : Nat) (d : SplitDesc), rd s i = some d → d.len.toNat > 0)
     (head : Nat) (chain : ValidatedChain) :
@@ -1288,7 +1426,7 @@ theorem AMB_01_irrelevant_without_zero_length (cfg : VqConfig) (ram : RamLayout)
     Whenever the permissive OASIS reading (`ChainPolicy.oasis false`) accepts a Split chain,
     either the strict OASIS reading (`ChainPolicy.oasis true`) accepts with the *exact same*
     `ValidatedChain`, or it rejects specifically with `.error (.WriteFollowedByRead idx)`. -/
-@[oasis "split.framing.writable_after_readable" ambiguity]
+@[oasis "split.framing.writable_after_readable" ambiguity, oasis_helper]
 theorem AMB_01_split_walker_dichotomy
     (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle) (head : Nat)
     (chain : ValidatedChain)

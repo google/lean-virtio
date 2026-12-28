@@ -17,7 +17,7 @@ limitations under the License.
 /-
 Machine-Checked OASIS Traceability Attributes (`@[oasis]` and `@[oasis_condition]`):
 Registers persistent environment extensions linking Lean declarations (declarative `Prop`
-definitions, executable decision procedures, `_iff` refinement theorems, non-vacuity witnesses,
+definitions, executable decision procedures, public obligations, model refinements, witnesses,
 and ambiguity counterexamples) to requirement IDs in `traceability/ledgers/*.toml`.
 -/
 
@@ -39,11 +39,13 @@ inductive OasisRole where
   | witness
   | ambiguity
   | interpretation
+  | obligation
   deriving DecidableEq, Repr, Inhabited, BEq
 
 def OasisRole.asString : OasisRole → String
   | .definition => "definition"
   | .decision => "decision"
+  | .obligation => "obligation"
   | .refinement => "refinement"
   | .witness => "witness"
   | .ambiguity => "ambiguity"
@@ -52,6 +54,7 @@ def OasisRole.asString : OasisRole → String
 def OasisRole.ofString? : String → Option OasisRole
   | "definition" => some .definition
   | "decision" => some .decision
+  | "obligation" => some .obligation
   | "refinement" => some .refinement
   | "witness" => some .witness
   | "ambiguity" => some .ambiguity
@@ -73,6 +76,13 @@ structure OasisConditionTag where
 
 syntax (name := oasisAttr) "oasis" str ident : attr
 syntax (name := oasisConditionAttr) "oasis_condition" str : attr
+syntax (name := modelCheckAttr) "model_check" str : attr
+
+/-- Public library theorems that do not state normative obligations. -/
+initialize oasisHelperAttr : TagAttribute ←
+  registerTagAttribute `oasis_helper "Reusable theorem, not an OASIS obligation." fun name => do
+    if isPrivateName name then
+      throwError "oasis_helper requires a public theorem"
 
 initialize oasisTagExt : SimplePersistentEnvExtension OasisTag (Array OasisTag) ←
   registerSimplePersistentEnvExtension {
@@ -99,9 +109,27 @@ initialize registerBuiltinAttribute {
       let roleStr := roleStx.getId.toString
       let some role := OasisRole.ofString? roleStr
         | throwErrorAt roleStx
-            s!"invalid @[oasis] role '{roleStr}'; expected definition, decision, refinement, witness, ambiguity, or interpretation"
+            s!"invalid @[oasis] role '{roleStr}'; expected definition, decision, obligation, refinement, witness, ambiguity, or interpretation"
+      if role == .obligation && isPrivateName declName then
+        throwErrorAt roleStx "a normative obligation must be public"
+      if role == .witness && !isPrivateName declName then
+        throwErrorAt roleStx "a witness must be private"
+      if role == .refinement && isPrivateName declName then
+        throwErrorAt roleStx "use model_check for private refinement evidence"
       modifyEnv fun env => oasisTagExt.addEntry env { declName, reqId, role }
     | _ => throwError "expected @[oasis \"<req.id>\" <role>]"
+}
+
+-- These proofs link model definitions and executable checks for the R3 audit.
+-- They are not statements of what a conforming implementation must do.
+initialize registerBuiltinAttribute {
+  name := `modelCheckAttr
+  descr := "Register model evidence for a traceability check."
+  applicationTime := .afterTypeChecking
+  add := fun declName stx _attrKind => do
+    let `(attr| model_check $req:str) := stx | throwError "expected a requirement ID"
+    if req.getString.isEmpty then throwErrorAt req "OASIS requirement ID must be non-empty"
+    modifyEnv fun env => oasisTagExt.addEntry env { declName, reqId := req.getString, role := .refinement }
 }
 
 initialize registerBuiltinAttribute {

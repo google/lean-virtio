@@ -50,12 +50,12 @@ def lapPos (size : Nat) (x : PackedIndex) : Nat :=
 def ofLapPos (size p : Nat) : PackedIndex :=
   if p < size then ⟨p, true⟩ else ⟨p - size, false⟩
 
-theorem lapPos_lt {size : Nat} {x : PackedIndex} (h : x.WF size) : lapPos size x < 2 * size := by
+@[oasis_helper] theorem lapPos_lt {size : Nat} {x : PackedIndex} (h : x.WF size) : lapPos size x < 2 * size := by
   obtain ⟨hi, _⟩ := h
   unfold lapPos
   split <;> omega
 
-theorem ofLapPos_lapPos {size : Nat} {x : PackedIndex} (h : x.WF size) :
+@[oasis_helper] theorem ofLapPos_lapPos {size : Nat} {x : PackedIndex} (h : x.WF size) :
     ofLapPos size (lapPos size x) = x := by
   obtain ⟨i, w⟩ := x
   have hi : i < size := h.1
@@ -67,7 +67,7 @@ theorem ofLapPos_lapPos {size : Nat} {x : PackedIndex} (h : x.WF size) :
     rw [ite_eq_left hi]
 
 /-- `ofLapPos` is a right inverse of `lapPos` (for every `p`, no bound needed). -/
-theorem lapPos_ofLapPos (size p : Nat) : lapPos size (ofLapPos size p) = p := by
+@[oasis_helper] theorem lapPos_ofLapPos (size p : Nat) : lapPos size (ofLapPos size p) = p := by
   unfold ofLapPos
   split
   · simp [lapPos]
@@ -75,7 +75,7 @@ theorem lapPos_ofLapPos (size p : Nat) : lapPos size (ofLapPos size p) = p := by
     omega
 
 /-- One step advances the lap position by one, modulo `2 * size`. -/
-theorem lapPos_stepOne {size : Nat} {x : PackedIndex} (h : x.WF size) :
+@[oasis_helper] theorem lapPos_stepOne {size : Nat} {x : PackedIndex} (h : x.WF size) :
     lapPos size (x.stepOne size) = (lapPos size x + 1) % (2 * size) := by
   have hlt := lapPos_lt h
   obtain ⟨i, w⟩ := x
@@ -105,7 +105,7 @@ theorem lapPos_stepOne {size : Nat} {x : PackedIndex} (h : x.WF size) :
     rw [h1, Nat.mod_eq_of_lt h2]
 
 /-- **Closed form.** `n` steps advance the lap position by `n`, modulo `2 * size`. -/
-theorem lapPos_advance {size : Nat} {x : PackedIndex} (h : x.WF size) (n : Nat) :
+@[oasis_helper] theorem lapPos_advance {size : Nat} {x : PackedIndex} (h : x.WF size) (n : Nat) :
     lapPos size (x.advance size n) = (lapPos size x + n) % (2 * size) := by
   induction n with
   | zero => simp [PackedIndex.advance, Nat.mod_eq_of_lt (lapPos_lt h)]
@@ -113,7 +113,7 @@ theorem lapPos_advance {size : Nat} {x : PackedIndex} (h : x.WF size) (n : Nat) 
     show lapPos size ((x.advance size n).stepOne size) = _
     rw [lapPos_stepOne (PackedIndex.advance_wf h n), ih, Nat.mod_add_mod, Nat.add_assoc]
 
-theorem advance_eq_ofLapPos {size : Nat} {x : PackedIndex} (h : x.WF size) (n : Nat) :
+@[oasis_helper] theorem advance_eq_ofLapPos {size : Nat} {x : PackedIndex} (h : x.WF size) (n : Nat) :
     x.advance size n = ofLapPos size ((lapPos size x + n) % (2 * size)) := by
   rw [← lapPos_advance h n, ofLapPos_lapPos (PackedIndex.advance_wf h n)]
 
@@ -125,7 +125,7 @@ open PackedIndex
 
 /-- `ofLapPos` of a position reduced modulo `2 * size`, in terms of `p % size` and the parity
     of `p / size`. -/
-theorem ofLapPos_mod {size : Nat} (hs : 0 < size) (p : Nat) :
+@[oasis_helper] theorem ofLapPos_mod {size : Nat} (hs : 0 < size) (p : Nat) :
     ofLapPos size (p % (2 * size)) = ⟨p % size, p / size % 2 == 0⟩ := by
   have hlt : p % (2 * size) < 2 * size := Nat.mod_lt _ (by omega)
   have hdiv : p % (2 * size) / size = p / size % 2 := Nat.mod_mul_left_div_self p size 2
@@ -157,8 +157,7 @@ open PackedIndexAux
 /-- The closed form computed by `PackedIndex.advanceClosed` (`PACKED_CURSOR_ADVANCE`):
     index `(c + n) % size`, wrap counter flipped iff the ring end is crossed an odd number of
     times. -/
-@[oasis "packed.wrap.counter_and_avail_used_bits" refinement]
-theorem advance_closed_form {size c : Nat} (w : Bool) (hc : c < size) (n : Nat) :
+@[oasis_helper] theorem advance_closed_form {size c : Nat} (w : Bool) (hc : c < size) (n : Nat) :
     (PackedIndex.mk c w).advance size n =
       ⟨(c + n) % size, if (c + n) / size % 2 == 1 then !w else w⟩ := by
   have hs : 0 < size := by omega
@@ -181,7 +180,7 @@ theorem advance_closed_form {size c : Nat} (w : Bool) (hc : c < size) (n : Nat) 
 
 /-- `PackedIndex.advanceClosed` computes the exact multi-step `PackedIndex.advance` on every
     well-formed cursor without recursion depth overhead. -/
-@[oasis "packed.wrap.counter_and_avail_used_bits" refinement]
+@[model_check "packed.wrap.counter_and_avail_used_bits", oasis_helper]
 theorem advanceClosed_eq_advance {size : Nat} {x : PackedIndex} (h : x.WF size) (n : Nat) :
     x.advanceClosed size n = x.advance size n := by
   obtain ⟨c, w⟩ := x
@@ -190,7 +189,7 @@ theorem advanceClosed_eq_advance {size : Nat} {x : PackedIndex} (h : x.WF size) 
   simp [LeanVirtio.PackedIndex.advanceClosed, hne]
 
 /-- §2.8.1: the counter changes exactly when the last descriptor in the ring is passed. -/
-@[oasis "packed.wrap.counter_and_avail_used_bits" refinement]
+@[oasis "packed.wrap.counter_and_avail_used_bits" obligation]
 theorem stepOne_wrap_flips_iff {size : Nat} {x : PackedIndex} (h : x.WF size) :
     (x.stepOne size).wrapCounter ≠ x.wrapCounter ↔ x.index = size - 1 := by
   obtain ⟨i, w⟩ := x
@@ -205,7 +204,7 @@ theorem stepOne_wrap_flips_iff {size : Nat} {x : PackedIndex} (h : x.WF size) :
     simp only [ne_eq, not_true_eq_false, false_iff]
     omega
 
-theorem stepOne_index {size : Nat} {x : PackedIndex} (h : x.WF size) :
+@[oasis_helper] theorem stepOne_index {size : Nat} {x : PackedIndex} (h : x.WF size) :
     (x.stepOne size).index = (x.index + 1) % size := by
   obtain ⟨i, w⟩ := x
   have hi : i < size := h.1
@@ -221,7 +220,7 @@ theorem stepOne_index {size : Nat} {x : PackedIndex} (h : x.WF size) :
     simp only
     rw [Nat.mod_eq_of_lt (by omega)]
 
-theorem advance_add (x : PackedIndex) (size m n : Nat) :
+@[oasis_helper] theorem advance_add (x : PackedIndex) (size m n : Nat) :
     x.advance size (m + n) = (x.advance size m).advance size n := by
   induction n with
   | zero => rfl
@@ -230,14 +229,14 @@ theorem advance_add (x : PackedIndex) (size m n : Nat) :
     rw [ih]
 
 /-- After `2 * size` steps the cursor is back where it started. -/
-theorem advance_two_mul_size {size : Nat} {x : PackedIndex} (h : x.WF size) :
+@[oasis_helper] theorem advance_two_mul_size {size : Nat} {x : PackedIndex} (h : x.WF size) :
     x.advance size (2 * size) = x := by
   rw [advance_eq_ofLapPos h, Nat.add_mod_right, Nat.mod_eq_of_lt (lapPos_lt h), ofLapPos_lapPos h]
 
 /-- The cursor is a faithful counter modulo `2 * size`: two step counts give the same cursor iff
     they agree modulo `2 * size`. In particular `(index, wrap counter)` distinguishes the current
     lap from the previous one, which is what lets AVAIL/USED tell available from used. -/
-theorem advance_eq_advance_iff {size : Nat} {x : PackedIndex} (h : x.WF size) (m n : Nat) :
+@[oasis_helper] theorem advance_eq_advance_iff {size : Nat} {x : PackedIndex} (h : x.WF size) (m n : Nat) :
     x.advance size m = x.advance size n ↔ m % (2 * size) = n % (2 * size) := by
   have hL := lapPos_lt h
   constructor
@@ -257,18 +256,20 @@ theorem advance_eq_advance_iff {size : Nat} {x : PackedIndex} (h : x.WF size) (m
 
 /-- The positions of the first `2 * size` steps are pairwise distinct; in particular a list of at
     most Queue Size descriptors never reuses a ring slot (with the same wrap counter). -/
-theorem advance_injective_lt {size : Nat} {x : PackedIndex} (h : x.WF size) {m n : Nat}
+@[oasis_helper] theorem advance_injective_lt {size : Nat} {x : PackedIndex} (h : x.WF size) {m n : Nat}
     (hm : m < 2 * size) (hn : n < 2 * size) (heq : x.advance size m = x.advance size n) : m = n := by
   have := (advance_eq_advance_iff h m n).1 heq
   rwa [Nat.mod_eq_of_lt hm, Nat.mod_eq_of_lt hn] at this
 
-@[ext]
+@[ext, oasis_helper]
 theorem ext {a b : PackedIndex} (hi : a.index = b.index) (hw : a.wrapCounter = b.wrapCounter) :
     a = b := by
   cases a; cases b; simp_all
 
+attribute [oasis_helper] LeanVirtio.Strong.PackedIndex.ext_iff
+
 /-- Exact single-step branch characterization of `PackedIndex.stepOne` (§2.8.1). -/
-theorem stepOne_spec {size : Nat} {x : PackedIndex} (h : x.WF size) :
+@[oasis_helper] theorem stepOne_spec {size : Nat} {x : PackedIndex} (h : x.WF size) :
     x.stepOne size =
       if x.index + 1 = size then ⟨0, !x.wrapCounter⟩ else ⟨x.index + 1, x.wrapCounter⟩ := by
   obtain ⟨i, w⟩ := x
@@ -283,7 +284,7 @@ theorem stepOne_spec {size : Nat} {x : PackedIndex} (h : x.WF size) :
 
 /-- Advancing by one full ring pass (`size` steps) returns to the same index with the wrap counter
     inverted (§2.8.1). -/
-theorem advance_size_flips_wrap {size : Nat} {x : PackedIndex} (h : x.WF size) :
+@[oasis_helper] theorem advance_size_flips_wrap {size : Nat} {x : PackedIndex} (h : x.WF size) :
     x.advance size size = ⟨x.index, !x.wrapCounter⟩ := by
   obtain ⟨c, w⟩ := x
   rw [advance_closed_form w h.1 size]
@@ -315,7 +316,7 @@ def markUsedFlags (flags : BitVec 16) (w : Bool) : BitVec 16 :=
 namespace PackedIndexAux
 
 /-- Masking a `BitVec 16` with `1#16 <<< k` (`k < 16`) tests bit `k`. -/
-theorem and_shiftLeft_ne_zero (x : BitVec 16) (k : Nat) (hk : k < 16) :
+@[oasis_helper] theorem and_shiftLeft_ne_zero (x : BitVec 16) (k : Nat) (hk : k < 16) :
     (x &&& (1#16 <<< k) != 0#16) = x.getLsbD k := by
   have hbit : ∀ i, i < 16 → (1#16 <<< k).getLsbD i = decide (i = k) := by
     intro i hi
@@ -340,10 +341,10 @@ theorem and_shiftLeft_ne_zero (x : BitVec 16) (k : Nat) (hk : k < 16) :
       intro h0; rw [h0, BitVec.getLsbD_zero] at htrue; exact Bool.false_ne_true htrue
     simp [hne]
 
-theorem availBit_eq (d : PackedDesc) : d.availBit = d.flags.getLsbD 7 :=
+@[oasis_helper] theorem availBit_eq (d : PackedDesc) : d.availBit = d.flags.getLsbD 7 :=
   and_shiftLeft_ne_zero d.flags 7 (by decide)
 
-theorem usedBit_eq (d : PackedDesc) : d.usedBit = d.flags.getLsbD 15 :=
+@[oasis_helper] theorem usedBit_eq (d : PackedDesc) : d.usedBit = d.flags.getLsbD 15 :=
   and_shiftLeft_ne_zero d.flags 15 (by decide)
 
 private theorem getLsbD_avail (k : Nat) (hk : k < 16) :
@@ -367,7 +368,7 @@ private theorem getLsbD_used (k : Nat) (hk : k < 16) :
     · simp [h, hlt]; omega
 
 /-- `clearAvailUsed` clears AVAIL (bit 7) and USED (bit 15) and keeps every other bit. -/
-theorem testBit_clearAvailUsed (f : BitVec 16) (k : Nat) (hk : k < 16) :
+@[oasis_helper] theorem testBit_clearAvailUsed (f : BitVec 16) (k : Nat) (hk : k < 16) :
     (clearAvailUsed f).getLsbD k = if k = 7 ∨ k = 15 then false else f.getLsbD k := by
   unfold clearAvailUsed
   rw [BitVec.getLsbD_and, BitVec.getLsbD_not, decide_eq_true hk, Bool.true_and, BitVec.getLsbD_or,
@@ -380,7 +381,7 @@ theorem testBit_clearAvailUsed (f : BitVec 16) (k : Nat) (hk : k < 16) :
 
 /-- `markAvailFlags f w` sets AVAIL (bit 7) to `w` and USED (bit 15) to `!w`, and keeps every
     other bit of `f`. -/
-theorem testBit_markAvailFlags (f : BitVec 16) (w : Bool) (k : Nat) (hk : k < 16) :
+@[oasis_helper] theorem testBit_markAvailFlags (f : BitVec 16) (w : Bool) (k : Nat) (hk : k < 16) :
     (markAvailFlags f w).getLsbD k = if k = 7 then w else if k = 15 then !w else f.getLsbD k := by
   unfold markAvailFlags
   rw [BitVec.getLsbD_or, testBit_clearAvailUsed f k hk]
@@ -400,7 +401,7 @@ theorem testBit_markAvailFlags (f : BitVec 16) (w : Bool) (k : Nat) (hk : k < 16
 
 /-- `markUsedFlags f w` sets AVAIL (bit 7) and USED (bit 15) to `w`, and keeps every other bit
     of `f`. -/
-theorem testBit_markUsedFlags (f : BitVec 16) (w : Bool) (k : Nat) (hk : k < 16) :
+@[oasis_helper] theorem testBit_markUsedFlags (f : BitVec 16) (w : Bool) (k : Nat) (hk : k < 16) :
     (markUsedFlags f w).getLsbD k = if k = 7 ∨ k = 15 then w else f.getLsbD k := by
   unfold markUsedFlags
   rw [BitVec.getLsbD_or, testBit_clearAvailUsed f k hk]
@@ -421,9 +422,47 @@ theorem testBit_markUsedFlags (f : BitVec 16) (w : Bool) (k : Nat) (hk : k < 16)
 end PackedIndexAux
 
 open PackedIndexAux in
+/-- To mark a descriptor as available, the driver sets `VIRTQ_DESC_F_AVAIL` to match the Driver
+    Ring Wrap Counter (§2.8.1). -/
+@[oasis "packed.wrap.counter_and_avail_used_bits" obligation]
+theorem markAvailFlags_availBit (d : PackedDesc) (w : Bool) :
+    ({ d with flags := markAvailFlags d.flags w } : PackedDesc).availBit = w := by
+  have h7 := testBit_markAvailFlags d.flags w 7 (by decide)
+  simp only [availBit_eq, h7, ↓reduceIte]
+
+open PackedIndexAux in
+/-- To mark a descriptor as available, the driver sets `VIRTQ_DESC_F_USED` to match the inverse
+    of the Driver Ring Wrap Counter (§2.8.1). -/
+@[oasis "packed.wrap.counter_and_avail_used_bits" obligation]
+theorem markAvailFlags_usedBit (d : PackedDesc) (w : Bool) :
+    ({ d with flags := markAvailFlags d.flags w } : PackedDesc).usedBit = !w := by
+  have h15 := testBit_markAvailFlags d.flags w 15 (by decide)
+  simp only [usedBit_eq]
+  rw [h15]
+  simp
+
+open PackedIndexAux in
+/-- To mark a descriptor as used, the device sets `VIRTQ_DESC_F_AVAIL` to match the Device Ring
+    Wrap Counter (§2.8.1). -/
+@[oasis "packed.wrap.counter_and_avail_used_bits" obligation]
+theorem markUsedFlags_availBit (d : PackedDesc) (w : Bool) :
+    ({ d with flags := markUsedFlags d.flags w } : PackedDesc).availBit = w := by
+  have h7 := testBit_markUsedFlags d.flags w 7 (by decide)
+  simp only [availBit_eq, h7, true_or, ↓reduceIte]
+
+open PackedIndexAux in
+/-- To mark a descriptor as used, the device sets `VIRTQ_DESC_F_USED` to match the Device Ring
+    Wrap Counter (§2.8.1). -/
+@[oasis "packed.wrap.counter_and_avail_used_bits" obligation]
+theorem markUsedFlags_usedBit (d : PackedDesc) (w : Bool) :
+    ({ d with flags := markUsedFlags d.flags w } : PackedDesc).usedBit = w := by
+  have h15 := testBit_markUsedFlags d.flags w 15 (by decide)
+  simp only [usedBit_eq, h15, or_true, ↓reduceIte]
+
+open PackedIndexAux in
 /-- A descriptor the driver made available with counter `w` is available for counter `w` and
     not for `!w`. -/
-@[oasis "packed.wrap.counter_and_avail_used_bits" refinement]
+@[model_check "packed.wrap.counter_and_avail_used_bits", oasis_helper]
 theorem isAvailable_markAvail (d : PackedDesc) (w : Bool) :
     ({ d with flags := markAvailFlags d.flags w } : PackedDesc).isAvailable w = true ∧
     ({ d with flags := markAvailFlags d.flags w } : PackedDesc).isAvailable (!w) = false := by
@@ -432,9 +471,22 @@ theorem isAvailable_markAvail (d : PackedDesc) (w : Bool) :
   simp only [PackedDesc.isAvailable, availBit_eq, usedBit_eq, h7, h15]
   cases w <;> simp
 
+/-- A descriptor marked available with wrap counter `w` is available for counter `w` (§2.8.1). -/
+@[oasis "packed.wrap.counter_and_avail_used_bits" obligation]
+theorem isAvailable_markAvail_self (d : PackedDesc) (w : Bool) :
+    ({ d with flags := markAvailFlags d.flags w } : PackedDesc).isAvailable w = true :=
+  (isAvailable_markAvail d w).1
+
+/-- A descriptor marked available with wrap counter `w` is not available for counter `!w` (§2.8.1). -/
+@[oasis "packed.wrap.counter_and_avail_used_bits" obligation]
+theorem isAvailable_markAvail_opposite (d : PackedDesc) (w : Bool) :
+    ({ d with flags := markAvailFlags d.flags w } : PackedDesc).isAvailable (!w) = false :=
+  (isAvailable_markAvail d w).2
+
 open PackedIndexAux in
 /-- A descriptor the device marked used is not available for either counter value. -/
-@[oasis "packed.wrap.counter_and_avail_used_bits" refinement]
+@[oasis "packed.wrap.counter_and_avail_used_bits" obligation,
+  oasis "packed.wrap.counter_and_avail_used_bits" refinement]
 theorem isAvailable_markUsed (d : PackedDesc) (w w' : Bool) :
     ({ d with flags := markUsedFlags d.flags w } : PackedDesc).isAvailable w' = false := by
   have h7 := testBit_markUsedFlags d.flags w 7 (by decide)
@@ -443,14 +495,14 @@ theorem isAvailable_markUsed (d : PackedDesc) (w w' : Bool) :
   cases w <;> cases w' <;> simp
 
 /-- Exact bit-level characterization of `PackedDesc.isAvailable` (§2.8.1). -/
-@[oasis "packed.wrap.counter_and_avail_used_bits" refinement]
+@[oasis "packed.wrap.counter_and_avail_used_bits" obligation]
 theorem PackedDesc.isAvailable_iff (d : PackedDesc) (w : Bool) :
     d.isAvailable w = true ↔ (d.availBit = w ∧ d.usedBit = !w) := by
   unfold PackedDesc.isAvailable
   cases d.availBit <;> cases d.usedBit <;> cases w <;> decide
 
 /-- Any available Packed descriptor has opposite `AVAIL` and `USED` flag bits (§2.8.1). -/
-theorem PackedDesc.isAvailable_implies_bits_differ (d : PackedDesc) (w : Bool)
+@[oasis_helper] theorem PackedDesc.isAvailable_implies_bits_differ (d : PackedDesc) (w : Bool)
     (h : d.isAvailable w = true) : d.availBit ≠ d.usedBit := by
   obtain ⟨ha, hu⟩ := (PackedDesc.isAvailable_iff d w).mp h
   rw [ha, hu]
@@ -458,7 +510,7 @@ theorem PackedDesc.isAvailable_implies_bits_differ (d : PackedDesc) (w : Bool)
 
 /-- A descriptor with `availBit = usedBit` (e.g. a used descriptor) is unavailable under both
     wrap counter polarities (§2.8.1). -/
-@[oasis "packed.wrap.counter_and_avail_used_bits" refinement]
+@[oasis "packed.wrap.counter_and_avail_used_bits" obligation]
 theorem PackedDesc.equal_bits_unavailable_for_all (d : PackedDesc)
     (heq : d.availBit = d.usedBit) (w : Bool) :
     d.isAvailable w = false := by
@@ -468,7 +520,7 @@ theorem PackedDesc.equal_bits_unavailable_for_all (d : PackedDesc)
 
 /-- Flipping the device wrap counter automatically invalidates any previously available descriptor
     without rewriting its flags (§2.8.1). -/
-theorem PackedDesc.isAvailable_flip_wrap_false (d : PackedDesc) (w : Bool)
+@[oasis_helper] theorem PackedDesc.isAvailable_flip_wrap_false (d : PackedDesc) (w : Bool)
     (h : d.isAvailable w = true) : d.isAvailable (!w) = false := by
   obtain ⟨ha, hu⟩ := (PackedDesc.isAvailable_iff d w).mp h
   unfold PackedDesc.isAvailable

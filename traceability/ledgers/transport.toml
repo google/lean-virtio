@@ -500,7 +500,7 @@ sentence_ids = [
 ]
 summary = "Setting `FAILED` latches bit 7 and blocks all subsequent non-zero status writes until device reset (`0`), and `DEVICE_NEEDS_RESET` blocks all forward transitions and marks the device non-live (`isDeviceLive = false`)."
 positive_witnesses = ["LeanVirtio.Transport.pos_lifecycle_runTrace_and_all_12_features_both_polarities"]
-negative_witnesses = ["LeanVirtio.Transport.neg_mmio_32bit_truncation_attacks_rejected", "LeanVirtio.Transport.T_lifecycle_failed_blocks_progress"]
+negative_witnesses = ["LeanVirtio.Transport.neg_mmio_32bit_truncation_attacks_rejected", "LeanVirtio.Transport.neg_lifecycle_failed_blocks_progress"]
 
 [[requirements.alignments]]
 sentence_id = "content.tex:drv-device-status-field#13aedd4f"
@@ -1076,7 +1076,7 @@ negative_witnesses = ["LeanVirtio.Transport.neg_suspend_unnegotiated_and_preinit
 [[requirements.alignments]]
 sentence_id = "content.tex:dev-device-suspend#967db59e"
 oasis_span = "MUST ignore any operations on the SUSPEND bit from the driver if the device has not been completely initialized"
-lean_target = "LeanVirtio.Transport.T_lifecycle_suspend_ignored_before_driver_ok"
+lean_target = "LeanVirtio.Transport.stepLifecycle_suspend_rejected_before_driver_ok"
 polarity = "rejection-branch"
 
 [[requirements]]
@@ -1749,7 +1749,7 @@ sentence_ids = [
   "transport-pci.tex:drv-common-configuration-structure-layout#be88ee16",
   "transport-pci.tex:drv-common-configuration-structure-layout#9624374f",
 ]
-summary = "PCI `queue_size` reports `0` for unavailable queues (`T_pci_queue_size_unavailable_reads_zero`), presents `0` or a power of 2 whenever `VIRTIO_F_RING_PACKED` has not been negotiated (`T_pci_queue_size_split_pow2_or_zero`), forbids `0` for Packed and non-powers-of-two for Split, requires staged ring fields satisfying Virtqueue `VqConfig.layoutWF` before `queue_enable = 1` succeeds (`stepPci_queueEnable_ok_iff`, `T_pci_enable_implies_declarative_layout`), and unconditionally rejects writing `0` to `queue_enable` (`T_pci_queue_enable_zero_rejected`)."
+summary = "PCI `queue_size` reports `0` for unavailable queues (`T_pci_queue_size_unavailable_reads_zero`), presents `0` or a power of 2 whenever `VIRTIO_F_RING_PACKED` has not been negotiated (`T_pci_queue_size_split_pow2_or_zero`), forbids `0` for Packed and non-powers-of-two for Split, requires staged ring fields satisfying Virtqueue `VqConfig.layoutWF` before `queue_enable = 1` succeeds (`stepPci_queueEnable_ok_iff`, `T_pci_enable_implies_declarative_layout`), and forbids the driver to write `0` to `queue_enable` (`pci_queue_enable_zero_forbidden`)."
 positive_witnesses = ["LeanVirtio.Transport.pos_pci_split_full_lifecycle_and_reset_recovery", "LeanVirtio.Transport.pos_pci_packed_non_pow2_and_ring_reset"]
 negative_witnesses = ["LeanVirtio.Transport.neg_pci_partial_split_write_rejected_on_enable", "LeanVirtio.Transport.neg_split_non_pow2_and_early_notify_rejected"]
 
@@ -1762,7 +1762,7 @@ polarity = "direct"
 [[requirements.alignments]]
 sentence_id = "transport-pci.tex:drv-common-configuration-structure-layout#9624374f"
 oasis_span = "MUST NOT write a 0 to queue_enable"
-lean_target = "LeanVirtio.Transport.T_pci_queue_enable_zero_rejected"
+lean_target = "LeanVirtio.Transport.pci_queue_enable_zero_forbidden"
 polarity = "rejection-branch"
 
 [[requirements.alignments]]
@@ -2450,7 +2450,7 @@ negative_witnesses = ["LeanVirtio.Transport.neg_mmio_32bit_truncation_attacks_re
 [[requirements.alignments]]
 sentence_id = "transport-mmio.tex:mmio-device-register-layout#4677aa12"
 oasis_span = "Virtqueue size"
-lean_target = "LeanVirtio.Transport.T_mmio_no_32bit_truncation_queue_size"
+lean_target = "LeanVirtio.Transport.T_mmio_queue_size_gt_max_rejected"
 polarity = "direct"
 
 [[requirements.alignments]]
@@ -2462,7 +2462,7 @@ polarity = "direct"
 [[requirements.alignments]]
 sentence_id = "transport-mmio.tex:mmio-device-register-layout#4677aa12"
 oasis_span = "Device status"
-lean_target = "LeanVirtio.Transport.T_mmio_no_32bit_truncation_status"
+lean_target = "LeanVirtio.Transport.T_mmio_status_rejects_high_bits"
 polarity = "direct"
 
 [[requirements.alignments]]
@@ -2496,7 +2496,7 @@ polarity = "direct"
 [[requirements.alignments]]
 sentence_id = "transport-mmio.tex:drv-mmio-device-register-layout#184f61d0"
 oasis_span = "When QueueReady is not zero, the driver MUST NOT access QueueSize"
-lean_target = "LeanVirtio.Transport.T_mmio_post_enable_immutable"
+lean_target = "LeanVirtio.Transport.T_mmio_post_enable_layout_write_rejected"
 polarity = "rejection-branch"
 
 [[requirements.alignments]]

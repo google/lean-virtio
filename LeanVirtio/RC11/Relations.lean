@@ -130,23 +130,23 @@ def psc (G : Graph) : Rel Event :=
 
 /-! ## Support Lemmas (Endpoints Lie in `G.events`) -/
 
-theorem po_supp {G : Graph} {a b : Event} (h : G.po a b) : a ∈ G.events ∧ b ∈ G.events :=
+@[oasis_helper] theorem po_supp {G : Graph} {a b : Event} (h : G.po a b) : a ∈ G.events ∧ b ∈ G.events :=
   ⟨h.1, h.2.1⟩
 
-theorem poLoc_supp {G : Graph} {a b : Event} (h : G.poLoc a b) : a ∈ G.events ∧ b ∈ G.events :=
+@[oasis_helper] theorem poLoc_supp {G : Graph} {a b : Event} (h : G.poLoc a b) : a ∈ G.events ∧ b ∈ G.events :=
   po_supp h.1
 
-theorem poNeLoc_supp {G : Graph} {a b : Event} (h : G.poNeLoc a b) : a ∈ G.events ∧ b ∈ G.events :=
+@[oasis_helper] theorem poNeLoc_supp {G : Graph} {a b : Event} (h : G.poNeLoc a b) : a ∈ G.events ∧ b ∈ G.events :=
   po_supp h.1
 
-theorem fr_supp {G : Graph}
+@[oasis_helper] theorem fr_supp {G : Graph}
     (hrf : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmo : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     {a b : Event} (h : G.fr a b) : a ∈ G.events ∧ b ∈ G.events := by
   rcases h with ⟨w, hwa, hwb⟩
   exact ⟨(hrf w a hwa).2, (hmo w b hwb).2⟩
 
-theorem rsStep_supp {G : Graph}
+@[oasis_helper] theorem rsStep_supp {G : Graph}
     (hrf : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmw : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
     {a b : Event} (h : G.rsStep a b) : a ∈ G.events ∧ b ∈ G.events := by
@@ -160,7 +160,7 @@ private theorem transGen_supp {α : Type} {V : List α} {R : Rel α}
   | single h => exact hsupp _ _ h
   | tail _ hbc ih => exact ⟨ih.1, (hsupp _ _ hbc).2⟩
 
-theorem rs_supp {G : Graph}
+@[oasis_helper] theorem rs_supp {G : Graph}
     (hrf : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmw : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
     {a b : Event} (h : G.rs a b) : a ∈ G.events ∧ b ∈ G.events := by
@@ -170,20 +170,20 @@ theorem rs_supp {G : Graph}
   · exact hw0
   · exact (transGen_supp (fun _ _ h0 => rsStep_supp hrf hrmw h0) ht).2
 
-theorem sw_supp {G : Graph} {a b : Event} (h : G.sw a b) : a ∈ G.events ∧ b ∈ G.events :=
+@[oasis_helper] theorem sw_supp {G : Graph} {a b : Event} (h : G.sw a b) : a ∈ G.events ∧ b ∈ G.events :=
   ⟨h.1, h.2.1⟩
 
-theorem hb_supp {G : Graph} {a b : Event} (h : G.hb a b) : a ∈ G.events ∧ b ∈ G.events :=
+@[oasis_helper] theorem hb_supp {G : Graph} {a b : Event} (h : G.hb a b) : a ∈ G.events ∧ b ∈ G.events :=
   transGen_supp (fun _ _ hp => hp.elim po_supp sw_supp) h
 
-theorem eco_supp {G : Graph}
+@[oasis_helper] theorem eco_supp {G : Graph}
     (hrf : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmo : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     {a b : Event} (h : G.eco a b) : a ∈ G.events ∧ b ∈ G.events :=
   transGen_supp (fun _ _ he =>
     he.elim (fun h1 => h1.elim (hrf _ _) (hmo _ _)) (fr_supp hrf hmo)) h
 
-theorem scb_supp {G : Graph}
+@[oasis_helper] theorem scb_supp {G : Graph}
     (hrf : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmo : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     {a b : Event} (h : G.scb a b) : a ∈ G.events ∧ b ∈ G.events := by
@@ -194,18 +194,18 @@ theorem scb_supp {G : Graph}
   · exact hmo _ _ hm
   · exact fr_supp hrf hmo hfr
 
-theorem psc_base_supp {G : Graph} {a b : Event} (h : G.psc_base a b) :
+@[oasis_helper] theorem psc_base_supp {G : Graph} {a b : Event} (h : G.psc_base a b) :
     a ∈ G.events ∧ b ∈ G.events := by
   rcases h with ⟨_, _, ha, _, hb⟩
   refine ⟨?_, ?_⟩
   · rcases ha with ⟨h1, _⟩ | ⟨h1, _⟩ <;> exact h1
   · rcases hb with ⟨h1, _⟩ | ⟨h1, _⟩ <;> exact h1
 
-theorem psc_F_supp {G : Graph} {a b : Event} (h : G.psc_F a b) :
+@[oasis_helper] theorem psc_F_supp {G : Graph} {a b : Event} (h : G.psc_F a b) :
     a ∈ G.events ∧ b ∈ G.events :=
   ⟨h.1, h.2.2.1⟩
 
-theorem psc_supp {G : Graph} {a b : Event} (h : G.psc a b) :
+@[oasis_helper] theorem psc_supp {G : Graph} {a b : Event} (h : G.psc a b) :
     a ∈ G.events ∧ b ∈ G.events :=
   h.elim psc_base_supp psc_F_supp
 
@@ -309,24 +309,24 @@ def mkPscTable (G : Graph) (rfB moB rmwB : Event → Event → Bool) : List (Eve
   let scbTbl := relTable G.events (scbBoolWith G moB frTbl hbTbl)
   relTable G.events (pscBoolWith G hbTbl ecoTbl scbTbl)
 
-theorem poBool_iff (G : Graph) (a b : Event) :
+@[oasis_helper] theorem poBool_iff (G : Graph) (a b : Event) :
     poBool G a b = true ↔ G.po a b := by
   simp [poBool, po, List.contains_eq_mem, and_assoc]
 
-theorem poLocBool_iff (G : Graph) (a b : Event) :
+@[oasis_helper] theorem poLocBool_iff (G : Graph) (a b : Event) :
     poLocBool G a b = true ↔ G.poLoc a b := by
   simp [poLocBool, poLoc, poBool_iff]
 
-theorem poNeLocBool_iff (G : Graph) (a b : Event) :
+@[oasis_helper] theorem poNeLocBool_iff (G : Graph) (a b : Event) :
     poNeLocBool G a b = true ↔ G.poNeLoc a b := by
   simp [poNeLocBool, poNeLoc, poBool_iff]
 
-theorem poImmBool_iff (G : Graph) (a b : Event) :
+@[oasis_helper] theorem poImmBool_iff (G : Graph) (a b : Event) :
     poImmBool G a b = true ↔ G.poImm a b := by
   simp only [poImmBool, poImm, Bool.and_eq_true, Bool.not_eq_true', Bool.eq_false_iff,
     ne_eq, List.any_eq_true, not_exists, not_and, poBool_iff]
 
-theorem frBool_iff {G : Graph} {rfB moB : Event → Event → Bool}
+@[oasis_helper] theorem frBool_iff {G : Graph} {rfB moB : Event → Event → Bool}
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hrfIff : ∀ x y, rfB x y = true ↔ G.rf x y)
     (hmoIff : ∀ x y, moB x y = true ↔ G.mo x y)
@@ -339,7 +339,7 @@ theorem frBool_iff {G : Graph} {rfB moB : Event → Event → Bool}
   · rintro ⟨w, hwa, hwb⟩
     exact ⟨w, (hrfSupp w a hwa).1, hwa, hwb⟩
 
-theorem rsStepBool_iff {G : Graph} {rfB rmwB : Event → Event → Bool}
+@[oasis_helper] theorem rsStepBool_iff {G : Graph} {rfB rmwB : Event → Event → Bool}
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hrfIff : ∀ x y, rfB x y = true ↔ G.rf x y)
     (hrmwIff : ∀ x y, rmwB x y = true ↔ G.rmw x y)
@@ -352,7 +352,7 @@ theorem rsStepBool_iff {G : Graph} {rfB rmwB : Event → Event → Bool}
   · rintro ⟨r, har, hrb⟩
     exact ⟨r, (hrfSupp a r har).2, har, hrb⟩
 
-theorem rsBoolWith_iff {G : Graph} {rfB rmwB : Event → Event → Bool}
+@[oasis_helper] theorem rsBoolWith_iff {G : Graph} {rfB rmwB : Event → Event → Bool}
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
     (hrfIff : ∀ x y, rfB x y = true ↔ G.rf x y)
@@ -370,7 +370,7 @@ theorem rsBoolWith_iff {G : Graph} {rfB rmwB : Event → Event → Bool}
   · rintro ⟨ha, haW, w0, hw0, hw0W, haw0, hw0b⟩
     exact ⟨⟨ha, haW⟩, ⟨w0, hw0, ⟨⟨hw0W, haw0⟩, hw0b⟩⟩⟩
 
-theorem swBoolWith_iff {G : Graph} {rfB rmwB : Event → Event → Bool}
+@[oasis_helper] theorem swBoolWith_iff {G : Graph} {rfB rmwB : Event → Event → Bool}
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
     (hrfIff : ∀ x y, rfB x y = true ↔ G.rf x y)
@@ -393,7 +393,7 @@ theorem swBoolWith_iff {G : Graph} {rfB rmwB : Event → Event → Bool}
     · exact Or.inl ⟨h1, h2.symm⟩
     · exact Or.inr h
 
-theorem tableLookup_mkHbTable_iff {G : Graph} {rfB rmwB : Event → Event → Bool}
+@[oasis_helper] theorem tableLookup_mkHbTable_iff {G : Graph} {rfB rmwB : Event → Event → Bool}
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
     (hrfIff : ∀ x y, rfB x y = true ↔ G.rf x y)
@@ -413,7 +413,7 @@ theorem tableLookup_mkHbTable_iff {G : Graph} {rfB rmwB : Event → Event → Bo
     simp only [Bool.or_eq_true, Rel.union, poBool_iff, hswLookup]
   exact tableLookup_reachTable_iff hstepSupp hstepIff a b
 
-theorem tableLookup_mkEcoTable_iff {G : Graph} {rfB moB : Event → Event → Bool}
+@[oasis_helper] theorem tableLookup_mkEcoTable_iff {G : Graph} {rfB moB : Event → Event → Bool}
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrfIff : ∀ x y, rfB x y = true ↔ G.rf x y)
@@ -432,7 +432,7 @@ theorem tableLookup_mkEcoTable_iff {G : Graph} {rfB moB : Event → Event → Bo
     simp only [Bool.or_eq_true, Rel.union, hrfIff, hmoIff, hfrLookup]
   exact tableLookup_reachTable_iff hstepSupp hstepIff a b
 
-theorem scbBoolWith_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
+@[oasis_helper] theorem scbBoolWith_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -461,7 +461,7 @@ theorem scbBoolWith_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
     · exact Or.inl (Or.inr h)
     · exact Or.inr h
 
-theorem pscBoolWith_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
+@[oasis_helper] theorem pscBoolWith_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -530,7 +530,7 @@ theorem pscBoolWith_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
       · exact Or.inl h1
       · exact Or.inr ⟨c, (hb_supp hac).2, hac, d, (hb_supp hdb).1, hcd, hdb⟩
 
-theorem tableLookup_mkPscTable_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
+@[oasis_helper] theorem tableLookup_mkPscTable_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)

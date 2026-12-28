@@ -64,22 +64,22 @@ def samplePackedCfg : VqConfig :=
   oasis "split.layout.max_queue_size" witness,
   oasis "split.layout.alignment_and_contiguity" witness,
   oasis "split.desc.no_write_desc_table" witness]
-theorem nonvacuity_T2_splitWF : sampleSplitCfg.splitWF sampleGuestRam256MiB = true := by decide
+private theorem nonvacuity_T2_splitWF : sampleSplitCfg.splitWF sampleGuestRam256MiB = true := by decide
 
 /-- Non-vacuity witness: `VqConfig.packedWF` is satisfiable. -/
 @[oasis "packed.layout.alignment_and_size" witness]
-theorem nonvacuity_T2_packedWF : samplePackedCfg.packedWF sampleGuestRam256MiB = true := by decide
+private theorem nonvacuity_T2_packedWF : samplePackedCfg.packedWF sampleGuestRam256MiB = true := by decide
 
 /-- Non-vacuity witness (§2.8.10.1): Packed Virtqueues accept non-power-of-two Queue Sizes (e.g. `300`). -/
 @[oasis "packed.layout.alignment_and_size" witness]
-theorem nonvacuity_packed_non_pow2_size_300 :
+private theorem nonvacuity_packed_non_pow2_size_300 :
     isPowerOfTwo 300 = false ∧
     ({ samplePackedCfg with size := 300 } : VqConfig).packedWF sampleGuestRam256MiB = true := by
   decide
 
 /-- Non-vacuity witness (§2.8): `PackedRingFeatureNegotiated` holds on `samplePackedCfg`. -/
 @[oasis "packed.feature.ring_packed" witness]
-theorem nonvacuity_packed_ring_feature :
+private theorem nonvacuity_packed_ring_feature :
     packedRingFeatureCheck samplePackedCfg = true ∧
     packedRingFeatureCheck sampleSplitCfg = false := by
   decide
@@ -97,7 +97,7 @@ def sampleValidSplitOracle : SplitDescOracle
   oasis "split.desc.no_write_readable" witness,
   oasis "split.desc.max_chain_len_queue_size" witness,
   oasis "split.desc.index_bounds_and_ram" witness]
-theorem nonvacuity_T1_chainSpec_accepts :
+private theorem nonvacuity_T1_chainSpec_accepts :
     chainSpec (.oasis true) sampleSplitCfg sampleGuestRam256MiB sampleValidSplitOracle 0 =
       .ok {
         readable := [⟨0x10000, 16⟩, ⟨0x20000, 512⟩]
@@ -108,7 +108,7 @@ theorem nonvacuity_T1_chainSpec_accepts :
 
 /-- Non-vacuity witness (§2.7.5.3.1): `VIRTQ_DESC_F_INDIRECT` is accepted iff `VIRTIO_F_INDIRECT_DESC` is negotiated. -/
 @[oasis "split.desc.indirect_negotiated" witness]
-theorem nonvacuity_split_indirect_flag :
+private theorem nonvacuity_split_indirect_flag :
     let dInd : SplitDesc := { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_INDIRECT, next := 0 }
     splitIndirectFlagCheck { sampleSplitCfg with features := { indirectDesc := true } } dInd = true ∧
     splitIndirectFlagCheck { sampleSplitCfg with features := { indirectDesc := false } } dInd = false := by
@@ -116,12 +116,12 @@ theorem nonvacuity_split_indirect_flag :
 
 /-- Non-vacuity witness: Representation Independence partitions identical byte address streams. -/
 @[oasis "split.framing.representation_independence" witness]
-theorem nonvacuity_T3_same_flat_bytes :
+private theorem nonvacuity_T3_same_flat_bytes :
     flatRanges [⟨0x5000, 8⟩] = flatRanges [⟨0x5000, 4⟩, ⟨0x5004, 4⟩] := by decide
 
 /-- Non-vacuity witness: `mkUsedElem` accepts valid write within writable capacity. -/
 @[oasis "split.used.len_and_write_bounds" witness]
-theorem nonvacuity_T4_valid_used :
+private theorem nonvacuity_T4_valid_used :
     mkUsedElem 0 512 512 = some { id := 0, len := 512 } := by decide
 
 /-- Strict-slack and queue-bound witness (§2.7.8.2): OASIS permits a device to write more than `len`
@@ -130,7 +130,7 @@ theorem nonvacuity_T4_valid_used :
     whereas an out-of-range descriptor index (`headIdx = 300 ≥ sampleSplitCfg.size = 256`, even though
     `300 < MAX_QUEUE_SIZE`) is rejected by `ValidUsedElem sampleSplitCfg`. -/
 @[oasis "split.used.len_and_write_bounds" witness]
-theorem nonvacuity_ValidUsedElem_strict_slack :
+private theorem nonvacuity_ValidUsedElem_strict_slack :
     ValidUsedElem sampleSplitCfg 0 64 128 { id := 0, len := 32 } ∧
     mkUsedElem 0 64 128 ≠ some { id := 0, len := 32 } ∧
     ¬ ValidUsedElem sampleSplitCfg 300 64 128 { id := 300, len := 64 } := by
@@ -143,7 +143,7 @@ theorem nonvacuity_ValidUsedElem_strict_slack :
 /-- Non-vacuity witness for `Covers`: a ring part spanning two back-to-back ranges is valid
     guest memory (OASIS only requires it to be physically contiguous). -/
 @[oasis "split.layout.alignment_and_contiguity" witness]
-theorem nonvacuity_T2_span_back_to_back_regions :
+private theorem nonvacuity_T2_span_back_to_back_regions :
     ({ ranges := [⟨0x0, 0x1000⟩, ⟨0x1000, 0x1000⟩] } : RamLayout).validRange ⟨0xF00, 0x200⟩ = true := by
   decide
 
@@ -158,7 +158,7 @@ def sampleRam6GiB : RamLayout := { ranges := [⟨0x0, 0x1_8000_0000⟩, ⟨0x1_8
 /-- Non-vacuity witness (§2.7.5.2): a chain summing to exact `2^32 = U32_MOD` bytes is accepted
     under `ChainPolicy.oasis`. -/
 @[oasis "split.desc.total_len_and_no_loops" witness]
-theorem nonvacuity_T1_exact_2_32_chain :
+private theorem nonvacuity_T1_exact_2_32_chain :
     chainSpec (.oasis true) sampleSplitCfg sampleRam6GiB sampleTwoGiBOracle 0 =
       .ok {
         readable := [⟨0x1_0000_0000, 0x8000_0000⟩]
@@ -171,7 +171,7 @@ theorem nonvacuity_T1_exact_2_32_chain :
 /-- Non-vacuity witness (§2.7.7.1): driver `avail.flags` validation with and without `VIRTIO_F_EVENT_IDX`. -/
 @[oasis "split.notify.drv_used_flags_no_event_idx" witness,
   oasis "split.notify.drv_used_flags_event_idx" witness]
-theorem nonvacuity_split_driver_avail_flags :
+private theorem nonvacuity_split_driver_avail_flags :
     splitDriverAvailFlagsCheck { eventIdx := false } VIRTQ_AVAIL_F_NO_INTERRUPT = true ∧
     splitDriverAvailFlagsCheck { eventIdx := true } 0 = true ∧
     splitDriverAvailFlagsCheck { eventIdx := true } VIRTQ_AVAIL_F_NO_INTERRUPT = false := by
@@ -180,7 +180,7 @@ theorem nonvacuity_split_driver_avail_flags :
 /-- Non-vacuity witness (§2.7.7.2): device used-buffer notification obligations in both modes. -/
 @[oasis "split.notify.dev_used_no_event_idx" witness,
   oasis "split.notify.dev_used_event_idx" witness]
-theorem nonvacuity_split_used_notify_modes :
+private theorem nonvacuity_split_used_notify_modes :
     splitUsedNotifyObligation { eventIdx := false } 0 99 1 0 = .mustNotify ∧
     splitUsedNotifyObligation { eventIdx := false } VIRTQ_AVAIL_F_NO_INTERRUPT 0 1 0 = .shouldNotNotify ∧
     splitUsedNotifyObligation { eventIdx := true } VIRTQ_AVAIL_F_NO_INTERRUPT 0 1 0 = .mustNotify ∧
@@ -190,7 +190,7 @@ theorem nonvacuity_split_used_notify_modes :
 /-- Non-vacuity witness (§2.7.10.1): driver available-buffer notification obligations in both modes. -/
 @[oasis "split.notify.drv_avail_no_event_idx" witness,
   oasis "split.notify.drv_avail_event_idx" witness]
-theorem nonvacuity_split_avail_notify_modes :
+private theorem nonvacuity_split_avail_notify_modes :
     splitAvailNotifyObligation { eventIdx := false } 0 42 1 0 = .mustNotify ∧
     splitAvailNotifyObligation { eventIdx := false } VIRTQ_USED_F_NO_NOTIFY 0 1 0 = .shouldNotNotify ∧
     splitAvailNotifyObligation { eventIdx := true } VIRTQ_USED_F_NO_NOTIFY 0 1 0 = .mustNotify ∧
@@ -200,7 +200,7 @@ theorem nonvacuity_split_avail_notify_modes :
 /-- Non-vacuity witness (§2.7.10.2): device `used.flags` validation with and without `VIRTIO_F_EVENT_IDX`. -/
 @[oasis "split.notify.dev_avail_flags_no_event_idx" witness,
   oasis "split.notify.dev_avail_flags_event_idx" witness]
-theorem nonvacuity_split_device_used_flags :
+private theorem nonvacuity_split_device_used_flags :
     splitDeviceUsedFlagsCheck { eventIdx := false } VIRTQ_USED_F_NO_NOTIFY = true ∧
     splitDeviceUsedFlagsCheck { eventIdx := true } 0 = true ∧
     splitDeviceUsedFlagsCheck { eventIdx := true } VIRTQ_USED_F_NO_NOTIFY = false := by
@@ -211,7 +211,7 @@ theorem nonvacuity_split_device_used_flags :
     makes it available. -/
 @[oasis "packed.wrap.counter_and_avail_used_bits" witness,
   oasis "packed.desc.use_only_available" witness]
-theorem nonvacuity_packed_zero_init_unavailable :
+private theorem nonvacuity_packed_zero_init_unavailable :
     let zeroDesc : PackedDesc := { addr := 0#64, len := 0#32, id := 0#16, flags := 0#16 }
     let availDesc : PackedDesc := { addr := 0x10000#64, len := 64#32, id := 7#16, flags := VIRTQ_DESC_F_AVAIL }
     zeroDesc.isAvailable true = false ∧
@@ -235,7 +235,7 @@ def sampleValidPackedOracle : PackedDescOracle
   oasis "packed.sg.max_list_len_queue_size" witness,
   oasis "packed.sg.writable_after_readable" witness,
   oasis "packed.sg.use_in_chained_order" witness]
-theorem nonvacuity_packed_chain_accepts :
+private theorem nonvacuity_packed_chain_accepts :
     packedChainSpec (.oasis true) samplePackedCfg sampleGuestRam256MiB sampleValidPackedOracle ⟨0, true⟩ =
       .ok (some {
         wireId := 42#16
@@ -248,7 +248,7 @@ theorem nonvacuity_packed_chain_accepts :
 
 /-- Non-vacuity witness (§2.8.19): Packed `VIRTQ_DESC_F_INDIRECT` requires `VIRTIO_F_INDIRECT_DESC`. -/
 @[oasis "packed.indirect.negotiated" witness]
-theorem nonvacuity_packed_indirect_flag :
+private theorem nonvacuity_packed_indirect_flag :
     let dInd : PackedDesc := { addr := 0x10000#64, len := 16#32, id := 1#16,
                                flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT }
     packedIndirectFlagCheck { samplePackedCfg with features := { indirectDesc := true, ringPacked := true } } dInd = true ∧
@@ -257,7 +257,7 @@ theorem nonvacuity_packed_indirect_flag :
 
 /-- Non-vacuity witness (§2.8.10): Packed event suppression modes and wrap-crossing `.Desc` obligation. -/
 @[oasis "packed.notify.event_suppression_protocol" witness]
-theorem nonvacuity_packed_event_suppression :
+private theorem nonvacuity_packed_event_suppression :
     packedEventModeCheck { eventIdx := true } .Desc = true ∧
     packedEventModeCheck { eventIdx := false } .Desc = false ∧
     packedNotifyObligation { eventIdx := true } .Desc 256 ⟨254, true⟩ ⟨250, true⟩ ⟨4, false⟩ = .mustNotify ∧

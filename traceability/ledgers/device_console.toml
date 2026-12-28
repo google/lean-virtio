@@ -213,12 +213,47 @@ sentence_ids = [
   "device-types/console/description.tex:feature-bits#8cf08293",
   "device-types/console/description.tex:device-configuration-layout#41da617d",
 ]
-summary = "Defines the exact three §5.3.3 device-specific feature bits (`VIRTIO_CONSOLE_F_SIZE` = 0, `VIRTIO_CONSOLE_F_MULTIPORT` = 1, `VIRTIO_CONSOLE_F_EMERG_WRITE` = 2), rejects all undefined device-specific bits and PCI-only features on MMIO, and specifies exact little-endian encoding/decoding of the 12-byte `struct virtio_console_config` (`cols`, `rows`, `max_nr_ports`, `emerg_wr`)."
+summary = "Defines the exact three §5.3.3 device-specific feature bits (`VIRTIO_CONSOLE_F_SIZE` = 0, `VIRTIO_CONSOLE_F_MULTIPORT` = 1, `VIRTIO_CONSOLE_F_EMERG_WRITE` = 2) and specifies exact little-endian encoding/decoding of the 12-byte `struct virtio_console_config` (`cols`, `rows`, `max_nr_ports`, `emerg_wr`)."
 
 [[requirements.alignments]]
 sentence_id = "device-types/console/description.tex:device-configuration-layout#41da617d"
 oasis_span = "struct virtio_console_config"
 lean_target = "LeanVirtio.Device.ConsoleConfigSpace"
+polarity = "direct"
+
+[[requirements]]
+id = "console.features.device_no_undefined_offers"
+title = "Console Device Must Not Offer Undefined Device-Specific Feature Bits"
+actor = "device"
+modality = "must_not"
+disposition = "formalized"
+sentence_ids = ["content.tex:dev-feature-bits#10d252c8"]
+summary = "Under §2.2.2, the device must not offer bits in device-specific slots that §5.3.3 does not define for Console."
+positive_witnesses = ["LeanVirtio.Device.Witnesses.pos_console_features_and_factories_valid"]
+negative_witnesses = ["LeanVirtio.Device.Witnesses.neg_console_undefined_features_and_mmio_pci_only_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:dev-feature-bits#10d252c8"
+oasis_span = "not supported for the specific transport or the specific device type"
+lean_target = "LeanVirtio.Device.console_offered_only_defined_device_features"
+polarity = "direct"
+note = "Covers undefined feature bits in Console device-specific slots."
+
+[[requirements]]
+id = "console.features.driver_no_undefined_acceptance"
+title = "Console Driver Must Not Accept Undefined Device-Specific Feature Bits"
+actor = "driver"
+modality = "must_not"
+disposition = "formalized"
+sentence_ids = ["content.tex:drv-feature-bits#52e8fa65", "content.tex:drv-feature-bits#61803ca7"]
+summary = "Under §2.2.1, the driver must not accept bits in device-specific slots that §5.3.3 does not define for Console, even if the device offers them."
+positive_witnesses = ["LeanVirtio.Device.Witnesses.pos_console_features_and_factories_valid"]
+negative_witnesses = ["LeanVirtio.Device.Witnesses.neg_console_accepts_undefined_feature_rejected"]
+
+[[requirements.alignments]]
+sentence_id = "content.tex:drv-feature-bits#61803ca7"
+oasis_span = "not defined for the device type"
+lean_target = "LeanVirtio.Device.console_accepted_only_defined_device_features"
 polarity = "direct"
 
 [[requirements]]
@@ -432,6 +467,22 @@ sentence_ids = [
 ]
 summary = "When MULTIPORT is negotiated, initialization must send DEVICE_READY. Both success and failure values count."
 
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:drv-multiport-device-operation#a73ab2d9"
+oasis_span = "MUST send a VIRTIO_CONSOLE_DEVICE_READY message if VIRTIO_CONSOLE_F_MULTIPORT is negotiated"
+lean_target = "LeanVirtio.Device.ConsoleMultiportDriver.SendsDeviceReady"
+polarity = "direct"
+
+[[requirements]]
+id = "console.multiport.driver_sends_device_ready_exec"
+title = "Console Driver DEVICE_READY initialization in an Implementation"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+sentence_ids = ["device-types/console/description.tex:drv-multiport-device-operation#a73ab2d9"]
+rationale = "The model states the requirement in `ConsoleMultiportDriver.SendsDeviceReady` and checks synthetic examples. No driver implementation is proved to satisfy the predicate."
+
 [[requirements]]
 id = "console.multiport.console_port_text_suitability"
 title = "Driver SHOULD Treat Console Port as Suitable for Text Console Access"
@@ -457,6 +508,22 @@ sentence_ids = [
   "device-types/console/description.tex:drv-multiport-device-operation#7449596e",
 ]
 summary = "For every input stream, each CONSOLE_PORT receipt must eventually be followed by a driver PORT_OPEN(1) for the same port. Later receipts do not postpone this obligation indefinitely."
+
+[[requirements.alignments]]
+sentence_id = "device-types/console/description.tex:drv-multiport-device-operation#7449596e"
+oasis_span = "MUST respond with a VIRTIO_CONSOLE_PORT_OPEN message, which MUST have value set to 1"
+lean_target = "LeanVirtio.Device.ConsoleMultiportDriver.OpensConsolePortOnReceipt"
+polarity = "direct"
+
+[[requirements]]
+id = "console.multiport.console_port_open_on_receipt_exec"
+title = "Console Driver PORT_OPEN response in an Implementation"
+actor = "driver"
+modality = "must"
+disposition = "gap"
+feature_gate = "VIRTIO_CONSOLE_F_MULTIPORT"
+sentence_ids = ["device-types/console/description.tex:drv-multiport-device-operation#7449596e"]
+rationale = "The model states the requirement in `ConsoleMultiportDriver.OpensConsolePortOnReceipt` and checks synthetic examples. No driver implementation is proved to satisfy the predicate."
 
 [[requirements]]
 id = "console.multiport.console_port_open_response"
@@ -962,6 +1029,8 @@ declarations = [
   "LeanVirtio.Device.ConsoleControlHeader",
   "LeanVirtio.Device.ConsoleControlEvent",
   "LeanVirtio.Device.ConsolePortOpenResponse",
+  "LeanVirtio.Device.ConsoleMultiportDriver.SendsDeviceReady",
+  "LeanVirtio.Device.ConsoleMultiportDriver.OpensConsolePortOnReceipt",
   "LeanVirtio.Device.ConsoleMultiportDriver.MustConformance",
   "LeanVirtio.Device.ConsoleControlMsg",
   "LeanVirtio.Device.VIRTIO_CONSOLE_DEVICE_READY",
@@ -998,8 +1067,10 @@ related_requirements = [
   "console.multiport.device_remove_existing_only",
   "console.multiport.driver_device_ready",
   "console.multiport.driver_sends_device_ready",
+  "console.multiport.driver_sends_device_ready_exec",
   "console.multiport.console_port_text_suitability",
   "console.multiport.console_port_open_on_receipt",
+  "console.multiport.console_port_open_on_receipt_exec",
   "console.multiport.console_port_open_response",
   "console.multiport.init_handshake_order",
   "console.multiport.driver_port_ready_emission",

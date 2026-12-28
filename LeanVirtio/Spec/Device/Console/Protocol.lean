@@ -437,15 +437,24 @@ def replies {State : Type} (step : Step State) (initial : State) (inputs : Input
       | .portOpen pid opened => some (.sentPortOpen pid opened)
       | _ => none -- §5.3.6.2.2: no other message can answer a console nomination
 
-/-- On every input stream, each receipt must eventually be answered. The window starts
-    after receipt, includes sends from that round, and has no fixed deadline (§5.3.6.2.2). -/
-def MustConformance {State : Type} (driverFeatures : Nat) (init : Init State) (step : Step State) : Prop :=
-  let (initial, initMsgs) := init driverFeatures
+/-- A driver that negotiates MULTIPORT must send `DEVICE_READY` at initialization (§5.3.6.2.2). -/
+def SendsDeviceReady {State : Type} (driverFeatures : Nat) (init : Init State) : Prop :=
   hasFeatureBit driverFeatures VIRTIO_CONSOLE_F_MULTIPORT = true →
-  (∃ ok, ConsoleControlMsg.deviceReady ok ∈ initMsgs) ∧
-  ∀ (inputs : Inputs) i pid, inputs i = some pid →
-    ∃ count, ConsolePortOpenResponse driverFeatures
-      (.receivedConsolePort pid :: replies step initial inputs i count)
+    ∃ ok, ConsoleControlMsg.deviceReady ok ∈ (init driverFeatures).2
+
+/-- A driver that negotiates MULTIPORT must answer every `CONSOLE_PORT` receipt with
+    `PORT_OPEN(1)` for the same port. The response window starts at the receipt round and
+    has no fixed deadline (§5.3.6.2.2). -/
+def OpensConsolePortOnReceipt {State : Type} (driverFeatures : Nat) (init : Init State)
+    (step : Step State) : Prop :=
+  hasFeatureBit driverFeatures VIRTIO_CONSOLE_F_MULTIPORT = true →
+    ∀ (inputs : Inputs) (i : Nat) (pid : BitVec 32), inputs i = some pid →
+      ∃ count, ConsolePortOpenResponse driverFeatures
+        (.receivedConsolePort pid :: replies step (init driverFeatures).1 inputs i count)
+
+/-- The mandatory driver messages for MULTIPORT (§5.3.6.2.2). -/
+def MustConformance {State : Type} (driverFeatures : Nat) (init : Init State) (step : Step State) : Prop :=
+  SendsDeviceReady driverFeatures init ∧ OpensConsolePortOnReceipt driverFeatures init step
 
 end ConsoleMultiportDriver
 
@@ -1247,7 +1256,11 @@ attribute [oasis "console.features.bits_and_config_layout" definition] ConsoleAc
 attribute [oasis "console.features.bits_and_config_layout" definition] ConsoleConfigSpace
 attribute [oasis "console.features.bits_and_config_layout" definition] encodeConsoleConfig
 attribute [oasis "console.features.bits_and_config_layout" decision] consoleOfferedFeaturesCheck
+attribute [oasis "console.features.device_no_undefined_offers" definition] ConsoleOfferedFeaturesValid
+attribute [oasis "console.features.device_no_undefined_offers" decision] consoleOfferedFeaturesCheck
 attribute [oasis "console.features.bits_and_config_layout" decision] consoleAcceptedFeaturesCheck
+attribute [oasis "console.features.driver_no_undefined_acceptance" definition] ConsoleAcceptedFeaturesValid
+attribute [oasis "console.features.driver_no_undefined_acceptance" decision] consoleAcceptedFeaturesCheck
 attribute [oasis "console.features.bits_and_config_layout" decision] decodeConsoleConfig?
 
 attribute [oasis "console.emerg.allow_unconfigured_write" definition] consoleEmergWriteAllowed
@@ -1289,8 +1302,8 @@ attribute [oasis "console.multiport.driver_device_ready" definition] encodeConso
 attribute [oasis "console.multiport.driver_device_ready" definition] decodeConsoleControlMsg?
 attribute [oasis "console.multiport.driver_device_ready" definition] VIRTIO_CONSOLE_DEVICE_READY
 
-attribute [oasis "console.multiport.driver_sends_device_ready" definition] ConsoleMultiportDriver.MustConformance
-attribute [oasis "console.multiport.console_port_open_on_receipt" definition] ConsoleMultiportDriver.MustConformance
+attribute [oasis "console.multiport.driver_sends_device_ready" definition] ConsoleMultiportDriver.SendsDeviceReady
+attribute [oasis "console.multiport.console_port_open_on_receipt" definition] ConsoleMultiportDriver.OpensConsolePortOnReceipt
 attribute [oasis "console.multiport.console_port_open_response" definition] ConsolePortOpenResponse
 attribute [oasis "console.multiport.console_port_open_response" decision] consoleUnansweredPorts
 

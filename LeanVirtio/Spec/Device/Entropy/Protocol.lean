@@ -491,6 +491,7 @@ attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] res
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] drawCyclicBytes
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] entropyTargetFillLen
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] handleEntropyChain
+attribute [oasis "entropy.op.place_random_bytes_and_partial_fill" decision] entropyProtocol
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] entropyProtocol
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] entropySpec
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] entropyContract

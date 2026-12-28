@@ -222,6 +222,7 @@ def initQueueSlots (kind : TransportKind) (maxSizes : List Nat) : List QueueSlot
 /-! ## OASIS Traceability Bindings -/
 
 attribute [oasis "lifecycle.features.vq_feature_projection" definition] QueueSlotConfig.toVqConfig
+attribute [oasis "packed.feature.ring_packed" decision] initActiveQueueRuntime
 attribute [oasis "lifecycle.features.vq_feature_projection" decision] initActiveQueueRuntime
 attribute [oasis "bridge.addr64.split_32bit_reassembly" definition] assembleAddr64
 attribute [oasis "bridge.addr64.split_32bit_reassembly" definition] QueueSlotConfig.descAddr

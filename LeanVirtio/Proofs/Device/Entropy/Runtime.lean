@@ -72,6 +72,8 @@ private theorem hasFeatureBit_or_true_right {a b idx : Nat}
     and `DeviceProfilePciConfigProp` whenever `0 < qMax ≤ MAX_QUEUE_SIZE`, `extraFeatures` contains
     only valid PCI §6 bits, and either `qMax` is a power of two or `VIRTIO_F_RING_PACKED` is offered
     (§4.1.4.3.1, §4.1.4.4.1, §5.4). -/
+@[model_check "entropy.conformance.driver_and_device_clauses",
+  model_check "entropy.profile.id_and_single_requestq", oasis_helper]
 theorem T_entropy_pci_config_valid_mk
     (ram : RamLayout) (qMax : Nat) (extraFeatures : Nat := 0)
     (msixEnabled : Bool := false) (msixTableSize : Nat := 0) (sriovCap : Bool := false)
@@ -119,6 +121,8 @@ theorem T_entropy_pci_config_valid_mk
 /-- **§5.4 MMIO Factory Soundness**: `mkEntropyMmioConfig` satisfies `entropyProfile.mmioConfigValid`
     and `DeviceProfileMmioConfigProp` whenever `0 < qMax ≤ MAX_QUEUE_SIZE` and `extraFeatures`
     contains only valid MMIO §6 bits (§4.2, §5.4). -/
+@[model_check "entropy.conformance.driver_and_device_clauses",
+  model_check "entropy.profile.id_and_single_requestq", oasis_helper]
 theorem T_entropy_mmio_config_valid_mk
     (ram : RamLayout) (qMax : Nat) (extraFeatures : Nat := 0) (vendorId : BitVec 32 := 0)
     (hPos : 0 < qMax) (hBound : qMax ≤ MAX_QUEUE_SIZE)
@@ -264,7 +268,7 @@ private theorem stepPciWriteCommon_configSpace (cfg : PciDeviceConfig) (st : Pci
     If a PCI Entropy device starts with an empty config space (`deviceConfig = []`), EVERY
     `PciDeviceAction` preserves the exact `ConfigSpaceState` (both `deviceConfig = []` and unchanged
     `configGeneration`). -/
-theorem T_entropy_pci_zero_config_space_invariant
+@[oasis_helper] theorem T_entropy_pci_zero_config_space_invariant
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState) (act : PciDeviceAction)
     (hEmpty : ds.bridged.transport.configSpace.deviceConfig = [])
@@ -650,7 +654,7 @@ private theorem stepMmioWrite_configSpace
     If an MMIO Entropy device starts with an empty config space (`deviceConfig = []`), EVERY
     `MmioDeviceAction` preserves the exact `ConfigSpaceState` (both `deviceConfig = []` and unchanged
     `configGeneration`). -/
-theorem T_entropy_mmio_zero_config_space_invariant
+@[oasis_helper] theorem T_entropy_mmio_zero_config_space_invariant
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyMmioState) (act : MmioDeviceAction)
     (hEmpty : ds.bridged.transport.configSpace.deviceConfig = [])
@@ -920,7 +924,7 @@ theorem T_entropy_mmio_zero_config_space_invariant
     On a PCI Entropy device with empty config space (`deviceConfig = []`), ALL config-space reads,
     writes (when permitted by status), and device config updates (including `0 []`) are
     rejected with `.configOutOfBounds`, leaving state and `configSpace.configGeneration` unchanged. -/
-theorem T_entropy_pci_zero_config_space_rejected
+@[oasis_helper] theorem T_entropy_pci_zero_config_space_rejected
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState)
     (hEmpty : ds.bridged.transport.configSpace.deviceConfig = []) :
@@ -951,7 +955,7 @@ theorem T_entropy_pci_zero_config_space_rejected
     On a non-placeholder MMIO Entropy device with empty config space (`deviceConfig = []`), ALL config
     reads (`offset ≥ 0x100`), config writes (`offset ≥ 0x100`), and `deviceUpdateConfig` calls
     (including `0 []`) are rejected with `.configOutOfBounds` and leave state unchanged. -/
-theorem T_entropy_mmio_zero_config_space_rejected
+@[oasis_helper] theorem T_entropy_mmio_zero_config_space_rejected
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyMmioState)
     (hDev : mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
@@ -995,6 +999,7 @@ theorem T_entropy_mmio_zero_config_space_rejected
     active PCI administration virtqueue (§4.1.4.3.1), `readCommon (pciCommonOffset .queueSize) 2` returns `0`
     and `writeCommon (pciCommonOffset .queueSize) 2 val` / `writeCommon (pciCommonOffset .queueEnable) 2 1` reject with
     `.invalidQueueSelect ds.bridged.transport.queueSelect.toNat`. -/
+@[model_check "entropy.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_entropy_pci_only_queue_0_exists
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState)
@@ -1048,6 +1053,7 @@ theorem T_entropy_pci_only_queue_0_exists
     Under `MmioDeviceInv (entropyProtocol entCfg) mmioCfg ds`, `queues.length = 1`, `deviceId = 4`,
     and every `qIdx ≥ 1` has `queues[qIdx]? = none`, so `QueueSizeMax` returns `0` and
     `QueueSize` / `QueueReady = 1` reject with `.invalidQueueSelect`. -/
+@[model_check "entropy.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_entropy_mmio_only_queue_0_exists
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyMmioState)
@@ -1241,7 +1247,7 @@ private theorem stepPackedQueue_completeUsed_written_eq
     satisfied `EntropyDeviceResponseValid` (`1 ≤ usedLen ≤ writableCap < 2^32`), updated counters
     by `+1` and `+usedLen`, and left all guest bytes outside `(flatRanges req.writable).take usedLen`
     intact. -/
-theorem T_entropy_pci_complete_split_sound
+@[oasis_helper] theorem T_entropy_pci_complete_split_sound
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds ds' : EntropyPciState) (qIdx : Nat) (headIdx : BitVec 16)
     (elem : UsedElem) (usedLen : Nat)
@@ -1327,7 +1333,7 @@ theorem T_entropy_pci_complete_split_sound
 
 /-- **§5.4.6 PCI Packed Completion Soundness**:
     Packed-ring counterpart to `T_entropy_pci_complete_split_sound`. -/
-theorem T_entropy_pci_complete_packed_sound
+@[oasis_helper] theorem T_entropy_pci_complete_packed_sound
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds ds' : EntropyPciState) (qIdx : Nat) (bufferId : Nat)
     (bid usedLen : Nat) (usedIdx : PackedIndex)
@@ -1414,7 +1420,7 @@ theorem T_entropy_pci_complete_packed_sound
 /-- **§5.4.6 MMIO Split Completion Soundness**:
     MMIO counterpart to `T_entropy_pci_complete_split_sound` (including `elem.len.toNat = usedLen`,
     §2.7.8.2). -/
-theorem T_entropy_mmio_complete_split_sound
+@[oasis_helper] theorem T_entropy_mmio_complete_split_sound
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds ds' : EntropyMmioState) (qIdx : Nat) (headIdx : BitVec 16)
     (elem : UsedElem) (usedLen : Nat)
@@ -1500,7 +1506,7 @@ theorem T_entropy_mmio_complete_split_sound
 
 /-- **§5.4.6 MMIO Packed Completion Soundness**:
     MMIO Packed-ring counterpart to `T_entropy_pci_complete_packed_sound`. -/
-theorem T_entropy_mmio_complete_packed_sound
+@[oasis_helper] theorem T_entropy_mmio_complete_packed_sound
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds ds' : EntropyMmioState) (qIdx : Nat) (bufferId : Nat)
     (bid usedLen : Nat) (usedIdx : PackedIndex)
@@ -1603,7 +1609,7 @@ private theorem canStepBridgedQueue_default_to_any
     `zeroLenReadableIsViolation = true`, completing an in-flight Split chain containing any
     readable descriptor faults with `.forbiddenReadableBuffers`, leaves guest `ByteMem` untouched,
     sets `DEVICE_NEEDS_RESET`, and halts all subsequent queue actions. -/
-theorem T_entropy_pci_readable_fault_triggers_needs_reset
+@[oasis_helper] theorem T_entropy_pci_readable_fault_triggers_needs_reset
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState) (headIdx : BitVec 16) (nextAct : DeviceQueueAction)
     {q : QueueSlotConfig} {st : SplitDevState} {req : SplitInFlightReq}
@@ -1645,7 +1651,7 @@ theorem T_entropy_pci_readable_fault_triggers_needs_reset
 /-- **§5.4.6.1 / `AMB-ENT-01` MMIO Strict Readable-Buffer Fault Propagation**:
     MMIO counterpart to `T_entropy_pci_readable_fault_triggers_needs_reset` (additionally setting
     `MMIO_INT_CONFIG_CHANGE` with `cfgIrq = true`). -/
-theorem T_entropy_mmio_readable_fault_triggers_needs_reset
+@[oasis_helper] theorem T_entropy_mmio_readable_fault_triggers_needs_reset
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyMmioState) (headIdx : BitVec 16) (nextAct : DeviceQueueAction)
     {q : QueueSlotConfig} {st : SplitDevState} {req : SplitInFlightReq}
@@ -1708,6 +1714,7 @@ private theorem not_mem_flatRanges_of_not_ram_ent
   exact hOut (hCov w hwMem a haW)
 
 /-- `stepEntropyPciExplicitFill` preserves `PciDeviceInv` across every Split/Packed outcome. -/
+@[model_check "entropy.conformance.driver_and_device_clauses", oasis_helper]
 theorem stepEntropyPciExplicitFill_preserves_inv
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     {ds : EntropyPciState} (hInv : PciDeviceInv (entropyProtocol entCfg) pciCfg ds)
@@ -1771,6 +1778,7 @@ theorem stepEntropyPciExplicitFill_preserves_inv
                   dsimp only; split <;> exact hQInv _ _ _
 
 /-- `stepEntropyMmioExplicitFill` preserves `MmioDeviceInv` across every Split/Packed outcome. -/
+@[model_check "entropy.conformance.driver_and_device_clauses", oasis_helper]
 theorem stepEntropyMmioExplicitFill_preserves_inv
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     {ds : EntropyMmioState} (hInv : MmioDeviceInv (entropyProtocol entCfg) mmioCfg ds)
@@ -1836,7 +1844,7 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
 /-- **PCI Explicit-Fill Guest-RAM Spatial Confinement (§2.7.5.1, §2.8.15, §5.4.6)**:
     Under `PciDeviceInv`, `stepEntropyPciExplicitFill` leaves every address outside `pciCfg.ram`
     completely unmodified. -/
-theorem T_entropy_pci_explicitFill_writes_confined_to_ram
+@[oasis_helper] theorem T_entropy_pci_explicitFill_writes_confined_to_ram
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyPciState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
     (hInv : PciDeviceInv (entropyProtocol entCfg) pciCfg ds)
@@ -1901,7 +1909,7 @@ theorem T_entropy_pci_explicitFill_writes_confined_to_ram
 
 /-- **MMIO Explicit-Fill Guest-RAM Spatial Confinement (§2.7.5.1, §2.8.15, §5.4.6)**:
     MMIO counterpart to `T_entropy_pci_explicitFill_writes_confined_to_ram`. -/
-theorem T_entropy_mmio_explicitFill_writes_confined_to_ram
+@[oasis_helper] theorem T_entropy_mmio_explicitFill_writes_confined_to_ram
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyMmioState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
     (hInv : MmioDeviceInv (entropyProtocol entCfg) mmioCfg ds)
@@ -1969,7 +1977,7 @@ theorem T_entropy_mmio_explicitFill_writes_confined_to_ram
     NEVER truncates `reqId` modulo `2^16` to alias an in-flight `headIdx = reqId % 65536`; it
     latches `DEVICE_NEEDS_RESET`, returns `.queueFaulted (.invalidCompletionId reqId) _`, and
     leaves guest `ByteMem`, `devState`, and all in-flight requests completely untouched. -/
-theorem T_entropy_pci_explicitFill_reqId_overflow_no_truncation
+@[oasis_helper] theorem T_entropy_pci_explicitFill_reqId_overflow_no_truncation
     (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyPciState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
     {q : QueueSlotConfig} {st : SplitDevState}
@@ -2006,7 +2014,7 @@ theorem T_entropy_pci_explicitFill_reqId_overflow_no_truncation
 
 /-- **§2.7.8.2 MMIO Split `reqId ≥ 2^16` Overflow Non-Truncation Theorem**:
     MMIO counterpart to `T_entropy_pci_explicitFill_reqId_overflow_no_truncation`. -/
-theorem T_entropy_mmio_explicitFill_reqId_overflow_no_truncation
+@[oasis_helper] theorem T_entropy_mmio_explicitFill_reqId_overflow_no_truncation
     (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyMmioState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
     {q : QueueSlotConfig} {st : SplitDevState}
@@ -2043,7 +2051,7 @@ theorem T_entropy_mmio_explicitFill_reqId_overflow_no_truncation
 /-- **§2.1.2 PCI Explicit-Fill Halted-Queue Blocking Theorem**:
     When queue `0` already has local `st.needsReset = true` (Split or Packed), `stepEntropyPciExplicitFill`
     returns `(ds, .blockedNotOperational)` without writing guest `ByteMem` or mutating state. -/
-theorem T_entropy_pci_explicitFill_needsReset_blocked
+@[oasis_helper] theorem T_entropy_pci_explicitFill_needsReset_blocked
     (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyPciState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
     {q : QueueSlotConfig}
@@ -2061,7 +2069,7 @@ theorem T_entropy_pci_explicitFill_needsReset_blocked
 
 /-- **§2.1.2 MMIO Explicit-Fill Halted-Queue Blocking Theorem**:
     MMIO counterpart to `T_entropy_pci_explicitFill_needsReset_blocked`. -/
-theorem T_entropy_mmio_explicitFill_needsReset_blocked
+@[oasis_helper] theorem T_entropy_mmio_explicitFill_needsReset_blocked
     (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyMmioState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
     {q : QueueSlotConfig}
@@ -2083,7 +2091,7 @@ theorem T_entropy_mmio_explicitFill_needsReset_blocked
     the queue faults with `.queueFaulted (.inOrderCompletionViolation expected actual) _` for ANY
     `payload` and `reportedUsedLen` (strictly taking precedence over `.entropyFaulted` even on
     invalid payloads) while leaving guest `ByteMem` and `devState` completely untouched. -/
-theorem T_entropy_pci_explicitFill_split_inOrder_precedence
+@[oasis_helper] theorem T_entropy_pci_explicitFill_split_inOrder_precedence
     (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyPciState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
     {q : QueueSlotConfig} {st : SplitDevState} {req : SplitInFlightReq} {expected : BitVec 16}
@@ -2136,7 +2144,7 @@ theorem T_entropy_pci_explicitFill_split_inOrder_precedence
 
 /-- **§2.8.8 PCI Packed Explicit-Fill `VIRTIO_F_IN_ORDER` Precedence Theorem**:
     Packed-ring counterpart to `T_entropy_pci_explicitFill_split_inOrder_precedence`. -/
-theorem T_entropy_pci_explicitFill_packed_inOrder_precedence
+@[oasis_helper] theorem T_entropy_pci_explicitFill_packed_inOrder_precedence
     (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyPciState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
     {q : QueueSlotConfig} {st : PackedDevState} {req : PackedInFlightReq} {expected : Nat}
@@ -2187,7 +2195,7 @@ theorem T_entropy_pci_explicitFill_packed_inOrder_precedence
 
 /-- **§2.7.9 MMIO Split Explicit-Fill `VIRTIO_F_IN_ORDER` Precedence Theorem**:
     MMIO Split counterpart to `T_entropy_pci_explicitFill_split_inOrder_precedence`. -/
-theorem T_entropy_mmio_explicitFill_split_inOrder_precedence
+@[oasis_helper] theorem T_entropy_mmio_explicitFill_split_inOrder_precedence
     (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyMmioState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
     {q : QueueSlotConfig} {st : SplitDevState} {req : SplitInFlightReq} {expected : BitVec 16}
@@ -2240,7 +2248,7 @@ theorem T_entropy_mmio_explicitFill_split_inOrder_precedence
 
 /-- **§2.8.8 MMIO Packed Explicit-Fill `VIRTIO_F_IN_ORDER` Precedence Theorem**:
     MMIO Packed counterpart to `T_entropy_pci_explicitFill_packed_inOrder_precedence`. -/
-theorem T_entropy_mmio_explicitFill_packed_inOrder_precedence
+@[oasis_helper] theorem T_entropy_mmio_explicitFill_packed_inOrder_precedence
     (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyMmioState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
     {q : QueueSlotConfig} {st : PackedDevState} {req : PackedInFlightReq} {expected : Nat}
@@ -2345,6 +2353,7 @@ private theorem entropy_refines (cfg : EntropyConfig) (strict : cfg.policy = .oa
     unconditionally certifies `entropySpec` against its declarative `entropyContract`, discharging
     all 21 static profile, config equivalence, lifecycle/hook, refinement, safety, liveness,
     driver-compatibility, and dual-polarity constructive non-vacuity obligations. -/
+@[model_check "entropy.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
   profile_wf := by decide
   protocol_profile_eq := fun _ => rfl
@@ -2426,45 +2435,5 @@ theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
     have hServ : entropyContract.Serviceable cfg := ⟨rfl, by unfold entropyReady; decide⟩
     exact ⟨⟨cfg, mkEntropyPciConfig ram 16, hServ, by decide⟩,
            ⟨cfg, mkEntropyMmioConfig ram 16, hServ, by decide⟩⟩
-
-/-! ## OASIS §5.4 Bridged Traceability Bindings (Refinement Theorems) -/
-
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_certified
-
-attribute [oasis "entropy.profile.id_and_single_requestq" refinement] T_entropy_pci_config_valid_mk
-attribute [oasis "entropy.profile.id_and_single_requestq" refinement] T_entropy_mmio_config_valid_mk
-
-attribute [oasis "entropy.op.no_readable_buffers" refinement] T_entropy_pci_readable_fault_triggers_needs_reset
-attribute [oasis "entropy.op.no_readable_buffers" refinement] T_entropy_mmio_readable_fault_triggers_needs_reset
-
-attribute [oasis "entropy.op.place_random_bytes_and_partial_fill" refinement] T_entropy_pci_complete_split_sound
-attribute [oasis "entropy.op.place_random_bytes_and_partial_fill" refinement] T_entropy_pci_complete_packed_sound
-attribute [oasis "entropy.op.place_random_bytes_and_partial_fill" refinement] T_entropy_mmio_complete_split_sound
-attribute [oasis "entropy.op.place_random_bytes_and_partial_fill" refinement] T_entropy_mmio_complete_packed_sound
-
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_pci_config_valid_mk
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_mmio_config_valid_mk
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_pci_only_queue_0_exists
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_mmio_only_queue_0_exists
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_pci_zero_config_space_invariant
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_mmio_zero_config_space_invariant
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_pci_zero_config_space_rejected
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_mmio_zero_config_space_rejected
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_pci_complete_split_sound
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_pci_complete_packed_sound
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_mmio_complete_split_sound
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_mmio_complete_packed_sound
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] stepEntropyPciExplicitFill_preserves_inv
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] stepEntropyMmioExplicitFill_preserves_inv
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_pci_explicitFill_writes_confined_to_ram
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_mmio_explicitFill_writes_confined_to_ram
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_pci_explicitFill_reqId_overflow_no_truncation
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_mmio_explicitFill_reqId_overflow_no_truncation
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_pci_explicitFill_needsReset_blocked
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_mmio_explicitFill_needsReset_blocked
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_pci_explicitFill_split_inOrder_precedence
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_pci_explicitFill_packed_inOrder_precedence
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_mmio_explicitFill_split_inOrder_precedence
-attribute [oasis "entropy.conformance.driver_and_device_clauses" refinement] T_entropy_mmio_explicitFill_packed_inOrder_precedence
 
 end LeanVirtio.Device

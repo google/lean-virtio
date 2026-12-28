@@ -46,7 +46,7 @@ def VqConfig.layoutWF (cfg : VqConfig) (ram : RamLayout) : Bool :=
 /-- Feature-gated layout characterization (§2.8): `cfg.layoutWF ram = true` holds iff either
     `PackedRingFeatureNegotiated cfg` and `cfg.packedWF ram = true`, or
     `¬ PackedRingFeatureNegotiated cfg` and `cfg.splitWF ram = true`. -/
-@[oasis "packed.feature.ring_packed" refinement]
+@[model_check "packed.feature.ring_packed", oasis_helper]
 theorem layoutWF_iff_feature_dispatch (cfg : VqConfig) (ram : RamLayout) :
     cfg.layoutWF ram = true ↔
       (PackedRingFeatureNegotiated cfg ∧ cfg.packedWF ram = true) ∨
@@ -291,7 +291,8 @@ def oracleOfSplitList (entries : List (Nat × SplitDesc)) : StepIdx → Nat → 
   fun _ idx => (entries.find? (fun p => p.1 == idx)).map Prod.snd
 
 /-- Execute a single deterministic step of the Split Virtqueue device state machine (§2.7.4.1, §2.7.7.1, §2.7.10.2). -/
-@[oasis "split.notify.dev_handle_spurious" decision,
+@[oasis "lifecycle.features.vq_feature_projection" decision,
+  oasis "split.notify.dev_handle_spurious" decision,
   oasis "split.notify.drv_used_flags_no_event_idx" decision,
   oasis "split.notify.drv_used_flags_event_idx" decision,
   oasis "split.notify.dev_used_event_idx" decision,
@@ -611,7 +612,7 @@ structure SplitDrvUsedSliceValid (elem : UsedElem)
   eq_prefix_up_to_len : consumedBytes = writableBytes.take elem.len.toNat
 
 /-- Derived trailing-byte insensitivity from `SplitDrvUsedSliceValid.eq_prefix_up_to_len`. -/
-theorem SplitDrvUsedSliceValid.ignores_beyond_len
+@[oasis_helper] theorem SplitDrvUsedSliceValid.ignores_beyond_len
     {elem : UsedElem} {writableBytes consumedBytes : List UInt8}
     (h : SplitDrvUsedSliceValid elem writableBytes consumedBytes)
     (otherBytes : List UInt8)
@@ -620,7 +621,7 @@ theorem SplitDrvUsedSliceValid.ignores_beyond_len
   rw [hpre, h.eq_prefix_up_to_len]
 
 /-- Derived length bound on `consumedBytes` from `SplitDrvUsedSliceValid.eq_prefix_up_to_len`. -/
-theorem SplitDrvUsedSliceValid.len_bounded
+@[oasis_helper] theorem SplitDrvUsedSliceValid.len_bounded
     {elem : UsedElem} {writableBytes consumedBytes : List UInt8}
     (h : SplitDrvUsedSliceValid elem writableBytes consumedBytes) :
     consumedBytes.length ≤ elem.len.toNat := by
@@ -842,7 +843,8 @@ def packedDevCheckEventParamsOk (f : VqFeatures) (ringSize : Nat) (mode : RingEv
   (!(mode == .Desc) || decide (eventOff.index < ringSize))
 
 /-- Execute a single deterministic step of the Packed Virtqueue device state machine (§2.8, §2.8.16). -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" decision,
+@[oasis "lifecycle.features.vq_feature_projection" decision,
+  oasis "packed.notify.drv_notification_payload_and_repeats" decision,
   oasis "packed.ring.processing_and_completion_order" decision,
   oasis "packed.desc.ownership_transitions" decision]
 def stepPackedQueue

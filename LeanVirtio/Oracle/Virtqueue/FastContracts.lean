@@ -58,18 +58,18 @@ namespace LeanVirtio.Oracle
 
 /-! ## 1. `O(#intervals)` Interval Containment Soundness & Completeness -/
 
-theorem inRangeBool_eq_true_iff (r : GuestRange) (a : Nat) :
+@[oasis_helper] theorem inRangeBool_eq_true_iff (r : GuestRange) (a : Nat) :
     inRangeBool r a = true ↔ a ∈ r.flat := by
   simp [inRangeBool, GuestRange.mem_flat_iff, GuestRange.containsAddr]
 
-theorem le_foldMaxEnd (init : Nat) (rs : List GuestRange) :
+@[oasis_helper] theorem le_foldMaxEnd (init : Nat) (rs : List GuestRange) :
     init ≤ foldMaxEnd init rs := by
   induction rs generalizing init with
   | nil => exact Nat.le_refl init
   | cons r rs ih =>
     exact Nat.le_trans (Nat.le_max_left init (r.addr + r.len)) (ih _)
 
-theorem mem_le_foldMaxEnd (init : Nat) (rs : List GuestRange) {r : GuestRange}
+@[oasis_helper] theorem mem_le_foldMaxEnd (init : Nat) (rs : List GuestRange) {r : GuestRange}
     (hr : r ∈ rs) : r.addr + r.len ≤ foldMaxEnd init rs := by
   induction rs generalizing init with
   | nil => cases hr
@@ -79,7 +79,7 @@ theorem mem_le_foldMaxEnd (init : Nat) (rs : List GuestRange) {r : GuestRange}
     · exact Nat.le_trans (Nat.le_max_right init (r.addr + r.len)) (le_foldMaxEnd _ xs)
     · exact ih _ hmem
 
-theorem foldMaxEnd_attainedAux (best : GuestRange) (cs : List GuestRange) :
+@[oasis_helper] theorem foldMaxEnd_attainedAux (best : GuestRange) (cs : List GuestRange) :
     ∃ r, (r = best ∨ r ∈ cs) ∧ r.addr + r.len = foldMaxEnd (best.addr + best.len) cs := by
   induction cs generalizing best with
   | nil => exact ⟨best, Or.inl rfl, rfl⟩
@@ -102,14 +102,14 @@ theorem foldMaxEnd_attainedAux (best : GuestRange) (cs : List GuestRange) :
       · exact Or.inl rfl
       · exact Or.inr (List.mem_cons_of_mem _ hmem)
 
-theorem filter_length_add_not {α : Type} (p : α → Bool) (xs : List α) :
+@[oasis_helper] theorem filter_length_add_not {α : Type} (p : α → Bool) (xs : List α) :
     (xs.filter p).length + (xs.filter (fun x => !p x)).length = xs.length := by
   induction xs with
   | nil => rfl
   | cons x rest ih =>
     cases hp : p x <;> simp [List.filter, hp] <;> omega
 
-theorem intervalCoveredByFuel_sound :
+@[oasis_helper] theorem intervalCoveredByFuel_sound :
     ∀ (fuel : Nat) (allowed : List GuestRange) (cur stop : Nat),
       intervalCoveredByFuel fuel allowed cur stop = true →
       ∀ a, cur ≤ a → a < stop → a ∈ flatRanges allowed := by
@@ -150,7 +150,7 @@ theorem intervalCoveredByFuel_sound :
           obtain ⟨rRem, hrRemMem, haInRem⟩ := haRem
           exact ⟨rRem, (List.mem_filter.mp hrRemMem).1, haInRem⟩
 
-theorem intervalCoveredByFuel_complete :
+@[oasis_helper] theorem intervalCoveredByFuel_complete :
     ∀ (fuel : Nat) (allowed : List GuestRange) (cur stop : Nat),
       allowed.length ≤ fuel →
       (∀ a, cur ≤ a → a < stop → a ∈ flatRanges allowed) →
@@ -217,7 +217,7 @@ theorem intervalCoveredByFuel_complete :
           unfold GuestRange.containsAddr at haFlat
           omega
 
-theorem rangeContainedInFast_iff (allowed : List GuestRange) (sub : GuestRange) :
+@[oasis_helper] theorem rangeContainedInFast_iff (allowed : List GuestRange) (sub : GuestRange) :
     rangeContainedInFast allowed sub = true ↔ ∀ a ∈ sub.flat, a ∈ flatRanges allowed := by
   unfold rangeContainedInFast
   constructor
@@ -232,7 +232,7 @@ theorem rangeContainedInFast_iff (allowed : List GuestRange) (sub : GuestRange) 
     rw [GuestRange.mem_flat_iff]
     exact ⟨hlo, hhi⟩
 
-theorem rangeContainedInFast_eq_flat_all (allowed : List GuestRange) (sub : GuestRange) :
+@[oasis_helper] theorem rangeContainedInFast_eq_flat_all (allowed : List GuestRange) (sub : GuestRange) :
     rangeContainedInFast allowed sub =
       sub.flat.all (fun a => (flatRanges allowed).contains a) := by
   apply Bool.eq_iff_iff.mpr
@@ -243,7 +243,7 @@ theorem rangeContainedInFast_eq_flat_all (allowed : List GuestRange) (sub : Gues
 
 namespace FastConsumerMemOp
 
-@[simp]
+@[simp, oasis_helper]
 theorem ofConsumerMemOp_toConsumerMemOp (fillByte : UInt8) (op : FastConsumerMemOp) :
     ofConsumerMemOp (op.toConsumerMemOp fillByte) = op := by
   cases op <;> simp [ofConsumerMemOp, toConsumerMemOp]
@@ -252,7 +252,7 @@ end FastConsumerMemOp
 
 /-- Exact operation-level equivalence between `consumerMemOpCheckFast` and locked `consumerMemOpCheck`
     for every `op : ConsumerMemOp`. -/
-theorem consumerMemOpCheckFast_ofConsumerMemOp_eq
+@[oasis_helper] theorem consumerMemOpCheckFast_ofConsumerMemOp_eq
     (readable writable : List GuestRange) (op : ConsumerMemOp) :
     consumerMemOpCheckFast readable writable (FastConsumerMemOp.ofConsumerMemOp op) =
       consumerMemOpCheck readable writable op := by
@@ -269,7 +269,7 @@ theorem consumerMemOpCheckFast_ofConsumerMemOp_eq
 
 /-- Exact operation-level equivalence between `consumerMemOpCheckFast` and locked `consumerMemOpCheck`
     for every `fop : FastConsumerMemOp`. -/
-theorem consumerMemOpCheckFast_eq_consumerMemOpCheck
+@[oasis_helper] theorem consumerMemOpCheckFast_eq_consumerMemOpCheck
     (readable writable : List GuestRange) (fop : FastConsumerMemOp) (fillByte : UInt8 := 0) :
     consumerMemOpCheckFast readable writable fop =
       consumerMemOpCheck readable writable (fop.toConsumerMemOp fillByte) := by
@@ -277,7 +277,7 @@ theorem consumerMemOpCheckFast_eq_consumerMemOpCheck
 
 /-- Formal trace-level equivalence connecting `consumerAccessTraceCheckFast` on projected operations
     directly to the locked `consumerAccessTraceCheck` in `LeanVirtio/Spec/Virtqueue/Consumer/Contracts.lean`. -/
-theorem consumerAccessTraceCheckFast_ofConsumerMemOps_eq
+@[oasis_helper] theorem consumerAccessTraceCheckFast_ofConsumerMemOps_eq
     (readable writable : List GuestRange) (ops : List ConsumerMemOp) :
     consumerAccessTraceCheckFast readable writable (ops.map FastConsumerMemOp.ofConsumerMemOp) =
       consumerAccessTraceCheck readable writable ops := by
@@ -289,7 +289,7 @@ theorem consumerAccessTraceCheckFast_ofConsumerMemOps_eq
 
 /-- Formal trace-level equivalence connecting `consumerAccessTraceCheckFast` on arbitrary
     `FastConsumerMemOp` traces directly to the locked `consumerAccessTraceCheck`. -/
-theorem consumerAccessTraceCheckFast_eq_consumerAccessTraceCheck
+@[oasis_helper] theorem consumerAccessTraceCheckFast_eq_consumerAccessTraceCheck
     (readable writable : List GuestRange) (fops : List FastConsumerMemOp) (fillByte : UInt8 := 0) :
     consumerAccessTraceCheckFast readable writable fops =
       consumerAccessTraceCheck readable writable (fops.map (FastConsumerMemOp.toConsumerMemOp fillByte)) := by
@@ -302,7 +302,7 @@ theorem consumerAccessTraceCheckFast_eq_consumerAccessTraceCheck
 
 /-- Bidirectional `iff` between `consumerAccessTraceCheckFast` and declarative
     `ConsumerAccessTraceValid` in `LeanVirtio/Spec/Virtqueue/Consumer/Contracts.lean`. -/
-theorem consumerAccessTraceCheckFast_iff_valid
+@[oasis_helper] theorem consumerAccessTraceCheckFast_iff_valid
     (readable writable : List GuestRange) (fops : List FastConsumerMemOp) (fillByte : UInt8 := 0) :
     consumerAccessTraceCheckFast readable writable fops = true ↔
       ConsumerAccessTraceValid readable writable (fops.map (FastConsumerMemOp.toConsumerMemOp fillByte)) := by
@@ -336,7 +336,7 @@ theorem consumerAccessTraceCheckFast_iff_valid
 /-! ## 3. Pre-Transition 3-Valued Split Notification Obligation Correspondence -/
 
 /-- Exact correspondence between `.must` (`1`) and `splitStatefulShouldNotify = true`. -/
-theorem splitStatefulNotifyObligation_eq_must_iff
+@[oasis_helper] theorem splitStatefulNotifyObligation_eq_must_iff
     (st : SplitDevState) (availFlags usedEvent : BitVec 16) :
     splitStatefulNotifyObligation st availFlags usedEvent = .must ↔
       splitStatefulShouldNotify st availFlags usedEvent = true := by
@@ -349,7 +349,7 @@ theorem splitStatefulNotifyObligation_eq_must_iff
   · simp
 
 /-- Boolean equality form of `splitStatefulNotifyObligation` correspondence to `splitStatefulShouldNotify`. -/
-theorem splitStatefulNotifyObligation_isMust_eq
+@[oasis_helper] theorem splitStatefulNotifyObligation_isMust_eq
     (st : SplitDevState) (availFlags usedEvent : BitVec 16) :
     (splitStatefulNotifyObligation st availFlags usedEvent == .must) =
       splitStatefulShouldNotify st availFlags usedEvent := by
@@ -358,7 +358,7 @@ theorem splitStatefulNotifyObligation_isMust_eq
   exact splitStatefulNotifyObligation_eq_must_iff st availFlags usedEvent
 
 /-- Exact characterization of `.mustNot` (`2`): zero completions since the previous check. -/
-theorem splitStatefulNotifyObligation_eq_mustNot_iff
+@[oasis_helper] theorem splitStatefulNotifyObligation_eq_mustNot_iff
     (st : SplitDevState) (availFlags usedEvent : BitVec 16) :
     splitStatefulNotifyObligation st availFlags usedEvent = .mustNot ↔
       st.completedSinceCheck = 0 := by
@@ -370,7 +370,7 @@ theorem splitStatefulNotifyObligation_eq_mustNot_iff
     cases splitStatefulShouldNotify st availFlags usedEvent <;> simp [h]
 
 /-- Exact characterization of `.may` (`0`): positive completions under OASIS §2.7.7.2 `SHOULD NOT` suppression. -/
-theorem splitStatefulNotifyObligation_eq_may_iff
+@[oasis_helper] theorem splitStatefulNotifyObligation_eq_may_iff
     (st : SplitDevState) (availFlags usedEvent : BitVec 16) :
     splitStatefulNotifyObligation st availFlags usedEvent = .may ↔
       (st.completedSinceCheck > 0 ∧ splitStatefulShouldNotify st availFlags usedEvent = false) := by
@@ -385,7 +385,7 @@ theorem splitStatefulNotifyObligation_eq_may_iff
 /-- Pre-state coupling to `stepSplitQueue` `.checkUsedNotify`:
     evaluating `splitStatefulNotifyObligation` on the pre-state `st` matches the `.notified sent`
     outcome of `stepSplitQueue`, whereas `stepSplitQueue` resets `st'.completedSinceCheck = 0` in the post-state. -/
-theorem splitStatefulNotifyObligation_stepSplitQueue_checkUsedNotify
+@[oasis_helper] theorem splitStatefulNotifyObligation_stepSplitQueue_checkUsedNotify
     (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState) (availFlags usedEvent : BitVec 16)
     (hactive : st.needsReset = false)
     (hflags : ¬ (pol.checkDriverEventParams = true ∧ splitDevCheckAvailFlagsOk availFlags = false)) :
@@ -400,7 +400,7 @@ theorem splitStatefulNotifyObligation_stepSplitQueue_checkUsedNotify
   simp [hactive, hguard]
 
 /-- Single-window (`0 < completedSinceCheck < 2^16`) bridge to `splitUsedNotifyObligation` (§2.7.7.2). -/
-theorem splitStatefulNotifyObligation_single_window_correspondence
+@[oasis_helper] theorem splitStatefulNotifyObligation_single_window_correspondence
     (st : SplitDevState) (availFlags usedEvent : BitVec 16)
     (hpos : 0 < st.completedSinceCheck)
     (hlt : st.completedSinceCheck < U16_MOD) :
@@ -422,7 +422,7 @@ theorem splitStatefulNotifyObligation_single_window_correspondence
 /-- Multi-lap `2^16` wraparound guarantee: when `VIRTIO_F_EVENT_IDX` is negotiated and at least
     `U16_MOD` (`65536`) completions occurred since the previous check, `splitStatefulNotifyObligation`
     returns `.must` (`1`) unconditionally, even when `st.nextUsed = st.lastCheckedUsed`. -/
-theorem splitStatefulNotifyObligation_full_wrap_must
+@[oasis_helper] theorem splitStatefulNotifyObligation_full_wrap_must
     (st : SplitDevState) (availFlags usedEvent : BitVec 16)
     (hei : st.cfg.features.eventIdx = true)
     (hwrap : st.completedSinceCheck ≥ U16_MOD) :
@@ -437,7 +437,7 @@ theorem splitStatefulNotifyObligation_full_wrap_must
 
 /-- Exact characterization of `.mayNotify` in `packedStatefulNotifyObligation`:
     positive completions under `.Reserved` (`0x3`) or unnegotiated `.Desc` (`0x2`). -/
-theorem packedStatefulNotifyObligation_eq_mayNotify_iff
+@[oasis_helper] theorem packedStatefulNotifyObligation_eq_mayNotify_iff
     (st : PackedDevState) (mode : RingEventMode) (eventOff : PackedIndex) :
     packedStatefulNotifyObligation st mode eventOff = .mayNotify ↔
       (st.completedSinceCheck > 0 ∧
@@ -462,7 +462,7 @@ theorem packedStatefulNotifyObligation_eq_mayNotify_iff
 /-- Formal correspondence theorem connecting `packedStatefulNotifyObligation` on pre-state
     `PackedDevState` directly to locked `packedStatefulShouldNotify` across all determinate
     (`≠ .mayNotify`) obligations (§2.8.10). -/
-theorem packedStatefulNotifyObligation_shouldSend
+@[oasis_helper] theorem packedStatefulNotifyObligation_shouldSend
     (st : PackedDevState) (mode : RingEventMode) (eventOff : PackedIndex)
     (hne : packedStatefulNotifyObligation st mode eventOff ≠ .mayNotify) :
     (packedStatefulNotifyObligation st mode eventOff).shouldSend =
@@ -487,7 +487,7 @@ theorem packedStatefulNotifyObligation_shouldSend
           simp [NotifyObligation.shouldSend]
 
 /-- Unconditional boolean equality under any valid driver event mode (`packedEventModeCheck = true`). -/
-theorem packedStatefulNotifyObligation_shouldSend_of_validMode
+@[oasis_helper] theorem packedStatefulNotifyObligation_shouldSend_of_validMode
     (st : PackedDevState) (mode : RingEventMode) (eventOff : PackedIndex)
     (hmode : packedEventModeCheck st.cfg.features mode = true) :
     (packedStatefulNotifyObligation st mode eventOff).shouldSend =
@@ -501,7 +501,7 @@ theorem packedStatefulNotifyObligation_shouldSend_of_validMode
   · simp [packedEventModeCheck, hnoei] at hmode
 
 /-- Zero-completion guard: `st.completedSinceCheck = 0` always yields `.shouldNotNotify`. -/
-theorem packedStatefulNotifyObligation_zero_completed
+@[oasis_helper] theorem packedStatefulNotifyObligation_zero_completed
     (st : PackedDevState) (mode : RingEventMode) (eventOff : PackedIndex)
     (hz : st.completedSinceCheck = 0) :
     packedStatefulNotifyObligation st mode eventOff = .shouldNotNotify := by
@@ -511,7 +511,7 @@ theorem packedStatefulNotifyObligation_zero_completed
 /-- Multi-lap `2 * size` wraparound guarantee (§2.8.10): when `VIRTIO_F_EVENT_IDX` is negotiated,
     `st.cfg.size > 0`, and at least `2 * st.cfg.size` descriptor slots were marked used since the
     previous check, `packedStatefulNotifyObligation` returns `.mustNotify` unconditionally. -/
-theorem packedStatefulNotifyObligation_full_wrap_must
+@[oasis_helper] theorem packedStatefulNotifyObligation_full_wrap_must
     (st : PackedDevState) (eventOff : PackedIndex)
     (hei : st.cfg.features.eventIdx = true)
     (hsz : st.cfg.size > 0)
@@ -526,7 +526,7 @@ theorem packedStatefulNotifyObligation_full_wrap_must
 /-- Pre-state coupling to `stepPackedQueue` `.checkUsedNotify`:
     evaluating `packedStatefulNotifyObligation` on the pre-state `st` matches the `.notified sent`
     outcome of `stepPackedQueue`, while `stepPackedQueue` resets `st'.completedSinceCheck = 0` in the post-state. -/
-theorem packedStatefulNotifyObligation_stepPackedQueue_checkUsedNotify
+@[oasis_helper] theorem packedStatefulNotifyObligation_stepPackedQueue_checkUsedNotify
     (pol : QueuePolicy) (ram : RamLayout) (st : PackedDevState)
     (mode : RingEventMode) (eventOff : PackedIndex)
     (hactive : st.needsReset = false)
@@ -542,7 +542,7 @@ theorem packedStatefulNotifyObligation_stepPackedQueue_checkUsedNotify
   simp [hactive, hparams]
 
 /-- Exact characterization of `.mustNot` (`2`) in `packedSessionNotifyObligation3`. -/
-theorem packedSessionNotifyObligation3_eq_mustNot_iff
+@[oasis_helper] theorem packedSessionNotifyObligation3_eq_mustNot_iff
     (st : PackedDevState) (mode : RingEventMode) (eventOff : PackedIndex) :
     packedSessionNotifyObligation3 st mode eventOff = .mustNot ↔
       st.completedSinceCheck = 0 := by
@@ -554,7 +554,7 @@ theorem packedSessionNotifyObligation3_eq_mustNot_iff
     cases packedStatefulNotifyObligation st mode eventOff <;> simp [h0]
 
 /-- Exact characterization of `.must` (`1`) in `packedSessionNotifyObligation3`. -/
-theorem packedSessionNotifyObligation3_eq_must_iff
+@[oasis_helper] theorem packedSessionNotifyObligation3_eq_must_iff
     (st : PackedDevState) (mode : RingEventMode) (eventOff : PackedIndex) :
     packedSessionNotifyObligation3 st mode eventOff = .must ↔
       packedStatefulNotifyObligation st mode eventOff = .mustNotify := by

@@ -51,7 +51,7 @@ namespace LeanVirtio
 
 /-- Minimal single-violation witness (`split.layout.queue_size_power_of_two`):
     `size = 0` violates positivity while preserving alignment and RAM coverage. -/
-theorem neg_split_layout_size_zero :
+private theorem neg_split_layout_size_zero :
     ({ sampleSplitCfg with size := 0 } : VqConfig).splitWF sampleGuestRam256MiB = false ∧
     isPowerOfTwo 0 = false ∧
     ¬ SplitQueueLayoutOk { sampleSplitCfg with size := 0 } sampleGuestRam256MiB := by
@@ -62,7 +62,7 @@ theorem neg_split_layout_size_zero :
 /-- Minimal single-violation witness (`split.layout.queue_size_power_of_two`):
     `size = 300` (`0 < 300 ≤ MAX_QUEUE_SIZE`) violates power-of-two while all alignments and
     guest-RAM bounds hold. -/
-theorem neg_split_layout_size_non_pow2 :
+private theorem neg_split_layout_size_non_pow2 :
     isPowerOfTwo 300 = false ∧
     ({ sampleSplitCfg with size := 300 } : VqConfig).splitWF sampleGuestRam256MiB = false ∧
     ¬ SplitQueueLayoutOk { sampleSplitCfg with size := 300 } sampleGuestRam256MiB := by
@@ -76,7 +76,7 @@ theorem neg_split_layout_size_non_pow2 :
 /-- Minimal single-violation witness (`split.layout.max_queue_size`):
     `size = 65536 = 2^16` is a power of two with aligned rings inside RAM, violating only
     `size ≤ MAX_QUEUE_SIZE` (`32768`). -/
-theorem neg_split_layout_size_exceeds_max :
+private theorem neg_split_layout_size_exceeds_max :
     let cfgOver : VqConfig := { sampleSplitCfg with size := 65536, driverAreaAddr := 0x200000, deviceAreaAddr := 0x300000 }
     isPowerOfTwo 65536 = true ∧
     cfgOver.splitWF sampleGuestRam256MiB = false ∧
@@ -96,7 +96,7 @@ theorem neg_split_layout_size_exceeds_max :
     Violating each of the 6 individual alignment and guest-RAM contiguity conjuncts of `splitWF`
     one at a time (`descAddr % 16 ≠ 0`, `driverAreaAddr % 2 ≠ 0`, `deviceAreaAddr % 4 ≠ 0`,
     and each of the 3 ring segments placed outside `sampleGuestRam256MiB`). -/
-theorem neg_split_layout_alignment_and_ram_conjuncts :
+private theorem neg_split_layout_alignment_and_ram_conjuncts :
     ({ sampleSplitCfg with descAddr       := 0x1008 } : VqConfig).splitWF sampleGuestRam256MiB = false ∧
     ({ sampleSplitCfg with driverAreaAddr := 0x3001 } : VqConfig).splitWF sampleGuestRam256MiB = false ∧
     ({ sampleSplitCfg with deviceAreaAddr := 0x4002 } : VqConfig).splitWF sampleGuestRam256MiB = false ∧
@@ -112,7 +112,7 @@ theorem neg_split_layout_alignment_and_ram_conjuncts :
     exact same byte stream (`flatRanges`) and yield identical `readByteStream` results
     (`framingEquiv`), whereas inspecting the first descriptor's individual length (`8 ≠ 4`)
     violates §2.7.4.1 representation independence. -/
-theorem neg_split_framing_boundary_inspection_diverges :
+private theorem neg_split_framing_boundary_inspection_diverges :
     let rs1 : List GuestRange := [⟨0x5000, 8⟩]
     let rs2 : List GuestRange := [⟨0x5000, 4⟩, ⟨0x5004, 4⟩]
     let m0 : ByteMem := fun a => UInt8.ofNat (a % 256)
@@ -125,7 +125,7 @@ theorem neg_split_framing_boundary_inspection_diverges :
 
 /-- Minimal single-violation witness (`split.framing.device_chain_limit`):
     A 3-descriptor Split chain fails `splitDeviceChainLimitCheck` when `maxChainDescriptors = some 2`. -/
-theorem neg_split_device_chain_limit_exceeded :
+private theorem neg_split_device_chain_limit_exceeded :
     splitDeviceChainLimitCheck { QueuePolicy.oasisStrict with maxChainDescriptors := some 2 } 3 = false := by
   decide
 
@@ -138,7 +138,7 @@ def sampleSplitWriteThenReadOracle : SplitDescOracle
 /-- Minimal single-violation witness (`split.framing.writable_after_readable`):
     Placing a readable descriptor after a writable descriptor is rejected with `WriteFollowedByRead`
     under both strict and permissive `ChainPolicy.oasis` policies while all indices and RAM bounds hold. -/
-theorem neg_split_writable_followed_by_readable :
+private theorem neg_split_writable_followed_by_readable :
     ReadAfterWrite (ChainPolicy.oasis true)
       { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_NEXT, next := 1 }
       { addr := 0x20000, len := 16, flags := 0, next := 0 } ∧
@@ -153,7 +153,7 @@ theorem neg_split_writable_followed_by_readable :
 /-- Positive write-confinement witness (`split.desc.no_write_readable`):
     Writing a byte into the disjoint writable descriptor range (`0x30000`) of an accepted Split chain
     preserves every byte of its readable descriptor range (`0x10000..0x10010`). -/
-theorem pos_split_write_confined_preserves_readable :
+private theorem pos_split_write_confined_preserves_readable :
     let rdDesc : SplitDesc := { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 1 }
     let wrDesc : SplitDesc := { addr := 0x30000, len := 16, flags := VIRTQ_DESC_F_WRITE, next := 0 }
     let m0 : ByteMem := fun _ => 0xAA
@@ -168,7 +168,7 @@ theorem pos_split_write_confined_preserves_readable :
     1. Writing directly to a readable descriptor address (`isWrite = false`) mutates the readable byte stream.
     2. Offering a writable descriptor that aliases a readable descriptor is rejected by `stepSplitQueue`
        under `QueuePolicy.oasisStrict` with `QueueFaultReason.bufferSelfAliasing`. -/
-theorem neg_split_write_into_readable_corrupts_and_faults :
+private theorem neg_split_write_into_readable_corrupts_and_faults :
     let rdDesc : SplitDesc := { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 1 }
     let wrAlias : SplitDesc := { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_WRITE, next := 0 }
     let m0 : ByteMem := fun _ => 0xAA
@@ -183,7 +183,7 @@ theorem neg_split_write_into_readable_corrupts_and_faults :
 /-- Positive write-confinement witness (`split.desc.no_write_desc_table`):
     Writing to the Split Used Ring (`usedRingAddr = 0x4000`) on a 4-slot queue is disjoint from and
     preserves the Split Descriptor Table (`0x1000..0x1040`). -/
-theorem pos_split_used_write_preserves_desc_table :
+private theorem pos_split_used_write_preserves_desc_table :
     let cfg4 : VqConfig := { sampleSplitCfg with size := 4 }
     let m0 : ByteMem := fun _ => 0x11
     GuestRange.disjoint cfg4.splitDescArea cfg4.splitUsedArea ∧
@@ -196,7 +196,7 @@ theorem pos_split_used_write_preserves_desc_table :
     1. Writing to `descTableAddr` (`0x1000`) mutates the Descriptor Table byte image.
     2. Offering a buffer overlapping `splitDescArea` is rejected by `stepSplitQueue`
        under `QueuePolicy.oasisStrict` with `QueueFaultReason.bufferAliasesRing`. -/
-theorem neg_split_write_into_desc_table_corrupts_and_faults :
+private theorem neg_split_write_into_desc_table_corrupts_and_faults :
     let cfg4 : VqConfig := { sampleSplitCfg with size := 4 }
     let m0 : ByteMem := fun _ => 0x11
     let badDesc : SplitDesc := { addr := 0x1000, len := 16, flags := VIRTQ_DESC_F_WRITE, next := 0 }
@@ -219,7 +219,7 @@ def sampleOverTwoPow32SplitOracle : SplitDescOracle
     (a) An acyclic 3-descriptor Split chain of `U32_MOD + 1` (`2^32 + 1`) bytes is rejected with
         `TotalLenOverflow U32_MOD 1` even under `ChainPolicy.oasis`, and
     (b) a self-loop (`next = 0`) is rejected with `LoopOrTooLong`. -/
-theorem neg_split_total_len_overflow_and_loop :
+private theorem neg_split_total_len_overflow_and_loop :
     let loopRd : SplitDescOracle := fun _ idx =>
       if idx == 0 then some { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 0 } else none
     chainSpec (.oasis true) sampleSplitCfg sampleRam6GiB sampleOverTwoPow32SplitOracle 0 =
@@ -230,7 +230,7 @@ theorem neg_split_total_len_overflow_and_loop :
 
 /-- Minimal single-violation witness (`split.desc.in_order_next_offsets`):
     Under `VIRTIO_F_IN_ORDER`, skipping slot `1` (`0 → 2`) fails `splitChainInOrderNextOffsetsCheck`. -/
-theorem neg_split_in_order_nonsequential_next :
+private theorem neg_split_in_order_nonsequential_next :
     let d0 : SplitDesc := { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 2 }
     let d2 : SplitDesc := { addr := 0x20000, len := 16, flags := VIRTQ_DESC_F_WRITE, next := 0 }
     let cfgInOrder : VqConfig := { sampleSplitCfg with size := 8, features := { inOrder := true } }
@@ -241,7 +241,7 @@ theorem neg_split_in_order_nonsequential_next :
 /-- Minimal single-violation witness (`split.desc.indirect_negotiated`):
     Setting `VIRTQ_DESC_F_INDIRECT` when `VIRTIO_F_INDIRECT_DESC` is not negotiated causes
     `splitIndirectFlagCheck = false` and `chainSpec = .error (.UnnegotiatedFlag VIRTQ_DESC_F_INDIRECT)`. -/
-theorem neg_split_indirect_unnegotiated_chain :
+private theorem neg_split_indirect_unnegotiated_chain :
     let dInd : SplitDesc := { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_INDIRECT, next := 0 }
     let rd : SplitDescOracle := fun _ idx => if idx == 0 then some dInd else none
     splitIndirectFlagCheck sampleSplitCfg dInd = false ∧
@@ -254,7 +254,7 @@ theorem neg_split_indirect_unnegotiated_chain :
     Isolates all four individual violation modes of `splitIndirectDriverRulesCheck` (§2.7.5.3.1):
     unnegotiated `F_INDIRECT`, `F_INDIRECT | F_NEXT`, nested `F_INDIRECT`, and non-sequential `next`
     under `VIRTIO_F_IN_ORDER`. -/
-theorem neg_split_indirect_driver_rules_each_clause :
+private theorem neg_split_indirect_driver_rules_each_clause :
     let cfgInd : VqConfig := { sampleSplitCfg with features := { indirectDesc := true } }
     let cfgIndOrder : VqConfig :=
       { sampleSplitCfg with features := { indirectDesc := true, inOrder := true } }
@@ -274,7 +274,7 @@ theorem neg_split_indirect_driver_rules_each_clause :
 /-- Minimal single-violation witness (`split.desc.max_chain_len_queue_size`):
     A 3-descriptor chain on a `size = 2` Split queue (`0 → 1 → 0`, terminal at step 2) exceeds
     `cfg.size = 2` hops and is rejected with `LoopOrTooLong 2`. -/
-theorem neg_split_chain_exceeds_queue_size :
+private theorem neg_split_chain_exceeds_queue_size :
     let cfg2 : VqConfig := { sampleSplitCfg with size := 2 }
     let rd : SplitDescOracle
       | 0, 0 => some { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 1 }
@@ -288,7 +288,7 @@ theorem neg_split_chain_exceeds_queue_size :
     (a) Head index `idx = cfg.size` (`256`) fails with `IndexOutOfBounds 256`,
     (b) `next = cfg.size` (`256`) fails with `IndexOutOfBounds 256`, and
     (c) buffer address outside guest RAM (`0x2000_0000`) fails with `RangeInvalid`. -/
-theorem neg_split_index_bounds_and_ram_violations :
+private theorem neg_split_index_bounds_and_ram_violations :
     let rdNextOob : SplitDescOracle := fun _ idx =>
       if idx == 0 then some { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 256 } else none
     let rdRamOob : SplitDescOracle := fun _ idx =>
@@ -304,7 +304,7 @@ theorem neg_split_index_bounds_and_ram_violations :
 /-- Minimal single-violation witnesses (`split.indirect.device_table_handling`):
     Isolates unaligned indirect table byte length (`24 % 16 ≠ 0`), zero indirect table length (`0`),
     and indirect table outside guest RAM (`0x2000_0000`) in `chainSpecWithIndirect`. -/
-theorem neg_split_indirect_device_table_violations :
+private theorem neg_split_indirect_device_table_violations :
     let cfgInd : VqConfig := { sampleSplitCfg with features := { indirectDesc := true } }
     let indRd : SplitIndirectOracle := fun _ idx =>
       if idx == 0 then some { addr := 0x10000, len := 16, flags := 0, next := 0 } else none
@@ -327,7 +327,7 @@ theorem neg_split_indirect_device_table_violations :
 /-- Minimal single-violation witness (`split.avail.monotonic_idx`):
     Decrementing `avail.idx` (`5 → 4`, wrapping to `mod16Sub 4 5 = 65535 > size`) or overflowing
     remaining queue capacity (`inFlight = 250`, `delta = 7 > 256 - 250`) fails `splitAvailMonotonicOk`. -/
-theorem neg_split_avail_decrement_and_overcommit :
+private theorem neg_split_avail_decrement_and_overcommit :
     splitAvailMonotonicOk 256 0 5 4 = false ∧
     splitAvailMonotonicOk 256 250 10 17 = false := by
   decide
@@ -335,7 +335,7 @@ theorem neg_split_avail_decrement_and_overcommit :
 /-- Minimal single-violation witness (`split.notify.drv_used_flags_no_event_idx`):
     Without `VIRTIO_F_EVENT_IDX`, setting `avail.flags = 2` (outside `{0, VIRTQ_AVAIL_F_NO_INTERRUPT}`)
     fails `splitDriverAvailFlagsCheck` and `SplitDriverAvailFlagsOk`. -/
-theorem neg_split_drv_avail_flags_invalid_no_event_idx :
+private theorem neg_split_drv_avail_flags_invalid_no_event_idx :
     splitDriverAvailFlagsCheck { eventIdx := false } 2 = false ∧
     ¬ SplitDriverAvailFlagsOk { eventIdx := false } 2 := by
   refine ⟨by decide, ?_⟩
@@ -345,7 +345,7 @@ theorem neg_split_drv_avail_flags_invalid_no_event_idx :
 /-- Minimal single-violation witness (`split.notify.drv_used_flags_event_idx`):
     With `VIRTIO_F_EVENT_IDX` negotiated, setting `avail.flags = VIRTQ_AVAIL_F_NO_INTERRUPT` (`1 ≠ 0`)
     fails `splitDriverAvailFlagsCheck` and `SplitDriverAvailFlagsOk`. -/
-theorem neg_split_drv_avail_flags_nonzero_with_event_idx :
+private theorem neg_split_drv_avail_flags_nonzero_with_event_idx :
     splitDriverAvailFlagsCheck { eventIdx := true } VIRTQ_AVAIL_F_NO_INTERRUPT = false ∧
     ¬ SplitDriverAvailFlagsOk { eventIdx := true } VIRTQ_AVAIL_F_NO_INTERRUPT := by
   refine ⟨by decide, ?_⟩
@@ -355,7 +355,7 @@ theorem neg_split_drv_avail_flags_nonzero_with_event_idx :
 /-- Minimal single-violation witness (`split.notify.dev_used_no_event_idx`):
     Without `VIRTIO_F_EVENT_IDX` and with `avail.flags = 0`, suppressing notification (`shouldNotNotify`)
     violates `splitUsedNotifyObligation` (`mustNotify`, `splitShouldSendUsedNotify = true`). -/
-theorem neg_split_dev_used_no_event_idx_suppression_forbidden :
+private theorem neg_split_dev_used_no_event_idx_suppression_forbidden :
     splitUsedNotifyObligation { eventIdx := false } 0 99 1 0 ≠ .shouldNotNotify ∧
     splitShouldSendUsedNotify { eventIdx := false } 0 99 1 0 ≠ false := by
   decide
@@ -363,7 +363,7 @@ theorem neg_split_dev_used_no_event_idx_suppression_forbidden :
 /-- Minimal single-violation witness (`split.notify.dev_used_event_idx`):
     With `VIRTIO_F_EVENT_IDX` negotiated, crossing `usedEvent = 0` on `0 → 1` forbids suppression
     (`≠ .shouldNotNotify`), while advancing `0 → 2` before `usedEvent = 5` yields `virtqNeedEvent = false`. -/
-theorem neg_split_dev_used_event_idx_window_bounds :
+private theorem neg_split_dev_used_event_idx_window_bounds :
     splitUsedNotifyObligation { eventIdx := true } VIRTQ_AVAIL_F_NO_INTERRUPT 0 1 0 ≠ .shouldNotNotify ∧
     virtqNeedEvent 5 2 0 = false ∧
     splitShouldSendUsedNotify { eventIdx := true } 0 5 2 0 = false := by
@@ -372,7 +372,7 @@ theorem neg_split_dev_used_event_idx_window_bounds :
 /-- Minimal single-violation witness (`split.used.len_prior_to_idx`):
     Updating `used.idx` before writing `used.ring[slot].len` (or overwriting `len` after `used.idx`)
     is rejected by `splitUsedLenPriorToIdxCheck`. -/
-theorem neg_split_used_len_written_after_idx :
+private theorem neg_split_used_len_written_after_idx :
     let elem : UsedElem := { id := 0, len := 64 }
     splitUsedLenPriorToIdxCheck 0 elem 1 [.writeUsedId 0 0, .writeUsedIdx 1, .writeUsedLen 0 64] = false ∧
     splitUsedLenPriorToIdxCheck 0 elem 1
@@ -383,7 +383,7 @@ theorem neg_split_used_len_written_after_idx :
 /-- Minimal single-violation witnesses (`split.used.len_and_write_bounds`):
     (a) Reporting `elem.len = 65 > bytesWritten = 64` violates `ValidUsedElem`, and
     (b) writing `bytesWritten = 129 > writableCap = 128` fails `mkUsedElem = none` and `ValidUsedElem`. -/
-theorem neg_split_used_len_exceeds_written_or_capacity :
+private theorem neg_split_used_len_exceeds_written_or_capacity :
     mkUsedElem 0 129 128 = none ∧
     ¬ ValidUsedElem sampleSplitCfg 0 64 128 { id := 0, len := 65 } ∧
     ¬ ValidUsedElem sampleSplitCfg 0 129 128 { id := 0, len := 129 } := by
@@ -392,7 +392,7 @@ theorem neg_split_used_len_exceeds_written_or_capacity :
 /-- Minimal single-violation witness (`split.used.drv_ignore_beyond_len`):
     Reading trailing bytes past `elem.len` (`consumedBytes = [10, 20, 30]` for `elem.len = 2`)
     fails `splitDrvUsedSliceCheck` and `SplitDrvUsedSliceValid`. -/
-theorem neg_split_drv_reads_beyond_used_len :
+private theorem neg_split_drv_reads_beyond_used_len :
     splitDrvUsedSliceCheck { id := 0, len := 2 } [10, 20, 30, 40] [10, 20, 30] = false ∧
     ¬ SplitDrvUsedSliceValid { id := 0, len := 2 } [10, 20, 30, 40] [10, 20, 30] := by
   refine ⟨by decide, ?_⟩
@@ -403,7 +403,7 @@ theorem neg_split_drv_reads_beyond_used_len :
 /-- Minimal single-violation witness (`split.notify.drv_avail_no_event_idx`):
     Without `VIRTIO_F_EVENT_IDX` and with `used.flags = 0`, suppressing kick (`shouldNotNotify`)
     violates `splitAvailNotifyObligation`. -/
-theorem neg_split_drv_avail_no_event_idx_suppression_forbidden :
+private theorem neg_split_drv_avail_no_event_idx_suppression_forbidden :
     splitAvailNotifyObligation { eventIdx := false } 0 42 1 0 ≠ .shouldNotNotify ∧
     splitShouldSendAvailNotify { eventIdx := false } 0 42 1 0 ≠ false := by
   decide
@@ -411,7 +411,7 @@ theorem neg_split_drv_avail_no_event_idx_suppression_forbidden :
 /-- Minimal single-violation witness (`split.notify.drv_avail_event_idx`):
     With `VIRTIO_F_EVENT_IDX` negotiated, crossing `availEvent = 0` on `0 → 1` requires `.mustNotify`
     (`≠ .shouldNotNotify`), while advancing `0 → 2` before `availEvent = 5` yields `false`. -/
-theorem neg_split_drv_avail_event_idx_window_bounds :
+private theorem neg_split_drv_avail_event_idx_window_bounds :
     splitAvailNotifyObligation { eventIdx := true } VIRTQ_USED_F_NO_NOTIFY 0 1 0 ≠ .shouldNotNotify ∧
     splitShouldSendAvailNotify { eventIdx := true } 0 5 2 0 = false := by
   decide
@@ -419,7 +419,7 @@ theorem neg_split_drv_avail_event_idx_window_bounds :
 /-- Minimal single-violation witness (`split.notify.dev_avail_flags_no_event_idx`):
     Without `VIRTIO_F_EVENT_IDX`, setting `used.flags = 2` (outside `{0, VIRTQ_USED_F_NO_NOTIFY}`)
     fails `splitDeviceUsedFlagsCheck` and `SplitDeviceUsedFlagsOk`. -/
-theorem neg_split_dev_used_flags_invalid_no_event_idx :
+private theorem neg_split_dev_used_flags_invalid_no_event_idx :
     splitDeviceUsedFlagsCheck { eventIdx := false } 2 = false ∧
     ¬ SplitDeviceUsedFlagsOk { eventIdx := false } 2 := by
   refine ⟨by decide, ?_⟩
@@ -429,7 +429,7 @@ theorem neg_split_dev_used_flags_invalid_no_event_idx :
 /-- Minimal single-violation witness (`split.notify.dev_avail_flags_event_idx`):
     With `VIRTIO_F_EVENT_IDX` negotiated, setting `used.flags = VIRTQ_USED_F_NO_NOTIFY` (`1 ≠ 0`)
     fails `splitDeviceUsedFlagsCheck` and triggers `usedFlagsNonZeroWithEventIdx` in `stepSplitQueue`. -/
-theorem neg_split_dev_used_flags_nonzero_with_event_idx :
+private theorem neg_split_dev_used_flags_nonzero_with_event_idx :
     splitDeviceUsedFlagsCheck { eventIdx := true } VIRTQ_USED_F_NO_NOTIFY = false ∧
     (stepSplitQueue QueuePolicy.oasisStrict sampleGuestRam256MiB (initSplitDevState sampleSplitCfg)
       (.updateAvailEvent VIRTQ_USED_F_NO_NOTIFY 0)).2 =
@@ -439,7 +439,7 @@ theorem neg_split_dev_used_flags_nonzero_with_event_idx :
 /-- Minimal single-violation witness (`split.notify.dev_handle_spurious`):
     Advancing `nextAvail` on a spurious kick (`availIdx = st.nextAvail`) or ignoring an `avail.idx`
     jump exceeding `cfg.size` is rejected by `splitDevKickStepCheck`. -/
-theorem neg_split_dev_spurious_kick_bad_transition :
+private theorem neg_split_dev_spurious_kick_bad_transition :
     let st0 := initSplitDevState sampleSplitCfg
     splitDevKickStepCheck QueuePolicy.oasisStrict sampleGuestRam256MiB st0 0
       { st0 with nextAvail := 1 } .spuriousKick = false ∧
@@ -454,7 +454,7 @@ theorem neg_split_dev_spurious_kick_bad_transition :
     Violating each of the 8 individual size, alignment, and guest-RAM coverage conjuncts of `packedWF`
     one at a time (`size = 0`, `size = MAX_QUEUE_SIZE + 1`, `descAddr % 16 ≠ 0`,
     `driverAreaAddr % 4 ≠ 0`, `deviceAreaAddr % 4 ≠ 0`, and each of the 3 areas outside RAM). -/
-theorem neg_packed_layout_all_eight_conjuncts :
+private theorem neg_packed_layout_all_eight_conjuncts :
     ({ samplePackedCfg with size := 0 } : VqConfig).packedWF sampleGuestRam256MiB = false ∧
     ({ samplePackedCfg with size := MAX_QUEUE_SIZE + 1 } : VqConfig).packedWF sampleGuestRam256MiB = false ∧
     ({ samplePackedCfg with descAddr       := 0x1008 } : VqConfig).packedWF sampleGuestRam256MiB = false ∧
@@ -468,7 +468,7 @@ theorem neg_packed_layout_all_eight_conjuncts :
 /-- Minimal single-violation witness (`packed.init.wrap_counter_and_zero_ring`):
     Initializing driver wrap to `false`, device wrap to `false`, wrong ring length, or non-zero
     descriptor flags fails `packedQueueInitCheck`. -/
-theorem neg_packed_init_single_violations :
+private theorem neg_packed_init_single_violations :
     let cfg2 : VqConfig := { samplePackedCfg with size := 2 }
     packedQueueInitCheck cfg2 false true [zeroPackedDesc, zeroPackedDesc] = false ∧
     packedQueueInitCheck cfg2 true false [zeroPackedDesc, zeroPackedDesc] = false ∧
@@ -481,7 +481,7 @@ theorem neg_packed_init_single_violations :
     (a) In a 2-descriptor `F_NEXT` Packed chain (`id = 0` at head, `id = 42` at tail), the extracted
         `bufferId` comes solely from the final descriptor (`42 ≠ 0`), and
     (b) a Packed descriptor whose buffer lies outside RAM (`0x2000_0000`) is rejected with `RangeInvalid`. -/
-theorem neg_packed_chaining_head_id_and_oob_buffer :
+private theorem neg_packed_chaining_head_id_and_oob_buffer :
     let rdOob : PackedDescOracle := fun _ idx =>
       if idx == 0 then some { addr := 0x2000_0000#64, len := 32#32, id := 7#16, flags := VIRTQ_DESC_F_AVAIL } else none
     ((packedChainSpec (.oasis true) samplePackedCfg sampleGuestRam256MiB sampleValidPackedOracle ⟨0, true⟩).toOption.bind
@@ -495,7 +495,7 @@ theorem neg_packed_chaining_head_id_and_oob_buffer :
     A descriptor with `AVAIL ≠ usedWrap` is not consumed (`packedDrvConsumeUsedDesc = none`), while
     setting the reserved `VIRTQ_DESC_F_NEXT` bit on a used descriptor produces the exact same result
     as clearing it. -/
-theorem neg_packed_used_next_ignored_and_not_used :
+private theorem neg_packed_used_next_ignored_and_not_used :
     let dUsed : PackedDesc := { addr := 0x10000#64, len := 64#32, id := 9#16,
                                 flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED ||| VIRTQ_DESC_F_WRITE }
     let dUsedWithNext : PackedDesc := { dUsed with flags := dUsed.flags ||| VIRTQ_DESC_F_NEXT }
@@ -508,7 +508,7 @@ theorem neg_packed_used_next_ignored_and_not_used :
 /-- Minimal single-violation witness (`packed.notify.event_suppression_protocol`):
     `RingEventMode.Reserved` (`0x3`) and `.Desc` (`0x2`) without `VIRTIO_F_EVENT_IDX` fail
     `packedEventModeCheck = false` and yield `NotifyObligation.mayNotify` (never `.mustNotify`). -/
-theorem neg_packed_event_mode_reserved_and_unnegotiated_desc :
+private theorem neg_packed_event_mode_reserved_and_unnegotiated_desc :
     packedEventModeCheck { eventIdx := true } .Reserved = false ∧
     packedEventModeCheck { eventIdx := false } .Desc = false ∧
     packedNotifyObligation { eventIdx := true } .Reserved 256 ⟨0, true⟩ ⟨0, true⟩ ⟨1, true⟩ = .mayNotify ∧
@@ -519,7 +519,7 @@ theorem neg_packed_event_mode_reserved_and_unnegotiated_desc :
 /-- Positive write-confinement witness (`packed.desc.no_write_readable`):
     Writing to the disjoint writable Packed descriptor buffer (`0x20000`) preserves every byte of
     the readable Packed descriptor buffer (`0x10000..0x10020`). -/
-theorem pos_packed_write_confined_preserves_readable :
+private theorem pos_packed_write_confined_preserves_readable :
     let rdDesc : PackedDesc := { addr := 0x10000#64, len := 32#32, id := 0#16,
                                  flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
     let wrDesc : PackedDesc := { addr := 0x20000#64, len := 64#32, id := 42#16,
@@ -536,7 +536,7 @@ theorem pos_packed_write_confined_preserves_readable :
     1. Writing directly to a readable Packed buffer address (`0x10000`) mutates the readable stream.
     2. Offering overlapping readable and writable Packed descriptors is rejected by `stepPackedQueue`
        under `QueuePolicy.oasisStrict` with `QueueFaultReason.bufferSelfAliasing`. -/
-theorem neg_packed_write_into_readable_corrupts_and_faults :
+private theorem neg_packed_write_into_readable_corrupts_and_faults :
     let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
     let rdDesc : PackedDesc := { addr := 0x10000#64, len := 32#32, id := 0#16,
                                  flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
@@ -554,7 +554,7 @@ theorem neg_packed_write_into_readable_corrupts_and_faults :
 /-- Minimal single-violation witness (`packed.desc.use_only_available`):
     Descriptors with `AVAIL == USED` (`flags = 0` or `flags = AVAIL | USED`) satisfy
     `isAvailable = false` and return `.ok none` (not popped) in `packedChainSpec`. -/
-theorem neg_packed_unavailable_head_not_popped :
+private theorem neg_packed_unavailable_head_not_popped :
     let dBoth : PackedDesc := { addr := 0x10000#64, len := 64#32, id := 1#16,
                                 flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED }
     let rdBoth : PackedDescOracle := fun _ idx => if idx == 0 then some dBoth else none
@@ -569,7 +569,7 @@ theorem neg_packed_unavailable_head_not_popped :
     and `1` (`id = 2`) and completing `id = 2` out of order (releasing slot `0` while keeping
     slot `1` device-owned), attempting to pop a wraparound 3-slot chain overlapping slot `1`
     faults with `QueueFaultReason.slotAlreadyDeviceOwned 1`. -/
-theorem neg_packed_slot_ownership_collision :
+private theorem neg_packed_slot_ownership_collision :
     let cfg : VqConfig := {
       size := 3, features := { ringPacked := true },
       descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
@@ -591,7 +591,7 @@ theorem neg_packed_slot_ownership_collision :
 /-- Minimal single-violation witnesses (`packed.notify.drv_notification_payload_and_repeats`):
     Sending a driver notification with a mismatched descriptor offset OR a mismatched 1-bit wrap
     counter fails `packedDrvNotificationPayloadOk`. -/
-theorem neg_packed_drv_notify_bad_offset_or_wrap :
+private theorem neg_packed_drv_notify_bad_offset_or_wrap :
     packedDrvNotificationPayloadOk ⟨2, true⟩ 1 true = false ∧
     packedDrvNotificationPayloadOk ⟨2, true⟩ 2 false = false := by
   decide
@@ -599,7 +599,7 @@ theorem neg_packed_drv_notify_bad_offset_or_wrap :
 /-- Minimal single-violation witness (`packed.sg.device_list_limit`):
     Exceeding `pol.maxChainDescriptors = some 4` on either a direct Packed list (`5 > 4`) or an
     indirect chain (`5 > 4`), or exceeding `cfg.size`, fails `packedSgDeviceListLimitCheck`. -/
-theorem neg_packed_sg_exceeds_device_list_limit :
+private theorem neg_packed_sg_exceeds_device_list_limit :
     let pol4 : QueuePolicy := { QueuePolicy.oasisStrict with maxChainDescriptors := some 4 }
     packedSgDeviceListLimitCheck samplePackedCfg pol4 5 2 = false ∧
     packedSgDeviceListLimitCheck samplePackedCfg pol4 2 5 = false ∧
@@ -610,7 +610,7 @@ theorem neg_packed_sg_exceeds_device_list_limit :
 /-- Minimal single-violation witness (`packed.sg.max_list_len_queue_size`):
     A 3-descriptor `F_NEXT` Packed scatter-gather list on a `size = 2` ring wraps at step 2 and is
     rejected with `LoopOrTooLong 2`. -/
-theorem neg_packed_sg_exceeds_queue_size :
+private theorem neg_packed_sg_exceeds_queue_size :
     let cfg2 : VqConfig := { samplePackedCfg with size := 2 }
     let rd : PackedDescOracle
       | 0, 0 => some { addr := 0x10000#64, len := 16#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
@@ -623,7 +623,7 @@ theorem neg_packed_sg_exceeds_queue_size :
 /-- Minimal single-violation witness (`packed.sg.writable_after_readable`):
     Placing a readable Packed descriptor (`flags = AVAIL`) after a writable Packed descriptor
     (`flags = AVAIL | WRITE | NEXT`) fails with `WriteFollowedByRead 1`. -/
-theorem neg_packed_writable_followed_by_readable :
+private theorem neg_packed_writable_followed_by_readable :
     let rd : PackedDescOracle
       | 0, 0 => some { addr := 0x10000#64, len := 32#32, id := 0#16,
                        flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE ||| VIRTQ_DESC_F_NEXT }
@@ -644,7 +644,7 @@ theorem neg_packed_writable_followed_by_readable :
     (b) requesting an empty 0-slot list, and
     (c) calling `packedDrvPublishDirect` with a 5-slot list on a 4-slot ring
     each fail upfront ring-space validation. -/
-theorem neg_packed_ring_space_single_violations :
+private theorem neg_packed_ring_space_single_violations :
     let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
     packedDrvSpaceBeforePublishOk 8 5 5 = false ∧
     packedDrvSpaceBeforePublishOk 8 0 0 = false ∧
@@ -656,7 +656,7 @@ theorem neg_packed_ring_space_single_violations :
 
 /-- Positive acceptance witness (`packed.sg.mid_chain_unavailability`):
     At step `0`, an unavailable Packed head descriptor cleanly indicates an empty ring (`.ok none`). -/
-theorem pos_packed_head_unavail_clean_none :
+private theorem pos_packed_head_unavail_clean_none :
     let rdEmpty : PackedDescOracle := fun _ _ => some zeroPackedDesc
     Ambiguities.strictUnavailableChain 0 false = .ok none ∧
     walkPackedChain (.oasis true) samplePackedCfg sampleGuestRam256MiB rdEmpty 256 0 ⟨0, true⟩ false [] [] 0 =
@@ -666,7 +666,7 @@ theorem pos_packed_head_unavail_clean_none :
 /-- Minimal single-violation witness (`packed.sg.mid_chain_unavailability`):
     At step `1` (after `VIRTQ_DESC_F_NEXT` on slot `0`), an unavailable Packed descriptor is
     rejected with `.error (.MidChainUnavailable 1)` rather than masked as `.ok none`. -/
-theorem neg_packed_mid_chain_unavailable_rejected :
+private theorem neg_packed_mid_chain_unavailable_rejected :
     let rdMid : PackedDescOracle
       | 0, 0 => some { addr := 0x10000#64, len := 32#32, id := 0#16,
                        flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
@@ -681,7 +681,7 @@ theorem neg_packed_mid_chain_unavailable_rejected :
     Across a ring wrap (`⟨3, true⟩ → ⟨0, false⟩` on `size = 4`), publishing slot `0` with the
     unflipped wrap counter (`AVAIL = 1, USED = 0`, matching `true` instead of `false`) fails at
     step 1 with `MidChainUnavailable 0`. -/
-theorem neg_packed_chained_order_wrap_mismatch :
+private theorem neg_packed_chained_order_wrap_mismatch :
     let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
     let rdWrongWrap : PackedDescOracle
       | 0, 3 => some { addr := 0x10000#64, len := 32#32, id := 0#16,
@@ -696,7 +696,7 @@ theorem neg_packed_chained_order_wrap_mismatch :
 /-- Minimal single-violation witness (`packed.indirect.negotiated`):
     Setting `VIRTQ_DESC_F_INDIRECT` on a Packed descriptor when `VIRTIO_F_INDIRECT_DESC` is not
     negotiated fails `packedIndirectFlagCheck` and returns `UnnegotiatedFlag` in `packedChainSpec`. -/
-theorem neg_packed_indirect_unnegotiated_chain :
+private theorem neg_packed_indirect_unnegotiated_chain :
     let dInd : PackedDesc := { addr := 0x10000#64, len := 16#32, id := 1#16,
                                flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT }
     let rd : PackedDescOracle := fun _ idx => if idx == 0 then some dInd else none
@@ -709,7 +709,7 @@ theorem neg_packed_indirect_unnegotiated_chain :
 /-- Minimal single-violation witnesses (`packed.indirect.table_and_chaining_rules`):
     Isolates `F_INDIRECT | F_NEXT` on a direct Packed descriptor, forbidden non-`WRITE` flags on an
     indirect entry (`packedIndirectEntryFlagsOk = false`), and unaligned indirect table length (`24`). -/
-theorem neg_packed_indirect_table_and_chaining_violations :
+private theorem neg_packed_indirect_table_and_chaining_violations :
     let cfgInd : VqConfig := { samplePackedCfg with features := { indirectDesc := true, ringPacked := true } }
     let eOk : PackedDesc := { addr := 0x10000#64, len := 16#32, id := 0#16, flags := VIRTQ_DESC_F_WRITE }
     let eBadFlags : PackedDesc := { addr := 0x10000#64, len := 16#32, id := 0#16, flags := VIRTQ_DESC_F_NEXT }
@@ -745,7 +745,7 @@ theorem neg_packed_indirect_table_and_chaining_violations :
     `driverAreaAddr = deviceAreaAddr`), even when every individual ring satisfies size, alignment,
     and guest-RAM coverage. -/
 @[oasis "split.layout.alignment_and_contiguity" witness]
-theorem neg_split_layout_overlapping_rings :
+private theorem neg_split_layout_overlapping_rings :
     ({ sampleSplitCfg with driverAreaAddr := sampleSplitCfg.descAddr } : VqConfig).splitWF
       sampleGuestRam256MiB = false ∧
     ({ sampleSplitCfg with deviceAreaAddr := sampleSplitCfg.descAddr } : VqConfig).splitWF
@@ -766,7 +766,7 @@ theorem neg_split_layout_overlapping_rings :
     `VqConfig.packedWF` and `PackedQueueLayoutOk` strictly reject pairwise overlapping Packed ring
     structures (Descriptor Ring vs. Driver Event Suppression vs. Device Event Suppression). -/
 @[oasis "packed.layout.alignment_and_size" witness]
-theorem neg_packed_layout_overlapping_rings :
+private theorem neg_packed_layout_overlapping_rings :
     ({ samplePackedCfg with driverAreaAddr := samplePackedCfg.descAddr } : VqConfig).packedWF
       sampleGuestRam256MiB = false ∧
     ({ samplePackedCfg with deviceAreaAddr := samplePackedCfg.descAddr } : VqConfig).packedWF
@@ -789,7 +789,7 @@ theorem neg_packed_layout_overlapping_rings :
     `usedCursor = ⟨0, true⟩` on `size = 4`, which would require advancing `5 > 4` slots) with
     `QueueFaultReason.invalidNotificationWrap`. -/
 @[oasis "packed.notify.drv_notification_payload_and_repeats" witness]
-theorem neg_packed_step_kick_unreachable_wrap_rejected :
+private theorem neg_packed_step_kick_unreachable_wrap_rejected :
     let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
     let st0 := initPackedDevState cfg4
     packedKickPayloadReachable 4 st0.usedCursor 1 false = false ∧
@@ -808,7 +808,7 @@ theorem neg_packed_step_kick_unreachable_wrap_rejected :
 @[oasis "split.notify.dev_avail_flags_no_event_idx" witness,
   oasis "split.notify.drv_used_flags_no_event_idx" witness,
   oasis "split.notify.drv_used_flags_event_idx" witness]
-theorem neg_split_step_enforces_used_and_avail_flags :
+private theorem neg_split_step_enforces_used_and_avail_flags :
     let cfgNoEi : VqConfig := { sampleSplitCfg with features := { eventIdx := false } }
     let stNoEi := initSplitDevState cfgNoEi
     let stEi := initSplitDevState sampleSplitCfg
@@ -827,7 +827,7 @@ theorem neg_split_step_enforces_used_and_avail_flags :
 /-- Pure positive witness (`packed.feature.ring_packed`):
     `samplePackedCfg` negotiates `VIRTIO_F_RING_PACKED` (`packedRingFeatureCheck = true`). -/
 @[oasis "packed.feature.ring_packed" witness]
-theorem pos_packed_ring_feature :
+private theorem pos_packed_ring_feature :
     packedRingFeatureCheck samplePackedCfg = true ∧
     PackedRingFeatureNegotiated samplePackedCfg :=
   ⟨by decide, rfl⟩
@@ -835,7 +835,7 @@ theorem pos_packed_ring_feature :
 /-- Pure negative witness (`packed.feature.ring_packed`):
     `sampleSplitCfg` does not negotiate `VIRTIO_F_RING_PACKED` (`packedRingFeatureCheck = false`). -/
 @[oasis "packed.feature.ring_packed" witness]
-theorem neg_packed_ring_feature_unnegotiated :
+private theorem neg_packed_ring_feature_unnegotiated :
     packedRingFeatureCheck sampleSplitCfg = false ∧
     ¬ PackedRingFeatureNegotiated sampleSplitCfg := by
   refine ⟨by decide, ?_⟩
@@ -846,7 +846,7 @@ theorem neg_packed_ring_feature_unnegotiated :
     A 2-descriptor Split chain passes `splitDeviceChainLimitCheck` and `SplitDeviceChainLimitOk`
     when `maxChainDescriptors = some 2`. -/
 @[oasis "split.framing.device_chain_limit" witness]
-theorem pos_split_device_chain_limit :
+private theorem pos_split_device_chain_limit :
     let polLim : QueuePolicy := { QueuePolicy.oasisStrict with maxChainDescriptors := some 2 }
     splitDeviceChainLimitCheck polLim 2 = true ∧
     SplitDeviceChainLimitOk polLim 2 := by
@@ -859,7 +859,7 @@ theorem pos_split_device_chain_limit :
     An acyclic 2-descriptor Split chain summing to exact `2^32 = U32_MOD` bytes is accepted by
     `chainSpec (.oasis true)`. -/
 @[oasis "split.desc.total_len_and_no_loops" witness]
-theorem pos_split_exact_2_32_chain_accepts :
+private theorem pos_split_exact_2_32_chain_accepts :
     chainSpec (.oasis true) sampleSplitCfg sampleRam6GiB sampleTwoGiBOracle 0 =
       .ok {
         readable := [⟨0x1_0000_0000, 0x8000_0000⟩]
@@ -873,7 +873,7 @@ theorem pos_split_exact_2_32_chain_accepts :
     Sequential wraparound `next` offsets `3 -> 0 -> 1` on a 4-entry Split table pass
     `splitChainInOrderNextOffsetsCheck` under `VIRTIO_F_IN_ORDER`. -/
 @[oasis "split.desc.in_order_next_offsets" witness]
-theorem pos_split_in_order_next_offsets :
+private theorem pos_split_in_order_next_offsets :
     let cfgInOrder : VqConfig := { sampleSplitCfg with size := 4, features := { inOrder := true } }
     let validWrapChain : List (Nat × SplitDesc) := [
       (3, { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 0 }),
@@ -888,7 +888,7 @@ theorem pos_split_in_order_next_offsets :
     When `VIRTIO_F_INDIRECT_DESC` is negotiated, `VIRTQ_DESC_F_INDIRECT` satisfies
     `splitIndirectFlagCheck = true` and `SplitIndirectFlagValid`. -/
 @[oasis "split.desc.indirect_negotiated" witness]
-theorem pos_split_indirect_flag_accepted :
+private theorem pos_split_indirect_flag_accepted :
     let cfgInd : VqConfig := { sampleSplitCfg with features := { indirectDesc := true } }
     let dInd : SplitDesc := { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_INDIRECT, next := 0 }
     splitIndirectFlagCheck cfgInd dInd = true ∧
@@ -900,7 +900,7 @@ theorem pos_split_indirect_flag_accepted :
     A 3-entry Split indirect table with sequential `next = 1`, `next = 2` under `VIRTIO_F_IN_ORDER`
     passes `splitIndirectDriverRulesCheck`. -/
 @[oasis "split.indirect.driver_table_rules" witness]
-theorem pos_split_indirect_driver_rules_accepted :
+private theorem pos_split_indirect_driver_rules_accepted :
     let cfgInOrder : VqConfig :=
       { sampleSplitIndirectCfg with features := { eventIdx := true, indirectDesc := true, inOrder := true } }
     let ptr : SplitDesc := { addr := 0x50000, len := 48, flags := VIRTQ_DESC_F_INDIRECT, next := 0 }
@@ -917,7 +917,7 @@ theorem pos_split_indirect_driver_rules_accepted :
     Forward 16-bit wraparound progression `65535 -> 1` within queue capacity passes
     `splitAvailMonotonicOk` and `SplitAvailMonotonicStep`. -/
 @[oasis "split.avail.monotonic_idx" witness]
-theorem pos_split_avail_monotonic_idx :
+private theorem pos_split_avail_monotonic_idx :
     splitAvailMonotonicOk 256 4 65535 1 = true ∧
     SplitAvailMonotonicStep 256 4 65535 1 := by
   refine ⟨by decide, ?_⟩
@@ -928,7 +928,7 @@ theorem pos_split_avail_monotonic_idx :
     Valid driver `avail.flags` values pass `splitDriverAvailFlagsCheck` in both feature modes. -/
 @[oasis "split.notify.drv_used_flags_no_event_idx" witness,
   oasis "split.notify.drv_used_flags_event_idx" witness]
-theorem pos_split_driver_avail_flags :
+private theorem pos_split_driver_avail_flags :
     splitDriverAvailFlagsCheck { eventIdx := false } 0 = true ∧
     splitDriverAvailFlagsCheck { eventIdx := false } VIRTQ_AVAIL_F_NO_INTERRUPT = true ∧
     splitDriverAvailFlagsCheck { eventIdx := true } 0 = true := by
@@ -937,7 +937,7 @@ theorem pos_split_driver_avail_flags :
 /-- Pure positive witness (`split.used.len_prior_to_idx`):
     `emitSplitUsedCommit` satisfies `splitUsedLenPriorToIdxCheck = true`. -/
 @[oasis "split.used.len_prior_to_idx" witness]
-theorem pos_split_used_len_prior_to_idx :
+private theorem pos_split_used_len_prior_to_idx :
     let elem : UsedElem := { id := 7, len := 128 }
     splitUsedLenPriorToIdxCheck 3 elem 4 (emitSplitUsedCommit 3 elem 4) = true := by
   dsimp only []
@@ -947,7 +947,7 @@ theorem pos_split_used_len_prior_to_idx :
     Writing `bytesWritten = 64` while reporting `len = 32` inside `writableCap = 128` satisfies
     `ValidUsedElem sampleSplitCfg`. -/
 @[oasis "split.used.len_and_write_bounds" witness]
-theorem pos_ValidUsedElem_strict_slack :
+private theorem pos_ValidUsedElem_strict_slack :
     ValidUsedElem sampleSplitCfg 0 64 128 { id := 0, len := 32 } := by
   unfold ValidUsedElem sampleSplitCfg
   decide
@@ -956,7 +956,7 @@ theorem pos_ValidUsedElem_strict_slack :
     Slicing the first `elem.len = 3` bytes passes `splitDrvUsedSliceCheck = true` and ignores
     trailing buffer contents. -/
 @[oasis "split.used.drv_ignore_beyond_len" witness]
-theorem pos_split_drv_ignore_beyond_len :
+private theorem pos_split_drv_ignore_beyond_len :
     let elem : UsedElem := { id := 0, len := 3 }
     splitDrvUsedSliceCheck elem [10, 20, 30, 99, 88] [10, 20, 30] = true ∧
     splitDrvConsumeUsedBytes elem [10, 20, 30, 99, 88] =
@@ -968,7 +968,7 @@ theorem pos_split_drv_ignore_beyond_len :
     Valid device `used.flags` values pass `splitDeviceUsedFlagsCheck` in both feature modes. -/
 @[oasis "split.notify.dev_avail_flags_no_event_idx" witness,
   oasis "split.notify.dev_avail_flags_event_idx" witness]
-theorem pos_split_device_used_flags :
+private theorem pos_split_device_used_flags :
     splitDeviceUsedFlagsCheck { eventIdx := false } 0 = true ∧
     splitDeviceUsedFlagsCheck { eventIdx := false } VIRTQ_USED_F_NO_NOTIFY = true ∧
     splitDeviceUsedFlagsCheck { eventIdx := true } 0 = true := by
@@ -978,7 +978,7 @@ theorem pos_split_device_used_flags :
     A Packed descriptor with `AVAIL = 1, USED = 0` satisfies `isAvailable true = true`. -/
 @[oasis "packed.wrap.counter_and_avail_used_bits" witness,
   oasis "packed.desc.use_only_available" witness]
-theorem pos_packed_avail_desc_available :
+private theorem pos_packed_avail_desc_available :
     ({ addr := 0x10000#64, len := 64#32, id := 7#16, flags := VIRTQ_DESC_F_AVAIL } : PackedDesc).isAvailable true = true := by
   decide
 
@@ -986,7 +986,7 @@ theorem pos_packed_avail_desc_available :
     Initializing driver wrap to `true`, device wrap to `true`, and all descriptors to `zeroPackedDesc`
     passes `packedQueueInitCheck = true`. -/
 @[oasis "packed.init.wrap_counter_and_zero_ring" witness]
-theorem pos_packed_init_wrap_and_zero_ring :
+private theorem pos_packed_init_wrap_and_zero_ring :
     packedQueueInitCheck { samplePackedCfg with size := 4 } true true (List.replicate 4 zeroPackedDesc) = true := by
   decide
 
@@ -994,7 +994,7 @@ theorem pos_packed_init_wrap_and_zero_ring :
     Valid `.Desc` event mode under `VIRTIO_F_EVENT_IDX` passes `packedEventModeCheck = true` and
     triggers `.mustNotify` across a wrap-crossing interval. -/
 @[oasis "packed.notify.event_suppression_protocol" witness]
-theorem pos_packed_event_suppression :
+private theorem pos_packed_event_suppression :
     packedEventModeCheck { eventIdx := true } .Desc = true ∧
     packedNotifyObligation { eventIdx := true } .Desc 256 ⟨254, true⟩ ⟨250, true⟩ ⟨4, false⟩ = .mustNotify ∧
     packedNotifyObligation { eventIdx := true } .Disable 256 ⟨254, true⟩ ⟨250, true⟩ ⟨4, false⟩ = .shouldNotNotify := by
@@ -1003,7 +1003,7 @@ theorem pos_packed_event_suppression :
 /-- Pure positive witness (`packed.layout.alignment_and_size`):
     A Packed Virtqueue with non-power-of-two `size = 300` satisfies `packedWF = true`. -/
 @[oasis "packed.layout.alignment_and_size" witness]
-theorem pos_packed_size_300_wf :
+private theorem pos_packed_size_300_wf :
     ({ samplePackedCfg with size := 300 } : VqConfig).packedWF sampleGuestRam256MiB = true := by
   decide
 
@@ -1013,7 +1013,7 @@ theorem pos_packed_size_300_wf :
     and completing both frees slot `0` for a subsequent wraparound 2-slot `.popAvail` across
     slots `2` and `0`. -/
 @[oasis "packed.desc.ownership_transitions" witness]
-theorem pos_packed_slot_ownership_release :
+private theorem pos_packed_slot_ownership_release :
     let cfg : VqConfig := {
       size := 3, features := { ringPacked := true },
       descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
@@ -1045,7 +1045,7 @@ theorem pos_packed_slot_ownership_release :
     `packedDrvCheckAvailNotify` emits the matching `(3, true)` payload on both calls without
     advancing `availCursor`. -/
 @[oasis "packed.notify.drv_notification_payload_and_repeats" witness]
-theorem pos_packed_drv_notification_payload_and_repeats :
+private theorem pos_packed_drv_notification_payload_and_repeats :
     let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
     let ring0 := initPackedSharedRing cfg4
     let drv0 := initPackedDriverState cfg4
@@ -1068,7 +1068,7 @@ theorem pos_packed_drv_notification_payload_and_repeats :
     Direct and indirect Packed chains of length `2 ≤ maxChainDescriptors` pass
     `packedSgDeviceListLimitCheck = true`. -/
 @[oasis "packed.sg.device_list_limit" witness]
-theorem pos_packed_sg_device_list_limit :
+private theorem pos_packed_sg_device_list_limit :
     packedSgDeviceListLimitCheck samplePackedCfg
       { QueuePolicy.oasisStrict with maxChainDescriptors := some 2 } 2 2 = true := by
   decide
@@ -1078,7 +1078,7 @@ theorem pos_packed_sg_device_list_limit :
     and `packedDrvPublishDirect` publishes a 3-slot scatter-gather list in a single driver step
     (`usedSlotsInRing` reaches `4`) with no intervening device completion. -/
 @[oasis "packed.sg.ring_space_before_publish" witness]
-theorem pos_packed_sg_ring_space_before_publish :
+private theorem pos_packed_sg_ring_space_before_publish :
     let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
     packedDrvSpaceBeforePublishOk 4 1 3 = true ∧
     (Id.run do
@@ -1096,7 +1096,7 @@ theorem pos_packed_sg_ring_space_before_publish :
     When `VIRTIO_F_INDIRECT_DESC` is negotiated on a Packed queue, `VIRTQ_DESC_F_INDIRECT` passes
     `packedIndirectFlagCheck = true` and `PackedIndirectFlagValid`. -/
 @[oasis "packed.indirect.negotiated" witness]
-theorem pos_packed_indirect_flag_accepted :
+private theorem pos_packed_indirect_flag_accepted :
     let cfgInd : VqConfig := { samplePackedCfg with features := { indirectDesc := true, ringPacked := true } }
     let dInd : PackedDesc := { addr := 0x10000#64, len := 16#32, id := 1#16,
                                flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT }
@@ -1109,7 +1109,7 @@ theorem pos_packed_indirect_flag_accepted :
     A 1-level Packed `VIRTIO_F_INDIRECT_DESC` chain with a 2-entry sequential indirect table
     (1 readable + 1 writable) is accepted by `packedChainSpecWithIndirect`. -/
 @[oasis "packed.indirect.table_and_chaining_rules" witness]
-theorem pos_packed_indirect_accepts :
+private theorem pos_packed_indirect_accepts :
     let directPtr : List (Nat × PackedDesc) := [
       (0, { addr := 0x50000#64, len := 32#32, id := 99#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT })
     ]

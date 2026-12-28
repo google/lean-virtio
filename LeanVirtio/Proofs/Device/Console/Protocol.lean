@@ -55,7 +55,6 @@ module
 
 public import LeanVirtio.Spec.Device.Console.Protocol
 public import LeanVirtio.Proofs.Device.Framework
-import LeanVirtio.Proofs.Basic
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 
@@ -69,7 +68,7 @@ open LeanVirtio.Transport
 /-! ## 1. Profile Simplification, Device IDs & Feature Isolation (§5.3.1, §5.3.3) -/
 
 /-- `consoleProfile.allowedFeaturesMask` simplifies directly to `consoleAllowedFeaturesMask`. -/
-theorem consoleProfile_allowedFeaturesMask_eq (kind : TransportKind) (sriovCap : Bool) :
+@[oasis_helper] theorem consoleProfile_allowedFeaturesMask_eq (kind : TransportKind) (sriovCap : Bool) :
     consoleProfile.allowedFeaturesMask kind sriovCap =
       consoleAllowedFeaturesMask kind sriovCap := by
   have hMask : (consoleDefinedFeaturesMask &&& deviceSpecificFeatureSlotMask) =
@@ -79,6 +78,7 @@ theorem consoleProfile_allowedFeaturesMask_eq (kind : TransportKind) (sriovCap :
   rw [hMask]
 
 /-- `exec ↔ decl` equivalence for `consoleOfferedFeaturesCheck` (§2.2.2, §5.3.3, §6.2). -/
+@[model_check "console.features.bits_and_config_layout", model_check "console.features.device_no_undefined_offers", oasis_helper]
 theorem consoleOfferedFeaturesCheck_iff
     (kind : TransportKind) (offered : Nat) (sriovCap : Bool := true) :
     consoleOfferedFeaturesCheck kind offered sriovCap = true ↔
@@ -95,6 +95,7 @@ theorem consoleOfferedFeaturesCheck_iff
     · intro dep hMem; simp [consoleProfile] at hMem
 
 /-- `exec ↔ decl` equivalence for `consoleAcceptedFeaturesCheck` (§2.2.1, §5.3.3, §6.1). -/
+@[model_check "console.features.bits_and_config_layout", model_check "console.features.driver_no_undefined_acceptance", oasis_helper]
 theorem consoleAcceptedFeaturesCheck_iff
     (kind : TransportKind) (offered accepted : Nat) (sriovCap : Bool := true) :
     consoleAcceptedFeaturesCheck kind offered accepted sriovCap = true ↔
@@ -112,7 +113,7 @@ theorem consoleAcceptedFeaturesCheck_iff
 
 /-- §4.1.2, §4.1.2.1, §5.3.1–§5.3.4: Console Device ID (`3`), modern PCI Device ID (`0x1043`),
     transitional PCI Device ID (`0x1003`), 2 minimum queues, 12-byte config space. -/
-theorem T_console_pci_device_ids :
+@[oasis_helper] theorem T_console_pci_device_ids :
     VIRTIO_DEV_ID_CONSOLE = 3 ∧
     CONSOLE_PCI_MODERN_DEVICE_ID = 0x1043 ∧
     CONSOLE_PCI_TRANSITIONAL_DEVICE_ID = 0x1003 ∧
@@ -143,7 +144,7 @@ private theorem consoleAllowedFeaturesMask_no_undefined_dev_bit
 /-- **§5.3.3 + §2.2 Console Feature Isolation Theorem**:
     Every compliant Console device offered mask and driver accepted mask MUST set
     `VIRTIO_F_VERSION_1` and MUST clear every undefined device-specific bit `b ∈ [3..23] ∪ [50..127]`. -/
-theorem T_console_only_defined_device_features
+@[oasis_helper] theorem T_console_only_defined_device_features
     (kind : TransportKind) (offered accepted : Nat) (sriovCap : Bool)
     (hOff : ConsoleOfferedFeaturesValid kind offered sriovCap)
     (hAcc : ConsoleAcceptedFeaturesValid kind offered accepted sriovCap) :
@@ -170,7 +171,7 @@ theorem T_console_only_defined_device_features
       exact Bool.noConfusion hM
 
 /-- **§2.2 + §6 MMIO PCI-Only Feature Prohibition for Console**. -/
-theorem T_console_mmio_forbids_pci_only_features
+@[oasis_helper] theorem T_console_mmio_forbids_pci_only_features
     (offeredMmio acceptedMmio offeredPciNoSriov : Nat)
     (hMmioOff : ConsoleOfferedFeaturesValid .mmio offeredMmio false)
     (hMmioAcc : ConsoleAcceptedFeaturesValid .mmio offeredMmio acceptedMmio false)
@@ -206,6 +207,7 @@ theorem T_console_mmio_forbids_pci_only_features
 /-- **§5.3.2 Virtqueue Role Bijection Theorem**:
     `consoleQueueRole` and `consoleRoleQueueIdx` form a two-sided bijection between `Nat`
     and `ConsoleQueueRole`. -/
+@[model_check "console.ports.one_or_more_and_queues", oasis_helper]
 theorem T_console_queue_role_bijection :
     (∀ p, consoleQueueRole (consoleReceiveqIdx p) = .receiveq p) ∧
     (∀ p, consoleQueueRole (consoleTransmitqIdx p) = .transmitq p) ∧
@@ -278,7 +280,7 @@ theorem T_console_queue_role_bijection :
 /-- **§5.3.2 Virtqueue Index Disjointness & Injectivity Theorem**:
     `receiveq(p)`, `transmitq(q)`, `controlRx (2)`, and `controlTx (3)` are pairwise disjoint
     and injective in the port index. -/
-theorem T_console_queue_indices_disjoint :
+@[oasis_helper] theorem T_console_queue_indices_disjoint :
     (∀ p q, consoleReceiveqIdx p ≠ consoleTransmitqIdx q) ∧
     (∀ p, consoleReceiveqIdx p ≠ CONSOLE_CONTROL_RXQ ∧ consoleReceiveqIdx p ≠ CONSOLE_CONTROL_TXQ) ∧
     (∀ p, consoleTransmitqIdx p ≠ CONSOLE_CONTROL_RXQ ∧ consoleTransmitqIdx p ≠ CONSOLE_CONTROL_TXQ) ∧
@@ -318,6 +320,7 @@ theorem T_console_queue_indices_disjoint :
 /-- **§5.3.2 Multiport & Single-Port Queue Bounds Theorem**:
     For any `p < maxNrPorts` (with `0 < maxNrPorts`), both `receiveq(p)` and `transmitq(p)` as
     well as `controlRx (2)` and `controlTx (3)` lie strictly within `consoleNumQueues true maxNrPorts`. -/
+@[model_check "console.ports.one_or_more_and_queues", oasis_helper]
 theorem T_console_queue_indices_in_bounds (maxNrPorts p : Nat)
     (hp : p < maxNrPorts) :
     consoleQueueValid true maxNrPorts (consoleReceiveqIdx p) = true ∧
@@ -343,7 +346,7 @@ theorem T_console_queue_indices_in_bounds (maxNrPorts p : Nat)
 /-! ## 3. §5.3.4 Config Space & §5.3.6.2 Control Message Roundtrip Theorems -/
 
 /-- §5.3.4: The bytes at each `virtio_console_config` field encode that field's value. -/
-theorem T_console_config_field_slices (c : ConsoleConfigSpace) :
+@[oasis_helper] theorem T_console_config_field_slices (c : ConsoleConfigSpace) :
     let bytes := encodeConsoleConfig c
     (bytes.drop (consoleConfigLayout.offsetOf .cols (by decide))).take (consoleConfigLayout.widthOf .cols (by decide)) =
       encodeLE16 c.cols ∧
@@ -356,10 +359,11 @@ theorem T_console_config_field_slices (c : ConsoleConfigSpace) :
   ⟨rfl, rfl, rfl, rfl⟩
 
 /-- §5.3.4: Every encoded `ConsoleConfigSpace` has exact length `12`. -/
-theorem T_console_config_encode_length (c : ConsoleConfigSpace) :
+@[oasis_helper] theorem T_console_config_encode_length (c : ConsoleConfigSpace) :
     (encodeConsoleConfig c).length = CONSOLE_CONFIG_SPACE_SIZE := rfl
 
 /-- **§5.3.4 Config Space Encode → Decode Roundtrip Theorem**. -/
+@[model_check "console.features.bits_and_config_layout", oasis_helper]
 theorem T_console_config_roundtrip (c : ConsoleConfigSpace) :
     decodeConsoleConfig? (encodeConsoleConfig c) = some c := by
   cases c with
@@ -373,7 +377,7 @@ theorem T_console_config_roundtrip (c : ConsoleConfigSpace) :
     rw [hCols, hRows, hMax, hEmerg]
 
 /-- **§5.3.4 Config Space Decode → Encode Roundtrip Theorem**. -/
-theorem T_console_config_decode_encode (bs : List UInt8) (c : ConsoleConfigSpace)
+@[oasis_helper] theorem T_console_config_decode_encode (bs : List UInt8) (c : ConsoleConfigSpace)
     (h : decodeConsoleConfig? bs = some c) :
     encodeConsoleConfig c = bs := by
   match bs with
@@ -391,12 +395,12 @@ theorem T_console_config_decode_encode (bs : List UInt8) (c : ConsoleConfigSpace
     simp [decodeConsoleConfig?] at h
 
 /-- §5.3.6.2: All 8 `ConsoleControlEvent` values roundtrip through `toBitVec16` and `fromBitVec16?`. -/
-theorem ConsoleControlEvent.fromBitVec16?_toBitVec16 (ev : ConsoleControlEvent) :
+@[oasis_helper] theorem ConsoleControlEvent.fromBitVec16?_toBitVec16 (ev : ConsoleControlEvent) :
     ConsoleControlEvent.fromBitVec16? ev.toBitVec16 = some ev := by
   cases ev <;> decide
 
 /-- §5.3.6.2: The bytes at each `virtio_console_control` field encode that field's value. -/
-theorem T_console_control_header_field_slices (h : ConsoleControlHeader) :
+@[oasis_helper] theorem T_console_control_header_field_slices (h : ConsoleControlHeader) :
     let bytes := encodeConsoleControlHeader h
     (bytes.drop (consoleControlLayout.offsetOf .id (by decide))).take
       (consoleControlLayout.widthOf .id (by decide)) = encodeLE32 h.id ∧
@@ -408,7 +412,7 @@ theorem T_console_control_header_field_slices (h : ConsoleControlHeader) :
 
 /-- §5.3.6.2: A `RESIZE` message carries exactly a `virtio_console_resize` payload after the
     header, with the column and row values at their respective fields. -/
-theorem T_console_resize_payload_field_slices (pid : BitVec 32) (cols rows : BitVec 16) :
+@[oasis_helper] theorem T_console_resize_payload_field_slices (pid : BitVec 32) (cols rows : BitVec 16) :
     let payload := (encodeConsoleControlMsg (.resize pid cols rows)).drop CONSOLE_CONTROL_HEADER_SIZE
     payload.length = CONSOLE_RESIZE_PAYLOAD_SIZE ∧
     (payload.drop (consoleResizeLayout.offsetOf .cols (by decide))).take
@@ -418,7 +422,7 @@ theorem T_console_resize_payload_field_slices (pid : BitVec 32) (cols rows : Bit
   ⟨rfl, rfl, rfl⟩
 
 /-- §5.3.6.2: `ConsoleControlHeader` roundtrips cleanly through 8-byte LE encoding/decoding. -/
-theorem T_console_control_header_roundtrip (h : ConsoleControlHeader) :
+@[oasis_helper] theorem T_console_control_header_roundtrip (h : ConsoleControlHeader) :
     decodeConsoleControlHeader? (encodeConsoleControlHeader h) = some h := by
   cases h with
   | mk id ev val =>
@@ -475,6 +479,7 @@ private theorem decodeConsoleControlMsg?_encode_header
 
 /-- **§5.3.6.2 Control Message Encode → Decode Roundtrip Theorem**:
     Every `ConsoleControlMsg` (with non-NUL `PORT_NAME` bytes) roundtrips losslessly. -/
+@[model_check "console.multiport.driver_device_ready", oasis_helper]
 theorem T_console_control_msg_roundtrip (msg : ConsoleControlMsg)
     (hNoNul : ∀ pid bs, msg = .portName pid bs → ∀ b ∈ bs, b ≠ 0) :
     decodeConsoleControlMsg? (encodeConsoleControlMsg msg) = some msg := by
@@ -532,7 +537,7 @@ theorem T_console_control_msg_roundtrip (msg : ConsoleControlMsg)
     simpa [encodeConsoleControlMsg, hEv, hNul] using h
 
 /-- §5.3.6.2: Any `PORT_NAME` payload containing a NUL (`0x00`) byte is rejected by `decodeConsoleControlMsg?`. -/
-theorem T_console_port_name_nul_rejected (pid : BitVec 32) (nameBytes : List UInt8)
+@[oasis_helper] theorem T_console_port_name_nul_rejected (pid : BitVec 32) (nameBytes : List UInt8)
     (hHasNul : (0 : UInt8) ∈ nameBytes) :
     decodeConsoleControlMsg? (encodeConsoleControlMsg (.portName pid nameBytes)) = none := by
   have hAny : nameBytes.any (fun b => b == 0) = true :=
@@ -543,7 +548,7 @@ theorem T_console_port_name_nul_rejected (pid : BitVec 32) (nameBytes : List UIn
 
 /-- §5.3.5.1: `applyConsoleEmergWrite` appends the lower byte of `val` to `emergLog`
     while preserving all port states and `ConsolePortLifecycleInv`. -/
-theorem T_console_emerg_write_pre_init_semantics (st : ConsoleState) (val : BitVec 32)
+@[oasis_helper] theorem T_console_emerg_write_pre_init_semantics (st : ConsoleState) (val : BitVec 32)
     (hInv : ConsolePortLifecycleInv st) :
     let st' := applyConsoleEmergWrite st val
     st'.emergLog = st.emergLog ++ [UInt8.ofNat (val.toNat % 256)] ∧
@@ -558,6 +563,7 @@ theorem T_console_emerg_write_pre_init_semantics (st : ConsoleState) (val : BitV
 /-! ## 4. Bidirectional `*_iff` Equivalences for §5.3.6 Data & Control Validators -/
 
 /-- `exec ↔ decl` equivalence for `consoleReceiveqRequestCheck` (§5.3.6.1). -/
+@[model_check "console.data.no_readable_in_receiveq", oasis_helper]
 theorem consoleReceiveqRequestCheck_iff
     (pol : ConsolePolicy) (readable writable : List GuestRange) :
     consoleReceiveqRequestCheck pol readable writable = true ↔
@@ -574,6 +580,7 @@ theorem consoleReceiveqRequestCheck_iff
     · rintro ⟨hR, hW⟩; simp [hZ] at hR; exact ⟨hR, hW⟩
 
 /-- `exec ↔ decl` equivalence for `consoleTransmitqRequestCheck` (§5.3.6.1). -/
+@[model_check "console.data.no_writable_in_transmitq", oasis_helper]
 theorem consoleTransmitqRequestCheck_iff
     (pol : ConsolePolicy) (readable writable : List GuestRange) :
     consoleTransmitqRequestCheck pol readable writable = true ↔
@@ -590,6 +597,7 @@ theorem consoleTransmitqRequestCheck_iff
     · intro h; have hW := h.no_writable; simp [hZ] at hW; exact hW
 
 /-- `exec ↔ decl` equivalence for `consoleReceiveqResponseCheck` (§5.3.6, §2.7.8.2). -/
+@[model_check "console.data.no_readable_in_receiveq", oasis_helper]
 theorem consoleReceiveqResponseCheck_iff
     (writable : List GuestRange) (payload : List UInt8) (reportedUsedLen : Nat) :
     consoleReceiveqResponseCheck writable payload.length reportedUsedLen = true ↔
@@ -617,6 +625,9 @@ theorem consoleReceiveqResponseCheck_iff
   | some p => simp [Bool.and_eq_true]
 
 /-- `exec ↔ decl` equivalence for `consoleDeviceControlEmitCheck` (§5.3.5, §5.3.6.2.1). -/
+@[model_check "console.multiport.device_add_unique_and_bounded",
+  model_check "console.multiport.device_remove_existing_only",
+  model_check "console.multiport.init_handshake_order", oasis_helper]
 theorem consoleDeviceControlEmitCheck_iff
     (st : ConsoleState) (msg : ConsoleControlMsg) :
     consoleDeviceControlEmitCheck st msg = true ↔
@@ -628,7 +639,7 @@ theorem consoleDeviceControlEmitCheck_iff
 /-- **§5.3.6.1 Receiveq Directional Rejection Theorem**:
     Under strict policy, placing ANY device-readable descriptor on `receiveq(p)` faults with
     `.forbiddenReadableBuffers` and leaves guest RAM completely unmodified (`mem' = mem`). -/
-theorem T_console_receiveq_rejects_readable_strict
+@[oasis_helper] theorem T_console_receiveq_rejects_readable_strict
     (cfg : ConsoleConfig) (st : ConsoleState) (mem : ByteMem) (p : Nat)
     (readable writable : List GuestRange)
     (hStrict : cfg.policy = ConsolePolicy.oasisStrict)
@@ -648,7 +659,7 @@ theorem T_console_receiveq_rejects_readable_strict
 /-- **§5.3.6.1 Transmitq Directional Rejection Theorem**:
     Under strict policy, placing ANY device-writable descriptor (including zero-length) on
     `transmitq(p)` faults with `.forbiddenWritableBuffers` and leaves guest RAM unmodified (`mem' = mem`). -/
-theorem T_console_transmitq_rejects_writable_strict
+@[oasis_helper] theorem T_console_transmitq_rejects_writable_strict
     (cfg : ConsoleConfig) (st : ConsoleState) (mem : ByteMem) (p : Nat)
     (readable writable : List GuestRange)
     (hStrict : cfg.policy = ConsolePolicy.oasisStrict)
@@ -669,7 +680,7 @@ theorem T_console_transmitq_rejects_writable_strict
     Under strict policy, ANY readable descriptor on `control receiveq (2)` faults with
     `.forbiddenReadableBuffers`, and ANY writable descriptor (including zero-length) on
     `control transmitq (3)` faults with `.forbiddenWritableBuffers`, preserving guest RAM in both cases. -/
-theorem T_console_control_directional_rejection_strict
+@[oasis_helper] theorem T_console_control_directional_rejection_strict
     (cfg : ConsoleConfig) (st : ConsoleState) (mem : ByteMem)
     (readable writable : List GuestRange)
     (hStrict : cfg.policy = ConsolePolicy.oasisStrict)
@@ -707,7 +718,7 @@ theorem T_console_control_directional_rejection_strict
     writes `chunk := port.rxPending.take (min (totalRangeBytes writable) (U32_MOD - 1))`,
     reports `usedLen = chunk.length` satisfying `ConsoleReceiveqResponseValid`, and confines
     writes strictly to `(flatRanges writable).take chunk.length`. -/
-theorem T_console_receiveq_step_compliant
+@[oasis_helper] theorem T_console_receiveq_step_compliant
     (cfg : ConsoleConfig) (st : ConsoleState) (mem : ByteMem)
     (p : Nat) (port : ConsolePortState) (readable writable : List GuestRange)
     (hQValid : consoleQueueValid st.multiport st.maxNrPorts (consoleReceiveqIdx p) = true)
@@ -783,7 +794,7 @@ theorem T_console_receiveq_step_compliant
     On a valid `transmitq(p)` request (`ConsoleTransmitqRequestValid`) for a driver-ready,
     guest-open port `port`, `execDeviceProtocolChain` consumes `reqBytes := readByteStream mem readable`,
     reports `usedLen = 0` (§2.7.8.2, §5.3.6.3), and leaves guest RAM completely unmodified (`mem' = mem`). -/
-theorem T_console_transmitq_step_compliant
+@[oasis_helper] theorem T_console_transmitq_step_compliant
     (cfg : ConsoleConfig) (st : ConsoleState) (mem : ByteMem)
     (p : Nat) (port : ConsolePortState) (readable writable : List GuestRange)
     (hQValid : consoleQueueValid st.multiport st.maxNrPorts (consoleTransmitqIdx p) = true)
@@ -877,7 +888,7 @@ private theorem removeConsolePort_preserves_inv (ports : List ConsolePortState)
         exact hRec
 
 /-- Clean initial `initConsoleState cfg` always satisfies `ConsolePortLifecycleInv` (§5.3.6.2.1). -/
-theorem initConsoleState_portLifecycleInv (cfg : ConsoleConfig) :
+@[oasis_helper] theorem initConsoleState_portLifecycleInv (cfg : ConsoleConfig) :
     ConsolePortLifecycleInv (initConsoleState cfg) := by
   unfold initConsoleState
   cases cfg.multiport with
@@ -896,6 +907,7 @@ theorem initConsoleState_portLifecycleInv (cfg : ConsoleConfig) :
 /-- **§5.3.6.2.1 Device Control Emission Port-Lifecycle Safety Theorem**:
     Every accepted `emitConsoleDeviceControl` preserves `ConsolePortLifecycleInv`
     (all port IDs strictly `< maxNrPorts` and strictly duplicate-free). -/
+@[model_check "console.multiport.device_add_unique_and_bounded", oasis_helper]
 theorem T_console_emit_preserves_portLifecycleInv
     (st st' : ConsoleState) (msg : ConsoleControlMsg)
     (hInv : ConsolePortLifecycleInv st)
@@ -959,6 +971,7 @@ theorem T_console_emit_preserves_portLifecycleInv
 
 /-- **§5.3.6.2 Driver Control Application Port-Lifecycle Safety Theorem**:
     Every accepted `applyConsoleDriverControl` preserves `ConsolePortLifecycleInv`. -/
+@[model_check "console.multiport.driver_device_ready", oasis_helper]
 theorem T_console_apply_driver_preserves_portLifecycleInv
     (st st' : ConsoleState) (msg : ConsoleControlMsg)
     (hInv : ConsolePortLifecycleInv st)
@@ -1006,7 +1019,7 @@ theorem T_console_apply_driver_preserves_portLifecycleInv
     simp [applyConsoleDriverControl] at hApp
 
 /-- Every `handleConsoleChain` step preserves `ConsolePortLifecycleInv` across all queues. -/
-theorem T_console_handleChain_preserves_portLifecycleInv
+@[oasis_helper] theorem T_console_handleChain_preserves_portLifecycleInv
     (cfg : ConsoleConfig) (st st' : ConsoleState) (qIdx : Nat)
     (reqBytes : List UInt8) (hasReadableDesc hasWritableDesc : Bool)
     (writableCap : Nat) (respBytes : List UInt8)
@@ -1098,7 +1111,7 @@ theorem T_console_handleChain_preserves_portLifecycleInv
 
 /-- **§5.3.6.2.1 `DEVICE_ADD` Normative Rejection Theorem**:
     The device MUST NOT specify an existing port or a port `≥ max_nr_ports` in `DEVICE_ADD`. -/
-theorem T_console_device_add_rejects_duplicate_and_oob (st : ConsoleState) (pid : BitVec 32) :
+@[oasis_helper] theorem T_console_device_add_rejects_duplicate_and_oob (st : ConsoleState) (pid : BitVec 32) :
     (consolePortExists st.ports pid.toNat = true →
       emitConsoleDeviceControl st (.deviceAdd pid) = none) ∧
     (st.maxNrPorts ≤ pid.toNat →
@@ -1112,6 +1125,7 @@ theorem T_console_device_add_rejects_duplicate_and_oob (st : ConsoleState) (pid 
 
 /-- **§5.3.6.2.1 `DEVICE_REMOVE` Normative Rejection Theorem**:
     The device MUST NOT specify a port in `DEVICE_REMOVE` that was not created by `DEVICE_ADD`. -/
+@[oasis "console.multiport.device_remove_existing_only" refinement]
 theorem T_console_device_remove_rejects_missing (st : ConsoleState) (pid : BitVec 32)
     (hMissing : consolePortExists st.ports pid.toNat = false) :
     emitConsoleDeviceControl st (.deviceRemove pid) = none := by
@@ -1121,7 +1135,7 @@ theorem T_console_device_remove_rejects_missing (st : ConsoleState) (pid : BitVe
     Before the driver signals `VIRTIO_CONSOLE_DEVICE_READY(1)` (or when `multiport = false`),
     the device MUST NOT emit `DEVICE_ADD`, `DEVICE_REMOVE`, or any per-port control message,
     and the driver cannot apply `PORT_READY` or `PORT_OPEN`. -/
-theorem T_console_device_add_requires_device_ready (st : ConsoleState) (pid : BitVec 32)
+@[oasis_helper] theorem T_console_device_add_requires_device_ready (st : ConsoleState) (pid : BitVec 32)
     (hNotReady : st.multiport = false ∨ st.driverDeviceReady = false) :
     emitConsoleDeviceControl st (.deviceAdd pid) = none ∧
     emitConsoleDeviceControl st (.deviceRemove pid) = none ∧
@@ -1134,7 +1148,7 @@ theorem T_console_device_add_requires_device_ready (st : ConsoleState) (pid : Bi
     After `DEVICE_ADD(pid)`, until the driver acknowledges `VIRTIO_CONSOLE_PORT_READY(pid, 1)`
     (`port.driverReady = true`), the device MUST NOT emit `CONSOLE_PORT`, `RESIZE`, `PORT_OPEN`,
     or `PORT_NAME` for `pid`, and driver `PORT_OPEN(pid, _)` is rejected. -/
-theorem T_console_per_port_options_require_port_ready
+@[oasis_helper] theorem T_console_per_port_options_require_port_ready
     (st : ConsoleState) (pid : BitVec 32) (port : ConsolePortState)
     (isCon isOpen : Bool) (cols rows : BitVec 16) (nameBytes : List UInt8)
     (hLook : lookupConsolePort st.ports pid.toNat = some port)
@@ -1160,7 +1174,7 @@ theorem T_console_per_port_options_require_port_ready
 
 /-- **§5.3.6.2 `RESIZE` Console-Port Gate**:
     `VIRTIO_CONSOLE_RESIZE` is rejected on any port with `isConsole = false`. -/
-theorem T_console_resize_requires_console_port
+@[oasis_helper] theorem T_console_resize_requires_console_port
     (st : ConsoleState) (pid : BitVec 32) (port : ConsolePortState) (cols rows : BitVec 16)
     (hLook : lookupConsolePort st.ports pid.toNat = some port)
     (hNotCon : port.isConsole = false) :
@@ -1174,7 +1188,7 @@ theorem T_console_resize_requires_console_port
       with `usedLen = 0` without draining `rxPending` or mutating guest RAM.
     - On `transmitq(p)`, if port `p` is not both driver-ready and guest-open, a valid chain
       completes with `usedLen = 0` without appending to `txLog` or advancing `txBytesConsumed`. -/
-theorem T_console_data_plane_requires_port_open
+@[oasis_helper] theorem T_console_data_plane_requires_port_open
     (cfg : ConsoleConfig) (st : ConsoleState) (mem : ByteMem)
     (p : Nat) (port : ConsolePortState) (readable writable : List GuestRange)
     (hPort : lookupConsolePort st.ports p = some port) :
@@ -1234,6 +1248,7 @@ theorem T_console_data_plane_requires_port_open
       Nat.not_le.mpr (by decide : 0 < U32_MOD), hWriteEmpty]
 
 /-- The trace check recognizes exactly the §5.3.6.2 driver response requirement. -/
+@[model_check "console.multiport.console_port_open_response", oasis_helper]
 theorem consoleUnansweredPorts_empty_iff (driverFeatures : Nat) (trace : List ConsolePortEvent) :
     (hasFeatureBit driverFeatures VIRTIO_CONSOLE_F_MULTIPORT = true → consoleUnansweredPorts trace = []) ↔
     ConsolePortOpenResponse driverFeatures trace := by
@@ -1286,8 +1301,10 @@ private theorem mem_replies_iff {State : Type} (step : Step State) (initial : St
 
 /-- The two mandatory §5.3.6.2.2 messages in terms of actual driver output: `DEVICE_READY`
     at initialization and a matching `PORT_OPEN(1)` after every receipt, even under continuous input. -/
+@[model_check "console.multiport.console_port_open_on_receipt",
+  model_check "console.multiport.driver_sends_device_ready", oasis_helper]
 theorem mustConformance_iff {State : Type} (driverFeatures : Nat) (init : Init State) (step : Step State) :
-    MustConformance driverFeatures init step ↔
+    (SendsDeviceReady driverFeatures init ∧ OpensConsolePortOnReceipt driverFeatures init step) ↔
       let (initial, initMsgs) := init driverFeatures
       hasFeatureBit driverFeatures VIRTIO_CONSOLE_F_MULTIPORT = true →
       (∃ ok, ConsoleControlMsg.deviceReady ok ∈ initMsgs) ∧
@@ -1295,8 +1312,10 @@ theorem mustConformance_iff {State : Type} (driverFeatures : Nat) (init : Init S
         ∃ j ≥ i,
           let (_, msgs) := run step initial inputs j
           ConsoleControlMsg.portOpen pid true ∈ msgs := by
-  unfold MustConformance
+  unfold SendsDeviceReady OpensConsolePortOnReceipt
   obtain ⟨initial, initMsgs⟩ := init driverFeatures
+  dsimp only
+  rw [← forall_and]
   apply forall_congr'
   intro hMp
   apply and_congr_right
@@ -1329,58 +1348,78 @@ theorem mustConformance_iff {State : Type} (driverFeatures : Nat) (init : Init S
 
 end ConsoleMultiportDriver
 
+/-! ## 7. Public Single-Obligation §5.3 Console Theorems -/
+
+/-- §2.2.2 + §5.3.3: A compliant Console device MUST NOT offer undefined device-specific feature bits. -/
+theorem console_offered_only_defined_device_features
+    (kind : TransportKind) (offered : Nat) (sriovCap : Bool) (b : Nat)
+    (hOff : ConsoleOfferedFeaturesValid kind offered sriovCap)
+    (hUndef : (3 ≤ b ∧ b < 24) ∨ (50 ≤ b ∧ b < 128)) :
+    hasFeatureBit offered b = false := by
+  cases hBit : hasFeatureBit offered b with
+  | false => rfl
+  | true =>
+    have hT := (hasFeatureBit_iff_testBit offered b).mp hBit
+    have hM := nat_and_subset_testBit hOff.console_mask_ok b hT
+    rw [consoleAllowedFeaturesMask_no_undefined_dev_bit kind sriovCap b hUndef] at hM
+    exact Bool.noConfusion hM
+
+/-- §2.2.1 + §5.3.3: A compliant Console driver MUST NOT accept undefined device-specific feature bits. -/
+theorem console_accepted_only_defined_device_features
+    (kind : TransportKind) (offered accepted : Nat) (sriovCap : Bool) (b : Nat)
+    (hAcc : ConsoleAcceptedFeaturesValid kind offered accepted sriovCap)
+    (hUndef : (3 ≤ b ∧ b < 24) ∨ (50 ≤ b ∧ b < 128)) :
+    hasFeatureBit accepted b = false := by
+  cases hBit : hasFeatureBit accepted b with
+  | false => rfl
+  | true =>
+    have hT := (hasFeatureBit_iff_testBit accepted b).mp hBit
+    have hM := nat_and_subset_testBit hAcc.console_mask_ok b hT
+    rw [consoleAllowedFeaturesMask_no_undefined_dev_bit kind sriovCap b hUndef] at hM
+    exact Bool.noConfusion hM
+
+/-- §5.3.6.1: Any accepted `receiveq` request contains no device-readable buffers
+    (no descriptors under `zeroLenDirIsViolation = true`, or zero readable bytes otherwise). -/
+theorem console_receiveq_request_no_readable
+    (pol : ConsolePolicy) (readable writable : List GuestRange)
+    (hOk : consoleReceiveqRequestCheck pol readable writable = true) :
+    if pol.zeroLenDirIsViolation = true then readable = []
+    else totalRangeBytes readable = 0 :=
+  ((consoleReceiveqRequestCheck_iff pol readable writable).mp hOk).no_readable
+
+/-- §5.3.6.1: Any accepted `transmitq` request contains no device-writable buffers
+    (no descriptors under `zeroLenDirIsViolation = true`, or zero writable bytes otherwise). -/
+theorem console_transmitq_request_no_writable
+    (pol : ConsolePolicy) (readable writable : List GuestRange)
+    (hOk : consoleTransmitqRequestCheck pol readable writable = true) :
+    if pol.zeroLenDirIsViolation = true then writable = []
+    else totalRangeBytes writable = 0 :=
+  ((consoleTransmitqRequestCheck_iff pol readable writable).mp hOk).no_writable
+
+/-- §5.3.6.2.1: `VIRTIO_CONSOLE_DEVICE_ADD` MUST NOT specify an existing port. -/
+theorem console_device_add_rejects_existing (st : ConsoleState) (pid : BitVec 32)
+    (hExists : consolePortExists st.ports pid.toNat = true) :
+    emitConsoleDeviceControl st (.deviceAdd pid) = none :=
+  (T_console_device_add_rejects_duplicate_and_oob st pid).1 hExists
+
+/-- §5.3.6.2.1: `VIRTIO_CONSOLE_DEVICE_ADD` MUST NOT specify a port `≥ max_nr_ports`. -/
+theorem console_device_add_rejects_oob (st : ConsoleState) (pid : BitVec 32)
+    (hOob : st.maxNrPorts ≤ pid.toNat) :
+    emitConsoleDeviceControl st (.deviceAdd pid) = none :=
+  (T_console_device_add_rejects_duplicate_and_oob st pid).2 hOob
+
 /-! ## OASIS §5.3 Proof Traceability Bindings -/
 
-attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_pci_device_ids
-attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_queue_role_bijection
-attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_queue_indices_disjoint
-attribute [oasis "console.ports.one_or_more_and_queues" refinement] T_console_queue_indices_in_bounds
+attribute [oasis "console.features.device_no_undefined_offers" obligation] console_offered_only_defined_device_features
+attribute [oasis "console.features.driver_no_undefined_acceptance" obligation] console_accepted_only_defined_device_features
 
-attribute [oasis "console.features.bits_and_config_layout" refinement] consoleOfferedFeaturesCheck_iff
-attribute [oasis "console.features.bits_and_config_layout" refinement] consoleAcceptedFeaturesCheck_iff
-attribute [oasis "console.features.bits_and_config_layout" refinement] T_console_only_defined_device_features
-attribute [oasis "console.features.bits_and_config_layout" refinement] T_console_mmio_forbids_pci_only_features
-attribute [oasis "console.features.bits_and_config_layout" refinement] T_console_config_encode_length
-attribute [oasis "console.features.bits_and_config_layout" refinement] T_console_config_roundtrip
-attribute [oasis "console.features.bits_and_config_layout" refinement] T_console_config_decode_encode
+attribute [oasis "console.data.no_readable_in_receiveq" obligation] console_receiveq_request_no_readable
 
-attribute [oasis "console.emerg.allow_unconfigured_write" refinement] T_console_emerg_write_pre_init_semantics
-attribute [oasis "console.emerg.transmit_lower_byte" refinement] T_console_emerg_write_pre_init_semantics
+attribute [oasis "console.data.no_writable_in_transmitq" obligation] console_transmitq_request_no_writable
 
-attribute [oasis "console.data.no_readable_in_receiveq" refinement] consoleReceiveqRequestCheck_iff
-attribute [oasis "console.data.no_readable_in_receiveq" refinement] consoleReceiveqResponseCheck_iff
-attribute [oasis "console.data.no_readable_in_receiveq" refinement] T_console_receiveq_rejects_readable_strict
-attribute [oasis "console.data.no_readable_in_receiveq" refinement] T_console_receiveq_step_compliant
-attribute [oasis "console.data.no_readable_in_receiveq" refinement] T_console_data_plane_requires_port_open
+attribute [oasis "console.multiport.device_add_unique_and_bounded" obligation] console_device_add_rejects_existing
+attribute [oasis "console.multiport.device_add_unique_and_bounded" obligation] console_device_add_rejects_oob
 
-attribute [oasis "console.data.no_writable_in_transmitq" refinement] consoleTransmitqRequestCheck_iff
-attribute [oasis "console.data.no_writable_in_transmitq" refinement] T_console_transmitq_rejects_writable_strict
-attribute [oasis "console.data.no_writable_in_transmitq" refinement] T_console_control_directional_rejection_strict
-attribute [oasis "console.data.no_writable_in_transmitq" refinement] T_console_transmitq_step_compliant
-attribute [oasis "console.data.no_writable_in_transmitq" refinement] T_console_data_plane_requires_port_open
-
-attribute [oasis "console.multiport.multiple_console_ports" refinement] T_console_emit_preserves_portLifecycleInv
-
-attribute [oasis "console.multiport.device_add_unique_and_bounded" refinement] consoleDeviceControlEmitCheck_iff
-attribute [oasis "console.multiport.device_add_unique_and_bounded" refinement] T_console_device_add_rejects_duplicate_and_oob
-attribute [oasis "console.multiport.device_add_unique_and_bounded" refinement] T_console_emit_preserves_portLifecycleInv
-attribute [oasis "console.multiport.device_add_unique_and_bounded" refinement] initConsoleState_portLifecycleInv
-attribute [oasis "console.multiport.device_add_unique_and_bounded" refinement] T_console_handleChain_preserves_portLifecycleInv
-
-attribute [oasis "console.multiport.device_remove_existing_only" refinement] consoleDeviceControlEmitCheck_iff
-attribute [oasis "console.multiport.device_remove_existing_only" refinement] T_console_device_remove_rejects_missing
-attribute [oasis "console.multiport.device_remove_existing_only" refinement] T_console_emit_preserves_portLifecycleInv
-
-attribute [oasis "console.multiport.driver_device_ready" refinement] T_console_control_msg_roundtrip
-attribute [oasis "console.multiport.driver_device_ready" refinement] T_console_apply_driver_preserves_portLifecycleInv
-
-attribute [oasis "console.multiport.driver_sends_device_ready" refinement] ConsoleMultiportDriver.mustConformance_iff
-attribute [oasis "console.multiport.console_port_open_on_receipt" refinement] ConsoleMultiportDriver.mustConformance_iff
-attribute [oasis "console.multiport.console_port_open_response" refinement] consoleUnansweredPorts_empty_iff
-
-attribute [oasis "console.multiport.init_handshake_order" refinement] consoleDeviceControlEmitCheck_iff
-attribute [oasis "console.multiport.init_handshake_order" refinement] T_console_device_add_requires_device_ready
-attribute [oasis "console.multiport.init_handshake_order" refinement] T_console_per_port_options_require_port_ready
-attribute [oasis "console.multiport.init_handshake_order" refinement] T_console_resize_requires_console_port
+attribute [oasis "console.multiport.device_remove_existing_only" obligation] T_console_device_remove_rejects_missing
 
 end LeanVirtio.Device
