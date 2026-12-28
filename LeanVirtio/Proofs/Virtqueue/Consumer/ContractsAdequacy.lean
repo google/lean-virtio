@@ -41,6 +41,8 @@ public import LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
 import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
 public import LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
 import all LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
+import all LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
+import all LeanVirtio.Proofs.Virtqueue.Consumer
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 import all LeanVirtio.Spec.Basic
@@ -57,6 +59,8 @@ import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
 import all LeanVirtio.Spec.Virtqueue.Ordering.Split
 import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
+import all LeanVirtio.Proofs.Virtqueue.StateMachine.Completeness
+import all LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
 
 @[expose] public section
 
@@ -64,7 +68,7 @@ namespace LeanVirtio
 
 /-! ## 1. Exact Byte Effects, Read Confidentiality, & Layer 1 Confinement (§2.7.5.1, §2.8.15) -/
 
-theorem runConsumerMemTrace_fst_eq_applyConsumerMemTrace
+private theorem runConsumerMemTrace_fst_eq_applyConsumerMemTrace
     (m : ByteMem) (ops : List ConsumerMemOp) :
     (runConsumerMemTrace m ops).1 = applyConsumerMemTrace m ops := by
   induction ops generalizing m with
@@ -83,9 +87,7 @@ theorem runConsumerMemTrace_fst_eq_applyConsumerMemTrace
     leaves all addresses outside `r.flat` unchanged. Because exact read-back requires
     `payload.length = r.len`, paired relaxations dropping `payload.length = r.len` from both
     `ConsumerMemOpValid` and `consumerMemOpCheck` falsify this theorem. -/
-@[oasis "split.desc.no_write_readable" refinement,
-  oasis "packed.desc.no_write_readable" refinement]
-theorem T_consumer_writeRange_exact_readback
+private theorem T_consumer_writeRange_exact_readback
     (readable writable : List GuestRange)
     (r : GuestRange) (payload : List UInt8) (m : ByteMem)
     (h_valid : ConsumerMemOpValid readable writable (.writeRange r payload)) :
@@ -102,26 +104,24 @@ theorem T_consumer_writeRange_exact_readback
   rw [writeConsumerBytes_eq_writeBytes]
   have h_pre := Strong.writeBytes_read_prefix_of_nodup m r.flat payload (Strong.GuestRange.flat_nodup r) h_le
   have h_map_len : (r.flat.map (Strong.writeBytes m r.flat payload)).length = payload.length := by
-    simp [h_len]
+    simp [GuestRange.flat_length, h_len]
   rw [← List.take_of_length_le (Nat.le_of_eq h_map_len)]
   exact h_pre
 
 /-- **Exact Page-Discard Zero-Fill & Confinement Theorem (§2.7.5.1, §2.8.15)**:
     `discardConsumerRange m r` sets every byte in `r.flat` to `0` and preserves every byte
     outside `r.flat`. -/
-@[oasis "split.desc.no_write_readable" refinement,
-  oasis "packed.desc.no_write_readable" refinement]
-theorem discardConsumerRange_zeroes_and_confines (m : ByteMem) (r : GuestRange) :
+private theorem discardConsumerRange_zeroes_and_confines (m : ByteMem) (r : GuestRange) :
     (∀ a ∈ r.flat, discardConsumerRange m r a = 0) ∧
     (∀ a, a ∉ r.flat → discardConsumerRange m r a = m a) := by
   have h_le : (List.replicate r.len (0 : UInt8)).length ≤ r.flat.length := by
-    simp
+    simp [GuestRange.flat_length]
   have h_pre :=
     Strong.writeBytes_read_prefix_of_nodup m r.flat (List.replicate r.len (0 : UInt8)) (Strong.GuestRange.flat_nodup r) h_le
   simp only [List.length_replicate] at h_pre
   have h_map_len :
       (r.flat.map (Strong.writeBytes m r.flat (List.replicate r.len 0))).length = r.len := by
-    simp
+    simp [GuestRange.flat_length]
   rw [List.take_of_length_le (Nat.le_of_eq h_map_len)] at h_pre
   constructor
   · intro a ha
@@ -142,9 +142,7 @@ theorem discardConsumerRange_zeroes_and_confines (m : ByteMem) (r : GuestRange) 
     observations `(runConsumerMemTrace _ ops).2` depends solely on the initial bytes inside
     `flatRanges readable`—secret bytes in write-only descriptors or outside declared descriptor
     bounds can never influence any consumer read. -/
-@[oasis "split.desc.no_write_readable" refinement,
-  oasis "packed.desc.no_write_readable" refinement]
-theorem T_consumer_read_confidentiality
+private theorem T_consumer_read_confidentiality
     (readable writable : List GuestRange)
     (ops : List ConsumerMemOp)
     (m1 m2 : ByteMem)
@@ -187,16 +185,14 @@ theorem T_consumer_read_confidentiality
 
 /-- `readConsumerBytes` agrees identically with `readByteStream` on a singleton range, and
     `runConsumerMemTrace` records the exact observed byte slice on `.readRange r`. -/
-@[oasis "split.desc.no_write_readable" refinement,
-  oasis "packed.desc.no_write_readable" refinement]
-theorem runConsumerMemTrace_singleton_readRange (m : ByteMem) (r : GuestRange) :
+private theorem runConsumerMemTrace_singleton_readRange (m : ByteMem) (r : GuestRange) :
     readConsumerBytes m r = readByteStream m [r] ∧
     (runConsumerMemTrace m [.readRange r]).2 = [readByteStream m [r]] := by
   simp [readConsumerBytes, readByteStream, flatRanges, runConsumerMemTrace, applyConsumerMemOp]
 
 /-- Layer 1 Split connection: every byte modified by a valid consumer trace over an accepted Split
     chain `chainSpec pol cfg ram rd head = .ok vc` lies strictly within guest `ram`. -/
-theorem T_consumer_trace_within_split_chain_ram
+private theorem T_consumer_trace_within_split_chain_ram
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd : SplitDescOracle) (head : Nat) (vc : ValidatedChain)
     (ops : List ConsumerMemOp) (m : ByteMem)
@@ -214,8 +210,7 @@ theorem T_consumer_trace_within_split_chain_ram
     Generalizes `T_consumer_used_len_sound` from single-element `dev.inFlight = [req]` to
     arbitrary active in-flight queues (`dev.inFlight.find? (·.headIdx == req.headIdx) = some req`,
     respecting `inOrder` head ordering when negotiated). -/
-@[oasis "split.used.len_and_write_bounds" refinement]
-theorem T_consumer_used_len_sound_multi_inflight
+private theorem T_consumer_used_len_sound_multi_inflight
     (pol : QueuePolicy) (ram : RamLayout)
     (ring : SplitSharedRing) (dev : SplitDevState)
     (req : SplitInFlightReq) (m : ByteMem)
@@ -297,8 +292,7 @@ theorem T_consumer_used_len_sound_multi_inflight
 
 /-- **Multi-In-Flight Packed `used.len` Soundness (§2.8.4, §2.8.12)**:
     Generalizes `T_packed_consumer_used_len_sound` to arbitrary active `dev.inFlight` lists. -/
-@[oasis "packed.ring.processing_and_completion_order" refinement]
-theorem T_packed_consumer_used_len_sound_multi_inflight
+private theorem T_packed_consumer_used_len_sound_multi_inflight
     (pol : QueuePolicy) (ram : RamLayout)
     (ring : PackedSharedRing) (dev : PackedDevState)
     (req : PackedInFlightReq) (m : ByteMem)
@@ -379,8 +373,7 @@ theorem T_packed_consumer_used_len_sound_multi_inflight
 /-- **Reverse Fault Characterization (Split)**: over-reporting `bytesWritten > req.writableCap` or
     overflowing 32 bits (`bytesWritten ≥ U32_MOD`) violates `ConsumerUsedLenSound` and
     deterministically latches `needsReset = true`. -/
-@[oasis "split.used.len_and_write_bounds" refinement]
-theorem T_consumer_used_len_overreport_faults_split
+private theorem T_consumer_used_len_overreport_faults_split
     (pol : QueuePolicy) (ram : RamLayout)
     (ring : SplitSharedRing) (dev : SplitDevState)
     (req : SplitInFlightReq) (bytesWritten : Nat)
@@ -403,8 +396,7 @@ theorem T_consumer_used_len_overreport_faults_split
 
 /-- **Reverse Fault Characterization (Packed)**: over-reporting `bytesWritten > req.writableCap` or
     `bytesWritten ≥ U32_MOD` deterministically latches `needsReset = true`. -/
-@[oasis "packed.ring.processing_and_completion_order" refinement]
-theorem T_consumer_used_len_overreport_faults_packed
+private theorem T_consumer_used_len_overreport_faults_packed
     (pol : QueuePolicy) (ram : RamLayout)
     (ring : PackedSharedRing) (dev : PackedDevState)
     (req : PackedInFlightReq) (bytesWritten : Nat)
@@ -423,8 +415,7 @@ theorem T_consumer_used_len_overreport_faults_packed
 /-- **Under-Report Truncation Theorem (§2.7.8.2)**:
     Reporting `reportedUsedLen < payload.length` causes `splitDrvConsumeUsedBytes` to truncate
     the driver's consumed slice so it strictly fails to recover `payload`. -/
-@[oasis "split.used.len_and_write_bounds" refinement]
-theorem T_consumer_used_len_underreport_truncates
+private theorem T_consumer_used_len_underreport_truncates
     (writable : List GuestRange) (m : ByteMem)
     (payload : List UInt8) (headId : BitVec 32) (reportedUsedLen : Nat)
     (h_lt : reportedUsedLen < payload.length)
@@ -450,8 +441,7 @@ theorem T_consumer_used_len_underreport_truncates
     resource/bounds guards hold, updating `mem'` via `writeConsumerStream`, reporting exact
     `usedLen = out.respBytes.length` (`ConsumerUsedLenSound`), and charging exact
     `allocBytes = max readCap out.requestedAlloc`. -/
-@[oasis "split.framing.representation_independence" refinement]
-theorem T_execDeviceConsumer_completed_iff {σ : Type}
+private theorem T_execDeviceConsumer_completed_iff {σ : Type}
     (c : DeviceConsumer σ) (st : σ) (mem : ByteMem)
     (readable writable : List GuestRange)
     (st' : σ) (mem' : ByteMem) (usedLen allocBytes : Nat) :
@@ -500,7 +490,7 @@ theorem T_execDeviceConsumer_completed_iff {σ : Type}
         rfl
 
 /-- Every `.completed` outcome of `execDeviceConsumer` satisfies `ConsumerUsedLenSound`. -/
-theorem execDeviceConsumer_completed_sound {σ : Type}
+private theorem execDeviceConsumer_completed_sound {σ : Type}
     (c : DeviceConsumer σ) (st : σ) (mem : ByteMem)
     (readable writable : List GuestRange)
     {st' : σ} {mem' : ByteMem} {usedLen allocBytes : Nat}
@@ -513,8 +503,7 @@ theorem execDeviceConsumer_completed_sound {σ : Type}
 
 /-- **Pre-Allocation Gate Exactness**: when `totalRangeBytes readable > c.maxAllocBudget`,
     `execDeviceConsumer` rejects prior to buffer materialization with `allocBytes = 0`. -/
-@[oasis "split.framing.representation_independence" refinement]
-theorem execDeviceConsumer_pre_read_reject_exact {σ : Type}
+private theorem execDeviceConsumer_pre_read_reject_exact {σ : Type}
     (c : DeviceConsumer σ) (st : σ) (mem : ByteMem)
     (readable writable : List GuestRange)
     (h_over : totalRangeBytes readable > c.maxAllocBudget) :
@@ -535,9 +524,7 @@ theorem execDeviceConsumer_pre_read_reject_exact {σ : Type}
       and under `(flatRanges req.writable).Nodup`, `splitDrvConsumeUsedBytes` recovers `respBytes` byte-for-byte.
     - When `execDeviceConsumer` rejects over-budget, `rejected = true`, `elem.len = 0`, `w'.mem = w.mem`,
       `w'.devModelState = w.devModelState`, and `w'.dev.needsReset = false`. -/
-@[oasis "split.used.len_and_write_bounds" refinement,
-  oasis "split.avail.monotonic_idx" refinement]
-theorem T_split_worker_progress_and_roundtrip {σ : Type}
+private theorem T_split_worker_progress_and_roundtrip {σ : Type}
     (pol : QueuePolicy) (ram : RamLayout) (c : DeviceConsumer σ)
     (w : SplitConsumerWorkerState σ)
     (ring1 : SplitSharedRing) (dev1 : SplitDevState) (req : SplitInFlightReq)
@@ -679,8 +666,7 @@ theorem T_split_worker_progress_and_roundtrip {σ : Type}
     and `checkUsedNotify` returns `.notified sent`, `stepPackedConsumerWorker` completes `req` at
     `dev1.usedCursor`, advances `usedCursor` via `advance`, and enables exact driver recovery via
     `packedDrvConsumeUsedDesc`. -/
-@[oasis "packed.ring.processing_and_completion_order" refinement]
-theorem T_packed_worker_progress_and_wrap_flip {σ : Type}
+private theorem T_packed_worker_progress_and_wrap_flip {σ : Type}
     (pol : QueuePolicy) (ram : RamLayout) (c : DeviceConsumer σ)
     (w : PackedConsumerWorkerState σ)
     (ring1 : PackedSharedRing) (dev1 : PackedDevState) (req : PackedInFlightReq)
@@ -800,8 +786,7 @@ theorem T_packed_worker_progress_and_wrap_flip {σ : Type}
     Even while active (`needsReset = false`), a Split consumer worker turn modifies guest `ByteMem`
     ONLY within `flatRanges req.writable` of a freshly popped chain `req`, and leaves `w.mem`
     completely untouched on every idle, halted, or faulted turn. -/
-@[oasis "split.used.len_and_write_bounds" refinement]
-theorem stepSplitConsumerWorker_active_mem_confined {σ : Type}
+private theorem stepSplitConsumerWorker_active_mem_confined {σ : Type}
     (pol : QueuePolicy) (ram : RamLayout) (c : DeviceConsumer σ)
     (w : SplitConsumerWorkerState σ) :
     let (w', _) := stepSplitConsumerWorker pol ram c w
@@ -862,8 +847,7 @@ theorem stepSplitConsumerWorker_active_mem_confined {σ : Type}
 /-- **Active Worker Spatial Memory Confinement (Packed)**:
     A Packed consumer worker turn modifies guest `ByteMem` ONLY within `flatRanges req.writable`
     of a freshly popped chain `req`, and preserves `w.mem` identically on all other outcomes. -/
-@[oasis "packed.ring.processing_and_completion_order" refinement]
-theorem stepPackedConsumerWorker_active_mem_confined {σ : Type}
+private theorem stepPackedConsumerWorker_active_mem_confined {σ : Type}
     (pol : QueuePolicy) (ram : RamLayout) (c : DeviceConsumer σ)
     (w : PackedConsumerWorkerState σ) :
     let (w', _) := stepPackedConsumerWorker pol ram c w
@@ -904,8 +888,8 @@ theorem stepPackedConsumerWorker_active_mem_confined {σ : Type}
     and `bid` is not already in `st.inFlight`, executing `.pop bid sl` followed by `.unpop`
     restores `availCur = st.availCur` and `inFlight = st.inFlight` identically while accounting
     `poppedSlots = st.poppedSlots + sl` and `unpoppedSlots = st.unpoppedSlots + sl`. -/
-@[oasis "packed.ring.processing_and_completion_order" refinement]
-theorem stepPackedWorkerTrace_pop_then_unpop_inverse
+@[model_check "packed.ring.processing_and_completion_order"]
+private theorem stepPackedWorkerTrace_pop_then_unpop_inverse
     (sz : Nat) (inOrd : Bool) (st : PackedWorkerSimState) (bid sl : Nat)
     (h_ok : st.broken = false)
     (h_rdy : st.readyInOrder = [])
@@ -930,8 +914,7 @@ theorem stepPackedWorkerTrace_pop_then_unpop_inverse
     On an unbroken `PackedWorkerSimState`, `.notifyData raw16` keeps `broken = false` if and only if
     `(raw16.extractLsb' 0 15).toNat < sz` AND
     `packedKickPayloadReachable sz st.usedCur (raw16.extractLsb' 0 15).toNat (raw16.getLsbD 15) = true`. -/
-@[oasis "packed.notify.drv_notification_payload_and_repeats" refinement]
-theorem stepPackedWorkerTrace_notifyData_ok_iff
+private theorem stepPackedWorkerTrace_notifyData_ok_iff
     (sz : Nat) (inOrd : Bool) (st : PackedWorkerSimState) (raw16 : BitVec 16)
     (h_ok : st.broken = false) :
     (stepPackedWorkerTrace sz inOrd st (.notifyData raw16)).1.broken = false ↔
@@ -950,9 +933,9 @@ theorem stepPackedWorkerTrace_notifyData_ok_iff
 
 /-- Once `broken = true` is latched on `SplitWorkerSimState` or `PackedWorkerSimState`,
     every subsequent trace step preserves `broken = true`. -/
-@[oasis "split.avail.monotonic_idx" refinement,
-  oasis "split.used.len_and_write_bounds" refinement]
-theorem stepWorkerTrace_broken_absorbing
+@[model_check "split.avail.monotonic_idx",
+  model_check "split.used.len_and_write_bounds"]
+private theorem stepWorkerTrace_broken_absorbing
     (sz : Nat) (inOrd : Bool)
     (sSplit : SplitWorkerSimState) (stepS : SplitWorkerTraceStep)
     (sPacked : PackedWorkerSimState) (stepP : PackedWorkerTraceStep)
@@ -985,7 +968,7 @@ theorem stepWorkerTrace_broken_absorbing
 /-- Negative Witness (§2.7.5.1, §2.8.15): writing into a read-only descriptor is rejected. -/
 @[oasis "split.desc.no_write_readable" witness,
   oasis "packed.desc.no_write_readable" witness]
-theorem neg_consumer_write_into_readonly_rejected :
+private theorem neg_consumer_write_into_readonly_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 8⟩]
     consumerMemOpCheck readable writable (.writeRange ⟨0x10000, 4⟩ [1, 2, 3, 4]) = false := by
@@ -993,7 +976,7 @@ theorem neg_consumer_write_into_readonly_rejected :
 
 /-- Negative Witness (§2.7.5.1): writing past declared `[addr, addr + len)` writable bounds is rejected. -/
 @[oasis "split.desc.no_write_readable" witness]
-theorem neg_consumer_write_past_declared_len_rejected :
+private theorem neg_consumer_write_past_declared_len_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 4⟩]
     consumerMemOpCheck readable writable (.writeRange ⟨0x20000, 8⟩ [1, 2, 3, 4, 5, 6, 7, 8]) = false := by
@@ -1003,7 +986,7 @@ theorem neg_consumer_write_past_declared_len_rejected :
     for both short (`2 < 4`) and overlong (`5 > 4`) payloads. -/
 @[oasis "split.desc.no_write_readable" witness,
   oasis "packed.desc.no_write_readable" witness]
-theorem neg_consumer_write_payload_len_mismatch_rejected :
+private theorem neg_consumer_write_payload_len_mismatch_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 8⟩]
     consumerMemOpCheck readable writable (.writeRange ⟨0x20000, 4⟩ [1, 2]) = false ∧
@@ -1013,7 +996,7 @@ theorem neg_consumer_write_payload_len_mismatch_rejected :
 /-- Negative Witness (§2.7.5.1, §2.8.15): page-discarding past declared writable bounds is rejected. -/
 @[oasis "split.desc.no_write_readable" witness,
   oasis "packed.desc.no_write_readable" witness]
-theorem neg_consumer_discard_past_declared_len_rejected :
+private theorem neg_consumer_discard_past_declared_len_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 4⟩]
     consumerMemOpCheck readable writable (.discardRange ⟨0x20000, 8⟩) = false := by
@@ -1022,7 +1005,7 @@ theorem neg_consumer_discard_past_declared_len_rejected :
 /-- Negative Witness (§2.7.5.1, §2.8.15): reading from a write-only descriptor is rejected. -/
 @[oasis "split.desc.no_write_readable" witness,
   oasis "packed.desc.no_write_readable" witness]
-theorem neg_consumer_read_from_writeonly_rejected :
+private theorem neg_consumer_read_from_writeonly_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 8⟩]
     consumerMemOpCheck readable writable (.readRange ⟨0x20000, 4⟩) = false := by
@@ -1031,14 +1014,14 @@ theorem neg_consumer_read_from_writeonly_rejected :
 /-- Negative Witness (§2.7.8.2): exact-match `reportedUsedLen = payloadLen = 9` exceeding an 8-byte
     writable descriptor capacity is rejected (`within_writable` single violation). -/
 @[oasis "split.used.len_and_write_bounds" witness]
-theorem neg_consumer_used_len_exceeds_writable_rejected :
+private theorem neg_consumer_used_len_exceeds_writable_rejected :
     consumerUsedLenCheck [⟨0x20000, 8⟩] 9 9 = false := by
   decide
 
 /-- Negative Witness (§2.7.8.2): exact-match `reportedUsedLen = payloadLen = 2^32` (`U32_MOD`)
     within a `2^32 + 16`-byte writable capacity is rejected (`fits_u32` single violation). -/
 @[oasis "split.used.len_and_write_bounds" witness]
-theorem neg_consumer_used_len_u32_overflow_rejected :
+private theorem neg_consumer_used_len_u32_overflow_rejected :
     consumerUsedLenCheck [⟨0x20000, U32_MOD + 16⟩] U32_MOD U32_MOD = false := by
   decide
 
@@ -1049,7 +1032,7 @@ theorem neg_consumer_used_len_u32_overflow_rejected :
     when `inOrder = true`. -/
 @[oasis "split.used.len_and_write_bounds" witness,
   oasis "split.avail.monotonic_idx" witness]
-theorem neg_split_worker_trace_violations_rejected :
+private theorem neg_split_worker_trace_violations_rejected :
     let anyAccepted : Bool :=
       let stJump := initSplitWorkerSimState 10 0
       let (stJumpPend, outJumpPend) := stepSplitWorkerTrace 4 false stJump .pending
@@ -1081,7 +1064,7 @@ theorem neg_split_worker_trace_violations_rejected :
     slot-capacity overflow, 32-bit `used.len` overflow (`uLen ≥ U32_MOD`), and `UNPOP` while
     `readyInOrder` holds buffered `IN_ORDER` completions. -/
 @[oasis "packed.ring.processing_and_completion_order" witness]
-theorem neg_packed_worker_trace_violations_rejected :
+private theorem neg_packed_worker_trace_violations_rejected :
     let anyAccepted : Bool :=
       let st0 := initPackedWorkerSimState 0 0 true
       let (stOobNotify, outOobNotify) := stepPackedWorkerTrace 4 false st0 (.notifyData 4#16)
@@ -1115,7 +1098,7 @@ theorem neg_packed_worker_trace_violations_rejected :
        allowing Request 3 (`1 → 2`) to succeed immediately afterward. -/
 @[oasis "split.used.len_and_write_bounds" witness,
   oasis "split.avail.monotonic_idx" witness]
-theorem pos_split_consumer_worker_closed_loop_and_overbudget_no_leak :
+private theorem pos_split_consumer_worker_closed_loop_and_overbudget_no_leak :
     let ram : RamLayout := { ranges := [⟨0x0, 0x100000⟩] }
     let cfg : VqConfig := {
       size := 4, descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000,
@@ -1173,7 +1156,7 @@ theorem pos_split_consumer_worker_closed_loop_and_overbudget_no_leak :
     wrapping to `index = 1, wrap = false` on a 2-descriptor chain) plus `stepPackedWorkerTrace`
     `POP` → `UNPOP` → `POP` cursor rewind. -/
 @[oasis "packed.ring.processing_and_completion_order" witness]
-theorem pos_packed_consumer_worker_closed_loop_wrap_flip :
+private theorem pos_packed_consumer_worker_closed_loop_wrap_flip :
     let ram : RamLayout := { ranges := [⟨0x0, 0x100000⟩] }
     let cfg : VqConfig := {
       size := 4, descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000,
