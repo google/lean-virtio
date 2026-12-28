@@ -151,8 +151,8 @@ def splitDriverOrderingCheck (L : SplitLocs) (tr : List Label) : Bool :=
   pairsSeparatedByFenceBool (isWriteIn L.isDrvSupprLoc) (isReadAt L.usedIdx) Mode.isSc tr
 
 /-- Refinement equivalence bridging `splitDriverOrderingCheck` and `SplitDriverOrderingSpec`. -/
-@[oasis "split.ordering.memory_barriers" refinement]
-theorem splitDriverOrderingCheck_iff (L : SplitLocs) (tr : List Label) :
+@[model_check "split.ordering.memory_barriers"]
+private theorem splitDriverOrderingCheck_iff (L : SplitLocs) (tr : List Label) :
     splitDriverOrderingCheck L tr = true ↔ SplitDriverOrderingSpec L tr := by
   unfold splitDriverOrderingCheck SplitDriverOrderingSpec
     SplitDriverPublishOrdered SplitDriverKickCheckOrdered
@@ -161,7 +161,8 @@ theorem splitDriverOrderingCheck_iff (L : SplitLocs) (tr : List Label) :
     and_assoc]
 
 instance (L : SplitLocs) (tr : List Label) : Decidable (SplitDriverOrderingSpec L tr) :=
-  decidable_of_iff _ (splitDriverOrderingCheck_iff L tr)
+  decidable_of_iff (splitDriverOrderingCheck L tr = true)
+    (by exact splitDriverOrderingCheck_iff L tr)
 
 /-! ## Split Reference Device Discipline (§2.7.5.1, §2.7.7.2, §2.7.8.2, §2.7.10.2) -/
 
@@ -220,8 +221,8 @@ def splitDeviceOrderingCheck (L : SplitLocs) (tr : List Label) : Bool :=
   pairsSeparatedByFenceBool (isWriteIn L.isDevSupprLoc) (isReadAt L.availIdx) Mode.isSc tr
 
 /-- Refinement equivalence bridging `splitDeviceOrderingCheck` and `SplitDeviceOrderingSpec`. -/
-@[oasis "split.ordering.memory_barriers" refinement]
-theorem splitDeviceOrderingCheck_iff (L : SplitLocs) (tr : List Label) :
+@[model_check "split.ordering.memory_barriers"]
+private theorem splitDeviceOrderingCheck_iff (L : SplitLocs) (tr : List Label) :
     splitDeviceOrderingCheck L tr = true ↔ SplitDeviceOrderingSpec L tr := by
   unfold splitDeviceOrderingCheck SplitDeviceOrderingSpec
     SplitDeviceAvailReadOrdered SplitDeviceUsedPublishOrdered
@@ -230,7 +231,8 @@ theorem splitDeviceOrderingCheck_iff (L : SplitLocs) (tr : List Label) :
     and_assoc]
 
 instance (L : SplitLocs) (tr : List Label) : Decidable (SplitDeviceOrderingSpec L tr) :=
-  decidable_of_iff _ (splitDeviceOrderingCheck_iff L tr)
+  decidable_of_iff (splitDeviceOrderingCheck L tr = true)
+    (by exact splitDeviceOrderingCheck_iff L tr)
 
 /-! ## Split Virtqueue Bad Outcomes (`LostKick`, `LostInterrupt`, `StaleRing`) -/
 

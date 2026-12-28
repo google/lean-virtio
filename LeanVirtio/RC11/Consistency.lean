@@ -29,6 +29,7 @@ module
 
 public import LeanVirtio.RC11.Relations
 import all LeanVirtio.RC11.Relations
+import all LeanVirtio.RC11.Basic
 
 @[expose] public section
 
@@ -209,7 +210,7 @@ private theorem psc_sub_scStep {G : Graph} (hwf : G.WellFormed) {a b : Event}
 
 /-- Every sequentially consistent execution is RC11-consistent
     (Lahav et al., PLDI 2017, Section 3). -/
-theorem SCConsistent.toConsistent {G : Graph} (h : SCConsistent G) : Consistent G := by
+private theorem SCConsistent.toConsistent {G : Graph} (h : SCConsistent G) : Consistent G := by
   rcases h with ⟨hwf, hatom, hacyc⟩
   refine
     { wf := hwf
@@ -236,7 +237,7 @@ def nodupEventsBool : List Event → Bool
   | [] => true
   | e :: es => !es.contains e && nodupEventsBool es
 
-theorem nodupEventsBool_iff (es : List Event) :
+private theorem nodupEventsBool_iff (es : List Event) :
     nodupEventsBool es = true ↔ es.Nodup := by
   induction es with
   | nil => simp [nodupEventsBool]
@@ -248,7 +249,7 @@ theorem nodupEventsBool_iff (es : List Event) :
 def edgesInEvents (V : List Event) (edges : List (Event × Event)) : Bool :=
   edges.all fun p => V.contains p.1 && V.contains p.2
 
-theorem edgesInEvents_iff (V : List Event) (edges : List (Event × Event)) :
+private theorem edgesInEvents_iff (V : List Event) (edges : List (Event × Event)) :
     edgesInEvents V edges = true ↔ ∀ x y, relOfPairs edges x y → x ∈ V ∧ y ∈ V := by
   simp only [edgesInEvents, relOfPairs, List.all_eq_true, List.contains_eq_mem,
     Bool.and_eq_true, decide_eq_true_eq]
@@ -331,7 +332,7 @@ private theorem isWrite_and_mode_na_iff (l : Label) :
     cases m <;> simp [Label.isWrite, Label.mode]
   | fence _ => simp [Label.isWrite]
 
-theorem checkWellFormed_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
+private theorem checkWellFormed_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -469,7 +470,7 @@ theorem checkWellFormed_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool
       · exact Or.inr (wf.rmwPoImm r w h)
       · exact Or.inl h
 
-theorem checkAtomicity_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
+private theorem checkAtomicity_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -497,7 +498,7 @@ theorem checkAtomicity_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
       exact h a b hrmw c hac hcb
     · exact Or.inl hrmw
 
-theorem checkConsistentNoNTA_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
+private theorem checkConsistentNoNTA_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -564,7 +565,7 @@ theorem checkConsistentNoNTA_iff (G : Graph) (rfB moB rmwB : Event → Event →
     · intro hc
       exact ⟨⟨hc.coherence, hc.atomicity⟩, hc.sc⟩
 
-theorem checkConsistent_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
+private theorem checkConsistent_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -587,7 +588,7 @@ theorem checkConsistent_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool
   · intro hc
     exact ⟨hc.toConsistentNoNTA, hc.noThinAir⟩
 
-theorem checkSCConsistent_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
+private theorem checkSCConsistent_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -644,7 +645,7 @@ def checkListsSCConsistent (events : List Event)
     (fun a b => moEdges.contains (a, b))
     (fun a b => rmwEdges.contains (a, b))
 
-theorem checkListsConsistentNoNTA_iff (events : List Event)
+private theorem checkListsConsistentNoNTA_iff (events : List Event)
     (rfEdges moEdges rmwEdges : List (Event × Event)) :
     checkListsConsistentNoNTA events rfEdges moEdges rmwEdges = true ↔
     ConsistentNoNTA (Graph.ofLists events rfEdges moEdges rmwEdges) := by
@@ -674,7 +675,7 @@ theorem checkListsConsistentNoNTA_iff (events : List Event)
       hrfS hmoS hrmwS
       (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl)).mpr hc
 
-theorem checkListsConsistent_iff (events : List Event)
+private theorem checkListsConsistent_iff (events : List Event)
     (rfEdges moEdges rmwEdges : List (Event × Event)) :
     checkListsConsistent events rfEdges moEdges rmwEdges = true ↔
     Consistent (Graph.ofLists events rfEdges moEdges rmwEdges) := by
@@ -704,7 +705,7 @@ theorem checkListsConsistent_iff (events : List Event)
       hrfS hmoS hrmwS
       (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl)).mpr hc
 
-theorem checkListsSCConsistent_iff (events : List Event)
+private theorem checkListsSCConsistent_iff (events : List Event)
     (rfEdges moEdges rmwEdges : List (Event × Event)) :
     checkListsSCConsistent events rfEdges moEdges rmwEdges = true ↔
     SCConsistent (Graph.ofLists events rfEdges moEdges rmwEdges) := by
@@ -736,15 +737,18 @@ theorem checkListsSCConsistent_iff (events : List Event)
 
 instance (events : List Event) (rfEdges moEdges rmwEdges : List (Event × Event)) :
     Decidable (ConsistentNoNTA (Graph.ofLists events rfEdges moEdges rmwEdges)) :=
-  decidable_of_iff _ (checkListsConsistentNoNTA_iff events rfEdges moEdges rmwEdges)
+  decidable_of_iff (checkListsConsistentNoNTA events rfEdges moEdges rmwEdges = true)
+    (by exact checkListsConsistentNoNTA_iff events rfEdges moEdges rmwEdges)
 
 instance (events : List Event) (rfEdges moEdges rmwEdges : List (Event × Event)) :
     Decidable (Consistent (Graph.ofLists events rfEdges moEdges rmwEdges)) :=
-  decidable_of_iff _ (checkListsConsistent_iff events rfEdges moEdges rmwEdges)
+  decidable_of_iff (checkListsConsistent events rfEdges moEdges rmwEdges = true)
+    (by exact checkListsConsistent_iff events rfEdges moEdges rmwEdges)
 
 instance (events : List Event) (rfEdges moEdges rmwEdges : List (Event × Event)) :
     Decidable (SCConsistent (Graph.ofLists events rfEdges moEdges rmwEdges)) :=
-  decidable_of_iff _ (checkListsSCConsistent_iff events rfEdges moEdges rmwEdges)
+  decidable_of_iff (checkListsSCConsistent events rfEdges moEdges rmwEdges = true)
+    (by exact checkListsSCConsistent_iff events rfEdges moEdges rmwEdges)
 
 end Checkers
 

@@ -135,8 +135,8 @@ def packedDriverOrderingCheck (L : PackedLocs) (tr : List Label) : Bool :=
   pairsSeparatedByFenceBool (isWriteAt L.drvSuppr) (isReadAt L.descFlags) Mode.isSc tr
 
 /-- Refinement equivalence bridging `packedDriverOrderingCheck` and `PackedDriverOrderingSpec`. -/
-@[oasis "packed.ordering.memory_barriers" refinement]
-theorem packedDriverOrderingCheck_iff (L : PackedLocs) (tr : List Label) :
+@[model_check "packed.ordering.memory_barriers"]
+private theorem packedDriverOrderingCheck_iff (L : PackedLocs) (tr : List Label) :
     packedDriverOrderingCheck L tr = true ↔ PackedDriverOrderingSpec L tr := by
   unfold packedDriverOrderingCheck PackedDriverOrderingSpec
     PackedDriverPublishOrdered PackedDriverKickCheckOrdered
@@ -145,7 +145,8 @@ theorem packedDriverOrderingCheck_iff (L : PackedLocs) (tr : List Label) :
     and_assoc]
 
 instance (L : PackedLocs) (tr : List Label) : Decidable (PackedDriverOrderingSpec L tr) :=
-  decidable_of_iff _ (packedDriverOrderingCheck_iff L tr)
+  decidable_of_iff (packedDriverOrderingCheck L tr = true)
+    (by exact packedDriverOrderingCheck_iff L tr)
 
 /-! ## Packed Reference Device Discipline (§2.8.14, §2.8.15) -/
 
@@ -204,8 +205,8 @@ def packedDeviceOrderingCheck (L : PackedLocs) (tr : List Label) : Bool :=
   pairsSeparatedByFenceBool (isWriteAt L.devSuppr) (isReadAt L.descFlags) Mode.isSc tr
 
 /-- Refinement equivalence bridging `packedDeviceOrderingCheck` and `PackedDeviceOrderingSpec`. -/
-@[oasis "packed.ordering.memory_barriers" refinement]
-theorem packedDeviceOrderingCheck_iff (L : PackedLocs) (tr : List Label) :
+@[model_check "packed.ordering.memory_barriers"]
+private theorem packedDeviceOrderingCheck_iff (L : PackedLocs) (tr : List Label) :
     packedDeviceOrderingCheck L tr = true ↔ PackedDeviceOrderingSpec L tr := by
   unfold packedDeviceOrderingCheck PackedDeviceOrderingSpec
     PackedDeviceAvailReadOrdered PackedDeviceUsedPublishOrdered
@@ -214,7 +215,8 @@ theorem packedDeviceOrderingCheck_iff (L : PackedLocs) (tr : List Label) :
     and_assoc]
 
 instance (L : PackedLocs) (tr : List Label) : Decidable (PackedDeviceOrderingSpec L tr) :=
-  decidable_of_iff _ (packedDeviceOrderingCheck_iff L tr)
+  decidable_of_iff (packedDeviceOrderingCheck L tr = true)
+    (by exact packedDeviceOrderingCheck_iff L tr)
 
 /-! ## Packed Virtqueue Bad Outcomes (`LostKick`, `LostInterrupt`, `StaleRing`) -/
 

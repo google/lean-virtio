@@ -63,12 +63,33 @@ private theorem availIdx_isCtrl (L : SplitLocs) : L.isControlLoc L.availIdx = tr
 private theorem usedIdx_isCtrl (L : SplitLocs) : L.isControlLoc L.usedIdx = true := by
   simp [SplitLocs.isControlLoc]
 
-/-! ## 1. Universal Headline Safety Theorems (`ConsistentNoNTA`) -/
+/-! ## 1. Accepted-Trace Normative Driver Ordering Theorems -/
+
+/-- OASIS §2.7.13.3.1 (`MUST`, accepted-trace soundness): any driver trace accepted by
+    `splitDriverOrderingCheck` separates every descriptor, available-ring, or readable-payload
+    write before an `avail.idx` write with a suitable barrier (`Mode.isRel`).
+    States a property of accepted traces only, not barrier generation by a concrete driver. -/
+@[oasis "split.ordering.memory_barriers" obligation]
+theorem split_avail_publish_ordered {L : SplitLocs} {tr : List Label}
+    (h_ok : splitDriverOrderingCheck L tr = true) :
+    SplitDriverPublishOrdered L tr :=
+  ((splitDriverOrderingCheck_iff L tr).mp h_ok).2.1
+
+/-- OASIS §2.7.13.4.1 (`MUST`, accepted-trace soundness): any driver trace accepted by
+    `splitDriverOrderingCheck` separates every `avail.idx` write before a read of device-controlled
+    suppression (`used.flags` or `avail_event`) with a suitable barrier (`Mode.isSc`).
+    States a property of accepted traces only, not barrier generation by a concrete driver. -/
+@[oasis "split.ordering.memory_barriers" obligation]
+theorem split_kick_check_ordered {L : SplitLocs} {tr : List Label}
+    (h_ok : splitDriverOrderingCheck L tr = true) :
+    SplitDriverKickCheckOrdered L tr :=
+  ((splitDriverOrderingCheck_iff L tr).mp h_ok).2.2.1
+
+/-! ## 2. Universal Ordering Lemmas (`ConsistentNoNTA`, `AMB-13`/`AMB-14`, Private) -/
 
 /-- Any conforming driver paired with the Split reference device never suffers a lost
     available-buffer kick under `ConsistentNoNTA` (§2.7.10.2, §2.7.13.4.1). -/
-@[oasis "split.ordering.memory_barriers" refinement]
-theorem split_reference_device_no_lost_kick {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
+private theorem split_reference_device_no_lost_kick {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : SplitDriverOrderingSpec L (G.thread drvTid))
     (hDev : SplitDeviceOrderingSpec L (G.thread devTid)) :
@@ -80,8 +101,7 @@ theorem split_reference_device_no_lost_kick {G : Graph} {L : SplitLocs} {drvTid 
 
 /-- Any conforming driver paired with the Split reference device never suffers a lost
     used-buffer interrupt under `ConsistentNoNTA` (§2.7.7.2, §2.7.14). -/
-@[oasis "split.ordering.memory_barriers" refinement]
-theorem split_reference_device_no_lost_interrupt {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
+private theorem split_reference_device_no_lost_interrupt {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : SplitDriverOrderingSpec L (G.thread drvTid))
     (hDev : SplitDeviceOrderingSpec L (G.thread devTid)) :
@@ -93,8 +113,7 @@ theorem split_reference_device_no_lost_interrupt {G : Graph} {L : SplitLocs} {dr
 
 /-- Any conforming driver paired with the Split reference device never observes a stale
     available ring, descriptor, or readable buffer under `ConsistentNoNTA` (§2.7.5.1, §2.7.13.3.1). -/
-@[oasis "split.ordering.memory_barriers" refinement]
-theorem split_reference_device_no_stale_avail_ring {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
+private theorem split_reference_device_no_stale_avail_ring {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : SplitDriverOrderingSpec L (G.thread drvTid))
     (hDev : SplitDeviceOrderingSpec L (G.thread devTid)) :
@@ -109,8 +128,7 @@ theorem split_reference_device_no_stale_avail_ring {G : Graph} {L : SplitLocs} {
 
 /-- Any conforming driver paired with the Split reference device never observes a stale
     used ring entry or writable buffer under `ConsistentNoNTA` (§2.7.8.2, §2.7.8.3, §2.7.14). -/
-@[oasis "split.ordering.memory_barriers" refinement]
-theorem split_reference_device_no_stale_used_ring {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
+private theorem split_reference_device_no_stale_used_ring {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : SplitDriverOrderingSpec L (G.thread drvTid))
     (hDev : SplitDeviceOrderingSpec L (G.thread devTid)) :
@@ -126,8 +144,7 @@ theorem split_reference_device_no_stale_used_ring {G : Graph} {L : SplitLocs} {d
 /-- Combined Split Virtqueue ordering safety theorem: no lost kick, no lost interrupt, and
     no stale ring observation occurs when driver and reference device follow their ordering
     disciplines under `ConsistentNoNTA`. -/
-@[oasis "split.ordering.memory_barriers" refinement]
-theorem split_reference_device_safe {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
+private theorem split_reference_device_safe {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : SplitDriverOrderingSpec L (G.thread drvTid))
     (hDev : SplitDeviceOrderingSpec L (G.thread devTid)) :
@@ -177,7 +194,7 @@ abbrev posSplitAvailGraph : Graph :=
     []
 
 @[oasis "split.ordering.memory_barriers" witness]
-theorem pos_split_avail_ordering_conforming :
+private theorem pos_split_avail_ordering_conforming :
     ConsistentNoNTA posSplitAvailGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (posSplitAvailGraph.thread 1) ∧
     SplitDeviceOrderingSpec sampleSplitLocs (posSplitAvailGraph.thread 2) := by
@@ -202,7 +219,7 @@ abbrev posSplitUsedGraph : Graph :=
     []
 
 @[oasis "split.ordering.memory_barriers" witness]
-theorem pos_split_used_ordering_conforming :
+private theorem pos_split_used_ordering_conforming :
     ConsistentNoNTA posSplitUsedGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (posSplitUsedGraph.thread 1) ∧
     SplitDeviceOrderingSpec sampleSplitLocs (posSplitUsedGraph.thread 2) := by
@@ -225,7 +242,7 @@ abbrev negSplitDrvMissingRelGraph : Graph :=
     []
 
 @[oasis "split.ordering.memory_barriers" witness]
-theorem neg_split_drv_missing_rel_stale_avail_ring :
+private theorem neg_split_drv_missing_rel_stale_avail_ring :
     ConsistentNoNTA negSplitDrvMissingRelGraph ∧
     SplitDeviceOrderingSpec sampleSplitLocs (negSplitDrvMissingRelGraph.thread 2) ∧
     SplitStaleAvailRing sampleSplitLocs 1 2 negSplitDrvMissingRelGraph ∧
@@ -248,7 +265,7 @@ abbrev negSplitDrvMissingScGraph : Graph :=
     []
 
 @[oasis "split.ordering.memory_barriers" witness]
-theorem neg_split_drv_missing_sc_lost_kick :
+private theorem neg_split_drv_missing_sc_lost_kick :
     ConsistentNoNTA negSplitDrvMissingScGraph ∧
     SplitDeviceOrderingSpec sampleSplitLocs (negSplitDrvMissingScGraph.thread 2) ∧
     SplitLostKick sampleSplitLocs 1 2 negSplitDrvMissingScGraph ∧
@@ -271,7 +288,7 @@ abbrev negSplitDrvMissingAcqGraph : Graph :=
     []
 
 @[oasis "split.ordering.memory_barriers" witness]
-theorem neg_split_drv_missing_acq_stale_used_ring :
+private theorem neg_split_drv_missing_acq_stale_used_ring :
     ConsistentNoNTA negSplitDrvMissingAcqGraph ∧
     SplitDeviceOrderingSpec sampleSplitLocs (negSplitDrvMissingAcqGraph.thread 2) ∧
     SplitStaleUsedRing sampleSplitLocs 1 2 negSplitDrvMissingAcqGraph ∧
@@ -294,7 +311,7 @@ abbrev negSplitDrvMissingScIrqGraph : Graph :=
     []
 
 @[oasis "split.ordering.memory_barriers" witness]
-theorem neg_split_drv_missing_sc_lost_irq :
+private theorem neg_split_drv_missing_sc_lost_irq :
     ConsistentNoNTA negSplitDrvMissingScIrqGraph ∧
     SplitDeviceOrderingSpec sampleSplitLocs (negSplitDrvMissingScIrqGraph.thread 2) ∧
     SplitLostInterrupt sampleSplitLocs 1 2 negSplitDrvMissingScIrqGraph ∧
@@ -317,7 +334,7 @@ abbrev negSplitDevMissingAcqGraph : Graph :=
     []
 
 @[oasis "split.ordering.memory_barriers" witness]
-theorem neg_split_dev_missing_acq_stale_avail_ring :
+private theorem neg_split_dev_missing_acq_stale_avail_ring :
     ConsistentNoNTA negSplitDevMissingAcqGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (negSplitDevMissingAcqGraph.thread 1) ∧
     SplitStaleAvailRing sampleSplitLocs 1 2 negSplitDevMissingAcqGraph ∧
@@ -340,7 +357,7 @@ abbrev negSplitDevMissingRelGraph : Graph :=
     []
 
 @[oasis "split.ordering.memory_barriers" witness]
-theorem neg_split_dev_missing_rel_stale_used_ring :
+private theorem neg_split_dev_missing_rel_stale_used_ring :
     ConsistentNoNTA negSplitDevMissingRelGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (negSplitDevMissingRelGraph.thread 1) ∧
     SplitStaleUsedRing sampleSplitLocs 1 2 negSplitDevMissingRelGraph ∧
@@ -363,7 +380,7 @@ abbrev negSplitDevMissingScIrqGraph : Graph :=
     []
 
 @[oasis "split.ordering.memory_barriers" witness]
-theorem neg_split_dev_missing_sc_lost_irq :
+private theorem neg_split_dev_missing_sc_lost_irq :
     ConsistentNoNTA negSplitDevMissingScIrqGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (negSplitDevMissingScIrqGraph.thread 1) ∧
     SplitLostInterrupt sampleSplitLocs 1 2 negSplitDevMissingScIrqGraph ∧
@@ -388,7 +405,7 @@ abbrev negSplitDevScBeforeSupprGraph : Graph :=
     []
 
 @[oasis "split.ordering.memory_barriers" witness]
-theorem neg_split_dev_sc_before_suppression_lost_kick :
+private theorem neg_split_dev_sc_before_suppression_lost_kick :
     ConsistentNoNTA negSplitDevScBeforeSupprGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (negSplitDevScBeforeSupprGraph.thread 1) ∧
     SplitLostKick sampleSplitLocs 1 2 negSplitDevScBeforeSupprGraph ∧
