@@ -1894,6 +1894,20 @@ def _render_decl_box(
     )
 
 
+def _render_xref_chips(
+    already_shown: list[tuple[dict[str, Any], str]],
+    ctx: RenderCtx,
+) -> str:
+    if not already_shown:
+        return ""
+    ref_chips = "".join(
+        f'<span class="wit-xref">↳ <code>{_short_sym_link(d["name"], ctx)}</code> '
+        f'<span class="wit-xref-role">(shown in {esc(prev_role)})</span></span>'
+        for d, prev_role in already_shown
+    )
+    return f'<div class="card-crosslinks inline wit-xrefs">{ref_chips}</div>'
+
+
 def _render_role_fold(
     role: str,
     label: str,
@@ -1904,8 +1918,11 @@ def _render_role_fold(
     current_req: str | None = None,
     tables_first: bool = False,
     ref_info_map: dict[str, dict[str, Any]] | None = None,
+    already_shown: list[tuple[dict[str, Any], str]] | None = None,
 ) -> str:
-    if not items:
+    already_shown = already_shown or []
+    total = len(items) + len(already_shown)
+    if not total:
         return ""
     ref_info_map = ref_info_map or {}
     boxes = "".join(
@@ -1920,10 +1937,11 @@ def _render_role_fold(
         )
         for d in items
     )
+    refs_html = _render_xref_chips(already_shown, ctx)
     return (
         f'<details class="role-fold role-{esc(role)}" id="{esc(aid)}-role-{esc(role)}">'
-        f"<summary>{esc(label)} <span class=\"count\">{len(items)}</span></summary>"
-        f'<div class="fold-body">{boxes}</div>'
+        f'<summary>{esc(label)} <span class="count">{total}</span></summary>'
+        f'<div class="fold-body">{boxes}{refs_html}</div>'
         f"</details>"
     )
 
@@ -1945,14 +1963,7 @@ def _render_witness_group_html(
         _render_decl_box(d, ctx, alignments, role="witness", current_req=current_req, tables_first=True)
         for d in items
     )
-    refs_html = ""
-    if already_shown:
-        ref_chips = "".join(
-            f'<span class="wit-xref">↳ <code>{_short_sym_link(d["name"], ctx)}</code> '
-            f'<span class="wit-xref-role">(shown in {esc(prev_role)})</span></span>'
-            for d, prev_role in already_shown
-        )
-        refs_html = f'<div class="card-crosslinks inline wit-xrefs">{ref_chips}</div>'
+    refs_html = _render_xref_chips(already_shown, ctx)
     tcls = f"witness-group-title {title_cls}".strip()
     return (
         f'<div class="witness-group {esc(cls)}">'
@@ -2533,12 +2544,20 @@ def render_requirement_card(
             ("refinement", "Refinement & equivalence theorems", "Refinement"),
         ):
             items: list[dict[str, Any]] = []
+            already_shown: list[tuple[dict[str, Any], str]] = []
+            role_seen: set[str] = set()
             for d in roles.get(role, []):
-                if d["name"] not in seen_card_decls:
-                    seen_card_decls.add(d["name"])
-                    decl_first_role[d["name"]] = short_role
+                nm = d["name"]
+                if nm in role_seen:
+                    continue
+                role_seen.add(nm)
+                if nm not in seen_card_decls:
+                    seen_card_decls.add(nm)
+                    decl_first_role[nm] = short_role
                     items.append(d)
-            role_items[role] = items
+                elif role == "refinement":
+                    already_shown.append((d, decl_first_role.get(nm, "above")))
+            role_items[role] = items + [d for d, _ in already_shown]
             folds_parts.append(
                 _render_role_fold(
                     role,
@@ -2549,6 +2568,7 @@ def render_requirement_card(
                     aid,
                     current_req=rid,
                     ref_info_map=ref_info_map if role == "refinement" else None,
+                    already_shown=already_shown if role == "refinement" else None,
                 )
             )
 
@@ -2643,14 +2663,7 @@ def render_requirement_card(
                 _render_decl_box(d, ctx, alignments, role="refinement", current_req=rid, tables_first=True)
                 for d in wc_new
             )
-            wc_refs = ""
-            if wc_xref:
-                ref_chips = "".join(
-                    f'<span class="wit-xref">↳ <code>{_short_sym_link(d["name"], ctx)}</code> '
-                    f'<span class="wit-xref-role">(shown in {esc(prev_role)})</span></span>'
-                    for d, prev_role in wc_xref
-                )
-                wc_refs = f'<div class="card-crosslinks inline wit-xrefs">{ref_chips}</div>'
+            wc_refs = _render_xref_chips(wc_xref, ctx)
             folds_parts.append(
                 f'<details class="role-fold role-write_confinement" id="{esc(aid)}-role-write_confinement">'
                 f'<summary>Write confinement proofs <span class="count">{n_wc}</span>{obl_badge}</summary>'
