@@ -308,11 +308,25 @@ def splitIndirectFlagCheck (cfg : VqConfig) (d : SplitDesc) : Bool :=
   !(d.isIndirect && !cfg.features.indirectDesc)
 
 /-- Exact equivalence between `splitIndirectFlagCheck` and `SplitIndirectFlagValid` (§2.7.5.3.1). -/
-@[oasis "split.desc.indirect_negotiated" refinement]
-theorem splitIndirectFlagCheck_iff (cfg : VqConfig) (d : SplitDesc) :
+@[model_check "split.desc.indirect_negotiated"]
+private theorem splitIndirectFlagCheck_iff (cfg : VqConfig) (d : SplitDesc) :
     splitIndirectFlagCheck cfg d = true ↔ SplitIndirectFlagValid cfg d := by
   unfold splitIndirectFlagCheck SplitIndirectFlagValid
   cases d.isIndirect <;> cases cfg.features.indirectDesc <;> simp
+
+/-- §2.7.5.3.1: without `VIRTIO_F_INDIRECT_DESC`, `splitIndirectFlagCheck` rejects
+    `VIRTQ_DESC_F_INDIRECT`. -/
+@[oasis "split.desc.indirect_negotiated" obligation]
+theorem splitIndirectFlagCheck_rejects_unnegotiated
+    (cfg : VqConfig) (d : SplitDesc)
+    (hno : cfg.features.indirectDesc = false) (hind : d.isIndirect = true) :
+    splitIndirectFlagCheck cfg d = false := by
+  cases hck : splitIndirectFlagCheck cfg d with
+  | false => rfl
+  | true =>
+    have hv := (splitIndirectFlagCheck_iff cfg d).mp hck hind
+    rw [hno] at hv
+    cases hv
 
 /-! ## Declarative Virtqueue Layout Predicates (§2.7, §2.7.1, §2.8.10.1, §2.8.11) -/
 
@@ -352,17 +366,17 @@ structure SplitQueueLayoutOk (cfg : VqConfig) (ram : RamLayout) : Prop where
   avail_used_disjoint : GuestRange.disjoint cfg.splitAvailArea cfg.splitUsedArea
 
 /-- Power-of-two Queue Size implies `0 < cfg.size`. -/
-theorem SplitQueueLayoutOk.size_pos {cfg : VqConfig} {ram : RamLayout}
+private theorem SplitQueueLayoutOk.size_pos {cfg : VqConfig} {ram : RamLayout}
     (h : SplitQueueLayoutOk cfg ram) : 0 < cfg.size := by
   obtain ⟨k, hk⟩ := h.size_pow2
   rw [hk]
   exact Nat.two_pow_pos k
 
 /-- Exact equivalence between executable `cfg.splitWF ram = true` and `SplitQueueLayoutOk cfg ram` (§2.7, §2.7.1). -/
-@[oasis "split.layout.max_queue_size" refinement,
-  oasis "split.layout.queue_size_power_of_two" refinement,
-  oasis "split.layout.alignment_and_contiguity" refinement]
-theorem splitWF_iff_layoutOk (cfg : VqConfig) (ram : RamLayout) :
+@[model_check "split.layout.alignment_and_contiguity",
+  model_check "split.layout.max_queue_size",
+  model_check "split.layout.queue_size_power_of_two"]
+private theorem splitWF_iff_layoutOk (cfg : VqConfig) (ram : RamLayout) :
     cfg.splitWF ram = true ↔ SplitQueueLayoutOk cfg ram := by
   have hpow : isPowerOfTwo cfg.size = true ↔ ∃ k, cfg.size = 2 ^ k := by
     rw [isPowerOfTwo_eq_true_iff]
@@ -426,8 +440,7 @@ def splitChainView (ds : List SplitDesc) : ValidatedChain where
 
 /-- `walkSplitChain` returns `.error (.UnnegotiatedFlag fl)` only when `VIRTQ_DESC_F_INDIRECT` is
     set in `fl` and `VIRTIO_F_INDIRECT_DESC` was not negotiated (§2.7.5.3.1). -/
-@[oasis "split.desc.index_bounds_and_ram" refinement]
-theorem walkSplitChain_unnegotiatedFlag_iff
+private theorem walkSplitChain_unnegotiatedFlag_iff
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : SplitDescOracle)
     (fuel : Nat) (step : StepIdx) (idx : Nat) (seenWritable : Bool)
     (readAcc writeAcc : List GuestRange) (totalBytes : Nat) (fl : BitVec 16)
@@ -480,8 +493,7 @@ def ValidUsedElem (cfg : VqConfig) (headIdx bytesWritten writableCap : Nat) (e :
 
 /-- `mkUsedElem` is a sound refinement of `ValidUsedElem` selecting `e.len = bytesWritten`
     for any valid queue descriptor index `headIdx < cfg.size`. -/
-@[oasis "split.used.len_and_write_bounds" refinement]
-theorem mkUsedElem_sound_ValidUsedElem
+private theorem mkUsedElem_sound_ValidUsedElem
     (cfg : VqConfig) {headIdx bytesWritten writableCap : Nat} {e : UsedElem}
     (h_head : headIdx < cfg.size)
     (h : mkUsedElem headIdx bytesWritten writableCap = some e) :
@@ -498,6 +510,48 @@ theorem mkUsedElem_sound_ValidUsedElem
     · simp [Nat.mod_eq_of_lt h_id_lt]
     · simp [Nat.mod_eq_of_lt h_bw_lt]
   · simp at h
+
+/-- §2.7.8: `mkUsedElem` records the completed descriptor chain's head index in `id`. -/
+@[oasis "split.used.len_and_write_bounds" obligation]
+theorem mkUsedElem_id_eq_head
+    {headIdx bytesWritten writableCap : Nat} {e : UsedElem}
+    (h : mkUsedElem headIdx bytesWritten writableCap = some e) :
+    e.id.toNat = headIdx :=
+  (mkUsedElem_sound_ValidUsedElem
+    { size := headIdx + 1, descAddr := 0, driverAreaAddr := 0, deviceAreaAddr := 0 }
+    (Nat.lt_succ_self _) h).2.1
+
+/-- §2.7.8.2: `mkUsedElem` never reports `len` greater than the bytes written (`bytesWritten`). -/
+@[oasis "split.used.len_and_write_bounds" obligation]
+theorem mkUsedElem_len_le_bytesWritten
+    {headIdx bytesWritten writableCap : Nat} {e : UsedElem}
+    (h : mkUsedElem headIdx bytesWritten writableCap = some e) :
+    e.len.toNat ≤ bytesWritten :=
+  (mkUsedElem_sound_ValidUsedElem
+    { size := headIdx + 1, descAddr := 0, driverAreaAddr := 0, deviceAreaAddr := 0 }
+    (Nat.lt_succ_self _) h).2.2.1
+
+/-- §2.7.5.1 / §2.7.8.2: `mkUsedElem` succeeds only when `bytesWritten ≤ writableCap`. -/
+@[oasis "split.used.len_and_write_bounds" obligation]
+theorem mkUsedElem_bytesWritten_le_writableCap
+    {headIdx bytesWritten writableCap : Nat} {e : UsedElem}
+    (h : mkUsedElem headIdx bytesWritten writableCap = some e) :
+    bytesWritten ≤ writableCap :=
+  (mkUsedElem_sound_ValidUsedElem
+    { size := headIdx + 1, descAddr := 0, driverAreaAddr := 0, deviceAreaAddr := 0 }
+    (Nat.lt_succ_self _) h).2.2.2
+
+/-- §2.7.8.2: `ValidUsedElem` preserves the `MAY` clause allowing the device to write strictly
+    more bytes than reported in `len`. -/
+@[oasis "split.used.len_and_write_bounds" obligation]
+theorem validUsedElem_may_write_more_than_len
+    (cfg : VqConfig) {headIdx bytesWritten writableCap : Nat} {e : UsedElem}
+    (h_head : headIdx < cfg.size)
+    (h_id : e.id.toNat = headIdx)
+    (h_more : e.len.toNat < bytesWritten)
+    (h_cap : bytesWritten ≤ writableCap) :
+    ValidUsedElem cfg headIdx bytesWritten writableCap e :=
+  ⟨h_head, h_id, Nat.le_of_lt h_more, h_cap⟩
 
 /-- Decode a 16-byte little-endian slice into a Split Virtqueue descriptor (`struct virtq_desc`, §2.7.5):
     `le64 addr; le32 len; le16 flags; le16 next;`. -/
@@ -858,13 +912,39 @@ def splitDriverAvailFlagsCheck (features : VqFeatures) (availFlags : BitVec 16) 
     availFlags == 0 || availFlags == VIRTQ_AVAIL_F_NO_INTERRUPT
 
 /-- Exact equivalence between `splitDriverAvailFlagsCheck` and `SplitDriverAvailFlagsOk` (§2.7.7.1). -/
-@[oasis "split.notify.drv_used_flags_no_event_idx" refinement,
-  oasis "split.notify.drv_used_flags_event_idx" refinement]
-theorem splitDriverAvailFlagsCheck_iff (features : VqFeatures) (availFlags : BitVec 16) :
+@[model_check "split.notify.drv_used_flags_event_idx",
+  model_check "split.notify.drv_used_flags_no_event_idx"]
+private theorem splitDriverAvailFlagsCheck_iff (features : VqFeatures) (availFlags : BitVec 16) :
     splitDriverAvailFlagsCheck features availFlags = true ↔
       SplitDriverAvailFlagsOk features availFlags := by
   unfold splitDriverAvailFlagsCheck SplitDriverAvailFlagsOk
   cases features.eventIdx <;> simp
+
+/-- §2.7.7.1: without `VIRTIO_F_EVENT_IDX`, `splitDriverAvailFlagsCheck` accepts only `0` or `1`. -/
+@[oasis "split.notify.drv_used_flags_no_event_idx" obligation]
+theorem splitDriverAvailFlagsCheck_no_eventIdx_sound
+    (features : VqFeatures) (hno : features.eventIdx = false) (availFlags : BitVec 16)
+    (hok : splitDriverAvailFlagsCheck features availFlags = true) :
+    availFlags = 0 ∨ availFlags = VIRTQ_AVAIL_F_NO_INTERRUPT := by
+  have h := (splitDriverAvailFlagsCheck_iff features availFlags).mp hok
+  simpa [SplitDriverAvailFlagsOk, hno] using h
+
+/-- §2.7.7.1: without `VIRTIO_F_EVENT_IDX`, the driver `MAY` set `avail.flags` to `1`. -/
+@[oasis "split.notify.drv_used_flags_no_event_idx" obligation]
+theorem splitDriverAvailFlagsCheck_no_eventIdx_may_one
+    (features : VqFeatures) (hno : features.eventIdx = false) :
+    splitDriverAvailFlagsCheck features VIRTQ_AVAIL_F_NO_INTERRUPT = true :=
+  (splitDriverAvailFlagsCheck_iff features VIRTQ_AVAIL_F_NO_INTERRUPT).mpr
+    (by simp [SplitDriverAvailFlagsOk, hno])
+
+/-- §2.7.7.1: with `VIRTIO_F_EVENT_IDX`, `splitDriverAvailFlagsCheck` accepts only `flags = 0`. -/
+@[oasis "split.notify.drv_used_flags_event_idx" obligation]
+theorem splitDriverAvailFlagsCheck_eventIdx_sound
+    (features : VqFeatures) (hei : features.eventIdx = true) (availFlags : BitVec 16)
+    (hok : splitDriverAvailFlagsCheck features availFlags = true) :
+    availFlags = 0 := by
+  have h := (splitDriverAvailFlagsCheck_iff features availFlags).mp hok
+  simpa [SplitDriverAvailFlagsOk, hei] using h
 
 /-- Device-side check on `avail.flags` during used-buffer notification checks (§2.7.7.2):
     when `VIRTIO_F_EVENT_IDX` is negotiated, the device MUST ignore bit 0 (`VIRTQ_AVAIL_F_NO_INTERRUPT`),
@@ -898,7 +978,7 @@ def splitShouldSendUsedNotify
   (splitUsedNotifyObligation features availFlags usedEvent newIdx oldIdx).shouldSend
 
 /-- §2.7.7.2: when `VIRTIO_F_EVENT_IDX` is not negotiated, the device ignores `used_event`. -/
-@[oasis "split.notify.dev_used_no_event_idx" refinement]
+@[oasis "split.notify.dev_used_no_event_idx" obligation]
 theorem splitUsedNotify_ignores_usedEvent_when_no_eventIdx
     (features : VqFeatures) (hno : features.eventIdx = false)
     (availFlags e1 e2 newIdx oldIdx : BitVec 16) :
@@ -908,8 +988,7 @@ theorem splitUsedNotify_ignores_usedEvent_when_no_eventIdx
 
 /-- §2.7.7.2: when `VIRTIO_F_EVENT_IDX` is not negotiated, `flags = 0` yields `mustNotify` and
     `flags = 1` yields `shouldNotNotify`. -/
-@[oasis "split.notify.dev_used_no_event_idx" refinement]
-theorem splitUsedNotify_no_eventIdx_iff
+private theorem splitUsedNotify_no_eventIdx_iff
     (features : VqFeatures) (hno : features.eventIdx = false)
     (usedEvent newIdx oldIdx : BitVec 16) :
     splitUsedNotifyObligation features 0 usedEvent newIdx oldIdx = .mustNotify ∧
@@ -918,16 +997,14 @@ theorem splitUsedNotify_no_eventIdx_iff
   simp [splitUsedNotifyObligation, hno, VIRTQ_AVAIL_F_NO_INTERRUPT]
 
 /-- §2.7.7.2: `splitDevCheckAvailFlagsOk` accepts exactly `0` and `VIRTQ_AVAIL_F_NO_INTERRUPT`. -/
-@[oasis "split.notify.dev_used_no_event_idx" refinement]
-theorem splitDevCheckAvailFlagsOk_iff (availFlags : BitVec 16) :
+private theorem splitDevCheckAvailFlagsOk_iff (availFlags : BitVec 16) :
     splitDevCheckAvailFlagsOk availFlags = true ↔
       availFlags = 0 ∨ availFlags = VIRTQ_AVAIL_F_NO_INTERRUPT := by
   simp [splitDevCheckAvailFlagsOk]
 
 /-- §2.7.7.2: when `VIRTIO_F_EVENT_IDX` is not negotiated, `splitShouldSendUsedNotify` sends
     iff `availFlags` bit 0 (`VIRTQ_AVAIL_F_NO_INTERRUPT`) is 0. -/
-@[oasis "split.notify.dev_used_no_event_idx" refinement]
-theorem splitShouldSendUsedNotify_no_eventIdx_iff
+private theorem splitShouldSendUsedNotify_no_eventIdx_iff
     (features : VqFeatures) (hno : features.eventIdx = false)
     (availFlags usedEvent newIdx oldIdx : BitVec 16) :
     splitShouldSendUsedNotify features availFlags usedEvent newIdx oldIdx =
@@ -936,19 +1013,30 @@ theorem splitShouldSendUsedNotify_no_eventIdx_iff
   simp only [hno, Bool.false_eq_true, ↓reduceIte]
   cases (availFlags &&& VIRTQ_AVAIL_F_NO_INTERRUPT) == 0 <;> rfl
 
-/-- §2.7.7.2: when `VIRTIO_F_EVENT_IDX` is negotiated, the device ignores `avail.flags`. -/
-@[oasis "split.notify.dev_used_event_idx" refinement]
-theorem splitUsedNotify_ignores_flag_bit0_when_eventIdx
+/-- §2.7.7.2: when `VIRTIO_F_EVENT_IDX` is negotiated, `splitUsedNotifyObligation` ignores all
+    bits of `avail.flags` (stronger helper supporting `splitUsedNotify_ignores_flag_bit0_when_eventIdx`). -/
+private theorem splitUsedNotify_ignores_flags_when_eventIdx
     (features : VqFeatures) (hei : features.eventIdx = true)
     (f1 f2 usedEvent newIdx oldIdx : BitVec 16) :
     splitUsedNotifyObligation features f1 usedEvent newIdx oldIdx =
       splitUsedNotifyObligation features f2 usedEvent newIdx oldIdx := by
   simp [splitUsedNotifyObligation, hei]
 
+/-- §2.7.7.2: when `VIRTIO_F_EVENT_IDX` is negotiated, the device ignores the lower bit of
+    `avail.flags`. -/
+@[oasis "split.notify.dev_used_event_idx" obligation]
+theorem splitUsedNotify_ignores_flag_bit0_when_eventIdx
+    (features : VqFeatures) (hei : features.eventIdx = true)
+    (availFlags usedEvent newIdx oldIdx : BitVec 16) :
+    splitUsedNotifyObligation features availFlags usedEvent newIdx oldIdx =
+      splitUsedNotifyObligation features (availFlags ^^^ VIRTQ_AVAIL_F_NO_INTERRUPT)
+        usedEvent newIdx oldIdx :=
+  splitUsedNotify_ignores_flags_when_eventIdx features hei availFlags
+    (availFlags ^^^ VIRTQ_AVAIL_F_NO_INTERRUPT) usedEvent newIdx oldIdx
+
 /-- §2.7.7.2: when `VIRTIO_F_EVENT_IDX` is negotiated, `splitShouldSendUsedNotify` coincides
     with `virtqNeedEvent`. -/
-@[oasis "split.notify.dev_used_event_idx" refinement]
-theorem splitShouldSendUsedNotify_eventIdx_eq_virtqNeedEvent
+private theorem splitShouldSendUsedNotify_eventIdx_eq_virtqNeedEvent
     (features : VqFeatures) (hei : features.eventIdx = true)
     (availFlags usedEvent newIdx oldIdx : BitVec 16) :
     splitShouldSendUsedNotify features availFlags usedEvent newIdx oldIdx =
@@ -980,13 +1068,39 @@ def splitDeviceUsedFlagsCheck (features : VqFeatures) (usedFlags : BitVec 16) : 
     usedFlags == 0 || usedFlags == VIRTQ_USED_F_NO_NOTIFY
 
 /-- Exact equivalence between `splitDeviceUsedFlagsCheck` and `SplitDeviceUsedFlagsOk` (§2.7.10.2). -/
-@[oasis "split.notify.dev_avail_flags_no_event_idx" refinement,
-  oasis "split.notify.dev_avail_flags_event_idx" refinement]
-theorem splitDeviceUsedFlagsCheck_iff (features : VqFeatures) (usedFlags : BitVec 16) :
+@[model_check "split.notify.dev_avail_flags_event_idx",
+  model_check "split.notify.dev_avail_flags_no_event_idx"]
+private theorem splitDeviceUsedFlagsCheck_iff (features : VqFeatures) (usedFlags : BitVec 16) :
     splitDeviceUsedFlagsCheck features usedFlags = true ↔
       SplitDeviceUsedFlagsOk features usedFlags := by
   unfold splitDeviceUsedFlagsCheck SplitDeviceUsedFlagsOk
   cases features.eventIdx <;> simp
+
+/-- §2.7.10.2: without `VIRTIO_F_EVENT_IDX`, `splitDeviceUsedFlagsCheck` accepts only `0` or `1`. -/
+@[oasis "split.notify.dev_avail_flags_no_event_idx" obligation]
+theorem splitDeviceUsedFlagsCheck_no_eventIdx_sound
+    (features : VqFeatures) (hno : features.eventIdx = false) (usedFlags : BitVec 16)
+    (hok : splitDeviceUsedFlagsCheck features usedFlags = true) :
+    usedFlags = 0 ∨ usedFlags = VIRTQ_USED_F_NO_NOTIFY := by
+  have h := (splitDeviceUsedFlagsCheck_iff features usedFlags).mp hok
+  simpa [SplitDeviceUsedFlagsOk, hno] using h
+
+/-- §2.7.10.2: without `VIRTIO_F_EVENT_IDX`, the device `MAY` set `used.flags` to `1`. -/
+@[oasis "split.notify.dev_avail_flags_no_event_idx" obligation]
+theorem splitDeviceUsedFlagsCheck_no_eventIdx_may_one
+    (features : VqFeatures) (hno : features.eventIdx = false) :
+    splitDeviceUsedFlagsCheck features VIRTQ_USED_F_NO_NOTIFY = true :=
+  (splitDeviceUsedFlagsCheck_iff features VIRTQ_USED_F_NO_NOTIFY).mpr
+    (by simp [SplitDeviceUsedFlagsOk, hno])
+
+/-- §2.7.10.2: with `VIRTIO_F_EVENT_IDX`, `splitDeviceUsedFlagsCheck` accepts only `flags = 0`. -/
+@[oasis "split.notify.dev_avail_flags_event_idx" obligation]
+theorem splitDeviceUsedFlagsCheck_eventIdx_sound
+    (features : VqFeatures) (hei : features.eventIdx = true) (usedFlags : BitVec 16)
+    (hok : splitDeviceUsedFlagsCheck features usedFlags = true) :
+    usedFlags = 0 := by
+  have h := (splitDeviceUsedFlagsCheck_iff features usedFlags).mp hok
+  simpa [SplitDeviceUsedFlagsOk, hei] using h
 
 /-- Normative driver obligation for sending an available-buffer notification (§2.7.10.1). -/
 @[oasis "split.notify.drv_avail_no_event_idx" definition,
@@ -1006,7 +1120,7 @@ def splitShouldSendAvailNotify
   (splitAvailNotifyObligation features usedFlags availEvent newIdx oldIdx).shouldSend
 
 /-- §2.7.10.1: when `VIRTIO_F_EVENT_IDX` is not negotiated, the driver ignores `avail_event`. -/
-@[oasis "split.notify.drv_avail_no_event_idx" refinement]
+@[oasis "split.notify.drv_avail_no_event_idx" obligation]
 theorem splitAvailNotify_ignores_availEvent_when_no_eventIdx
     (features : VqFeatures) (hno : features.eventIdx = false)
     (usedFlags e1 e2 newIdx oldIdx : BitVec 16) :
@@ -1016,8 +1130,7 @@ theorem splitAvailNotify_ignores_availEvent_when_no_eventIdx
 
 /-- §2.7.10.1: when `VIRTIO_F_EVENT_IDX` is not negotiated, `flags = 0` yields `mustNotify` and
     `flags = 1` yields `shouldNotNotify`. -/
-@[oasis "split.notify.drv_avail_no_event_idx" refinement]
-theorem splitAvailNotify_no_eventIdx_iff
+private theorem splitAvailNotify_no_eventIdx_iff
     (features : VqFeatures) (hno : features.eventIdx = false)
     (availEvent newIdx oldIdx : BitVec 16) :
     splitAvailNotifyObligation features 0 availEvent newIdx oldIdx = .mustNotify ∧
@@ -1027,8 +1140,7 @@ theorem splitAvailNotify_no_eventIdx_iff
 
 /-- §2.7.10.1: when `VIRTIO_F_EVENT_IDX` is not negotiated, `splitShouldSendAvailNotify` sends
     iff `usedFlags` bit 0 (`VIRTQ_USED_F_NO_NOTIFY`) is 0. -/
-@[oasis "split.notify.drv_avail_no_event_idx" refinement]
-theorem splitShouldSendAvailNotify_no_eventIdx_iff
+private theorem splitShouldSendAvailNotify_no_eventIdx_iff
     (features : VqFeatures) (hno : features.eventIdx = false)
     (usedFlags availEvent newIdx oldIdx : BitVec 16) :
     splitShouldSendAvailNotify features usedFlags availEvent newIdx oldIdx =
@@ -1037,19 +1149,31 @@ theorem splitShouldSendAvailNotify_no_eventIdx_iff
   simp only [hno, Bool.false_eq_true, ↓reduceIte]
   cases (usedFlags &&& VIRTQ_USED_F_NO_NOTIFY) == 0 <;> rfl
 
-/-- §2.7.10.1: when `VIRTIO_F_EVENT_IDX` is negotiated, the driver ignores `used.flags`. -/
-@[oasis "split.notify.drv_avail_event_idx" refinement]
-theorem splitAvailNotify_ignores_flag_bit0_when_eventIdx
+/-- §2.7.10.1: when `VIRTIO_F_EVENT_IDX` is negotiated, `splitAvailNotifyObligation` ignores all
+    bits of `used.flags` (stronger helper supporting `splitAvailNotify_ignores_flag_bit0_when_eventIdx`). -/
+private theorem splitAvailNotify_ignores_flags_when_eventIdx
     (features : VqFeatures) (hei : features.eventIdx = true)
     (f1 f2 availEvent newIdx oldIdx : BitVec 16) :
     splitAvailNotifyObligation features f1 availEvent newIdx oldIdx =
       splitAvailNotifyObligation features f2 availEvent newIdx oldIdx := by
   simp [splitAvailNotifyObligation, hei]
 
+/-- §2.7.10.1: when `VIRTIO_F_EVENT_IDX` is negotiated, the driver ignores the lower bit of
+    `used.flags`. -/
+@[oasis "split.notify.drv_avail_event_idx" obligation]
+theorem splitAvailNotify_ignores_flag_bit0_when_eventIdx
+    (features : VqFeatures) (hei : features.eventIdx = true)
+    (usedFlags availEvent newIdx oldIdx : BitVec 16) :
+    splitAvailNotifyObligation features usedFlags availEvent newIdx oldIdx =
+      splitAvailNotifyObligation features (usedFlags ^^^ VIRTQ_USED_F_NO_NOTIFY)
+        availEvent newIdx oldIdx :=
+  splitAvailNotify_ignores_flags_when_eventIdx features hei usedFlags
+    (usedFlags ^^^ VIRTQ_USED_F_NO_NOTIFY) availEvent newIdx oldIdx
+
 /-- §2.7.10.1: when `VIRTIO_F_EVENT_IDX` is negotiated, `splitShouldSendAvailNotify` coincides
     with `virtqNeedEvent`. -/
-@[oasis "split.notify.drv_avail_event_idx" refinement]
-theorem splitShouldSendAvailNotify_eventIdx_eq_virtqNeedEvent
+@[model_check "split.notify.drv_avail_event_idx"]
+private theorem splitShouldSendAvailNotify_eventIdx_eq_virtqNeedEvent
     (features : VqFeatures) (hei : features.eventIdx = true)
     (usedFlags availEvent newIdx oldIdx : BitVec 16) :
     splitShouldSendAvailNotify features usedFlags availEvent newIdx oldIdx =
