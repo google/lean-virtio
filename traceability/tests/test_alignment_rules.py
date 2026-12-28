@@ -194,8 +194,10 @@ class TestAlignmentRules(unittest.TestCase):
         claims = req["roles"]["obligation"]
         self.assertEqual([d["name"] for d in claims], ["LeanVirtio.split_layout_max_queue_size"])
         self.assertFalse(claims[0]["is_private"])
+        self.assertFalse(claims[0]["is_helper"])
         bridge = self.payload["symbol_index"]["LeanVirtio.splitWF_iff_layoutOk"]
-        self.assertTrue(bridge["is_private"])
+        self.assertFalse(bridge["is_private"])
+        self.assertTrue(bridge["is_helper"])
         self.assertIn("LeanVirtio.VqConfig.splitWF", {ref["c"] for ref in bridge["refs"]})
         self.assertIn(bridge["name"], {ref["c"] for ref in claims[0]["refs"]})
         self.assertTrue(self.payload["symbol_index"]["LeanVirtio.neg_split_layout_size_exceeds_max"]["is_private"])
