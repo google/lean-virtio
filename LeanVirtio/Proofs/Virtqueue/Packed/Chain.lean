@@ -33,10 +33,9 @@ import all LeanVirtio.Spec.Virtqueue.Common
 
 namespace LeanVirtio
 
-/-- Packed Virtqueue mid-chain truncation rejection (§2.8.6, §2.8.17). -/
-@[oasis "packed.desc.use_only_available" refinement,
-  oasis "packed.sg.mid_chain_unavailability" interpretation]
-theorem T1_packed_mid_chain_unavailable_rejected
+/-- Packed Virtqueue mid-chain truncation rejection (§2.8.6, §2.8.17, `AMB-03`). -/
+@[oasis "packed.sg.mid_chain_unavailability" interpretation]
+private theorem T1_packed_mid_chain_unavailable_rejected
     (pol : ChainPolicy)
     (cfg : VqConfig)
     (ram : RamLayout)
@@ -63,7 +62,7 @@ theorem T1_packed_mid_chain_unavailable_rejected
   simp [h_not_ge, h_rd, h_unavail, h_step_ne]
 
 /-- Induction lemma for Packed chain terminal `bufferId` provenance (§2.8.6). -/
-theorem walkPackedChain_terminal_id
+private theorem walkPackedChain_terminal_id
     (pol : ChainPolicy)
     (cfg : VqConfig)
     (ram : RamLayout)
@@ -138,7 +137,7 @@ theorem walkPackedChain_terminal_id
 
 /-- Every accepted Packed chain extracts its `bufferId` from a valid, in-bounds, available terminal
     descriptor with `VIRTQ_DESC_F_NEXT` cleared (§2.8.6). -/
-theorem T1_packed_accepted_has_valid_id
+private theorem T1_packed_accepted_has_valid_id
     (pol : ChainPolicy)
     (cfg : VqConfig)
     (ram : RamLayout)
@@ -181,7 +180,7 @@ namespace PackedChainAux
 /-! ### Cursor arithmetic -/
 
 /-- One cursor step followed by `k` more is `k + 1` steps. -/
-theorem stepOne_advance (x : PackedIndex) (s k : Nat) :
+private theorem stepOne_advance (x : PackedIndex) (s k : Nat) :
     (x.stepOne s).advance s k = x.advance s (k + 1) := by
   induction k with
   | zero => rfl
@@ -193,7 +192,7 @@ theorem stepOne_advance (x : PackedIndex) (s k : Nat) :
 def earlierWriteBool (pol : ChainPolicy) (d : PackedDesc) : Bool :=
   d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))
 
-theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : PackedDesc) :
+private theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : PackedDesc) :
     earlierWriteBool pol d = true ↔
       (d.isWrite = true ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)) := by
   unfold earlierWriteBool
@@ -205,14 +204,14 @@ def RawCtx (pol : ChainPolicy) (sw : Bool) (d : PackedDesc) : Prop :=
   sw = true ∧ d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)
 
 /-- The read-after-write check passes. -/
-theorem raw_bool_false_iff (pol : ChainPolicy) (sw : Bool) (d : PackedDesc) :
+private theorem raw_bool_false_iff (pol : ChainPolicy) (sw : Bool) (d : PackedDesc) :
     (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false ↔
       ¬ RawCtx pol sw d := by
   unfold RawCtx
   cases sw <;> cases d.isWrite <;> cases pol.zeroLenReadAfterWriteIsViolation <;> simp
 
 /-- The guest-RAM check passes. -/
-theorem seg_bool_false_iff (ram : RamLayout) (d : PackedDesc) :
+private theorem seg_bool_false_iff (ram : RamLayout) (d : PackedDesc) :
     (decide (d.len.toNat > 0) && !ram.validRange d.toRange) = false ↔
       (d.len.toNat > 0 → ram.Covers d.toRange) := by
   rw [← RamLayout.validRange_iff]
@@ -221,7 +220,7 @@ theorem seg_bool_false_iff (ram : RamLayout) (d : PackedDesc) :
 /-! ### One walker step -/
 
 /-- One walker step on an available, acceptable descriptor `d`. -/
-theorem walk_succ_eq {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout} {rd : PackedDescOracle}
+private theorem walk_succ_eq {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout} {rd : PackedDescOracle}
     {fuel step : Nat} {cur : PackedIndex} {sw : Bool} {ra wa : List GuestRange} {tb : Nat}
     {d : PackedDesc}
     (hidx : cur.index < cfg.size) (hrd : rd step cur.index = some d)
@@ -249,7 +248,7 @@ theorem walk_succ_eq {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout} {rd 
 
 /-- What a successful walker step reveals about the descriptor at the cursor: either it is
     unavailable at the first step (empty ring), or it passed every check. -/
-theorem walk_succ_ok_dest {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+private theorem walk_succ_ok_dest {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : PackedDescOracle} {fuel step : Nat} {cur : PackedIndex} {sw : Bool}
     {ra wa : List GuestRange} {tb : Nat} {r : Option ValidatedPackedChain}
     (h : walkPackedChain pol cfg ram rd (fuel + 1) step cur sw ra wa tb = .ok r) :
@@ -292,7 +291,7 @@ theorem walk_succ_ok_dest {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
         split at h <;> cases h
 
 /-- A walker step that returns a list passed every check on the descriptor at the cursor. -/
-theorem walk_succ_some_dest {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+private theorem walk_succ_some_dest {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : PackedDescOracle} {fuel step : Nat} {cur : PackedIndex} {sw : Bool}
     {ra wa : List GuestRange} {tb : Nat} {chain : ValidatedPackedChain}
     (h : walkPackedChain pol cfg ram rd (fuel + 1) step cur sw ra wa tb = .ok (some chain)) :
@@ -305,7 +304,7 @@ theorem walk_succ_some_dest {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayou
   · exact ⟨hidx, d, hrd, hok⟩
 
 /-- A walker at a step after the first never reports an empty ring. -/
-theorem walk_ne_ok_none (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
+private theorem walk_ne_ok_none (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd : PackedDescOracle) :
     ∀ (fuel step : Nat) (cur : PackedIndex) (sw : Bool) (ra wa : List GuestRange) (tb : Nat),
       0 < step → walkPackedChain pol cfg ram rd fuel step cur sw ra wa tb ≠ .ok none := by
@@ -327,7 +326,7 @@ theorem walk_ne_ok_none (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
 
 /-! ### Descriptor lists read from an arbitrary walker state -/
 
-theorem getLast?_cons_of_ne {α : Type} {d : α} {ds : List α} (h : ds ≠ []) :
+private theorem getLast?_cons_of_ne {α : Type} {d : α} {ds : List α} (h : ds ≠ []) :
     (d :: ds).getLast? = ds.getLast? := by
   cases ds with
   | nil => exact absurd rfl h
@@ -346,7 +345,7 @@ structure Tr (cfg : VqConfig) (rd : PackedDescOracle) (step : Nat) (cur : Packed
   last : ds.getLast?.map PackedDesc.hasNext = some false
 
 /-- A trace is never empty: its last descriptor has NEXT clear. -/
-theorem Tr.ne_nil {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : PackedIndex}
+private theorem Tr.ne_nil {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : PackedIndex}
     {ds : List PackedDesc} (h : Tr cfg rd step cur ds) : ds ≠ [] := by
   intro hc
   have := h.last
@@ -354,7 +353,7 @@ theorem Tr.ne_nil {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : P
   simp at this
 
 /-- A one-descriptor trace. -/
-theorem Tr.single {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : PackedIndex}
+private theorem Tr.single {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : PackedIndex}
     {d : PackedDesc} (hidx : cur.index < cfg.size) (hrd : rd step cur.index = some d)
     (havail : d.isAvailable cur.wrapCounter = true) (hn : d.hasNext = false) :
     Tr cfg rd step cur [d] where
@@ -375,7 +374,7 @@ theorem Tr.single {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : P
   last := by simp [hn]
 
 /-- Prepend the descriptor at the cursor to a trace that starts one step later. -/
-theorem Tr.cons {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : PackedIndex}
+private theorem Tr.cons {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : PackedIndex}
     {d : PackedDesc} {ds : List PackedDesc} (hidx : cur.index < cfg.size)
     (hrd : rd step cur.index = some d) (havail : d.isAvailable cur.wrapCounter = true)
     (hn : d.hasNext = true) (h : Tr cfg rd (step + 1) (cur.stepOne cfg.size) ds) :
@@ -407,13 +406,13 @@ theorem Tr.cons {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : Pac
     exact h.last
 
 /-- The first descriptor of a trace is the available descriptor at the cursor. -/
-theorem Tr.head {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : PackedIndex}
+private theorem Tr.head {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : PackedIndex}
     {d : PackedDesc} {ds : List PackedDesc} (h : Tr cfg rd step cur (d :: ds)) :
     rd step cur.index = some d ∧ d.isAvailable cur.wrapCounter = true :=
   ⟨h.fetched 0 (by simp), h.available 0 (by simp)⟩
 
 /-- The rest of a trace is a trace from the next cursor, one step later. -/
-theorem Tr.tail {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : PackedIndex}
+private theorem Tr.tail {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : PackedIndex}
     {d : PackedDesc} {ds : List PackedDesc} (h : Tr cfg rd step cur (d :: ds)) (hne : ds ≠ []) :
     Tr cfg rd (step + 1) (cur.stepOne cfg.size) ds where
   cur_lt := (LeanVirtio.PackedIndex.stepOne_wf ⟨h.cur_lt, by have := h.cur_lt; omega⟩).1
@@ -436,13 +435,13 @@ theorem Tr.tail {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat} {cur : Pac
     exact this
 
 /-- A descriptor followed by more descriptors has NEXT set. -/
-theorem Tr.hasNext_of_ne {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat}
+private theorem Tr.hasNext_of_ne {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat}
     {cur : PackedIndex} {d : PackedDesc} {ds : List PackedDesc} (h : Tr cfg rd step cur (d :: ds))
     (hne : ds ≠ []) : d.hasNext = true :=
   h.linked 0 (by cases ds with | nil => exact absurd rfl hne | cons _ _ => simp)
 
 /-- The only descriptor of a one-descriptor trace has NEXT clear. -/
-theorem Tr.hasNext_of_nil {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat}
+private theorem Tr.hasNext_of_nil {cfg : VqConfig} {rd : PackedDescOracle} {step : Nat}
     {cur : PackedIndex} {d : PackedDesc} (h : Tr cfg rd step cur [d]) : d.hasNext = false := by
   have := h.last
   simpa using this
@@ -456,14 +455,14 @@ structure Acc (pol : ChainPolicy) (ram : RamLayout) (sw : Bool)
   ctx : ∀ d ∈ ds, ¬ RawCtx pol sw d
 
 /-- The empty list is accepted. -/
-theorem Acc.nil {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} :
+private theorem Acc.nil {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} :
     Acc pol ram sw [] where
   local_ok := by simp
   order := List.Pairwise.nil
   ctx := by simp
 
 /-- Prepend a descriptor that passes the walker's checks. -/
-theorem Acc.cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDesc}
+private theorem Acc.cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDesc}
     {ds : List PackedDesc}
     (hind : d.isIndirect = false)
     (hseg : d.len.toNat > 0 → ram.Covers d.toRange) (hraw : ¬ RawCtx pol sw d)
@@ -487,7 +486,7 @@ theorem Acc.cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDe
       exact h.ctx x hx ⟨by simp [hsw], hxw, hz⟩
 
 /-- The first descriptor of an accepted list passes the walker's checks. -/
-theorem Acc.head {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDesc}
+private theorem Acc.head {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDesc}
     {ds : List PackedDesc} (h : Acc pol ram sw (d :: ds)) :
     d.isIndirect = false ∧ (d.len.toNat > 0 → ram.Covers d.toRange) ∧ ¬ RawCtx pol sw d := by
   have hmem : d ∈ d :: ds := by simp
@@ -495,7 +494,7 @@ theorem Acc.head {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDe
   exact ⟨hloc.1, hloc.2, h.ctx d hmem⟩
 
 /-- The rest of an accepted list is accepted from the updated accumulators. -/
-theorem Acc.tail {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDesc}
+private theorem Acc.tail {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} {d : PackedDesc}
     {ds : List PackedDesc} (h : Acc pol ram sw (d :: ds)) :
     Acc pol ram (sw || earlierWriteBool pol d) ds where
   local_ok := fun x hx => h.local_ok x (List.mem_cons_of_mem _ hx)
@@ -518,7 +517,7 @@ def viewAcc (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : List Gues
   stepsVisited := step + ds.length
 
 /-- No more descriptors: the accumulators are the result. -/
-theorem viewAcc_nil (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : List GuestRange) (tb : Nat) (bid : BitVec 16) :
+private theorem viewAcc_nil (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : List GuestRange) (tb : Nat) (bid : BitVec 16) :
     viewAcc cfg step cur ra wa tb bid [] =
       { wireId := bid, readable := ra, writable := wa, totalBytes := tb,
         nextAvail := cur, stepsVisited := step } := by
@@ -526,7 +525,7 @@ theorem viewAcc_nil (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : L
   rfl
 
 /-- Consuming one descriptor moves it into the accumulators and the cursor one slot on. -/
-theorem viewAcc_cons (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : List GuestRange) (tb : Nat) (bid : BitVec 16)
+private theorem viewAcc_cons (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : List GuestRange) (tb : Nat) (bid : BitVec 16)
     (d : PackedDesc) (ds : List PackedDesc) :
     viewAcc cfg step cur ra wa tb bid (d :: ds) =
       viewAcc cfg (step + 1) (cur.stepOne cfg.size)
@@ -538,7 +537,7 @@ theorem viewAcc_cons (cfg : VqConfig) (step : Nat) (cur : PackedIndex) (ra wa : 
   cases d.isWrite <;> by_cases hl : d.len.toNat > 0 <;> simp [hl] <;> omega
 
 /-- From the initial accumulators the result is `packedChainView`. -/
-theorem viewAcc_init (cfg : VqConfig) (cur : PackedIndex) (bid : BitVec 16) (ds : List PackedDesc) :
+private theorem viewAcc_init (cfg : VqConfig) (cur : PackedIndex) (bid : BitVec 16) (ds : List PackedDesc) :
     viewAcc cfg 0 cur [] [] 0 bid ds = packedChainView cfg cur bid ds := by
   simp [viewAcc, packedChainView]
 
@@ -547,7 +546,7 @@ theorem viewAcc_init (cfg : VqConfig) (cur : PackedIndex) (bid : BitVec 16) (ds 
 /-- Exact characterization of the walker from an arbitrary intermediate state: it returns a list
     exactly when the descriptors read from the cursor form a trace of at most `fuel` descriptors
     that passes every check given the accumulated flag `sw`. -/
-theorem walk_some_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
+private theorem walk_some_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd : PackedDescOracle) :
     ∀ (fuel step : Nat) (cur : PackedIndex) (sw : Bool) (ra wa : List GuestRange) (tb : Nat)
       (chain : ValidatedPackedChain),
@@ -612,11 +611,11 @@ theorem walk_some_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
 
 /-! ### Byte accounting -/
 
-theorem totalRangeBytes_cons (r : GuestRange) (rs : List GuestRange) :
+private theorem totalRangeBytes_cons (r : GuestRange) (rs : List GuestRange) :
     totalRangeBytes (r :: rs) = r.len + totalRangeBytes rs := rfl
 
 /-- The lengths of a descriptor list split into readable, writable and zero-length parts. -/
-theorem sum_len_eq (ds : List PackedDesc) :
+private theorem sum_len_eq (ds : List PackedDesc) :
     (ds.map (fun d => d.len.toNat)).sum =
       totalRangeBytes ((ds.filter (fun d => !d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange) +
       totalRangeBytes ((ds.filter (fun d => d.isWrite && d.len.toNat > 0)).map PackedDesc.toRange) := by
@@ -628,7 +627,7 @@ theorem sum_len_eq (ds : List PackedDesc) :
       simp [hl, totalRangeBytes_cons, PackedDesc.toRange] at ih ⊢ <;> omega
 
 /-- Partition lemma for `PackedReadAfterWrite` (cut at the first effective device-writable descriptor). -/
-theorem reads_then_writes_aux (pol : ChainPolicy) :
+private theorem reads_then_writes_aux (pol : ChainPolicy) :
     ∀ (ds : List PackedDesc), ds.Pairwise (fun a b => ¬ PackedReadAfterWrite pol a b) →
       ∃ rs ws, ds = rs ++ ws ∧
         (∀ d ∈ rs, d.isWrite = false ∨ (d.len.toNat = 0 ∧ pol.zeroLenReadAfterWriteIsViolation = false)) ∧
@@ -672,16 +671,15 @@ open PackedChainAux
 
 /-! ## Exact characterization -/
 
-/-- **Main theorem.** The packed walker returns a list exactly when the declarative description
-    holds. The Buffer ID is the one in the last descriptor ("Buffer ID is included in the last
-    descriptor in the list", §2.8.6) and the next cursor skips forward by the number of descriptors
-    ("It then skips forward according to the number of descriptors in the list"). -/
-@[oasis "packed.chaining.flags_and_buffer_id" refinement,
-  oasis "packed.desc.use_only_available" refinement,
-  oasis "packed.sg.max_list_len_queue_size" refinement,
-  oasis "packed.sg.writable_after_readable" refinement,
-  oasis "packed.sg.use_in_chained_order" refinement]
-theorem packedChainSpec_ok_some_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
+/-- **Main supporting characterization.** The packed walker returns a list exactly when the
+    declarative description holds. Individual normative obligations are exported as separate
+    public corollaries below. -/
+@[model_check "packed.chaining.flags_and_buffer_id",
+  model_check "packed.desc.use_only_available",
+  model_check "packed.sg.max_list_len_queue_size",
+  model_check "packed.sg.use_in_chained_order",
+  model_check "packed.sg.writable_after_readable"]
+private theorem packedChainSpec_ok_some_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd : PackedDescOracle) (cur : PackedIndex) (chain : ValidatedPackedChain) :
     packedChainSpec pol cfg ram rd cur = .ok (some chain) ↔
       ∃ ds, PackedChainTrace cfg rd cur ds ∧ PackedChainAccepted pol ram ds ∧
@@ -717,8 +715,8 @@ theorem packedChainSpec_ok_some_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : 
 
 /-- The walker reports an empty ring exactly when the descriptor at the cursor itself is not
     available. In particular it never reports "empty" after consuming part of a list (AMB-03). -/
-@[oasis "packed.desc.use_only_available" refinement]
-theorem packedChainSpec_ok_none_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
+@[oasis "packed.sg.mid_chain_unavailability" interpretation]
+private theorem packedChainSpec_ok_none_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd : PackedDescOracle) (cur : PackedIndex) :
     packedChainSpec pol cfg ram rd cur = .ok none ↔
       0 < cfg.size ∧ cur.index < cfg.size ∧
@@ -750,7 +748,7 @@ theorem packedChainSpec_ok_none_iff (pol : ChainPolicy) (cfg : VqConfig) (ram : 
 /-! ## Corollaries -/
 
 /-- Every buffer of an accepted packed list is non-empty guest RAM. -/
-theorem packedChainSpec_ok_confined {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+private theorem packedChainSpec_ok_confined {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
     (h : packedChainSpec pol cfg ram rd cur = .ok (some chain)) :
     ∀ seg ∈ chain.readable ++ chain.writable, seg.len > 0 ∧ ram.Covers seg := by
@@ -777,8 +775,7 @@ theorem packedChainSpec_ok_confined {pol : ChainPolicy} {cfg : VqConfig} {ram : 
 
 /-- The device's next cursor is the start cursor advanced by the list length `n`,
     with `1 ≤ n ≤ Queue Size`, and is again a valid cursor. -/
-@[oasis "packed.chaining.flags_and_buffer_id" refinement]
-theorem packedChainSpec_ok_nextAvail {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+private theorem packedChainSpec_ok_nextAvail {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
     (h : packedChainSpec pol cfg ram rd cur = .ok (some chain)) :
     ∃ n, 1 ≤ n ∧ n ≤ cfg.size ∧ chain.nextAvail = cur.advance cfg.size n ∧
@@ -797,7 +794,7 @@ theorem packedChainSpec_ok_nextAvail {pol : ChainPolicy} {cfg : VqConfig} {ram :
   exact LeanVirtio.PackedIndex.advance_wf ⟨htr.cur_lt, by have := htr.cur_lt; omega⟩ ds.length
 
 /-- Zero-length descriptors contribute nothing to the total length. -/
-theorem packedChainSpec_ok_totalBytes_eq {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+private theorem packedChainSpec_ok_totalBytes_eq {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
     (h : packedChainSpec pol cfg ram rd cur = .ok (some chain)) :
     chain.totalBytes = totalRangeBytes chain.readable + totalRangeBytes chain.writable := by
@@ -809,8 +806,7 @@ theorem packedChainSpec_ok_totalBytes_eq {pol : ChainPolicy} {cfg : VqConfig} {r
     pairwise and splits into a device-readable prefix followed by a device-writable suffix;
     zero-length descriptors of opposite polarity may appear only under the permissive `AMB-01`
     reading. -/
-@[oasis "packed.sg.writable_after_readable" refinement]
-theorem packedChainSpec_ok_reads_then_writes {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+private theorem packedChainSpec_ok_reads_then_writes {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
     {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
     (h : packedChainSpec pol cfg ram rd cur = .ok (some chain)) :
     ∃ ds, PackedChainTrace cfg rd cur ds ∧
@@ -824,7 +820,7 @@ theorem packedChainSpec_ok_reads_then_writes {pol : ChainPolicy} {cfg : VqConfig
   exact ⟨ds, htr, hacc.order, PackedChainAux.reads_then_writes_aux pol ds hacc.order⟩
 
 /-- Whether the ring is empty does not depend on the policy. -/
-theorem packedChainSpec_ok_none_policy_independent (p q : ChainPolicy) (cfg : VqConfig)
+private theorem packedChainSpec_ok_none_policy_independent (p q : ChainPolicy) (cfg : VqConfig)
     (ram : RamLayout) (rd : PackedDescOracle) (cur : PackedIndex) :
     packedChainSpec p cfg ram rd cur = .ok none ↔ packedChainSpec q cfg ram rd cur = .ok none := by
   rw [packedChainSpec_ok_none_iff, packedChainSpec_ok_none_iff]
@@ -833,9 +829,8 @@ theorem packedChainSpec_ok_none_policy_independent (p q : ChainPolicy) (cfg : Vq
 
 /-- Exact characterization of `walkPackedChain ... = .ok none` from any intermediate state
     (`§2.8.6`, `AMB-03`). -/
-@[oasis "packed.desc.use_only_available" refinement,
-  oasis "packed.sg.mid_chain_unavailability" interpretation]
-theorem walkPackedChain_eq_ok_none_iff
+@[oasis "packed.sg.mid_chain_unavailability" interpretation]
+private theorem walkPackedChain_eq_ok_none_iff
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : PackedDescOracle)
     (fuel step : Nat) (cur : PackedIndex) (sw : Bool) (ra wa : List GuestRange) (tb : Nat) :
     walkPackedChain pol cfg ram rd fuel step cur sw ra wa tb = .ok none ↔
@@ -861,9 +856,8 @@ theorem walkPackedChain_eq_ok_none_iff
       simp [walkPackedChain, h1, hrd, havail]
 
 /-- Every byte address in the readable or writable buffers of an accepted Packed chain lies in a
-    well-formed guest RAM range and is `< U64_MOD` (`§2.8.15`). -/
-@[oasis "packed.desc.no_write_readable" refinement]
-theorem T2_packed_spatial_confinement
+    well-formed guest RAM range and is `< U64_MOD`. -/
+private theorem T2_packed_spatial_confinement
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : PackedDescOracle)
     (cur : PackedIndex) (chain : ValidatedPackedChain)
     (h_ok : packedChainSpec pol cfg ram rd cur = .ok (some chain))
@@ -881,9 +875,7 @@ theorem T2_packed_spatial_confinement
 /-- Order-preserving partition lemma: for any accepted Packed descriptor list, all positive-length
     readable descriptors precede all positive-length writable descriptors, so
     `readable ++ writable` preserves the exact scatter-gather order (§2.8.17, §2.8.18). -/
-@[oasis "packed.sg.writable_after_readable" refinement,
-  oasis "packed.sg.use_in_chained_order" refinement]
-theorem T1_packed_trace_regions_in_order
+private theorem T1_packed_trace_regions_in_order
     {cfg : VqConfig} {cur : PackedIndex} {bid : BitVec 16}
     {pol : ChainPolicy} {ram : RamLayout} {ds : List PackedDesc}
     (hacc : PackedChainAccepted pol ram ds) :
@@ -927,9 +919,7 @@ theorem T1_packed_trace_regions_in_order
 /-- High-level strengthened soundness theorem for `packedChainSpec` combining byte conservation,
     buffer confinement, terminal descriptor `bufferId` provenance (§2.8.6), and `nextAvail`
     advancement (§2.8.6). -/
-@[oasis "packed.chaining.flags_and_buffer_id" refinement,
-  oasis "packed.sg.max_list_len_queue_size" refinement]
-theorem T1_packed_chainSpec_sound_strong
+private theorem T1_packed_chainSpec_sound_strong
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : PackedDescOracle)
     (avail : PackedIndex) (chain : ValidatedPackedChain)
     (h_ok : packedChainSpec pol cfg ram rd avail = .ok (some chain)) :
@@ -984,5 +974,180 @@ theorem T1_packed_chainSpec_sound_strong
           rw [List.getLast?_eq_getElem?, List.getElem?_eq_getElem hk_lt]
         rw [hlast_eq] at hlast_id
         simpa [eq_comm] using hlast_id
+
+/-! ## Public Single-Obligation Corollaries -/
+
+/-- When the descriptor at the current head cursor is unavailable, `packedChainSpec` does not use
+    it and reports an empty ring (`.ok none`, §2.8.15). -/
+@[oasis "packed.desc.use_only_available" obligation]
+theorem packedChainSpec_head_unavailable_none
+    {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+    {rd : PackedDescOracle} {cur : PackedIndex} {d : PackedDesc}
+    (h_idx : cur.index < cfg.size) (h_rd : rd 0 cur.index = some d)
+    (h_unavail : d.isAvailable cur.wrapCounter = false) :
+    packedChainSpec pol cfg ram rd cur = .ok none :=
+  (packedChainSpec_ok_none_iff pol cfg ram rd cur).mpr ⟨by omega, h_idx, d, h_rd, h_unavail⟩
+
+/-- Every accepted Packed descriptor list contains at least one descriptor (§2.8). -/
+@[oasis "packed.chaining.flags_and_buffer_id" obligation]
+theorem packedChainSpec_ok_nonempty
+    {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+    {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
+    (h_ok : packedChainSpec pol cfg ram rd cur = .ok (some chain)) :
+    1 ≤ chain.stepsVisited := by
+  obtain ⟨ds, htr, _, _, hview⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd cur chain).mp h_ok
+  rw [hview]
+  change 1 ≤ ds.length
+  cases ds with
+  | nil =>
+    have := htr.last
+    simp at this
+  | cons _ _ => simp
+
+/-- Every non-final descriptor in an accepted Packed descriptor list has `VIRTQ_DESC_F_NEXT` set
+    (§2.8.6). -/
+@[oasis "packed.chaining.flags_and_buffer_id" obligation]
+theorem packedChainSpec_ok_non_last_hasNext
+    {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+    {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
+    (h_ok : packedChainSpec pol cfg ram rd cur = .ok (some chain))
+    {k : Nat} (hk : k + 1 < chain.stepsVisited) :
+    ∃ d, rd k (cur.advance cfg.size k).index = some d ∧ d.hasNext = true := by
+  obtain ⟨ds, htr, _, _, hview⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd cur chain).mp h_ok
+  have hlen : chain.stepsVisited = ds.length := congrArg ValidatedPackedChain.stepsVisited hview
+  rw [hlen] at hk
+  exact ⟨ds[k], htr.fetched k (by omega), htr.linked k hk⟩
+
+/-- The final descriptor in an accepted Packed descriptor list has `VIRTQ_DESC_F_NEXT` cleared
+    (§2.8.6). -/
+@[oasis "packed.chaining.flags_and_buffer_id" obligation]
+theorem packedChainSpec_ok_last_no_hasNext
+    {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+    {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
+    (h_ok : packedChainSpec pol cfg ram rd cur = .ok (some chain)) :
+    ∃ d, rd (chain.stepsVisited - 1) (cur.advance cfg.size (chain.stepsVisited - 1)).index = some d ∧
+      d.hasNext = false := by
+  obtain ⟨ds, htr, _, _, hview⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd cur chain).mp h_ok
+  have hlen : chain.stepsVisited = ds.length := congrArg ValidatedPackedChain.stepsVisited hview
+  have hne : ds ≠ [] := by
+    intro hnil
+    have := htr.last
+    simp [hnil] at this
+  have hlt : ds.length - 1 < ds.length := by
+    have := List.length_pos_iff.mpr hne
+    omega
+  rw [hlen]
+  refine ⟨ds[ds.length - 1], htr.fetched (ds.length - 1) hlt, ?_⟩
+  have hlast_eq : ds.getLast? = some ds[ds.length - 1] := by
+    rw [List.getLast?_eq_getElem?, List.getElem?_eq_getElem hlt]
+  have h1 := htr.last
+  rw [hlast_eq] at h1
+  simpa using h1
+
+/-- The `bufferId` of an accepted Packed chain comes from the terminal descriptor at
+    `cur.advance cfg.size (chain.stepsVisited - 1)` (§2.8.6). -/
+@[oasis "packed.chaining.flags_and_buffer_id" obligation]
+theorem packedChainSpec_ok_bufferId_from_last
+    {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+    {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
+    (h_ok : packedChainSpec pol cfg ram rd cur = .ok (some chain)) :
+    ∃ d_last, rd (chain.stepsVisited - 1)
+        (cur.advance cfg.size (chain.stepsVisited - 1)).index = some d_last ∧
+      chain.bufferId = d_last.id.toNat := by
+  obtain ⟨ds, htr, _, hlast_id, hview⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd cur chain).mp h_ok
+  have hlen : chain.stepsVisited = ds.length := congrArg ValidatedPackedChain.stepsVisited hview
+  have hne : ds ≠ [] := by
+    intro hnil
+    have := htr.last
+    simp [hnil] at this
+  have hlt : ds.length - 1 < ds.length := by
+    have := List.length_pos_iff.mpr hne
+    omega
+  rw [hlen]
+  refine ⟨ds[ds.length - 1], htr.fetched (ds.length - 1) hlt, ?_⟩
+  have hlast_eq : ds.getLast? = some ds[ds.length - 1] := by
+    rw [List.getLast?_eq_getElem?, List.getElem?_eq_getElem hlt]
+  rw [hlast_eq] at hlast_id
+  simpa [eq_comm] using hlast_id
+
+/-- After accepting a Packed descriptor list, the next available cursor skips forward by the
+    number of descriptors in the list (§2.8.6). -/
+@[oasis "packed.chaining.flags_and_buffer_id" obligation]
+theorem packedChainSpec_ok_nextAvail_eq
+    {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+    {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
+    (h_ok : packedChainSpec pol cfg ram rd cur = .ok (some chain)) :
+    chain.nextAvail = cur.advance cfg.size chain.stepsVisited := by
+  obtain ⟨ds, _, _, _, hview⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd cur chain).mp h_ok
+  rw [hview]
+  rfl
+
+/-- Every descriptor in an accepted Packed descriptor list is available under the expected ring
+    wrap counter (§2.8.1, §2.8.15). -/
+@[oasis "packed.desc.use_only_available" obligation]
+theorem packedChainSpec_ok_all_available
+    {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+    {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
+    (h_ok : packedChainSpec pol cfg ram rd cur = .ok (some chain))
+    {k : Nat} (hk : k < chain.stepsVisited) :
+    ∃ d, rd k (cur.advance cfg.size k).index = some d ∧
+      d.isAvailable (cur.advance cfg.size k).wrapCounter = true := by
+  obtain ⟨ds, htr, _, _, hview⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd cur chain).mp h_ok
+  have hlen : chain.stepsVisited = ds.length := congrArg ValidatedPackedChain.stepsVisited hview
+  rw [hlen] at hk
+  exact ⟨ds[k], htr.fetched k hk, htr.available k hk⟩
+
+/-- An accepted Packed descriptor list is never longer than `cfg.size` (§2.8.17). -/
+@[oasis "packed.sg.max_list_len_queue_size" obligation]
+theorem packedChainSpec_ok_length_le_size
+    {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+    {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
+    (h_ok : packedChainSpec pol cfg ram rd cur = .ok (some chain)) :
+    chain.stepsVisited ≤ cfg.size := by
+  obtain ⟨ds, htr, _, _, hview⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd cur chain).mp h_ok
+  rw [hview]
+  exact htr.length_le
+
+/-- An accepted Packed descriptor list contains no device-readable descriptor after a
+    device-writable descriptor under policy `pol` (§2.8.17, `AMB-01`). -/
+@[oasis "packed.sg.writable_after_readable" obligation]
+theorem packedChainSpec_ok_writable_after_readable
+    {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+    {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
+    (h_ok : packedChainSpec pol cfg ram rd cur = .ok (some chain))
+    {i j : Nat} (hij : i < j) (hj : j < chain.stepsVisited)
+    {d_i d_j : PackedDesc}
+    (h_ri : rd i (cur.advance cfg.size i).index = some d_i)
+    (h_rj : rd j (cur.advance cfg.size j).index = some d_j) :
+    ¬ PackedReadAfterWrite pol d_i d_j := by
+  obtain ⟨ds, htr, hacc, _, hview⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd cur chain).mp h_ok
+  have hlen : chain.stepsVisited = ds.length := congrArg ValidatedPackedChain.stepsVisited hview
+  rw [hlen] at hj
+  have hi : i < ds.length := Nat.lt_trans hij hj
+  have hfi := htr.fetched i hi
+  have hfj := htr.fetched j hj
+  rw [h_ri] at hfi
+  rw [h_rj] at hfj
+  injection hfi with hei
+  injection hfj with hej
+  rw [hei, hej]
+  exact List.pairwise_iff_getElem.mp hacc.order i j hi hj hij
+
+/-- An accepted Packed chain presents its positive-length buffers in the exact ring order in which
+    the descriptors were fetched (§2.8.18). -/
+@[oasis "packed.sg.use_in_chained_order" obligation]
+theorem packedChainSpec_ok_regions_in_chained_order
+    {pol : ChainPolicy} {cfg : VqConfig} {ram : RamLayout}
+    {rd : PackedDescOracle} {cur : PackedIndex} {chain : ValidatedPackedChain}
+    (h_ok : packedChainSpec pol cfg ram rd cur = .ok (some chain)) :
+    ∃ (ds : List PackedDesc), ds.length = chain.stepsVisited ∧
+      (∀ (k : Nat) (_ : k < ds.length), rd k (cur.advance cfg.size k).index = some ds[k]) ∧
+      chain.readable ++ chain.writable =
+        (ds.filter (fun d => decide (d.len.toNat > 0))).map PackedDesc.toRange := by
+  obtain ⟨ds, htr, hacc, _, hview⟩ := (packedChainSpec_ok_some_iff pol cfg ram rd cur chain).mp h_ok
+  have hlen : ds.length = chain.stepsVisited := (congrArg ValidatedPackedChain.stepsVisited hview).symm
+  refine ⟨ds, hlen, htr.fetched, ?_⟩
+  rw [hview]
+  exact (T1_packed_trace_regions_in_order (cfg := cfg) (cur := cur) (bid := chain.wireId) hacc).symm
 
 end LeanVirtio.Strong

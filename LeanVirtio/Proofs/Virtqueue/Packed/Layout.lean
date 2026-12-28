@@ -34,8 +34,7 @@ import all LeanVirtio.Spec.Virtqueue.Common
 namespace LeanVirtio
 
 /-- Packed Ring alignment and confinement soundness (§2.8.10.1, §2.8.11). -/
-@[oasis "packed.layout.alignment_and_size" refinement]
-theorem T2_packed_ring_alignment_and_confinement
+private theorem T2_packed_ring_alignment_and_confinement
     (cfg : VqConfig)
     (ram : RamLayout)
     (h_wf : cfg.packedWF ram = true) :
@@ -53,6 +52,66 @@ theorem T2_packed_ring_alignment_and_confinement
     RamLayout.validRange_sound ha_seg,
     RamLayout.validRange_sound hu_seg⟩
 
+/-- A well-formed Packed virtqueue has positive queue size (§2.8, §2.8.10.1). -/
+@[oasis "packed.layout.alignment_and_size" obligation]
+theorem packed_size_pos
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.packedWF ram = true) :
+    0 < cfg.size :=
+  ((packedWF_iff_layoutOk cfg ram).mp h_wf).size_pos
+
+/-- Packed virtqueues support up to `2^15` (`MAX_QUEUE_SIZE`) entries (§2.8). -/
+@[oasis "packed.layout.alignment_and_size" obligation]
+theorem packed_size_le_max
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.packedWF ram = true) :
+    cfg.size ≤ MAX_QUEUE_SIZE :=
+  ((packedWF_iff_layoutOk cfg ram).mp h_wf).size_le_max
+
+/-- The Packed descriptor ring starts at a 16-byte-aligned physical address (§2.8.10.1, §2.8.11). -/
+@[oasis "packed.layout.alignment_and_size" obligation]
+theorem packed_desc_ring_aligned
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.packedWF ram = true) :
+    cfg.descAddr % 16 = 0 :=
+  (T2_packed_ring_alignment_and_confinement cfg ram h_wf).1
+
+/-- The Packed Driver Event Suppression structure starts at a 4-byte-aligned physical address
+    (§2.8.10.1, §2.8.11). -/
+@[oasis "packed.layout.alignment_and_size" obligation]
+theorem packed_driver_event_aligned
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.packedWF ram = true) :
+    cfg.driverEventAddr % 4 = 0 :=
+  (T2_packed_ring_alignment_and_confinement cfg ram h_wf).2.1
+
+/-- The Packed Device Event Suppression structure starts at a 4-byte-aligned physical address
+    (§2.8.10.1, §2.8.11). -/
+@[oasis "packed.layout.alignment_and_size" obligation]
+theorem packed_device_event_aligned
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.packedWF ram = true) :
+    cfg.deviceEventAddr % 4 = 0 :=
+  (T2_packed_ring_alignment_and_confinement cfg ram h_wf).2.2.1
+
+/-- The Packed descriptor ring occupies `16 * cfg.size` contiguous bytes in guest RAM (§2.8, §2.8.10.1). -/
+@[oasis "packed.layout.alignment_and_size" obligation]
+theorem packed_desc_ring_in_ram
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.packedWF ram = true) :
+    ram.Covers ⟨cfg.descAddr, 16 * cfg.size⟩ :=
+  (T2_packed_ring_alignment_and_confinement cfg ram h_wf).2.2.2.1
+
+/-- The Packed Driver Event Suppression structure occupies 4 contiguous bytes in guest RAM
+    (§2.8, §2.8.10.1). -/
+@[oasis "packed.layout.alignment_and_size" obligation]
+theorem packed_driver_event_in_ram
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.packedWF ram = true) :
+    ram.Covers ⟨cfg.driverEventAddr, 4⟩ :=
+  (T2_packed_ring_alignment_and_confinement cfg ram h_wf).2.2.2.2.1
+
+/-- The Packed Device Event Suppression structure occupies 4 contiguous bytes in guest RAM
+    (§2.8, §2.8.10.1). -/
+@[oasis "packed.layout.alignment_and_size" obligation]
+theorem packed_device_event_in_ram
+    (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.packedWF ram = true) :
+    ram.Covers ⟨cfg.deviceEventAddr, 4⟩ :=
+  (T2_packed_ring_alignment_and_confinement cfg ram h_wf).2.2.2.2.2
+
 end LeanVirtio
 
 namespace LeanVirtio.Strong
@@ -61,7 +120,7 @@ open LeanVirtio
 
 /-- Every packed Queue Size that is not a power of two breaks this (AMB-02 is not specific to the
     example size 30000); it already fails at the first wrap of the counter. -/
-theorem packed_free_running_idx_fails {s : Nat} (hp : isPowerOfTwo s = false) :
+private theorem packed_free_running_idx_fails {s : Nat} (hp : isPowerOfTwo s = false) :
     ∃ a, a % 65536 % s ≠ a % s := by
   refine ⟨65536, fun h₀ => ?_⟩
   rw [Nat.mod_self, Nat.zero_mod] at h₀
@@ -71,8 +130,7 @@ theorem packed_free_running_idx_fails {s : Nat} (hp : isPowerOfTwo s = false) :
   exact Bool.false_ne_true hk
 
 /-- Closed-form equivalence for `VqConfig.packedWF` without `RamLayout.validRange` indirection (§2.8, §2.8.10.1, §2.8.11). -/
-@[oasis "packed.layout.alignment_and_size" refinement]
-theorem packedWF_iff (cfg : VqConfig) (ram : RamLayout) :
+private theorem packedWF_iff (cfg : VqConfig) (ram : RamLayout) :
     cfg.packedWF ram = true ↔
       0 < cfg.size ∧ cfg.size ≤ MAX_QUEUE_SIZE ∧
       cfg.descAddr % 16 = 0 ∧ cfg.driverEventAddr % 4 = 0 ∧ cfg.deviceEventAddr % 4 = 0 ∧
@@ -92,7 +150,7 @@ theorem packedWF_iff (cfg : VqConfig) (ram : RamLayout) :
     exact ⟨hpos, hmax, hda, haa, hua, hdc, hac, huc, hda_d, hdu_d, hau_d⟩
 
 /-- Packed descriptor ring entry `i` (§2.8.13): 16 bytes, 16-byte aligned. -/
-theorem packedWF_desc_entry {cfg : VqConfig} {ram : RamLayout} (h : cfg.packedWF ram = true)
+private theorem packedWF_desc_entry {cfg : VqConfig} {ram : RamLayout} (h : cfg.packedWF ram = true)
     (i : Nat) (hi : i < cfg.size) :
     ram.Covers ⟨cfg.descAddr + 16 * i, 16⟩ ∧ (cfg.descAddr + 16 * i) % 16 = 0 := by
   obtain ⟨_, _, hd, _, _, hcd, _, _, _, _, _⟩ := (packedWF_iff cfg ram).mp h
@@ -100,7 +158,7 @@ theorem packedWF_desc_entry {cfg : VqConfig} {ram : RamLayout} (h : cfg.packedWF
 
 /-- Packed event suppression structures (§2.8.10): the `desc` and `flags` halves of both
     structures, each 2 bytes and 2-byte aligned. -/
-theorem packedWF_event_fields {cfg : VqConfig} {ram : RamLayout} (h : cfg.packedWF ram = true) :
+private theorem packedWF_event_fields {cfg : VqConfig} {ram : RamLayout} (h : cfg.packedWF ram = true) :
     ram.Covers ⟨cfg.driverEventAddr, 2⟩ ∧ cfg.driverEventAddr % 2 = 0 ∧
     ram.Covers ⟨cfg.driverEventAddr + 2, 2⟩ ∧ (cfg.driverEventAddr + 2) % 2 = 0 ∧
     ram.Covers ⟨cfg.deviceEventAddr, 2⟩ ∧ cfg.deviceEventAddr % 2 = 0 ∧
@@ -113,8 +171,7 @@ theorem packedWF_event_fields {cfg : VqConfig} {ram : RamLayout} (h : cfg.packed
 
 /-- Every individual descriptor slot and both event suppression structures of a well-formed
     Packed queue are aligned, covered by guest RAM, and 64-bit wrap-free (`< U64_MOD`). -/
-@[oasis "packed.layout.alignment_and_size" refinement]
-theorem T2_packed_slot_confinement_and_alignment
+private theorem T2_packed_slot_confinement_and_alignment
     (cfg : VqConfig) (ram : RamLayout) (h_wf : cfg.packedWF ram = true)
     (i : Nat) (hi : i < cfg.size) :
     ram.Covers ⟨cfg.descAddr + 16 * i, 16⟩ ∧
@@ -134,8 +191,7 @@ theorem T2_packed_slot_confinement_and_alignment
 
 /-- Byte-level pairwise disjointness of all three Packed Virtqueue ring parts (`AMB-07`):
     on any well-formed Packed queue, no physical byte address belongs to more than one ring part. -/
-@[oasis "packed.layout.alignment_and_size" refinement]
-theorem packedWF_rings_byte_disjoint {cfg : VqConfig} {ram : RamLayout}
+private theorem packedWF_rings_byte_disjoint {cfg : VqConfig} {ram : RamLayout}
     (h_wf : cfg.packedWF ram = true) (a : Nat) :
     ¬ (cfg.packedDescArea.containsAddr a ∧ cfg.packedDriverArea.containsAddr a) ∧
     ¬ (cfg.packedDescArea.containsAddr a ∧ cfg.packedDeviceArea.containsAddr a) ∧
