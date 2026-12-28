@@ -173,7 +173,7 @@ def all : List CommandKind :=
   , .SplitConsumerStep
   , .ConsumerWorkerTrace ]
 
-private theorem fromWireTag?_wireTag (k : CommandKind) :
+@[oasis_helper] theorem fromWireTag?_wireTag (k : CommandKind) :
     fromWireTag? k.wireTag = some k := by
   cases k <;> rfl
 

@@ -35,7 +35,7 @@ namespace LeanVirtio
 
 /-- Basic `.Enable` branch reduction for `packedShouldSendNotify` (§2.8.10; see
     `Strong.packedShouldSendNotify_desc_iff` for the wrap-counter characterization). -/
-private theorem T5_packed_enable_fires
+@[oasis_helper] theorem T5_packed_enable_fires
     (ringSize : Nat) (eventOff oldUsed newUsed : PackedIndex) :
     packedShouldSendNotify .Enable ringSize eventOff oldUsed newUsed = true := rfl
 
@@ -51,12 +51,12 @@ namespace NotificationAux
 
 open PackedIndex
 
-private theorem advance_mk_of_lt {size i n : Nat} (w : Bool) (h : i + n < size) :
+@[oasis_helper] theorem advance_mk_of_lt {size i n : Nat} (w : Bool) (h : i + n < size) :
     (PackedIndex.mk i w).advance size n = ⟨i + n, w⟩ := by
   rw [advance_closed_form w (by omega), Nat.mod_eq_of_lt h, Nat.div_eq_of_lt h]
   simp
 
-private theorem advance_mk_of_ge {size i n : Nat} (w : Bool) (hi : i < size) (h1 : size ≤ i + n)
+@[oasis_helper] theorem advance_mk_of_ge {size i n : Nat} (w : Bool) (hi : i < size) (h1 : size ≤ i + n)
     (h2 : i + n < 2 * size) :
     (PackedIndex.mk i w).advance size n = ⟨i + n - size, !w⟩ := by
   have hs : 0 < size := by omega
@@ -68,7 +68,7 @@ private theorem advance_mk_of_ge {size i n : Nat} (w : Bool) (hi : i < size) (h1
 
 /-- The descriptors used by `n ≤ size` steps from `(i, w)`: the rest of the current lap with
     counter `w`, then the start of the next lap with counter `!w`. -/
-private theorem exists_advance_iff {size i e n : Nat} (w ew : Bool) (hi : i < size) (he : e < size)
+@[oasis_helper] theorem exists_advance_iff {size i e n : Nat} (w ew : Bool) (hi : i < size) (he : e < size)
     (hn : n ≤ size) :
     (∃ k, k < n ∧ (PackedIndex.mk i w).advance size k = ⟨e, ew⟩) ↔
       ((i ≤ e ∧ e < i + n ∧ ew = w) ∨ (e + size < i + n ∧ ew = !w)) := by
@@ -95,7 +95,7 @@ open NotificationAux
 
 /-- Exact equivalence between `packedEventModeCheck` and the 2-bit wire encoding
     `ringEventModeCode` (§2.8.10). -/
-private theorem packedEventModeCheck_iff_ringEventModeCode
+@[oasis_helper] theorem packedEventModeCheck_iff_ringEventModeCode
     (features : VqFeatures) (mode : RingEventMode) :
     packedEventModeCheck features mode = true ↔
       (ringEventModeCode mode = 0#2 ∨ ringEventModeCode mode = 1#2 ∨
@@ -106,7 +106,7 @@ private theorem packedEventModeCheck_iff_ringEventModeCode
     `packedShouldSendNotify` fires exactly when `eventOff` is one of those slots
     ("Event will only trigger when this descriptor is made available/used" and
     "when Ring Wrap Counter matches this value", §2.8.10). -/
-private theorem packedShouldSendNotify_desc_iff (size : Nat) (eventOff old : PackedIndex) (n : Nat)
+@[oasis_helper] theorem packedShouldSendNotify_desc_iff (size : Nat) (eventOff old : PackedIndex) (n : Nat)
     (hold : old.WF size) (he : eventOff.index < size) (hn : n ≤ size) :
     packedShouldSendNotify .Desc size eventOff old (old.advance size n) = true ↔
       ∃ k, k < n ∧ old.advance size k = eventOff := by
@@ -133,7 +133,7 @@ private theorem packedShouldSendNotify_desc_iff (size : Nat) (eventOff old : Pac
       omega
 
 /-- Any out-of-bounds event offset `eventOff.index ≥ size` is suppressed in `.Desc` mode. -/
-private theorem packedShouldSendNotify_desc_out_of_range_suppressed
+@[oasis_helper] theorem packedShouldSendNotify_desc_out_of_range_suppressed
     (size : Nat) (eventOff oldUsed newUsed : PackedIndex)
     (he : eventOff.index ≥ size) :
     packedShouldSendNotify .Desc size eventOff oldUsed newUsed = false := by
@@ -160,7 +160,7 @@ private example :
 
 /-- Batch invariance for packed rings: splitting `n₁ + n₂ ≤ size` used descriptors into two
     batches gives the same decision, and never two notifications for one event descriptor. -/
-private theorem packedShouldSendNotify_desc_split (size : Nat) (eventOff old : PackedIndex)
+@[oasis_helper] theorem packedShouldSendNotify_desc_split (size : Nat) (eventOff old : PackedIndex)
     (n₁ n₂ : Nat) (hold : old.WF size) (he : eventOff.index < size) (hn : n₁ + n₂ ≤ size) :
     let mid := old.advance size n₁
     let new := old.advance size (n₁ + n₂)
@@ -217,12 +217,12 @@ def packedDistFrom (size oldIdx : Nat) (oldWrap : Bool) (idx : Nat) (wrap : Bool
   if oldIdx ≤ packedLin size oldWrap idx wrap then packedLin size oldWrap idx wrap - oldIdx
   else packedLin size oldWrap idx wrap + 2 * size - oldIdx
 
-private theorem packedLin_lt (size : Nat) (oldWrap : Bool) (idx : Nat) (wrap : Bool) (hi : idx < size) :
+@[oasis_helper] theorem packedLin_lt (size : Nat) (oldWrap : Bool) (idx : Nat) (wrap : Bool) (hi : idx < size) :
     packedLin size oldWrap idx wrap < 2 * size := by
   unfold packedLin; split <;> omega
 
 /-- `packedDistFrom` equals the modular distance on the `2 * size`-slot ring. -/
-private theorem packedDistFrom_eq_mod (size oldIdx idx : Nat) (oldWrap wrap : Bool)
+@[oasis_helper] theorem packedDistFrom_eq_mod (size oldIdx idx : Nat) (oldWrap wrap : Bool)
     (hi : idx < size) (ho : oldIdx < size) :
     packedDistFrom size oldIdx oldWrap idx wrap =
       (packedLin size oldWrap idx wrap + 2 * size - oldIdx) % (2 * size) := by
@@ -235,7 +235,7 @@ private theorem packedDistFrom_eq_mod (size oldIdx idx : Nat) (oldWrap wrap : Bo
   · rw [Nat.mod_eq_of_lt (by omega)]
 
 /-- Linearized interval characterization of Packed `.Desc` mode (§2.8.10). -/
-private theorem packedShouldSendNotify_desc_iff_dist
+@[oasis_helper] theorem packedShouldSendNotify_desc_iff_dist
     (size : Nat) (eventOff oldUsed newUsed : PackedIndex)
     (he : eventOff.index < size) (ho : oldUsed.index < size) :
     packedShouldSendNotify .Desc size eventOff oldUsed newUsed = true ↔
@@ -252,14 +252,14 @@ private theorem packedShouldSendNotify_desc_iff_dist
     (try split) <;> (try split) <;> (try split) <;> omega
 
 /-- No progress, no interrupt in `.Desc` mode. -/
-private theorem packedShouldSendNotify_desc_no_progress
+@[oasis_helper] theorem packedShouldSendNotify_desc_no_progress
     (size : Nat) (eventOff cur : PackedIndex) :
     packedShouldSendNotify .Desc size eventOff cur cur = false := by
   unfold packedShouldSendNotify packedRingDistance
   simp
 
 /-- Complete characterization of non-`.Desc` modes of `packedShouldSendNotify` (§2.8.10). -/
-private theorem T5_packed_non_desc_modes
+@[oasis_helper] theorem T5_packed_non_desc_modes
     (size : Nat) (eventOff oldUsed newUsed : PackedIndex) :
     packedShouldSendNotify .Enable size eventOff oldUsed newUsed = true ∧
     packedShouldSendNotify .Disable size eventOff oldUsed newUsed = false ∧
@@ -267,7 +267,7 @@ private theorem T5_packed_non_desc_modes
   ⟨rfl, rfl, rfl⟩
 
 /-- Only `.Enable` and `.Desc` modes can ever request an interrupt (§2.8.10). -/
-private theorem packedShouldSendNotify_true_imp_mode
+@[oasis_helper] theorem packedShouldSendNotify_true_imp_mode
     (mode : RingEventMode) (size : Nat) (eventOff oldUsed newUsed : PackedIndex)
     (h : packedShouldSendNotify mode size eventOff oldUsed newUsed = true) :
     mode = .Enable ∨ mode = .Desc := by
@@ -335,7 +335,7 @@ theorem packed_reserved_may_notify
     `.mayNotify` occurs if and only if the event suppression mode violates `PackedEventModeValid`
     (`mode = .Reserved`, or `mode = .Desc` with `features.eventIdx = false`), bounding `MAY`
     non-determinism strictly to reserved / unnegotiated inputs (§2.8.10). -/
-private theorem packedNotifyObligation_eq_mayNotify_iff
+@[oasis_helper] theorem packedNotifyObligation_eq_mayNotify_iff
     (features : VqFeatures) (mode : RingEventMode)
     (ringSize : Nat) (eventOff oldUsed newUsed : PackedIndex) :
     packedNotifyObligation features mode ringSize eventOff oldUsed newUsed = .mayNotify ↔

@@ -135,8 +135,8 @@ def packedDriverOrderingCheck (L : PackedLocs) (tr : List Label) : Bool :=
   pairsSeparatedByFenceBool (isWriteAt L.drvSuppr) (isReadAt L.descFlags) Mode.isSc tr
 
 /-- Refinement equivalence bridging `packedDriverOrderingCheck` and `PackedDriverOrderingSpec`. -/
-@[model_check "packed.ordering.memory_barriers"]
-private theorem packedDriverOrderingCheck_iff (L : PackedLocs) (tr : List Label) :
+@[model_check "packed.ordering.memory_barriers", oasis_helper]
+theorem packedDriverOrderingCheck_iff (L : PackedLocs) (tr : List Label) :
     packedDriverOrderingCheck L tr = true ↔ PackedDriverOrderingSpec L tr := by
   unfold packedDriverOrderingCheck PackedDriverOrderingSpec
     PackedDriverPublishOrdered PackedDriverKickCheckOrdered
@@ -205,8 +205,8 @@ def packedDeviceOrderingCheck (L : PackedLocs) (tr : List Label) : Bool :=
   pairsSeparatedByFenceBool (isWriteAt L.devSuppr) (isReadAt L.descFlags) Mode.isSc tr
 
 /-- Refinement equivalence bridging `packedDeviceOrderingCheck` and `PackedDeviceOrderingSpec`. -/
-@[model_check "packed.ordering.memory_barriers"]
-private theorem packedDeviceOrderingCheck_iff (L : PackedLocs) (tr : List Label) :
+@[model_check "packed.ordering.memory_barriers", oasis_helper]
+theorem packedDeviceOrderingCheck_iff (L : PackedLocs) (tr : List Label) :
     packedDeviceOrderingCheck L tr = true ↔ PackedDeviceOrderingSpec L tr := by
   unfold packedDeviceOrderingCheck PackedDeviceOrderingSpec
     PackedDeviceAvailReadOrdered PackedDeviceUsedPublishOrdered

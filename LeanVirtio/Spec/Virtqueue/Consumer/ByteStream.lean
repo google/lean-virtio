@@ -38,14 +38,14 @@ namespace LeanVirtio
 def flatRanges (rs : List GuestRange) : List Nat :=
   rs.foldr (fun r acc => r.flat ++ acc) []
 
-@[local simp]
-private theorem flatRanges_nil : flatRanges [] = [] := rfl
+@[simp, oasis_helper]
+theorem flatRanges_nil : flatRanges [] = [] := rfl
 
-@[local simp]
-private theorem flatRanges_cons (r : GuestRange) (rs : List GuestRange) :
+@[simp, oasis_helper]
+theorem flatRanges_cons (r : GuestRange) (rs : List GuestRange) :
     flatRanges (r :: rs) = r.flat ++ flatRanges rs := rfl
 
-private theorem flatRanges_append (rs1 rs2 : List GuestRange) :
+@[oasis_helper] theorem flatRanges_append (rs1 rs2 : List GuestRange) :
     flatRanges (rs1 ++ rs2) = flatRanges rs1 ++ flatRanges rs2 := by
   induction rs1 with
   | nil => simp
@@ -55,8 +55,8 @@ private theorem flatRanges_append (rs1 rs2 : List GuestRange) :
 def totalRangeBytes (rs : List GuestRange) : Nat :=
   rs.foldr (fun r acc => r.len + acc) 0
 
-@[local simp]
-private theorem flatRanges_length (rs : List GuestRange) :
+@[simp, oasis_helper]
+theorem flatRanges_length (rs : List GuestRange) :
     (flatRanges rs).length = totalRangeBytes rs := by
   induction rs with
   | nil => rfl
@@ -79,7 +79,7 @@ def framingEquiv (rs1 rs2 : List GuestRange) : Bool :=
   decide (flatRanges rs1 = flatRanges rs2)
 
 /-- Exact equivalence between `framingEquiv` and `FramingEquiv` (§2.7.4.1). -/
-private theorem framingEquiv_iff (rs1 rs2 : List GuestRange) :
+@[oasis_helper] theorem framingEquiv_iff (rs1 rs2 : List GuestRange) :
     framingEquiv rs1 rs2 = true ↔ FramingEquiv rs1 rs2 := by
   simp [framingEquiv, FramingEquiv]
 
@@ -92,7 +92,7 @@ def FramingIndependent {α : Type} (f : List GuestRange → (Nat → UInt8) → 
 
 /-! ## Part 2: Spatial Confinement Theorems (§2.7.1, §2.7.5.1, §2.8.15) -/
 
-private theorem mem_flatRanges_iff (rs : List GuestRange) (a : Nat) :
+@[oasis_helper] theorem mem_flatRanges_iff (rs : List GuestRange) (a : Nat) :
     a ∈ flatRanges rs ↔ ∃ s ∈ rs, a ∈ s.flat := by
   induction rs with
   | nil => simp [flatRanges]

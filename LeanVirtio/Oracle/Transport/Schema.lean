@@ -63,7 +63,7 @@ def fromWireTag? : String → Option TransportCommandKind
   | _                             => none
 
 /-- Every `TransportCommandKind` round-trips cleanly through `wireTag` and `fromWireTag?`. -/
-private theorem fromWireTag?_wireTag (k : TransportCommandKind) :
+@[oasis_helper] theorem fromWireTag?_wireTag (k : TransportCommandKind) :
     fromWireTag? k.wireTag = some k := by
   cases k <;> rfl
 

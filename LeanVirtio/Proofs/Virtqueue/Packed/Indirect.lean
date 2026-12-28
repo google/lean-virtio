@@ -39,8 +39,8 @@ open LeanVirtio
 
 private theorem packedDescStride_eq : packedDescStride = 16 := rfl
 
-@[simp]
-private theorem encodePackedDescLE_length (d : PackedDesc) : (encodePackedDescLE d).length = 16 := rfl
+@[simp, oasis_helper]
+theorem encodePackedDescLE_length (d : PackedDesc) : (encodePackedDescLE d).length = 16 := rfl
 
 -- Verify that the codec and the named spans agree for every field, not just in total size.
 example (d : PackedDesc) :
@@ -55,7 +55,7 @@ example (d : PackedDesc) :
   ⟨rfl, rfl, rfl, rfl⟩
 
 /-- Exact round-trip decoding theorem for 16-byte little-endian Packed descriptors (§2.8.15). -/
-private theorem decodePackedDescLE_encodePackedDescLE (d : PackedDesc) :
+@[oasis_helper] theorem decodePackedDescLE_encodePackedDescLE (d : PackedDesc) :
     decodePackedDescLE (encodePackedDescLE d) = some d := by
   have h1 := decodeLE64_encodeLE64 d.addr
   have h2 := decodeLE32_encodeLE32 d.len
@@ -66,7 +66,7 @@ private theorem decodePackedDescLE_encodePackedDescLE (d : PackedDesc) :
   rw [h1, h2, h3, h4]
 
 /-- Decoding a Packed descriptor requires exactly 16 bytes. Its field widths bound each value. -/
-private theorem decodePackedDescLE_bounds {bytes : List UInt8} {d : PackedDesc}
+@[oasis_helper] theorem decodePackedDescLE_bounds {bytes : List UInt8} {d : PackedDesc}
     (h : decodePackedDescLE bytes = some d) :
     bytes.length = 16 ∧ d.addr.toNat < U64_MOD ∧ d.len.toNat < U32_MOD ∧
     d.id.toNat < U16_MOD ∧ d.flags.toNat < U16_MOD := by
@@ -85,7 +85,7 @@ theorem packedIndirectEntryFlagsOk_iff (d : PackedDesc) :
   simp [Bool.or_eq_true, beq_iff_eq]
 
 /-- §2.8.19: Every valid Packed indirect table descriptor has `hasNext = false` and `isIndirect = false`. -/
-private theorem packedIndirectEntryFlagsOk_implies_no_next_no_indirect {d : PackedDesc}
+@[oasis_helper] theorem packedIndirectEntryFlagsOk_implies_no_next_no_indirect {d : PackedDesc}
     (h : packedIndirectEntryFlagsOk d = true) :
     d.hasNext = false ∧ d.isIndirect = false := by
   rcases (packedIndirectEntryFlagsOk_iff d).mp h with h0 | hw
@@ -102,7 +102,7 @@ def EarlierWrite (pol : ChainPolicy) (d : PackedDesc) : Prop :=
 def earlierWriteBool (pol : ChainPolicy) (d : PackedDesc) : Bool :=
   d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))
 
-private theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : PackedDesc) :
+@[oasis_helper] theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : PackedDesc) :
     earlierWriteBool pol d = true ↔ EarlierWrite pol d := by
   unfold earlierWriteBool EarlierWrite
   simp [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
@@ -110,7 +110,7 @@ private theorem earlierWriteBool_eq_true_iff (pol : ChainPolicy) (d : PackedDesc
 def LaterRead (pol : ChainPolicy) (d : PackedDesc) : Prop :=
   d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)
 
-private theorem not_packedReadAfterWrite_iff {pol : ChainPolicy} {a b : PackedDesc} :
+@[oasis_helper] theorem not_packedReadAfterWrite_iff {pol : ChainPolicy} {a b : PackedDesc} :
     ¬ PackedReadAfterWrite pol a b ↔ (EarlierWrite pol a → ¬ LaterRead pol b) := by
   unfold PackedReadAfterWrite EarlierWrite LaterRead
   constructor
@@ -140,16 +140,16 @@ def resultFrom (tableEntries : Nat) (headBufferId : BitVec 16) (nextAvail : Pack
   stepsVisited       := tableEntries
   indirectTableRange := some ptrReg
 
-private theorem TableEntriesAt_length_eq {tableEntries : Nat} {indRd : PackedIndirectOracle} :
+@[oasis_helper] theorem TableEntriesAt_length_eq {tableEntries : Nat} {indRd : PackedIndirectOracle} :
     ∀ {step idx rem : Nat} {ds : List PackedDesc},
       TableEntriesAt tableEntries indRd step idx rem ds → ds.length = rem
   | _, _, 0, _, rfl => rfl
   | _, _, _ + 1, _, ⟨_, _, _, rfl, _, h⟩ => congrArg (· + 1) (TableEntriesAt_length_eq h)
 
-private theorem accFrom_nil {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} :
+@[oasis_helper] theorem accFrom_nil {pol : ChainPolicy} {ram : RamLayout} {sw : Bool} :
     AccFrom pol ram sw [] := ⟨by simp, by simp, List.Pairwise.nil⟩
 
-private theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool}
+@[oasis_helper] theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool}
     {d : PackedDesc} {ds : List PackedDesc} :
     AccFrom pol ram sw (d :: ds) ↔
       PackedIndirectEntryLocalOk ram d ∧ ¬ (sw = true ∧ LaterRead pol d) ∧
@@ -169,7 +169,7 @@ private theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {sw : Bool}
       ⟨fun e he => not_packedReadAfterWrite_iff.mpr (fun hw => hsw' (by
         rw [Bool.or_eq_true, earlierWriteBool_eq_true_iff]; exact Or.inr hw) e he), hp⟩⟩
 
-private theorem accFrom_init_iff {pol : ChainPolicy} {ram : RamLayout} {ds : List PackedDesc} :
+@[oasis_helper] theorem accFrom_init_iff {pol : ChainPolicy} {ram : RamLayout} {ds : List PackedDesc} :
     AccFrom pol ram false ds ↔ PackedIndirectTableAccepted pol ram ds := by
   unfold AccFrom PackedIndirectTableAccepted
   constructor
@@ -178,7 +178,7 @@ private theorem accFrom_init_iff {pol : ChainPolicy} {ram : RamLayout} {ds : Lis
   · rintro ⟨h1, h3⟩
     exact ⟨h1, fun h => absurd h Bool.false_ne_true, h3⟩
 
-private theorem resultFrom_cons (tableEntries : Nat) (headBufferId : BitVec 16) (nextAvail : PackedIndex) (ptrReg : GuestRange)
+@[oasis_helper] theorem resultFrom_cons (tableEntries : Nat) (headBufferId : BitVec 16) (nextAvail : PackedIndex) (ptrReg : GuestRange)
     (readAcc writeAcc : List GuestRange) (total : Nat) (d : PackedDesc) (ds : List PackedDesc) :
     resultFrom tableEntries headBufferId nextAvail ptrReg readAcc writeAcc total (d :: ds) =
       resultFrom tableEntries headBufferId nextAvail ptrReg
@@ -189,7 +189,7 @@ private theorem resultFrom_cons (tableEntries : Nat) (headBufferId : BitVec 16) 
   simp only [List.filter_cons]
   split <;> split <;> simp [List.append_assoc] <;> omega
 
-private theorem segOk_iff (ram : RamLayout) (d : PackedDesc) :
+@[oasis_helper] theorem segOk_iff (ram : RamLayout) (d : PackedDesc) :
     (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true ↔
       (d.len.toNat > 0 → ram.Covers d.toRange) := by
   by_cases h : d.len.toNat > 0
@@ -198,14 +198,14 @@ private theorem segOk_iff (ram : RamLayout) (d : PackedDesc) :
   · rw [ite_eq_right h]
     exact ⟨fun _ hp => False.elim (h hp), fun _ => rfl⟩
 
-private theorem readAfterWrite_check_iff (pol : ChainPolicy) (sw : Bool) (d : PackedDesc) :
+@[oasis_helper] theorem readAfterWrite_check_iff (pol : ChainPolicy) (sw : Bool) (d : PackedDesc) :
     (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false ↔
       ¬ (sw = true ∧ LaterRead pol d) := by
   unfold LaterRead
   cases sw <;> cases d.isWrite <;> cases pol.zeroLenReadAfterWriteIsViolation <;> simp
 
 /-- Core inductive characterization of `walkPackedIndirectTable` for arbitrary accumulator state. -/
-private theorem walkPackedIndirectTable_ok_iff_aux
+@[oasis_helper] theorem walkPackedIndirectTable_ok_iff_aux
     (pol : ChainPolicy) (ram : RamLayout) (tableEntries : Nat) (indRd : PackedIndirectOracle)
     (headBufferId : BitVec 16) (nextAvail : PackedIndex) (ptrReg : GuestRange) :
     ∀ remaining step indIdx sw readAcc writeAcc total vc,
@@ -302,7 +302,7 @@ end PackedIndirectAux
     exists a sequential descriptor list `ds` of length `tableEntries` fetched from `indRd` starting
     at `step` that satisfies `PackedIndirectTableAccepted pol ram ds` and
     `vc = packedIndirectChainView headBufferId nextAvail ptrReg ds`. -/
-private theorem walkPackedIndirectTable_ok_iff
+@[oasis_helper] theorem walkPackedIndirectTable_ok_iff
     (pol : ChainPolicy) (ram : RamLayout) (tableEntries : Nat) (indRd : PackedIndirectOracle)
     (headBufferId : BitVec 16) (nextAvail : PackedIndex) (ptrReg : GuestRange) (step : StepIdx)
     (vc : ValidatedPackedChain) :
@@ -327,7 +327,7 @@ private theorem walkPackedIndirectTable_ok_iff
 
 /-- Spatial confinement corollary for Packed indirect tables: every readable and writable buffer
     range returned by `walkPackedIndirectTable` is covered by guest RAM (`ram.Covers r`). -/
-private theorem walkPackedIndirectTable_regions_covered
+@[oasis_helper] theorem walkPackedIndirectTable_regions_covered
     {pol : ChainPolicy} {ram : RamLayout} {tableEntries : Nat} {indRd : PackedIndirectOracle}
     {headBufferId : BitVec 16} {nextAvail : PackedIndex} {ptrReg : GuestRange} {step : StepIdx}
     {vc : ValidatedPackedChain}
@@ -351,8 +351,8 @@ private theorem walkPackedIndirectTable_regions_covered
     executable `packedIndirectAndChainingRulesCheck` and declarative `PackedIndirectAndChainingRulesOk`. -/
 @[model_check "packed.indirect.table_and_chaining_rules",
   model_check "packed.indirect.negotiated",
-  model_check "packed.sg.max_list_len_queue_size"]
-private theorem packedIndirectAndChainingRulesCheck_iff
+  model_check "packed.sg.max_list_len_queue_size", oasis_helper]
+theorem packedIndirectAndChainingRulesCheck_iff
     (cfg : VqConfig) (directList indTable : List PackedDesc) :
     packedIndirectAndChainingRulesCheck cfg directList indTable = true ↔
       PackedIndirectAndChainingRulesOk cfg directList indTable := by
@@ -426,7 +426,7 @@ theorem packedIndirectAndChainingRulesCheck_table_within_ring
 /-- §2.8.7 (`packed.indirect.negotiated`): `walkPackedDirectChainNoIndirect` rejects any
     available descriptor carrying `VIRTQ_DESC_F_INDIRECT` whenever `VIRTIO_F_INDIRECT_DESC`
     is NOT negotiated (`cfg.features.indirectDesc = false`). -/
-private theorem walkPackedDirectChainNoIndirect_rejects_indirect_when_unnegotiated
+@[oasis_helper] theorem walkPackedDirectChainNoIndirect_rejects_indirect_when_unnegotiated
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : PackedDescOracle)
     (fuel step : Nat) (curr : PackedIndex) (sw : Bool)
     (rAcc wAcc : List GuestRange) (tot : Nat) (d : PackedDesc)
@@ -442,7 +442,7 @@ private theorem walkPackedDirectChainNoIndirect_rejects_indirect_when_unnegotiat
 /-- Exact acceptance equivalence between `walkPackedDirectChainNoIndirect` and `walkPackedChain`
     for arbitrary accumulator states: both walkers accept identical inputs with identical outputs
     (differing only in typed error provenance on rejected chains). -/
-private theorem walkPackedDirectChainNoIndirect_ok_iff_walkPackedChain
+@[oasis_helper] theorem walkPackedDirectChainNoIndirect_ok_iff_walkPackedChain
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout) (rd : PackedDescOracle) :
     ∀ fuel step curr sw rAcc wAcc tot optVc,
       walkPackedDirectChainNoIndirect pol cfg ram rd fuel step curr sw rAcc wAcc tot = .ok optVc ↔
@@ -495,8 +495,8 @@ private theorem walkPackedDirectChainNoIndirect_ok_iff_walkPackedChain
     between executable `packedChainSpecWithIndirect` returning `.ok (some vc)` and declarative
     `PackedDeviceIndirectChainAccepted`. -/
 @[model_check "packed.indirect.table_and_chaining_rules",
-  model_check "packed.sg.max_list_len_queue_size"]
-private theorem packedChainSpecWithIndirect_ok_some_iff
+  model_check "packed.sg.max_list_len_queue_size", oasis_helper]
+theorem packedChainSpecWithIndirect_ok_some_iff
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (directRd : PackedDescOracle) (indRd : PackedIndirectOracle)
     (avail : PackedIndex) (vc : ValidatedPackedChain) :
@@ -635,7 +635,7 @@ private theorem packedChainSpecWithIndirect_ok_some_iff
 
 /-- Exact `.ok none` characterization for `packedChainSpecWithIndirect`: returns `.ok none` iff
     `cfg.size > 0`, `avail.index < cfg.size`, and the head descriptor at `avail` is unavailable. -/
-private theorem packedChainSpecWithIndirect_ok_none_iff
+@[oasis_helper] theorem packedChainSpecWithIndirect_ok_none_iff
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (directRd : PackedDescOracle) (indRd : PackedIndirectOracle)
     (avail : PackedIndex) :
@@ -690,8 +690,8 @@ private theorem packedChainSpecWithIndirect_ok_none_iff
 /-- §2.8.7 (`packed.indirect.negotiated`): When `VIRTIO_F_INDIRECT_DESC` is NOT negotiated
     (`cfg.features.indirectDesc = false`), `packedChainSpecWithIndirect` rejects any available
     head descriptor carrying `VIRTQ_DESC_F_INDIRECT` with `.error .unnegotiatedIndirect`. -/
-@[model_check "packed.indirect.negotiated"]
-private theorem packedChainSpecWithIndirect_rejects_indirect_when_unnegotiated
+@[model_check "packed.indirect.negotiated", oasis_helper]
+theorem packedChainSpecWithIndirect_rejects_indirect_when_unnegotiated
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (directRd : PackedDescOracle) (indRd : PackedIndirectOracle)
     (avail : PackedIndex) (d : PackedDesc)
@@ -711,7 +711,7 @@ private theorem packedChainSpecWithIndirect_rejects_indirect_when_unnegotiated
     Whenever the head descriptor at `avail` does not set `VIRTQ_DESC_F_INDIRECT` (or is
     unavailable), `packedChainSpecWithIndirect` accepts `optVc` if and only if `packedChainSpec`
     accepts `optVc`. -/
-private theorem packedChainSpecWithIndirect_ok_iff_packedChainSpec_of_no_indirect
+@[oasis_helper] theorem packedChainSpecWithIndirect_ok_iff_packedChainSpec_of_no_indirect
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (directRd : PackedDescOracle) (indRd : PackedIndirectOracle)
     (avail : PackedIndex)

@@ -161,6 +161,25 @@ class TestKernelReflectionHygiene(unittest.TestCase):
                 check=True,
             )
 
+    def test_public_helpers_through_library_import(self) -> None:
+        """A consumer needs neither import all nor knowledge of individual modules."""
+        script = """
+import LeanVirtio
+#check LeanVirtio.flatRanges_length
+#check LeanVirtio.GuestRange.mem_flat_iff
+#check LeanVirtio.splitWF_iff_layoutOk
+#check LeanVirtio.Memory.RC11.sameLoc_iff_loc
+#check LeanVirtio.DriverStar.publish_chain_complete
+#check LeanVirtio.split_reference_device_safe
+"""
+        env = os.environ.copy()
+        env["PATH"] = f"{Path.home() / '.elan' / 'bin'}:{env.get('PATH', '')}"
+        result = subprocess.run(
+            ["lake", "env", "lean", "--stdin"], cwd=LEAN_VIRTIO_DIR, env=env,
+            input=script, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_kernel_alpha_and_comment_invariance_via_lean_frontend(self) -> None:
         """Verify at the Lean kernel Expr level that binder names/mdata preserve hashes and `by native_decide` is caught."""
         lean_bin = Path.home() / ".elan" / "bin" / "lean"
@@ -252,9 +271,15 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
                 }
             )
             witness = next(t for t in exp_mut["oasisTags"] if t["role"] == "witness")
-            obligation = next(t for t in exp_mut["oasisTags"] if t["role"] == "obligation")
-            exp_mut["oasisTags"] = [t for t in exp_mut["oasisTags"]
-                                    if not (t["role"] == "obligation" and t["reqId"] == "entropy.op.no_readable_buffers")]
+            claims = [t for t in exp_mut["oasisTags"] if t["role"] == "obligation"]
+            entropy = next(t for t in claims if t["reqId"] == "entropy.op.no_readable_buffers")
+            obligation, both, unmarked = [t for t in claims if t != entropy][:3]
+            by_name = {d["name"]: d for d in exp_mut["declarations"]}
+            by_name[both["decl"]]["isHelper"] = True
+            exp_mut["oasisTags"].remove(unmarked)
+            # A public helper may provide refinement evidence, but cannot cover the sentence.
+            entropy["role"] = "refinement"
+            by_name[entropy["decl"]]["isHelper"] = True
             exp_mut["oasisTags"].extend([
                 dict(witness, role="obligation"),
                 dict(obligation, role="witness"),
@@ -273,6 +298,9 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
             self.assertTrue(any(witness["decl"] in e and "must be public" in e for e in errs))
             self.assertTrue(any(obligation["decl"] in e and "must be private" in e for e in errs))
             self.assertTrue(any(obligation["decl"] in e and "exactly one obligation" in e for e in errs))
+            self.assertTrue(any(both["decl"] in e and "cannot claim obligations" in e for e in errs))
+            self.assertTrue(any(unmarked["decl"] in e and "exactly one obligation" in e for e in errs))
+            self.assertFalse(any(entropy["decl"] in e and "R3 (Roles)" in e for e in errs))
             self.assertTrue(any("entropy.op.no_readable_buffers" in e and "lacks a public obligation" in e for e in errs))
 
     def test_bitvec_literals_do_not_leak_internal_tofin(self) -> None:

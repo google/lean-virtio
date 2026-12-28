@@ -855,12 +855,12 @@ def ActiveChain.toDrvActiveReq (ac : ActiveChain) : SplitDrvActiveReq :=
     writableCap := (effWrite.map GuestRange.len).sum
     indirectTableRange := none }
 
-@[local simp]
-private theorem ActiveChain.toDrvActiveReq_headIdx (ac : ActiveChain) :
+@[simp, oasis_helper]
+theorem ActiveChain.toDrvActiveReq_headIdx (ac : ActiveChain) :
     ac.toDrvActiveReq.headIdx = ac.headIdx := rfl
 
-@[local simp]
-private theorem ActiveChain.toDrvActiveReq_slots (ac : ActiveChain) :
+@[simp, oasis_helper]
+theorem ActiveChain.toDrvActiveReq_slots (ac : ActiveChain) :
     ac.toDrvActiveReq.slots = ac.trace.map Prod.fst := rfl
 
 /-- Symmetric descriptor-slot disjointness between two `ActiveChain`s. -/
@@ -1034,12 +1034,12 @@ inductive DriverStar (ram : RamLayout) (w₁ : DriverWorld) :
   | tail {w₂ w₃ : DriverWorld} :
       DriverStar ram w₁ w₂ → DriverStep ram w₂ w₃ → DriverStar ram w₁ w₃
 
-private theorem DriverStar.single {ram : RamLayout}
+@[oasis_helper] theorem DriverStar.single {ram : RamLayout}
     {w₁ w₂ : DriverWorld}
     (h : DriverStep ram w₁ w₂) : DriverStar ram w₁ w₂ :=
   DriverStar.tail DriverStar.refl h
 
-private theorem DriverStar.trans {ram : RamLayout}
+@[oasis_helper] theorem DriverStar.trans {ram : RamLayout}
     {w₁ w₂ w₃ : DriverWorld}
     (h₁ : DriverStar ram w₁ w₂) (h₂ : DriverStar ram w₂ w₃) :
     DriverStar ram w₁ w₃ := by
@@ -1047,7 +1047,7 @@ private theorem DriverStar.trans {ram : RamLayout}
   | refl => exact h₁
   | tail _ hStep ih => exact DriverStar.tail ih hStep
 
-private theorem DriverStar.head {ram : RamLayout}
+@[oasis_helper] theorem DriverStar.head {ram : RamLayout}
     {w₁ w₂ w₃ : DriverWorld}
     (h₁ : DriverStep ram w₁ w₂) (h₂ : DriverStar ram w₂ w₃) :
     DriverStar ram w₁ w₃ :=

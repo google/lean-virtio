@@ -89,7 +89,7 @@ theorem split_kick_check_ordered {L : SplitLocs} {tr : List Label}
 
 /-- Any conforming driver paired with the Split reference device never suffers a lost
     available-buffer kick under `ConsistentNoNTA` (§2.7.10.2, §2.7.13.4.1). -/
-private theorem split_reference_device_no_lost_kick {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem split_reference_device_no_lost_kick {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : SplitDriverOrderingSpec L (G.thread drvTid))
     (hDev : SplitDeviceOrderingSpec L (G.thread devTid)) :
@@ -101,7 +101,7 @@ private theorem split_reference_device_no_lost_kick {G : Graph} {L : SplitLocs} 
 
 /-- Any conforming driver paired with the Split reference device never suffers a lost
     used-buffer interrupt under `ConsistentNoNTA` (§2.7.7.2, §2.7.14). -/
-private theorem split_reference_device_no_lost_interrupt {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem split_reference_device_no_lost_interrupt {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : SplitDriverOrderingSpec L (G.thread drvTid))
     (hDev : SplitDeviceOrderingSpec L (G.thread devTid)) :
@@ -113,7 +113,7 @@ private theorem split_reference_device_no_lost_interrupt {G : Graph} {L : SplitL
 
 /-- Any conforming driver paired with the Split reference device never observes a stale
     available ring, descriptor, or readable buffer under `ConsistentNoNTA` (§2.7.5.1, §2.7.13.3.1). -/
-private theorem split_reference_device_no_stale_avail_ring {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem split_reference_device_no_stale_avail_ring {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : SplitDriverOrderingSpec L (G.thread drvTid))
     (hDev : SplitDeviceOrderingSpec L (G.thread devTid)) :
@@ -128,7 +128,7 @@ private theorem split_reference_device_no_stale_avail_ring {G : Graph} {L : Spli
 
 /-- Any conforming driver paired with the Split reference device never observes a stale
     used ring entry or writable buffer under `ConsistentNoNTA` (§2.7.8.2, §2.7.8.3, §2.7.14). -/
-private theorem split_reference_device_no_stale_used_ring {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem split_reference_device_no_stale_used_ring {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : SplitDriverOrderingSpec L (G.thread drvTid))
     (hDev : SplitDeviceOrderingSpec L (G.thread devTid)) :
@@ -144,7 +144,7 @@ private theorem split_reference_device_no_stale_used_ring {G : Graph} {L : Split
 /-- Combined Split Virtqueue ordering safety theorem: no lost kick, no lost interrupt, and
     no stale ring observation occurs when driver and reference device follow their ordering
     disciplines under `ConsistentNoNTA`. -/
-private theorem split_reference_device_safe {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem split_reference_device_safe {G : Graph} {L : SplitLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : SplitDriverOrderingSpec L (G.thread drvTid))
     (hDev : SplitDeviceOrderingSpec L (G.thread devTid)) :

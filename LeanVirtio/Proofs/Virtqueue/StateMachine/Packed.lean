@@ -47,7 +47,6 @@ module
 
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.Queue
 import all LeanVirtio.Proofs.Virtqueue.Packed.Indirect
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
@@ -65,8 +64,6 @@ import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
 import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
 import all LeanVirtio.Spec.Virtqueue.Ordering.Split
 import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
-import all LeanVirtio.Proofs.Basic
-import all LeanVirtio.Proofs.Virtqueue.Packed.Index
 
 @[expose] public section
 
@@ -80,42 +77,42 @@ open LeanVirtio
 def packedPos (size k : Nat) : PackedIndex :=
   (PackedIndex.mk 0 true).advance size k
 
-private theorem packedPos_wf {size : Nat} (hs : 0 < size) (k : Nat) : (packedPos size k).WF size :=
+@[oasis_helper] theorem packedPos_wf {size : Nat} (hs : 0 < size) (k : Nat) : (packedPos size k).WF size :=
   PackedIndex.advance_wf ⟨hs, hs⟩ k
 
-private theorem packedPos_stepOne (size k : Nat) :
+@[oasis_helper] theorem packedPos_stepOne (size k : Nat) :
     (packedPos size k).stepOne size = packedPos size (k + 1) :=
   rfl
 
-private theorem packedPos_advance (size k d : Nat) :
+@[oasis_helper] theorem packedPos_advance (size k d : Nat) :
     (packedPos size k).advance size d = packedPos size (k + d) :=
   (PackedIndex.advance_add (PackedIndex.mk 0 true) size k d).symm
 
-private theorem packedPos_index {size : Nat} (hs : 0 < size) (k : Nat) :
+@[oasis_helper] theorem packedPos_index {size : Nat} (hs : 0 < size) (k : Nat) :
     (packedPos size k).index = k % size := by
   unfold packedPos
   rw [PackedIndex.advance_closed_form true hs k]
   simp
 
-private theorem packedPos_wrap_lt_size {size k : Nat} (hk : k < size) :
+@[oasis_helper] theorem packedPos_wrap_lt_size {size k : Nat} (hk : k < size) :
     (packedPos size k).wrapCounter = true := by
   have hs : 0 < size := by omega
   unfold packedPos
   rw [PackedIndex.advance_closed_form true hs k]
   simp [Nat.div_eq_of_lt hk]
 
-private theorem packedPos_wrap_shift_size {size : Nat} (hs : 0 < size) (q : Nat) :
+@[oasis_helper] theorem packedPos_wrap_shift_size {size : Nat} (hs : 0 < size) (q : Nat) :
     (packedPos size (q + size)).wrapCounter = !(packedPos size q).wrapCounter := by
   rw [← packedPos_advance size q size, PackedIndex.advance_size_flips_wrap (packedPos_wf hs q)]
 
-private theorem packedWF_size_bounds {cfg : VqConfig} {ram : RamLayout}
+@[oasis_helper] theorem packedWF_size_bounds {cfg : VqConfig} {ram : RamLayout}
     (hwf : cfg.packedWF ram = true) :
     0 < cfg.size ∧ cfg.size ≤ MAX_QUEUE_SIZE := by
   have hok := (packedWF_iff_layoutOk cfg ram).mp hwf
   exact ⟨hok.size_pos, hok.size_le_max⟩
 
 /-- Bit-level `availBit` and `usedBit` of `packedEncodeAvailFlags`. -/
-private theorem packedEncodeAvailFlags_bits (addr : BitVec 64) (len : BitVec 32) (id : BitVec 16)
+@[oasis_helper] theorem packedEncodeAvailFlags_bits (addr : BitVec 64) (len : BitVec 32) (id : BitVec 16)
     (baseFlags : BitVec 16) (w : Bool) :
     ({ addr := addr, len := len, id := id, flags := packedEncodeAvailFlags baseFlags w } : PackedDesc).availBit = w ∧
     ({ addr := addr, len := len, id := id, flags := packedEncodeAvailFlags baseFlags w } : PackedDesc).usedBit = !w := by
@@ -127,7 +124,7 @@ private theorem packedEncodeAvailFlags_bits (addr : BitVec 64) (len : BitVec 32)
 
 /-- Bit-level `availBit`, `usedBit`, and `isWrite` of the used descriptor committed by
     `stepPackedDevice` (§2.8.1, §2.8.3, §2.8.4). -/
-private theorem packedEncodeUsedFlags_bits_and_write (bid written : Nat) (w : Bool)
+@[oasis_helper] theorem packedEncodeUsedFlags_bits_and_write (bid written : Nat) (w : Bool)
     (hbid : bid < U16_MOD) (hwr : written < U32_MOD) :
     let writeFlag := if written > 0 then VIRTQ_DESC_F_WRITE else 0#16
     let ud : PackedDesc := {
@@ -185,7 +182,7 @@ private theorem packedEncodeUsedFlags_bits_and_write (bid written : Nat) (w : Bo
 
 /-! ## 2. Genuine Driver-to-Device Packed Chain Acceptance Theorems (§2.8.6, §2.8.7, §2.8.19, §2.8.21) -/
 
-private theorem packedDrvBuildDirectListAux_slots {size bid : Nat} (hs : 0 < size)
+@[oasis_helper] theorem packedDrvBuildDirectListAux_slots {size bid : Nat} (hs : 0 < size)
     (k : Nat) (segs : List (GuestRange × Bool)) :
     (packedDrvBuildDirectListAux size bid (packedPos size k) segs).map Prod.fst =
       packedChainSlots size (k % size) segs.length := by
@@ -221,7 +218,7 @@ private theorem packedDrvBuildDirectListAux_slots {size bid : Nat} (hs : 0 < siz
             rw [this]
         _ = (k % size + (i + 1)) % size := (Nat.mod_add_mod k size (i + 1)).symm
 
-private theorem packedDrvBuildDirectListAux_entry_props {size bid : Nat} (hs : 0 < size)
+@[oasis_helper] theorem packedDrvBuildDirectListAux_entry_props {size bid : Nat} (hs : 0 < size)
     (k : Nat) (segs : List (GuestRange × Bool)) :
     ∀ p ∈ packedDrvBuildDirectListAux size bid (packedPos size k) segs,
       ∃ i < segs.length,
@@ -260,7 +257,7 @@ private theorem packedDrvBuildDirectListAux_entry_props {size bid : Nat} (hs : 0
         · have : k + 1 + i = k + (i + 1) := by omega
           rw [← this]; exact hu
 
-private theorem packedEncodeAvailFlags_last_props (addr : BitVec 64) (len : BitVec 32) (bid : BitVec 16)
+@[oasis_helper] theorem packedEncodeAvailFlags_last_props (addr : BitVec 64) (len : BitVec 32) (bid : BitVec 16)
     (isW w : Bool) :
     let d : PackedDesc := {
       addr  := addr
@@ -276,7 +273,7 @@ private theorem packedEncodeAvailFlags_last_props (addr : BitVec 64) (len : BitV
     PackedDesc.isIndirect, PackedDesc.hasNext, PackedDesc.isWrite]
   cases isW <;> cases w <;> decide
 
-private theorem packedEncodeAvailFlags_mid_props (addr : BitVec 64) (len : BitVec 32) (isW w : Bool) :
+@[oasis_helper] theorem packedEncodeAvailFlags_mid_props (addr : BitVec 64) (len : BitVec 32) (isW w : Bool) :
     let d : PackedDesc := {
       addr  := addr
       len   := len
@@ -292,7 +289,7 @@ private theorem packedEncodeAvailFlags_mid_props (addr : BitVec 64) (len : BitVe
     PackedDesc.isIndirect, PackedDesc.hasNext, PackedDesc.isWrite]
   cases isW <;> cases w <;> decide
 
-private theorem packedEncodeAvailFlags_indirect_props (addr : BitVec 64) (len : BitVec 32) (bid : BitVec 16)
+@[oasis_helper] theorem packedEncodeAvailFlags_indirect_props (addr : BitVec 64) (len : BitVec 32) (bid : BitVec 16)
     (w : Bool) :
     let d : PackedDesc := {
       addr  := addr
@@ -307,7 +304,7 @@ private theorem packedEncodeAvailFlags_indirect_props (addr : BitVec 64) (len : 
     PackedDesc.isIndirect, PackedDesc.hasNext]
   cases w <;> decide
 
-private theorem packedDrvBuildDirectListAux_walk_accepted
+@[oasis_helper] theorem packedDrvBuildDirectListAux_walk_accepted
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (allPairs : List (Nat × PackedDesc)) (bid : Nat)
     (k : Nat) (segs : List (GuestRange × Bool))
@@ -476,7 +473,7 @@ private theorem packedDrvBuildDirectListAux_walk_accepted
     Every direct scatter-gather Packed chain constructed by `packedDrvBuildDirectListAux` from
     valid Driver parameters is accepted by `packedChainSpecWithIndirect` across every
     `pol : QueuePolicy`, arbitrary non-power-of-two ring sizes, and wrap-boundary chains. -/
-private theorem packedDrvDirectChain_accepted
+@[oasis_helper] theorem packedDrvDirectChain_accepted
     (pol : QueuePolicy) (cfg : VqConfig) (ram : RamLayout)
     (bufferId k : Nat) (readable writable : List GuestRange)
     (hsz : 0 < cfg.size)
@@ -594,14 +591,14 @@ private theorem mkPackedIndEntry_flags_aux (isW : Bool) :
      !((if isW then VIRTQ_DESC_F_WRITE else 0#16) &&& VIRTQ_DESC_F_INDIRECT != 0#16)) = true := by
   cases isW <;> decide
 
-private theorem packedDrvBuildIndirectEntries_eq_map (readable writable : List GuestRange) :
+@[oasis_helper] theorem packedDrvBuildIndirectEntries_eq_map (readable writable : List GuestRange) :
     packedDrvBuildIndirectEntries readable writable =
       (readable.map (fun r => (r, false)) ++ writable.map (fun w => (w, true))).map mkPackedIndEntry := by
   unfold packedDrvBuildIndirectEntries mkPackedIndEntry
   rw [List.map_append, List.map_map, List.map_map]
   rfl
 
-private theorem packedDrvIndirectTable_walk_accepted
+@[oasis_helper] theorem packedDrvIndirectTable_walk_accepted
     (pol : ChainPolicy) (ram : RamLayout)
     (pre : List PackedDesc) (segs : List (GuestRange × Bool))
     (headBid : BitVec 16) (nextAvail : PackedIndex) (ptrReg : GuestRange)
@@ -703,7 +700,7 @@ private theorem packedDrvIndirectTable_walk_accepted
     Every 1-level `VIRTIO_F_INDIRECT_DESC` Packed table constructed by
     `packedDrvBuildIndirectEntries` is accepted by `packedChainSpecWithIndirect` across every
     `pol : QueuePolicy`. -/
-private theorem packedDrvIndirectChain_accepted
+@[oasis_helper] theorem packedDrvIndirectChain_accepted
     (pol : QueuePolicy) (cfg : VqConfig) (ram : RamLayout)
     (bufferId k : Nat) (indTableAddr : Addr) (readable writable : List GuestRange)
     (hfeat : cfg.features.indirectDesc = true)
@@ -815,7 +812,7 @@ private theorem mem_sum_len_le {rs : List GuestRange} {r : GuestRange} (hr : r �
     · omega
     · have := ih htl; omega
 
-private theorem packedDrvBufferPolicyOk_unpack
+@[oasis_helper] theorem packedDrvBufferPolicyOk_unpack
     {pol : QueuePolicy} {ram : RamLayout} {cfg : VqConfig}
     {active : List PackedDrvActiveReq} {descCount : Nat}
     {readable writable : List GuestRange} {indRegOpt : Option GuestRange}
@@ -869,7 +866,7 @@ private theorem packedDrvBufferPolicyOk_unpack
 
 /-! ### `cfg` Preservation Across `stepPackedQueue` / `stepPackedCoupled` -/
 
-private theorem stepPackedQueue_cfg (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem stepPackedQueue_cfg (pol : QueuePolicy) (ram : RamLayout)
     (st : PackedDevState) (act : PackedQueueAction) :
     (stepPackedQueue pol ram st act).1.cfg = st.cfg := by
   unfold stepPackedQueue
@@ -909,7 +906,7 @@ private theorem stepPackedQueue_cfg (pol : QueuePolicy) (ram : RamLayout)
                 · simp [applyPackedFault_cfg]
                 · split <;> simp [applyPackedFault_cfg]
 
-private theorem stepPackedDevice_cfg (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem stepPackedDevice_cfg (pol : QueuePolicy) (ram : RamLayout)
     (ring : PackedSharedRing) (dev : PackedDevState) (act : PackedDeviceAction) :
     (stepPackedDevice pol ram ring dev act).2.1.cfg = dev.cfg := by
   cases act with
@@ -929,7 +926,7 @@ private theorem stepPackedDevice_cfg (pol : QueuePolicy) (ram : RamLayout)
     · rfl
     · split <;> rfl
 
-private theorem stepPackedCoupled_cfg (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem stepPackedCoupled_cfg (pol : QueuePolicy) (ram : RamLayout)
     (w : PackedCoupledWorld) (act : PackedCoupledAction) :
     (stepPackedCoupled pol ram w act).1.dev.cfg = w.dev.cfg := by
   cases act with
@@ -1015,7 +1012,7 @@ def packedPairNoAlias (r : PackedDrvActiveReq) (vc : ValidatedPackedChain) : Pro
     allDisjointFrom (vc.readable ++ vc.writable) w &&
     indirectTableWritableDisjoint [w] vc.indirectTableRange) = true
 
-private theorem packedDrvCrossActiveNoAlias_unpack {active : List PackedDrvActiveReq} {vc : ValidatedPackedChain}
+@[oasis_helper] theorem packedDrvCrossActiveNoAlias_unpack {active : List PackedDrvActiveReq} {vc : ValidatedPackedChain}
     (h : packedDrvCrossActiveNoAlias active vc.readable vc.writable vc.indirectTableRange = true) :
     indirectTableWritableDisjoint vc.readable vc.indirectTableRange = true ∧
     ∀ r ∈ active, packedPairNoAlias r vc := by
@@ -1030,7 +1027,7 @@ private theorem packedDrvCrossActiveNoAlias_unpack {active : List PackedDrvActiv
   intro w hw
   exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hr1 w hw)).1
 
-private theorem packedCrossReqNoAlias_of_pairs
+@[oasis_helper] theorem packedCrossReqNoAlias_of_pairs
     {inFlightPairs : List (PackedDrvActiveReq × PackedInFlightReq)} {vc : ValidatedPackedChain}
     (hind : indirectTableWritableDisjoint vc.readable vc.indirectTableRange = true)
     (hmatch : ∀ p ∈ inFlightPairs, p.1.readable = p.2.readable ∧ p.1.writable = p.2.writable)
@@ -1062,7 +1059,7 @@ def PackedCompletedListOk (size : Nat) (ring : List PackedDesc) :
     } ∧
     PackedCompletedListOk size ring (cur + c.req.slotCount) rest
 
-private theorem PackedCompletedListOk_congr {size : Nat} {ring1 ring2 : List PackedDesc}
+@[oasis_helper] theorem PackedCompletedListOk_congr {size : Nat} {ring1 ring2 : List PackedDesc}
     {cur : Nat} {cs : List PackedCompletedEntry}
     (hok : PackedCompletedListOk size ring1 cur cs)
     (heq : ∀ q, cur ≤ q → q < cur + packedCompletedSpan cs → ring2[q % size]? = ring1[q % size]?) :
@@ -1080,7 +1077,7 @@ private theorem PackedCompletedListOk_congr {size : Nat} {ring1 ring2 : List Pac
     · intro q hlo hhi
       exact heq q (by omega) (by rw [hspan]; omega)
 
-private theorem PackedCompletedListOk_snoc {size : Nat} {ring : List PackedDesc}
+@[oasis_helper] theorem PackedCompletedListOk_snoc {size : Nat} {ring : List PackedDesc}
     {cur : Nat} {cs : List PackedCompletedEntry} {cNew : PackedCompletedEntry}
     (hsz : 0 < size)
     (hring_len : ring.length = size)
@@ -1151,7 +1148,7 @@ def PackedUnpoppedListOk (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
       (∀ e2 ∈ rest, packedPairNoAlias e.req e2.vc)) ∧
     PackedUnpoppedListOk pol ram cfg inFlight ring (cur + e.req.slotCount) rest
 
-private theorem PackedUnpoppedListOk_ring_congr
+@[oasis_helper] theorem PackedUnpoppedListOk_ring_congr
     {pol : QueuePolicy} {ram : RamLayout} {cfg : VqConfig}
     {inFlight1 inFlight2 : List (PackedDrvActiveReq × PackedInFlightReq)}
     {ring1 ring2 : PackedSharedRing} {cur : Nat} {us : List PackedUnpoppedEntry}
@@ -1190,7 +1187,7 @@ private theorem PackedUnpoppedListOk_ring_congr
       obtain ⟨hs1, hs2, hs3, hs4, hs5⟩ := hself_d hspol
       exact ⟨hs1, hs2, hs3, fun p hp => hs4 p (hinF_sub p hp), hs5⟩
 
-private theorem PackedUnpoppedListOk_append_singleton
+@[oasis_helper] theorem PackedUnpoppedListOk_append_singleton
     {pol : QueuePolicy} {ram : RamLayout} {cfg : VqConfig}
     {inFlight : List (PackedDrvActiveReq × PackedInFlightReq)}
     {ring1 ring2 : PackedSharedRing} {cur : Nat}
@@ -1316,7 +1313,7 @@ structure PackedCoupledInv (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoup
     across arbitrary multi-lap wraparounds and non-power-of-two sizes, the slot `P % size`
     ALWAYS has `availBit = !(packedPos size P).wrapCounter` (hence `isAvailable = false` and
     `packedDescIsUsed = false` under `(packedPos size P).wrapCounter`!). -/
-private theorem PackedCoupledInv.availBit_at_published {pol : QueuePolicy} {ram : RamLayout}
+@[oasis_helper] theorem PackedCoupledInv.availBit_at_published {pol : QueuePolicy} {ram : RamLayout}
     {w : PackedCoupledWorld} (hinv : PackedCoupledInv pol ram w) :
     ∃ d, w.ring.descRing[w.publishedSlots % w.dev.cfg.size]? = some d ∧
       d.availBit = !(packedPos w.dev.cfg.size w.publishedSlots).wrapCounter := by
@@ -1346,7 +1343,7 @@ private theorem PackedCoupledInv.availBit_at_published {pol : QueuePolicy} {ram 
     simp only [Bool.not_not]
 
 /-- Initial Packed Virtqueue world satisfies `PackedCoupledInv` for every `pol : QueuePolicy`. -/
-private theorem initPackedCoupledWorld_inv (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+@[oasis_helper] theorem initPackedCoupledWorld_inv (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
     (hwf : cfg.packedWF ram = true) :
     PackedCoupledInv pol ram (initPackedCoupledWorld cfg) := by
   refine {
@@ -1405,7 +1402,7 @@ private theorem initPackedCoupledWorld_inv (pol : QueuePolicy) (ram : RamLayout)
     ring sizes, skipped tail slots of multi-descriptor chains, and out-of-order completions),
     `packedDrvConsumeUsed w.ring w.drv` returns `some (drv', bid, writtenLen, req)` if and only if
     `w.consumedSlots < w.completedSlots`! -/
-private theorem packedCoupled_consumeUsed_isSome_iff
+@[oasis_helper] theorem packedCoupled_consumeUsed_isSome_iff
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
     (hinv : PackedCoupledInv pol ram w) :
     (packedDrvConsumeUsed w.ring w.drv).isSome = true ↔ w.consumedSlots < w.completedSlots := by
@@ -1484,7 +1481,7 @@ private theorem packedCoupled_consumeUsed_isSome_iff
 
 /-- Whenever at least `1` ring slot is free (`w.drv.usedSlotsInRing < w.dev.cfg.size`), the number
     of active requests `w.drv.activeReqs.length` is strictly less than `w.dev.cfg.size`. -/
-private theorem packedCoupled_activeReqs_lt_size_of_free_slot
+@[oasis_helper] theorem packedCoupled_activeReqs_lt_size_of_free_slot
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
     (hinv : PackedCoupledInv pol ram w)
     (hfree : w.drv.usedSlotsInRing < w.dev.cfg.size) :
@@ -1514,7 +1511,7 @@ private theorem packedCoupled_activeReqs_lt_size_of_free_slot
     In any reachable `PackedCoupledInv` world `w`, for any fresh `bufferId < U16_MOD` and non-empty
     `(readable, writable)` buffer list fitting in free ring space (`usedSlotsInRing + slotCount ≤ size`)
     and satisfying `packedDrvBufferPolicyOk`, `packedDrvPublishDirect` succeeds (`some`)! -/
-private theorem packedDrvPublishDirect_complete
+@[oasis_helper] theorem packedDrvPublishDirect_complete
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld)
     (bufferId : Nat) (readable writable : List GuestRange)
     (hinv : PackedCoupledInv pol ram w)
@@ -1574,7 +1571,7 @@ private theorem packedDrvPublishDirect_complete
     In any reachable `PackedCoupledInv` world `w` with `VIRTIO_F_INDIRECT_DESC` negotiated and at
     least `1` free direct descriptor slot, every valid `(bufferId, indTableAddr, readable, writable)`
     request satisfying `packedDrvBufferPolicyOk` succeeds (`some`)! -/
-private theorem packedDrvPublishIndirect_complete
+@[oasis_helper] theorem packedDrvPublishIndirect_complete
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld)
     (bufferId : Nat) (indTableAddr : Addr) (readable writable : List GuestRange)
     (hinv : PackedCoupledInv pol ram w)
@@ -2876,7 +2873,7 @@ private theorem packedCoupled_kick_spurious
     Every Driver or Device transition in `stepPackedCoupled` preserves `PackedCoupledInv` and never
     emits `.faultTriggered` or `.haltedNeedsReset`, for **every** `pol : QueuePolicy`
     (including `QueuePolicy.oasisStrict` with `checkPackedNotifyPayload = true`). -/
-private theorem stepPackedCoupled_preserves_inv_and_never_faults
+@[oasis_helper] theorem stepPackedCoupled_preserves_inv_and_never_faults
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld) (act : PackedCoupledAction)
     (hinv : PackedCoupledInv pol ram w) :
     let (w', out) := stepPackedCoupled pol ram w act
@@ -3224,7 +3221,7 @@ private theorem stepPackedCoupled_preserves_inv_and_never_faults
     3. **Circular Slot-Ownership Exactness (`dev.deviceOwnedSlots`)**.
     4. **Driver & Device Event Suppression Validity (`drv_event_ok`, `dev_event_ok`)**.
     5. **Exact 1-Bit Wrap-Counter Polling (`packedDrvConsumeUsed`)**. -/
-private theorem runPackedCoupledTrace_no_spurious_needsReset_and_cursor_sync
+@[oasis_helper] theorem runPackedCoupledTrace_no_spurious_needsReset_and_cursor_sync
     (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
     (hwf : cfg.packedWF ram = true)
     (tr : List PackedCoupledAction) :
@@ -3311,8 +3308,8 @@ private theorem runPackedCoupledTrace_no_spurious_needsReset_and_cursor_sync
     publishing any new descriptors preserves `ring`, `dev`, `publishedSlots`, and
     `drv.availCursor`, maintains `PackedCoupledInv`, and delivers `.spuriousKick` on every kick
     with payload `(w.drv.availCursor.index, w.drv.availCursor.wrapCounter)`. -/
-@[model_check "packed.notify.drv_notification_payload_and_repeats"]
-private theorem runPackedCoupledTrace_repeated_kicks_ok
+@[model_check "packed.notify.drv_notification_payload_and_repeats", oasis_helper]
+theorem runPackedCoupledTrace_repeated_kicks_ok
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
     (hinv : PackedCoupledInv pol ram w) (k : Nat) :
     let (w', outs) := runPackedCoupledTrace pol ram w (List.replicate k (.drvCheckAndKick true))
@@ -3416,7 +3413,7 @@ theorem runPackedCoupledTrace_repeated_kicks_permitted
        suppression at `payload.length = 0` and exact length recovery at `payload.length > 0`),
     3. Recovers the exact payload prefix `(payload ++ trailing).take writtenLen = payload`, and
     4. Reclaims all `ireq.slotCount` descriptor slots (`w2.drv.usedSlotsInRing + ireq.slotCount = w.drv.usedSlotsInRing`)! -/
-private theorem packedCoupled_complete_then_consume_roundtrip
+@[oasis_helper] theorem packedCoupled_complete_then_consume_roundtrip
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld)
     (ireq : PackedInFlightReq) (restInFlight : List PackedInFlightReq)
     (payload trailing : List UInt8)
@@ -3538,7 +3535,7 @@ private theorem packedCoupled_complete_then_consume_roundtrip
     pending completed entries, synchronizes `drv'.usedCursor = w.dev.usedCursor`, leaves
     `packedDrvConsumeUsed w.ring drv' = none`, and preserves `PackedCoupledInv` at
     `consumedSlots = w.completedSlots`! -/
-private theorem packedCoupled_drainAllUsed_drains_to_empty
+@[oasis_helper] theorem packedCoupled_drainAllUsed_drains_to_empty
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld} {fuel : Nat}
     (hinv : PackedCoupledInv pol ram w)
     (hfuel : w.completedSlots - w.consumedSlots ≤ fuel) :
@@ -3633,7 +3630,7 @@ def isPackedDevAction : PackedCoupledAction → Bool
   | .devCheckUsedNotify | .devUpdateDeviceEvent _ _ => true
   | _ => false
 
-private theorem runPackedCoupledTrace_dev_preserves_drv
+@[oasis_helper] theorem runPackedCoupledTrace_dev_preserves_drv
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld)
     (acts : List PackedCoupledAction) (hdev : ∀ a ∈ acts, isPackedDevAction a = true)
     (hinv : PackedCoupledInv pol ram w) :
@@ -3701,7 +3698,7 @@ private theorem runPackedCoupledTrace_dev_preserves_drv
        and `finalRing.driverEventOff = wRace.dev.usedCursor` while preserving `PackedCoupledInv`, and
     3. Guarantees that after the Device synchronizes `lastCheckedUsed` (via `.checkUsedNotify`), any
        subsequent `k > 0` completed slots fire `.notified true` with **zero** post-state assumptions! -/
-private theorem packedCoupled_drainUsedWithRecheck_complete_and_wakeup
+@[oasis_helper] theorem packedCoupled_drainUsedWithRecheck_complete_and_wakeup
     (pol : QueuePolicy) (ram : RamLayout) (w0 : PackedCoupledWorld)
     (raceActs : List PackedCoupledAction)
     (hinv0 : PackedCoupledInv pol ram w0)
@@ -3893,7 +3890,7 @@ private theorem packedCoupled_drainUsedWithRecheck_complete_and_wakeup
        **wrap-boundary** 2-slot chain (`bufferId = 40`, slots `2` under `false` and `0` under `true`!)
        after reclaiming `bufferId = 30`, advancing all 4 cursors to `packedPos 3 7 = ⟨1, true⟩` (`7` slots
        processed, full reclamation, `needsReset = false`)! -/
-private theorem witness_packed_coupled_non_pow2_multilap_ooo :
+@[oasis_helper] theorem witness_packed_coupled_non_pow2_multilap_ooo :
     let cfg : VqConfig := {
       size := 3
       features := { ringPacked := true, eventIdx := true, indirectDesc := true }
@@ -3946,8 +3943,8 @@ private theorem witness_packed_coupled_non_pow2_multilap_ooo :
     its upfront space check enforces `req.slotCount > 0`,
     `drv.usedSlotsInRing + req.slotCount ≤ drv.cfg.size`, and
     `packedDrvSpaceBeforePublishOk drv.cfg.size drv.usedSlotsInRing req.slotCount = true`. -/
-@[model_check "packed.sg.ring_space_before_publish"]
-private theorem packedDrvPublishDirect_space_before_publish
+@[model_check "packed.sg.ring_space_before_publish", oasis_helper]
+theorem packedDrvPublishDirect_space_before_publish
     {pol : QueuePolicy} {ram : RamLayout}
     {ring ring' : PackedSharedRing} {drv drv' : PackedDriverState}
     {bufferId : Nat} {readable writable : List GuestRange} {req : PackedDrvActiveReq}
@@ -4047,7 +4044,7 @@ theorem packedDrvPublishDirect_completes_without_device
     the next available chain under `PackedCoupledInv` (`.popAvail` returning `.popped ireq`),
     it consumes `ireq.slotCount > 0` slots starting at `w.dev.availCursor`, advances
     `dev'.availCursor` by `ireq.slotCount`, and appends `ireq` to `w.dev.inFlight`. -/
-private theorem stepPackedDevice_popAvail_preserves_order
+@[oasis_helper] theorem stepPackedDevice_popAvail_preserves_order
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
     {ring' : PackedSharedRing} {dev' : PackedDevState} {ireq : PackedInFlightReq}
     (hinv : PackedCoupledInv pol ram w)
@@ -4153,8 +4150,8 @@ theorem stepPackedDevice_popAvail_starts_in_ring_order
     (`isAvailable = false`) to available (`isAvailable = true`), and completing the head in-flight
     request marks `usedAt` used (`packedDescIsUsed = true`). `w.drv.availCursor` and `usedAt` need
     not be the same slot. -/
-@[model_check "packed.desc.ownership_transitions"]
-private theorem stepPackedCoupled_slot_ownership_cycle
+@[model_check "packed.desc.ownership_transitions", oasis_helper]
+theorem stepPackedCoupled_slot_ownership_cycle
     {pol : QueuePolicy} {ram : RamLayout} {w w1 w2 w3 : PackedCoupledWorld}
     {bufferId bytesWritten bid sc bid' written : Nat}
     {readable writable : List GuestRange}
@@ -4303,7 +4300,7 @@ private theorem stepPackedCoupled_slot_ownership_cycle
 /-- Negative witness (`packed.flow.lifecycle`, §2.8): `stepPackedCoupled` with
     `PackedCoupledAction.devCompleteById` rejects completing an unknown/not-yet-popped buffer ID
     and rejects out-of-order completion when `VIRTIO_F_IN_ORDER` is negotiated. -/
-private theorem neg_packed_coupled_out_of_order_and_unknown_id :
+@[oasis_helper] theorem neg_packed_coupled_out_of_order_and_unknown_id :
     let cfgInOrd : VqConfig := {
       size := 4, descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000,
       features := { ringPacked := true, inOrder := true }

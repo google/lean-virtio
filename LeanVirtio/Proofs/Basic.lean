@@ -37,7 +37,7 @@ open LeanVirtio
 /-! ## Memory helpers -/
 
 /-- Guest-RAM coverage is inherited by sub-ranges. -/
-private theorem covers_of_containsRange {ram : RamLayout} {big small : GuestRange}
+@[oasis_helper] theorem covers_of_containsRange {ram : RamLayout} {big small : GuestRange}
     (h : ram.Covers big) (hs : GuestRange.containsRange big small) : ram.Covers small := by
   intro a ha
   apply h a
@@ -45,7 +45,7 @@ private theorem covers_of_containsRange {ram : RamLayout} {big small : GuestRang
   rcases hs with h0 | ⟨h₁, h₂⟩ <;> omega
 
 /-- `disjoint` means exactly "no common address" (strengthens `disjoint_not_both_contain`). -/
-private theorem disjoint_iff_no_common_addr (r₁ r₂ : GuestRange) :
+@[oasis_helper] theorem disjoint_iff_no_common_addr (r₁ r₂ : GuestRange) :
     GuestRange.disjoint r₁ r₂ ↔ ∀ a, ¬ (r₁.containsAddr a ∧ r₂.containsAddr a) := by
   constructor
   · intro hd a ⟨h₁, h₂⟩
@@ -60,17 +60,17 @@ private theorem disjoint_iff_no_common_addr (r₁ r₂ : GuestRange) :
 namespace RingLayoutAux
 
 /-- A sub-segment `[o, o + l)` of a covered segment `[base, base + len)` is covered. -/
-private theorem covers_sub {ram : RamLayout} {base len o l : Nat} (h : ram.Covers ⟨base, len⟩)
+@[oasis_helper] theorem covers_sub {ram : RamLayout} {base len o l : Nat} (h : ram.Covers ⟨base, len⟩)
     (h₁ : base ≤ o) (h₂ : o + l ≤ base + len) : ram.Covers ⟨o, l⟩ :=
   covers_of_containsRange h (Or.inr ⟨h₁, h₂⟩)
 
 /-- Powers of two pass the bit trick. -/
-private theorem two_pow_and_pred (k : Nat) : 2 ^ k &&& (2 ^ k - 1) = 0 := by
+@[oasis_helper] theorem two_pow_and_pred (k : Nat) : 2 ^ k &&& (2 ^ k - 1) = 0 := by
   rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_self]
 
 /-- A positive `n` passing the bit trick is `2 ^ log2 n`: otherwise `2 ^ log2 n < n`, and bit
     `log2 n` is set in both `n` and `n - 1`. -/
-private theorem eq_two_pow_log2_of_and_pred {n : Nat} (hn : 0 < n) (h : n &&& (n - 1) = 0) :
+@[oasis_helper] theorem eq_two_pow_log2_of_and_pred {n : Nat} (hn : 0 < n) (h : n &&& (n - 1) = 0) :
     n = 2 ^ n.log2 := by
   have hle : 2 ^ n.log2 ≤ n := Nat.log2_self_le (Nat.ne_of_gt hn)
   have hlt : n < 2 ^ (n.log2 + 1) := Nat.lt_log2_self
@@ -83,7 +83,7 @@ private theorem eq_two_pow_log2_of_and_pred {n : Nat} (hn : 0 < n) (h : n &&& (n
   exact Bool.false_ne_true h₃
 
 /-- The divisors of `2 ^ j` are exactly the powers of two up to `2 ^ j`. -/
-private theorem dvd_two_pow_iff (j s : Nat) : s ∣ 2 ^ j ↔ ∃ k, k ≤ j ∧ s = 2 ^ k := by
+@[oasis_helper] theorem dvd_two_pow_iff (j s : Nat) : s ∣ 2 ^ j ↔ ∃ k, k ≤ j ∧ s = 2 ^ k := by
   constructor
   · induction j generalizing s with
     | zero =>
@@ -112,7 +112,7 @@ end RingLayoutAux
 /-! ## Queue size -/
 
 /-- The bit trick `n > 0 ∧ n &&& (n - 1) = 0` decides "n is a power of two". -/
-private theorem isPowerOfTwo_iff_exists_pow (n : Nat) : isPowerOfTwo n = true ↔ ∃ k, n = 2 ^ k := by
+@[oasis_helper] theorem isPowerOfTwo_iff_exists_pow (n : Nat) : isPowerOfTwo n = true ↔ ∃ k, n = 2 ^ k := by
   rw [isPowerOfTwo_eq_true_iff]
   constructor
   · rintro ⟨hn, h⟩
@@ -122,7 +122,7 @@ private theorem isPowerOfTwo_iff_exists_pow (n : Nat) : isPowerOfTwo n = true �
 
 /-- AMB-02 for all sizes: reducing a free-running 16-bit counter modulo the ring size gives the
     true slot for every counter value iff the size divides 2^16. -/
-private theorem mod_65536_mod_eq_iff (s : Nat) : (∀ a : Nat, a % 65536 % s = a % s) ↔ s ∣ 65536 := by
+@[oasis_helper] theorem mod_65536_mod_eq_iff (s : Nat) : (∀ a : Nat, a % 65536 % s = a % s) ↔ s ∣ 65536 := by
   constructor
   · intro h
     have h₀ := h 65536
@@ -132,13 +132,13 @@ private theorem mod_65536_mod_eq_iff (s : Nat) : (∀ a : Nat, a % 65536 % s = a
     exact Nat.mod_mod_of_dvd a h
 
 /-- The divisors of 2^16 are exactly the powers of two up to 2^16. -/
-private theorem dvd_65536_iff (s : Nat) : s ∣ 65536 ↔ ∃ k, k ≤ 16 ∧ s = 2 ^ k :=
+@[oasis_helper] theorem dvd_65536_iff (s : Nat) : s ∣ 65536 ↔ ∃ k, k ≤ 16 ∧ s = 2 ^ k :=
   RingLayoutAux.dvd_two_pow_iff 16 s
 
 /-- AMB-02, exactly: for every Queue Size a ring may use (`s ≤ 2^15`), the free-running 16-bit
     counter reduced modulo `s` gives the true slot for every counter value iff `s` is a power of
     two; otherwise it already fails at the first wrap of the counter (`a = 65536`). -/
-private theorem free_running_idx_iff_isPowerOfTwo {s : Nat} (hs : s ≤ MAX_QUEUE_SIZE) :
+@[oasis_helper] theorem free_running_idx_iff_isPowerOfTwo {s : Nat} (hs : s ≤ MAX_QUEUE_SIZE) :
     ((∀ a : Nat, a % 65536 % s = a % s) ↔ isPowerOfTwo s = true) ∧
     (isPowerOfTwo s = false → 65536 % 65536 % s ≠ 65536 % s) := by
   have hiff : (∀ a : Nat, a % 65536 % s = a % s) ↔ isPowerOfTwo s = true := by
@@ -160,7 +160,7 @@ private theorem free_running_idx_iff_isPowerOfTwo {s : Nat} (hs : s ≤ MAX_QUEU
 /-! ## `U16_MOD` Divisibility, `AMB-02` & 64-Bit No-Wrap Bounds -/
 
 /-- For any `n ≤ U16_MOD`, `isPowerOfTwo n = true` iff `n ∣ U16_MOD`. -/
-private theorem isPowerOfTwo_iff_dvd_U16_MOD {n : Nat} (hle : n ≤ U16_MOD) :
+@[oasis_helper] theorem isPowerOfTwo_iff_dvd_U16_MOD {n : Nat} (hle : n ≤ U16_MOD) :
     isPowerOfTwo n = true ↔ n ∣ U16_MOD := by
   unfold U16_MOD at hle ⊢
   rw [isPowerOfTwo_iff_exists_pow, dvd_65536_iff]
@@ -177,7 +177,7 @@ private theorem isPowerOfTwo_iff_dvd_U16_MOD {n : Nat} (hle : n ≤ U16_MOD) :
     exact ⟨k, rfl⟩
 
 /-- Any non-empty segment covered by guest RAM is 64-bit wrap-free (`seg.WF`). -/
-private theorem covers_wf_of_pos {ram : RamLayout} {seg : GuestRange}
+@[oasis_helper] theorem covers_wf_of_pos {ram : RamLayout} {seg : GuestRange}
     (hcov : ram.Covers seg) (hlen : 0 < seg.len) : seg.WF := by
   have hin : seg.containsAddr (seg.addr + seg.len - 1) := by
     unfold GuestRange.containsAddr; omega
@@ -186,7 +186,7 @@ private theorem covers_wf_of_pos {ram : RamLayout} {seg : GuestRange}
   omega
 
 /-- Additive decomposition of guest-RAM coverage across contiguous sub-segments. -/
-private theorem Covers_split_iff (ram : RamLayout) (addr k m : Nat) :
+@[oasis_helper] theorem Covers_split_iff (ram : RamLayout) (addr k m : Nat) :
     ram.Covers ⟨addr, k + m⟩ ↔ ram.Covers ⟨addr, k⟩ ∧ ram.Covers ⟨addr + k, m⟩ := by
   constructor
   · intro h
@@ -201,42 +201,42 @@ private theorem Covers_split_iff (ram : RamLayout) (addr k m : Nat) :
 
 /-! ## Raw 16-Byte Little-Endian Encoding & Decoding Characterizations (§2.7.5, §2.8.15) -/
 
-@[local simp]
-private theorem encodeLE16_length (v : BitVec 16) : (encodeLE16 v).length = 2 := rfl
+@[simp, oasis_helper]
+theorem encodeLE16_length (v : BitVec 16) : (encodeLE16 v).length = 2 := rfl
 
-@[local simp]
-private theorem encodeLE32_length (v : BitVec 32) : (encodeLE32 v).length = 4 := rfl
+@[simp, oasis_helper]
+theorem encodeLE32_length (v : BitVec 32) : (encodeLE32 v).length = 4 := rfl
 
-@[local simp]
-private theorem encodeLE64_length (v : BitVec 64) : (encodeLE64 v).length = 8 := rfl
+@[simp, oasis_helper]
+theorem encodeLE64_length (v : BitVec 64) : (encodeLE64 v).length = 8 := rfl
 
-@[local simp]
-private theorem readBytesAt_length (mem : GuestByteMem) (base : Addr) (n : Nat) :
+@[simp, oasis_helper]
+theorem readBytesAt_length (mem : GuestByteMem) (base : Addr) (n : Nat) :
     (readBytesAt mem base n).length = n := by
   simp [readBytesAt]
 
-private theorem decodeLE16_encodeLE16 (v : BitVec 16) :
+@[oasis_helper] theorem decodeLE16_encodeLE16 (v : BitVec 16) :
     match encodeLE16 v with
     | [b0, b1] => decodeLE16 b0 b1 = v
     | _ => False := by
   simp only [encodeLE16, decodeLE16]
   bv_normalize
 
-private theorem decodeLE32_encodeLE32 (v : BitVec 32) :
+@[oasis_helper] theorem decodeLE32_encodeLE32 (v : BitVec 32) :
     match encodeLE32 v with
     | [b0, b1, b2, b3] => decodeLE32 b0 b1 b2 b3 = v
     | _ => False := by
   simp only [encodeLE32, decodeLE32, encodeLE16, decodeLE16, List.cons_append, List.nil_append]
   bv_normalize
 
-private theorem decodeLE64_encodeLE64 (v : BitVec 64) :
+@[oasis_helper] theorem decodeLE64_encodeLE64 (v : BitVec 64) :
     match encodeLE64 v with
     | [b0, b1, b2, b3, b4, b5, b6, b7] => decodeLE64 b0 b1 b2 b3 b4 b5 b6 b7 = v
     | _ => False := by
   simp only [encodeLE64, decodeLE64, encodeLE32, decodeLE32, encodeLE16, decodeLE16, List.cons_append, List.nil_append]
   bv_normalize
 
-private theorem encodeLE16_decodeLE16 (b0 b1 : UInt8) :
+@[oasis_helper] theorem encodeLE16_decodeLE16 (b0 b1 : UInt8) :
     encodeLE16 (decodeLE16 b0 b1) = [b0, b1] := by
   simp only [encodeLE16, decodeLE16]
   have h0 : (⟨(b1.toBitVec ++ b0.toBitVec).extractLsb' 0 8⟩ : UInt8) = b0 :=
@@ -245,7 +245,7 @@ private theorem encodeLE16_decodeLE16 (b0 b1 : UInt8) :
     UInt8.eq_of_toBitVec_eq (by bv_normalize)
   rw [h0, h1]
 
-private theorem encodeLE32_decodeLE32 (b0 b1 b2 b3 : UInt8) :
+@[oasis_helper] theorem encodeLE32_decodeLE32 (b0 b1 b2 b3 : UInt8) :
     encodeLE32 (decodeLE32 b0 b1 b2 b3) = [b0, b1, b2, b3] := by
   simp only [encodeLE32, decodeLE32, encodeLE16, decodeLE16, List.cons_append, List.nil_append]
   have h0 : (⟨((b3.toBitVec ++ b2.toBitVec ++ (b1.toBitVec ++ b0.toBitVec)).extractLsb' 0 16).extractLsb' 0 8⟩ : UInt8) = b0 :=
@@ -258,7 +258,7 @@ private theorem encodeLE32_decodeLE32 (b0 b1 b2 b3 : UInt8) :
     UInt8.eq_of_toBitVec_eq (by bv_normalize)
   rw [h0, h1, h2, h3]
 
-private theorem encodeLE64_decodeLE64 (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
+@[oasis_helper] theorem encodeLE64_decodeLE64 (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     encodeLE64 (decodeLE64 b0 b1 b2 b3 b4 b5 b6 b7) = [b0, b1, b2, b3, b4, b5, b6, b7] := by
   simp only [encodeLE64, decodeLE64]
   have hLo : (decodeLE32 b4 b5 b6 b7 ++ decodeLE32 b0 b1 b2 b3).extractLsb' 0 32 =

@@ -34,7 +34,6 @@ public import LeanVirtio.Proofs.Transport.Mmio
 meta import LeanVirtio.Spec.Lifecycle.ConfigSpace
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Proofs.Lifecycle
 
 public section
 

@@ -151,8 +151,8 @@ def splitDriverOrderingCheck (L : SplitLocs) (tr : List Label) : Bool :=
   pairsSeparatedByFenceBool (isWriteIn L.isDrvSupprLoc) (isReadAt L.usedIdx) Mode.isSc tr
 
 /-- Refinement equivalence bridging `splitDriverOrderingCheck` and `SplitDriverOrderingSpec`. -/
-@[model_check "split.ordering.memory_barriers"]
-private theorem splitDriverOrderingCheck_iff (L : SplitLocs) (tr : List Label) :
+@[model_check "split.ordering.memory_barriers", oasis_helper]
+theorem splitDriverOrderingCheck_iff (L : SplitLocs) (tr : List Label) :
     splitDriverOrderingCheck L tr = true ↔ SplitDriverOrderingSpec L tr := by
   unfold splitDriverOrderingCheck SplitDriverOrderingSpec
     SplitDriverPublishOrdered SplitDriverKickCheckOrdered
@@ -221,8 +221,8 @@ def splitDeviceOrderingCheck (L : SplitLocs) (tr : List Label) : Bool :=
   pairsSeparatedByFenceBool (isWriteIn L.isDevSupprLoc) (isReadAt L.availIdx) Mode.isSc tr
 
 /-- Refinement equivalence bridging `splitDeviceOrderingCheck` and `SplitDeviceOrderingSpec`. -/
-@[model_check "split.ordering.memory_barriers"]
-private theorem splitDeviceOrderingCheck_iff (L : SplitLocs) (tr : List Label) :
+@[model_check "split.ordering.memory_barriers", oasis_helper]
+theorem splitDeviceOrderingCheck_iff (L : SplitLocs) (tr : List Label) :
     splitDeviceOrderingCheck L tr = true ↔ SplitDeviceOrderingSpec L tr := by
   unfold splitDeviceOrderingCheck SplitDeviceOrderingSpec
     SplitDeviceAvailReadOrdered SplitDeviceUsedPublishOrdered

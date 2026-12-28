@@ -30,7 +30,6 @@ module
 
 public import LeanVirtio.Spec.Virtqueue.Consumer.Contracts
 import all LeanVirtio.Spec.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
 public import LeanVirtio.Proofs.Virtqueue.Consumer
 import all LeanVirtio.Proofs.Virtqueue.Consumer
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.Completeness
@@ -51,7 +50,6 @@ import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
 import all LeanVirtio.Spec.Virtqueue.Ordering.Split
 import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
 
 @[expose] public section
 
@@ -59,7 +57,7 @@ namespace LeanVirtio
 
 /-! ## 1. Helper Lemmas for `writeConsumerBytes` Framing -/
 
-private theorem writeConsumerBytes_eq_writeBytes (m : ByteMem) (addrs : List Nat) (vals : List UInt8) :
+@[oasis_helper] theorem writeConsumerBytes_eq_writeBytes (m : ByteMem) (addrs : List Nat) (vals : List UInt8) :
     writeConsumerBytes m addrs vals = Strong.writeBytes m addrs vals := by
   induction addrs generalizing m vals with
   | nil => simp [writeConsumerBytes, Strong.writeBytes]
@@ -70,12 +68,12 @@ private theorem writeConsumerBytes_eq_writeBytes (m : ByteMem) (addrs : List Nat
       simp only [writeConsumerBytes, Strong.writeBytes]
       exact ih (writeByte m a v) vs
 
-private theorem writeConsumerBytes_frame (m : ByteMem) (addrs : List Nat) (vals : List UInt8) (a : Nat)
+@[oasis_helper] theorem writeConsumerBytes_frame (m : ByteMem) (addrs : List Nat) (vals : List UInt8) (a : Nat)
     (h : a ∉ addrs) : writeConsumerBytes m addrs vals a = m a := by
   rw [writeConsumerBytes_eq_writeBytes]
   exact Strong.writeBytes_frame m addrs vals a h
 
-private theorem writeConsumerBytes_prefix_frame (m : ByteMem) (addrs : List Nat) (vals : List UInt8) (a : Nat)
+@[oasis_helper] theorem writeConsumerBytes_prefix_frame (m : ByteMem) (addrs : List Nat) (vals : List UInt8) (a : Nat)
     (h : a ∉ addrs.take vals.length) : writeConsumerBytes m addrs vals a = m a := by
   induction addrs generalizing m vals with
   | nil => simp [writeConsumerBytes]
@@ -88,7 +86,7 @@ private theorem writeConsumerBytes_prefix_frame (m : ByteMem) (addrs : List Nat)
       rw [ih (writeByte m b v) vs h.2]
       simp [writeByte, h.1]
 
-private theorem writeConsumerBytes_nodup_drop_frame
+@[oasis_helper] theorem writeConsumerBytes_nodup_drop_frame
     (m : ByteMem) (addrs : List Nat) (payload : List UInt8)
     (h_nodup : addrs.Nodup) {a : Nat} (ha : a ∈ addrs.drop payload.length) :
     writeConsumerBytes m addrs payload a = m a := by
@@ -102,7 +100,7 @@ private theorem writeConsumerBytes_nodup_drop_frame
 /-! ## 2. Target Theorem 1: Write/Discard Permission & `[addr, addr + len)` Bounds (§2.7.5.1, §2.8.15) -/
 
 /-- Bidirectional equivalence between `consumerMemOpCheck` and `ConsumerMemOpValid` (§2.7.5.1, §2.8.15). -/
-private theorem consumerMemOpCheck_iff (readable writable : List GuestRange) (op : ConsumerMemOp) :
+@[oasis_helper] theorem consumerMemOpCheck_iff (readable writable : List GuestRange) (op : ConsumerMemOp) :
     consumerMemOpCheck readable writable op = true ↔ ConsumerMemOpValid readable writable op := by
   cases op with
   | readRange r =>
@@ -113,7 +111,7 @@ private theorem consumerMemOpCheck_iff (readable writable : List GuestRange) (op
     simp [consumerMemOpCheck, ConsumerMemOpValid]
 
 /-- Bidirectional equivalence between `consumerAccessTraceCheck` and `ConsumerAccessTraceValid` (§2.7.5.1, §2.8.15). -/
-private theorem consumerAccessTraceCheck_iff (readable writable : List GuestRange) (ops : List ConsumerMemOp) :
+@[oasis_helper] theorem consumerAccessTraceCheck_iff (readable writable : List GuestRange) (ops : List ConsumerMemOp) :
     consumerAccessTraceCheck readable writable ops = true ↔ ConsumerAccessTraceValid readable writable ops := by
   unfold consumerAccessTraceCheck ConsumerAccessTraceValid
   rw [List.all_eq_true]
@@ -123,7 +121,7 @@ private theorem consumerAccessTraceCheck_iff (readable writable : List GuestRang
   · intro h op hop
     exact (consumerMemOpCheck_iff readable writable op).mpr (h op hop)
 
-private theorem applyConsumerMemOp_frame
+@[oasis_helper] theorem applyConsumerMemOp_frame
     {readable writable : List GuestRange} {op : ConsumerMemOp}
     (h_op : ConsumerMemOpValid readable writable op)
     (m : ByteMem) {a : Nat} (ha : a ∉ flatRanges writable) :
@@ -144,7 +142,7 @@ private theorem applyConsumerMemOp_frame
     intro h_in_r
     exact ha (h_op a h_in_r)
 
-private theorem applyConsumerMemTrace_frame
+@[oasis_helper] theorem applyConsumerMemTrace_frame
     {readable writable : List GuestRange} {ops : List ConsumerMemOp}
     (h_valid : ConsumerAccessTraceValid readable writable ops)
     (m : ByteMem) {a : Nat} (ha : a ∉ flatRanges writable) :
@@ -166,7 +164,7 @@ private theorem applyConsumerMemTrace_frame
     2. Leaves every byte outside `flatRanges writable` completely unchanged (`applyConsumerMemTrace m ops a = m a`).
     3. Preserves the entire device-readable byte stream `readByteStream _ readable` intact whenever
        `readable` and `writable` are pairwise `GuestRange.disjoint` (§2.7.5.1, §2.8.15). -/
-private theorem T_consumer_write_and_bounds_enforced
+@[oasis_helper] theorem T_consumer_write_and_bounds_enforced
     (readable writable : List GuestRange)
     (ops : List ConsumerMemOp)
     (m : ByteMem)
@@ -199,7 +197,7 @@ private theorem T_consumer_write_and_bounds_enforced
 /-! ## 3. Target Theorem 2: Exact `used.len` Soundness (§2.7.8.2, §2.7.8.3, §2.8.3, §2.8.4) -/
 
 /-- Bidirectional equivalence between `consumerUsedLenCheck` and `ConsumerUsedLenSound` (§2.7.8.2, §2.8.4). -/
-private theorem consumerUsedLenCheck_iff (writable : List GuestRange) (payload : List UInt8) (reportedUsedLen : Nat) :
+@[oasis_helper] theorem consumerUsedLenCheck_iff (writable : List GuestRange) (payload : List UInt8) (reportedUsedLen : Nat) :
     consumerUsedLenCheck writable payload.length reportedUsedLen = true ↔
       ConsumerUsedLenSound writable payload reportedUsedLen := by
   unfold consumerUsedLenCheck
@@ -221,8 +219,8 @@ private theorem consumerUsedLenCheck_iff (writable : List GuestRange) (payload :
        byte-for-byte.
     3. Every byte in `req.writable` beyond `elem.len.toNat` AND every byte in guest RAM outside
        `(flatRanges req.writable).take elem.len.toNat` remains completely unmodified. -/
-@[model_check "split.used.len_and_write_bounds"]
-private theorem T_consumer_used_len_sound
+@[model_check "split.used.len_and_write_bounds", oasis_helper]
+theorem T_consumer_used_len_sound
     (pol : QueuePolicy) (ram : RamLayout)
     (ring : SplitSharedRing) (dev : SplitDevState)
     (req : SplitInFlightReq) (m : ByteMem)
@@ -310,7 +308,7 @@ private theorem T_consumer_used_len_sound
        recovers `some (req.bufferId, payload.length)`.
     3. Under `(flatRanges req.writable).Nodup`, `(readByteStream m' req.writable).take payload.length = payload`,
        and all unwritten writable tail bytes and outside RAM bytes remain unmodified. -/
-private theorem T_packed_consumer_used_len_sound
+@[oasis_helper] theorem T_packed_consumer_used_len_sound
     (pol : QueuePolicy) (ram : RamLayout)
     (ring : PackedSharedRing) (dev : PackedDevState)
     (req : PackedInFlightReq) (m : ByteMem)
@@ -400,7 +398,7 @@ private theorem T_packed_consumer_used_len_sound
 
 /-! ## 4. Target Theorem 3: Device-Level Framing Independence (§2.7.4.1) -/
 
-private theorem FramingEquiv.totalRangeBytes_eq {rs1 rs2 : List GuestRange}
+@[oasis_helper] theorem FramingEquiv.totalRangeBytes_eq {rs1 rs2 : List GuestRange}
     (h : FramingEquiv rs1 rs2) : totalRangeBytes rs1 = totalRangeBytes rs2 := by
   unfold FramingEquiv at h
   rw [← flatRanges_length, ← flatRanges_length, h]
@@ -412,8 +410,8 @@ private theorem FramingEquiv.totalRangeBytes_eq {rs1 rs2 : List GuestRange}
     `FramingEquiv w1 w2`, decided by `framingEquiv`) induce identical post-step device states,
     pointwise-identical guest memory updates, identical `readByteStream` outputs, identical
     `used.len`, and identical host allocation byte counts (§2.7.4.1). -/
-@[model_check "split.framing.representation_independence"]
-private theorem T_consumer_device_framing_independent {σ : Type} (c : DeviceConsumer σ) :
+@[model_check "split.framing.representation_independence", oasis_helper]
+theorem T_consumer_device_framing_independent {σ : Type} (c : DeviceConsumer σ) :
     DeviceFramingIndependent (fun st mem r w => execDeviceConsumer c st mem r w) ∧
     DeviceFramingIndependent (fun st mem r w => (execDeviceConsumer c st mem r w).tuple) ∧
     (∀ (st : σ) (mem : ByteMem) (r1 r2 w1 w2 : List GuestRange),
@@ -460,8 +458,8 @@ theorem split_device_framing_independent {σ : Type} (c : DeviceConsumer σ) :
 /-! ## 5. Target Theorem 4: Adversarial Resilience, Bounded Resources, & Liveness (§2.7.5, §2.7.6.1, §2.8.12) -/
 
 /-- Bidirectional equivalence between `splitHasPendingAvail` and `SplitHasPendingAvailSpec` (§2.7.6.1). -/
-@[model_check "split.avail.monotonic_idx"]
-private theorem splitHasPendingAvail_iff (availIdx nextAvail : BitVec 16) :
+@[model_check "split.avail.monotonic_idx", oasis_helper]
+theorem splitHasPendingAvail_iff (availIdx nextAvail : BitVec 16) :
     splitHasPendingAvail availIdx nextAvail = true ↔ SplitHasPendingAvailSpec availIdx nextAvail := by
   rw [splitHasPendingAvail, bne_iff_ne, ne_eq, ← BitVec.toNat_inj]
   simp [SplitHasPendingAvailSpec]
@@ -470,7 +468,7 @@ private theorem splitHasPendingAvail_iff (availIdx nextAvail : BitVec 16) :
 /-- Across any 16-bit wraparound boundary (`nextAvail` arbitrary in `0 .. 65535`), adding
     `1 ≤ k ≤ MAX_QUEUE_SIZE` (`32768`) pending descriptors makes `splitHasPendingAvail` evaluate
     to `true` (never stalling on `65535 → 0` wrap). -/
-private theorem splitHasPendingAvail_wrap_complete (nextAvail : BitVec 16) (k : Nat)
+@[oasis_helper] theorem splitHasPendingAvail_wrap_complete (nextAvail : BitVec 16) (k : Nat)
     (hk_lo : 1 ≤ k) (hk_hi : k ≤ MAX_QUEUE_SIZE) :
     splitHasPendingAvail (nextAvail + BitVec.ofNat 16 k) nextAvail = true := by
   rw [splitHasPendingAvail_iff]
@@ -480,7 +478,7 @@ private theorem splitHasPendingAvail_wrap_complete (nextAvail : BitVec 16) (k : 
 
 /-- `execDeviceConsumer` always bounds `allocBytes ≤ c.maxAllocBudget`, `usedLen ≤ totalRangeBytes writable`,
     and `usedLen < U32_MOD`, and confines memory writes to `flatRanges writable`. -/
-private theorem execDeviceConsumer_bounds_and_frame {σ : Type}
+@[oasis_helper] theorem execDeviceConsumer_bounds_and_frame {σ : Type}
     (c : DeviceConsumer σ) (st : σ) (mem : ByteMem)
     (readable writable : List GuestRange) :
     let res := (execDeviceConsumer c st mem readable writable).tuple
@@ -505,7 +503,7 @@ private theorem execDeviceConsumer_bounds_and_frame {σ : Type}
       intro a ha
       exact writeConsumerBytes_frame mem (flatRanges writable) _ a ha
 
-private theorem stepSplitQueue_popAvail_from_empty
+@[oasis_helper] theorem stepSplitQueue_popAvail_from_empty
     (pol : QueuePolicy) (ram : RamLayout) (dev : SplitDevState)
     (availIdx availHead : BitVec 16)
     (directDescs indDescs : List (Nat × SplitDesc))
@@ -551,7 +549,7 @@ private theorem stepSplitQueue_popAvail_from_empty
     cases h_res
     exact ⟨rfl, Or.inr ⟨(fun _ h => by cases h), h_empty⟩⟩
 
-private theorem stepSplitDevice_popAvail_from_empty
+@[oasis_helper] theorem stepSplitDevice_popAvail_from_empty
     (pol : QueuePolicy) (ram : RamLayout) (ring : SplitSharedRing) (dev : SplitDevState)
     (h_empty : dev.inFlight = []) :
     let res := stepSplitDevice pol ram ring dev .popAvail
@@ -564,7 +562,7 @@ private theorem stepSplitDevice_popAvail_from_empty
   · exact stepSplitQueue_popAvail_from_empty pol ram dev ring.availIdx 0 [] [] h_empty
   · exact stepSplitQueue_popAvail_from_empty pol ram dev ring.availIdx _ _ _ h_empty
 
-private theorem stepSplitDevice_popAvail_needsReset_absorbing
+@[oasis_helper] theorem stepSplitDevice_popAvail_needsReset_absorbing
     (pol : QueuePolicy) (ram : RamLayout) (ring : SplitSharedRing) (dev : SplitDevState)
     (h_nr : dev.needsReset = true) :
     stepSplitDevice pol ram ring dev .popAvail = (ring, dev, .haltedNeedsReset) := by
@@ -574,7 +572,7 @@ private theorem stepSplitDevice_popAvail_needsReset_absorbing
     simp [h_nr]
   }
 
-private theorem stepSplitDevice_checkUsedNotify_inFlight
+@[oasis_helper] theorem stepSplitDevice_checkUsedNotify_inFlight
     (pol : QueuePolicy) (ram : RamLayout) (ring : SplitSharedRing) (dev : SplitDevState) :
     (stepSplitDevice pol ram ring dev .checkUsedNotify).2.1.inFlight = dev.inFlight ∧
     (stepSplitDevice pol ram ring dev .checkUsedNotify).2.1.cfg = dev.cfg := by
@@ -590,7 +588,7 @@ private theorem stepSplitDevice_checkUsedNotify_inFlight
     exact ⟨rfl, rfl⟩
 
 /-- Single-step preservation of `SplitConsumerWorkerSafe` under any shared-ring contents. -/
-private theorem stepSplitConsumerWorker_preserves_safe {σ : Type}
+@[oasis_helper] theorem stepSplitConsumerWorker_preserves_safe {σ : Type}
     (pol : QueuePolicy) (ram : RamLayout) (c : DeviceConsumer σ)
     (w : SplitConsumerWorkerState σ)
     (h_empty : w.dev.inFlight = []) :
@@ -669,8 +667,8 @@ private theorem stepSplitConsumerWorker_preserves_safe {σ : Type}
        and never stalls across 16-bit `65535 → 0` wraparounds for `1 ≤ k ≤ MAX_QUEUE_SIZE`.
     3. Once a malformed chain latches `needsReset = true`, all subsequent turns preserve guest `mem`
        and keep `needsReset = true` with `inFlight = []`. -/
-@[model_check "split.used.len_and_write_bounds"]
-private theorem T_consumer_adversarial_bounded_and_live {σ : Type}
+@[model_check "split.used.len_and_write_bounds", oasis_helper]
+theorem T_consumer_adversarial_bounded_and_live {σ : Type}
     (pol : QueuePolicy) (ram : RamLayout) (c : DeviceConsumer σ)
     (w0 : SplitConsumerWorkerState σ)
     (h_init_safe : SplitConsumerWorkerSafe c.maxAllocBudget w0)
@@ -713,7 +711,7 @@ private theorem T_consumer_adversarial_bounded_and_live {σ : Type}
   have ⟨h_final_safe, h_final_nr⟩ := h_sched w0 h_init_safe
   exact ⟨h_final_safe, splitHasPendingAvail_iff, splitHasPendingAvail_wrap_complete, h_final_nr⟩
 
-private theorem stepPackedDevice_popAvail_from_empty
+@[oasis_helper] theorem stepPackedDevice_popAvail_from_empty
     (pol : QueuePolicy) (ram : RamLayout) (ring : PackedSharedRing) (dev : PackedDevState)
     (h_empty : dev.inFlight = []) :
     let res := stepPackedDevice pol ram ring dev .popAvail
@@ -750,14 +748,14 @@ private theorem stepPackedDevice_popAvail_from_empty
   · rw [ite_eq_left_of_eq_true _ _ (eq_true rfl)]
     exact ⟨rfl, Or.inr ⟨(fun _ h => by cases h), h_empty⟩⟩
 
-private theorem stepPackedDevice_popAvail_needsReset_absorbing
+@[oasis_helper] theorem stepPackedDevice_popAvail_needsReset_absorbing
     (pol : QueuePolicy) (ram : RamLayout) (ring : PackedSharedRing) (dev : PackedDevState)
     (h_nr : dev.needsReset = true) :
     stepPackedDevice pol ram ring dev .popAvail = (ring, dev, .haltedNeedsReset) := by
   unfold stepPackedDevice stepPackedQueue
   simp [h_nr]
 
-private theorem stepPackedDevice_checkUsedNotify_inFlight
+@[oasis_helper] theorem stepPackedDevice_checkUsedNotify_inFlight
     (pol : QueuePolicy) (ram : RamLayout) (ring : PackedSharedRing) (dev : PackedDevState) :
     (stepPackedDevice pol ram ring dev .checkUsedNotify).2.1.inFlight = dev.inFlight ∧
     (stepPackedDevice pol ram ring dev .checkUsedNotify).2.1.cfg = dev.cfg := by
@@ -772,7 +770,7 @@ private theorem stepPackedDevice_checkUsedNotify_inFlight
   · rw [ite_eq_left_of_eq_true _ _ (eq_true rfl)]
     exact ⟨rfl, rfl⟩
 
-private theorem stepPackedConsumerWorker_preserves_safe {σ : Type}
+@[oasis_helper] theorem stepPackedConsumerWorker_preserves_safe {σ : Type}
     (pol : QueuePolicy) (ram : RamLayout) (c : DeviceConsumer σ)
     (w : PackedConsumerWorkerState σ)
     (h_empty : w.dev.inFlight = []) :
@@ -849,8 +847,8 @@ private theorem stepPackedConsumerWorker_preserves_safe {σ : Type}
     Across any adversarial Packed ring mutation schedule, `runPackedConsumerAdversarialSchedule`
     is total, bounds per-request host allocation by `c.maxAllocBudget`, leaks zero in-flight
     descriptors (`dev.inFlight = []`), and preserves guest `mem` and `needsReset = true` once halted. -/
-@[model_check "packed.ring.processing_and_completion_order"]
-private theorem T_packed_consumer_adversarial_bounded_and_live {σ : Type}
+@[model_check "packed.ring.processing_and_completion_order", oasis_helper]
+theorem T_packed_consumer_adversarial_bounded_and_live {σ : Type}
     (pol : QueuePolicy) (ram : RamLayout) (c : DeviceConsumer σ)
     (w0 : PackedConsumerWorkerState σ)
     (h_init_safe : PackedConsumerWorkerSafe c.maxAllocBudget w0)

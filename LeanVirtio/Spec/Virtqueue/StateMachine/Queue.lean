@@ -46,8 +46,8 @@ def VqConfig.layoutWF (cfg : VqConfig) (ram : RamLayout) : Bool :=
 /-- Feature-gated layout characterization (§2.8): `cfg.layoutWF ram = true` holds iff either
     `PackedRingFeatureNegotiated cfg` and `cfg.packedWF ram = true`, or
     `¬ PackedRingFeatureNegotiated cfg` and `cfg.splitWF ram = true`. -/
-@[model_check "packed.feature.ring_packed"]
-private theorem layoutWF_iff_feature_dispatch (cfg : VqConfig) (ram : RamLayout) :
+@[model_check "packed.feature.ring_packed", oasis_helper]
+theorem layoutWF_iff_feature_dispatch (cfg : VqConfig) (ram : RamLayout) :
     cfg.layoutWF ram = true ↔
       (PackedRingFeatureNegotiated cfg ∧ cfg.packedWF ram = true) ∨
       (¬ PackedRingFeatureNegotiated cfg ∧ cfg.splitWF ram = true) := by
@@ -612,7 +612,7 @@ structure SplitDrvUsedSliceValid (elem : UsedElem)
   eq_prefix_up_to_len : consumedBytes = writableBytes.take elem.len.toNat
 
 /-- Derived trailing-byte insensitivity from `SplitDrvUsedSliceValid.eq_prefix_up_to_len`. -/
-private theorem SplitDrvUsedSliceValid.ignores_beyond_len
+@[oasis_helper] theorem SplitDrvUsedSliceValid.ignores_beyond_len
     {elem : UsedElem} {writableBytes consumedBytes : List UInt8}
     (h : SplitDrvUsedSliceValid elem writableBytes consumedBytes)
     (otherBytes : List UInt8)
@@ -621,7 +621,7 @@ private theorem SplitDrvUsedSliceValid.ignores_beyond_len
   rw [hpre, h.eq_prefix_up_to_len]
 
 /-- Derived length bound on `consumedBytes` from `SplitDrvUsedSliceValid.eq_prefix_up_to_len`. -/
-private theorem SplitDrvUsedSliceValid.len_bounded
+@[oasis_helper] theorem SplitDrvUsedSliceValid.len_bounded
     {elem : UsedElem} {writableBytes consumedBytes : List UInt8}
     (h : SplitDrvUsedSliceValid elem writableBytes consumedBytes) :
     consumedBytes.length ≤ elem.len.toNat := by

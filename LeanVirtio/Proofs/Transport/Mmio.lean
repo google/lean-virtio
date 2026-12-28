@@ -30,14 +30,11 @@ Proves all Phase 2 target theorems for the VirtIO MMIO transport:
 module
 
 public import LeanVirtio.Proofs.Lifecycle
-import all LeanVirtio.Proofs.Lifecycle
 meta import LeanVirtio.Spec.Transport.Mmio
 import LeanVirtio.Proofs.Virtqueue.Split.Layout
 import LeanVirtio.Proofs.Virtqueue.Packed.Layout
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.Split
 
 public section
 
@@ -95,7 +92,7 @@ private theorem mmioRegisterABI :
     q.sizeValueValid st.driverFeatures q.size = true ∧
     (q.toVqConfig st.driverFeatures).layoutWF cfg.ram = true)
 
-private theorem initMmioState_inv (cfg : MmioDeviceConfig) :
+@[oasis_helper] theorem initMmioState_inv (cfg : MmioDeviceConfig) :
     MmioInv cfg (initMmioState cfg) := by
   refine ⟨initQueueSlots_length .mmio cfg.queueMaxSizes, ?_, ?_, ?_⟩
   · intro h; simp [initMmioState, statusHasBit, VIRTIO_STATUS_FEATURES_OK] at h
@@ -104,7 +101,7 @@ private theorem initMmioState_inv (cfg : MmioDeviceConfig) :
     have hDis := (initQueueSlots_all_disabled .mmio cfg.queueMaxSizes i hq).1
     simp [hDis] at hEn
 
-private theorem resetMmioState_inv (cfg : MmioDeviceConfig) (cs : ConfigSpaceState .mmio) :
+@[oasis_helper] theorem resetMmioState_inv (cfg : MmioDeviceConfig) (cs : ConfigSpaceState .mmio) :
     MmioInv cfg (resetMmioState cfg cs) := by
   simpa [resetMmioState, MmioInv] using initMmioState_inv cfg
 
@@ -115,7 +112,7 @@ private theorem resetMmioState_inv (cfg : MmioDeviceConfig) (cs : ConfigSpaceSta
     (`0x070`, width 4) from ANY MMIO state restores status, feature negotiation, selectors,
     `SHMSel`, `InterruptStatus`, `queueSelect`, `activated`, and all queue
     `QueueReady`/`QueueReset`/size/ring addresses to clean initial defaults. -/
-private theorem T_mmio_reset_complete (cfg : MmioDeviceConfig) (st : MmioState)
+@[oasis_helper] theorem T_mmio_reset_complete (cfg : MmioDeviceConfig) (st : MmioState)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER) :
     let out := stepMmio cfg st (.driver (.writeReg (mmioOffset .status) 4 0))
     out = .ok (resetMmioState cfg st.configSpace) ∧
@@ -204,7 +201,7 @@ theorem T_mmio_reset_clears_queue_reset (cfg : MmioDeviceConfig) (st : MmioState
 /-- **32-Bit Truncation Protection on `QueueSize` (§4.2.2)**:
     Writing any 32-bit value `val` with `MAX_QUEUE_SIZE < val < 2^32` (for instance `0x10010`)
     to `QueueSize` is ALWAYS rejected rather than silently truncated to `val % 65536`. -/
-private theorem T_mmio_no_32bit_truncation_queue_size
+@[oasis_helper] theorem T_mmio_no_32bit_truncation_queue_size
     (cfg : MmioDeviceConfig) (st : MmioState) {q : QueueSlotConfig} {val : Nat}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hq : st.queues[st.queueSelect.toNat]? = some q)
@@ -256,7 +253,7 @@ theorem T_mmio_queue_size_gt_max_rejected
 /-- **32-Bit Truncation Protection on `Status` (§4.2.2)**:
     Writing any non-zero 32-bit value `val` with `256 ≤ val < 2^32` (for instance `0x100`)
     to `Status` is rejected as `.undefinedBits` rather than silently truncating to `0` (reset). -/
-private theorem T_mmio_no_32bit_truncation_status
+@[oasis_helper] theorem T_mmio_no_32bit_truncation_status
     (cfg : MmioDeviceConfig) (st : MmioState) {val : Nat}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hGe : 256 ≤ val) (hU32 : val < U32_MOD) :
@@ -283,8 +280,8 @@ theorem T_mmio_status_rejects_high_bits
 /-- **32-Bit Truncation Protection on `QueueSel` (§4.2.2)**:
     Writing a 32-bit queue selector `sel ≥ st.queues.length` (such as `0x10000`) is stored
     untruncated so `QueueSizeMax` reads `0` instead of aliasing queue `0`. -/
-@[model_check "mmio.regs.full_32bit_no_truncation"]
-private theorem T_mmio_no_32bit_truncation_queue_sel
+@[model_check "mmio.regs.full_32bit_no_truncation", oasis_helper]
+theorem T_mmio_no_32bit_truncation_queue_sel
     (cfg : MmioDeviceConfig) (st : MmioState) {sel : Nat}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hNotSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = false)
@@ -320,7 +317,7 @@ theorem T_mmio_oob_queue_sel_reads_size_max_zero
     Writing `QueueDescLow` and `QueueDescHigh` in either order succeeds without premature
     validation and yields the exact same 64-bit physical address
     `assembleAddr64 (BitVec.ofNat 32 lo) (BitVec.ofNat 32 hi)`. -/
-private theorem T_mmio_split_write_order_independent
+@[oasis_helper] theorem T_mmio_split_write_order_independent
     (cfg : MmioDeviceConfig) (st : MmioState) {q : QueueSlotConfig} (lo hi : Nat)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hq : st.queues[st.queueSelect.toNat]? = some q)
@@ -393,7 +390,7 @@ theorem T_mmio_split_write_desc_order_independent
 /-- **Target Theorem 2b (MMIO Activation Soundness → Phase 1a `layoutWF`, `splitWF`, `packedWF`)**:
     Any successful `QueueReady = 1` write guarantees that the enabled queue satisfies Phase 1a
     `VqConfig.layoutWF` (`splitWF` or `packedWF`) and `0 < q.size ≤ q.maxSize ≤ MAX_QUEUE_SIZE`. -/
-private theorem T_mmio_enable_implies_phase1a_layoutWF
+@[oasis_helper] theorem T_mmio_enable_implies_phase1a_layoutWF
     (cfg : MmioDeviceConfig) (st st' : MmioState)
     (hOk : stepMmio cfg st (.driver (.writeReg (mmioOffset .queueReady) 4 1)) = .ok st') :
     ∃ q,
@@ -445,7 +442,7 @@ private theorem T_mmio_enable_implies_phase1a_layoutWF
     Any successful MMIO `QueueReady = 1` directly yields the Phase 1a declarative
     `PackedQueueLayoutOk` (when `VIRTIO_F_RING_PACKED` is set) or `SplitQueueLayoutOk`
     (when unset) on `q.toVqConfig st'.driverFeatures`. -/
-private theorem T_mmio_enable_implies_declarative_layout
+@[oasis_helper] theorem T_mmio_enable_implies_declarative_layout
     (cfg : MmioDeviceConfig) (st st' : MmioState)
     (hOk : stepMmio cfg st (.driver (.writeReg (mmioOffset .queueReady) 4 1)) = .ok st') :
     ∃ q,
@@ -481,7 +478,7 @@ private theorem T_mmio_enable_implies_declarative_layout
     While `QueueReady ≠ 0` (`q.enabled = true`), any write to `QueueSize`, `QueueDescLow/High`,
     `QueueDriverLow/High`, or `QueueDeviceLow/High` is rejected with `.queueAlreadyReady`
     and leaves the state unchanged. -/
-private theorem T_mmio_post_enable_immutable
+@[oasis_helper] theorem T_mmio_post_enable_immutable
     (cfg : MmioDeviceConfig) (st : MmioState) {q : QueueSlotConfig}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hq : st.queues[st.queueSelect.toNat]? = some q)
@@ -729,8 +726,8 @@ private theorem stepMmioWrite_preserves_inv
                     · exact hQ i q hOld hEn
 
 @[model_check "config.access.pre_features_ok_read_only",
-  model_check "lifecycle.notify.no_before_driver_ok"]
-private theorem stepMmio_preserves_inv (cfg : MmioDeviceConfig) {st : MmioState}
+  model_check "lifecycle.notify.no_before_driver_ok", oasis_helper]
+theorem stepMmio_preserves_inv (cfg : MmioDeviceConfig) {st : MmioState}
     (hInv : MmioInv cfg st) (act : MmioAction) :
     MmioInv cfg (stepMmio cfg st act).state := by
   rcases hInv with ⟨hLen, hFL, hFV, hQ⟩
@@ -811,7 +808,7 @@ private theorem stepMmio_preserves_inv (cfg : MmioDeviceConfig) {st : MmioState}
     Across ANY sequence of MMIO register operations from `initMmioState cfg`, every ready
     queue satisfies Phase 1a `VqConfig.layoutWF` (`splitWF` or `packedWF`) and
     `0 < q.size ≤ q.maxSize ≤ MAX_QUEUE_SIZE`. -/
-private theorem T_mmio_trace_preserves_inv (cfg : MmioDeviceConfig) (acts : List MmioAction) :
+@[oasis_helper] theorem T_mmio_trace_preserves_inv (cfg : MmioDeviceConfig) (acts : List MmioAction) :
     MmioInv cfg (runMmioTrace cfg (initMmioState cfg) acts).1 := by
   suffices h : ∀ (st : MmioState) (acc : List MmioStepOutcome),
       MmioInv cfg st →
@@ -828,8 +825,8 @@ private theorem T_mmio_trace_preserves_inv (cfg : MmioDeviceConfig) (acts : List
 /-- **Target Theorem 3b (MMIO Resize Safety Bounds)**:
     For every ready queue in any reachable MMIO state, `0 < q.size ≤ q.maxSize ≤ MAX_QUEUE_SIZE`
     and Phase 1a `VqConfig.layoutWF` holds (making OOB internal ring indexing unreachable). -/
-@[model_check "mmio.queue.size_ready_and_post_enable_immutability"]
-private theorem T_mmio_resize_safety_bounds
+@[model_check "mmio.queue.size_ready_and_post_enable_immutability", oasis_helper]
+theorem T_mmio_resize_safety_bounds
     (cfg : MmioDeviceConfig) (acts : List MmioAction) {i : Nat} {q : QueueSlotConfig}
     (hq : (runMmioTrace cfg (initMmioState cfg) acts).1.queues[i]? = some q)
     (hEn : q.enabled = true) :
@@ -871,8 +868,8 @@ theorem T_mmio_ready_queue_max_size_bounded
 /-! ## 6. Bidirectional `exec ↔ decl` Equivalences & OASIS §4.2 Corner-Case Proofs -/
 
 /-- Exact `exec ↔ decl` equivalence for MMIO discovery probing (`MagicValue`, `Version`, `DeviceID`, §4.2.2.2, §4.2.3.1). -/
-@[model_check "mmio.probe.magic_version_and_placeholder"]
-private theorem mmioProbeDevice_iff_spec (magic version deviceId : BitVec 32) (out : MmioProbeOutcome) :
+@[model_check "mmio.probe.magic_version_and_placeholder", oasis_helper]
+theorem mmioProbeDevice_iff_spec (magic version deviceId : BitVec 32) (out : MmioProbeOutcome) :
     mmioProbeDevice magic version deviceId = out ↔ MmioProbeSpec magic version deviceId out := by
   unfold mmioProbeDevice
   constructor
@@ -918,7 +915,7 @@ private theorem mmioProbeDevice_iff_spec (magic version deviceId : BitVec 32) (o
       simp [hidF]
 
 /-- Exact `exec ↔ decl` equivalence for MMIO selector-before-access ordering (§4.2.2.2). -/
-private theorem mmioDriverSelectorWrittenOk_iff (st : MmioState) (isWrite : Bool) (offset : Nat) :
+@[oasis_helper] theorem mmioDriverSelectorWrittenOk_iff (st : MmioState) (isWrite : Bool) (offset : Nat) :
     mmioDriverSelectorWrittenOk st isWrite offset = true ↔
       MmioDriverSelectorWritten st isWrite offset := by
   unfold mmioDriverSelectorWrittenOk MmioDriverSelectorWritten
@@ -936,8 +933,8 @@ private theorem mmioDriverSelectorWrittenOk_iff (st : MmioState) (isWrite : Bool
 
 /-- Exact `exec ↔ decl` equivalence for `mmioQueueEnableCheck` (§4.2.2, §4.2.3.2). -/
 @[model_check "mmio.queue.size_ready_and_post_enable_immutability",
-  model_check "mmio.regs.full_32bit_no_truncation"]
-private theorem mmioQueueEnableCheck_iff (cfg : MmioDeviceConfig) (st : MmioState) :
+  model_check "mmio.regs.full_32bit_no_truncation", oasis_helper]
+theorem mmioQueueEnableCheck_iff (cfg : MmioDeviceConfig) (st : MmioState) :
     mmioQueueEnableCheck cfg st = true ↔ MmioQueueEnableOk cfg st := by
   unfold mmioQueueEnableCheck MmioQueueEnableOk
   simp only [Bool.and_eq_true, bne_iff_ne]
@@ -954,8 +951,8 @@ private theorem mmioQueueEnableCheck_iff (cfg : MmioDeviceConfig) (st : MmioStat
       exact ⟨hDev, ⟨hEn, ⟨⟨⟨⟨⟨⟨⟨Nat.lt_of_lt_of_le hPos hLeMax, hEn⟩, hRst⟩, hFok⟩, hSusp⟩, hFail⟩, hNr⟩, hDok⟩⟩, ⟨⟨⟨⟨hPos, hLeMax⟩, hArch⟩, hPow⟩, hLay⟩⟩
 
 /-- Direct equivalence tying `stepMmio` `QueueReady = 1` acceptance to `MmioQueueEnableOk` (§4.2.2). -/
-@[model_check "mmio.queue.reset_and_reenable"]
-private theorem stepMmio_queueReady_ok_iff (cfg : MmioDeviceConfig) (st : MmioState) :
+@[model_check "mmio.queue.reset_and_reenable", oasis_helper]
+theorem stepMmio_queueReady_ok_iff (cfg : MmioDeviceConfig) (st : MmioState) :
     (∃ st', stepMmio cfg st (.driver (.writeReg (mmioOffset .queueReady) 4 1)) = .ok st') ↔
       MmioQueueEnableOk cfg st := by
   rw [← mmioQueueEnableCheck_iff]
@@ -979,8 +976,8 @@ private theorem stepMmio_queueReady_ok_iff (cfg : MmioDeviceConfig) (st : MmioSt
 /-- Exact `exec ↔ decl` equivalence for `mmioDriverAccessCheck` (§4.2.2, §4.2.2.2, §4.2.3.1). -/
 @[model_check "mmio.probe.magic_version_and_placeholder",
   model_check "mmio.queue.reset_and_reenable",
-  model_check "mmio.regs.width_align_direction_and_selectors"]
-private theorem mmioDriverAccessCheck_iff
+  model_check "mmio.regs.width_align_direction_and_selectors", oasis_helper]
+theorem mmioDriverAccessCheck_iff
     (cfg : MmioDeviceConfig) (st : MmioState) (isWrite : Bool) (offset width : Nat) :
     mmioDriverAccessCheck cfg st isWrite offset width = true ↔
       MmioDriverAccessOk cfg st isWrite offset width := by
@@ -1007,8 +1004,8 @@ private theorem mmioDriverAccessCheck_iff
        `.placeholderDevice`.
     3. `MmioDriverAccessOk` and `MmioQueueEnableOk` independently forbid all non-header reads,
        all writes, and queue enabling on placeholder devices. -/
-@[model_check "mmio.probe.magic_version_and_placeholder"]
-private theorem mmioProbe_and_placeholder_consequences
+@[model_check "mmio.probe.magic_version_and_placeholder", oasis_helper]
+theorem mmioProbe_and_placeholder_consequences
     (cfg : MmioDeviceConfig) (st : MmioState) :
     (MmioProbeSpec 0#32 2#32 1#32 .invalidMagic ∧
      MmioProbeSpec MMIO_MAGIC_VALUE_CONST 1#32 1#32 .unsupportedVersion ∧
@@ -1089,8 +1086,8 @@ theorem T_mmio_placeholder_rejects_writes
     2. Writing `SHMLenLow`/`SHMLenHigh`/`SHMBaseLow`/`SHMBaseHigh` fails as read-only.
     3. Reading a valid region `(base, len)` (`< 2^64`) reassembles `base` and `len` exactly via `assembleAddr64`.
     4. Reading an unimplemented `shmSel` returns `0xFFFFFFFF` (`MMIO_SHM_UNIMPLEMENTED_WORD`) on all 4 registers. -/
-@[model_check "mmio.regs.width_align_direction_and_selectors"]
-private theorem mmio_shm_discovery_and_sentinel_sound
+@[model_check "mmio.regs.width_align_direction_and_selectors", oasis_helper]
+theorem mmio_shm_discovery_and_sentinel_sound
     (cfg : MmioDeviceConfig) (st : MmioState)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hNotSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = false) :
@@ -1218,8 +1215,8 @@ theorem T_mmio_shm_unimplemented_len_sentinel
        `VIRTIO_F_RING_RESET` gating on `QueueReset`.
     3. Reading `InterruptStatus` is non-destructive, and `InterruptACK` clears ONLY the
        acknowledged bits (leaving unacknowledged active interrupt bits set). -/
-@[model_check "mmio.irq.status_ack_and_reset_clear"]
-private theorem T_mmio_selector_direction_and_selective_w1c
+@[model_check "mmio.irq.status_ack_and_reset_clear", oasis_helper]
+theorem T_mmio_selector_direction_and_selective_w1c
     (cfg : MmioDeviceConfig) (st : MmioState)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hNotSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = false) :
@@ -1487,8 +1484,8 @@ theorem T_mmio_config_write_rejected_pre_features_ok
     - Device used-buffer notifications (`.deviceSignalUsed`) are rejected whenever NOT in the
       §3.4.2 `.suspending` drain phase (`isDeviceSuspendingDrain = false`, e.g. `STATUS_SUSPENDED`
       or `.resuming`). -/
-@[model_check "lifecycle.suspend.device_ignore_config_writes_while_suspended"]
-private theorem T_mmio_suspend_blocks_config_write_and_notify
+@[model_check "lifecycle.suspend.device_ignore_config_writes_while_suspended", oasis_helper]
+theorem T_mmio_suspend_blocks_config_write_and_notify
     (cfg : MmioDeviceConfig) (st : MmioState)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hSusp : statusHasBit st.status VIRTIO_STATUS_SUSPEND = true)
@@ -1572,7 +1569,7 @@ theorem T_mmio_suspend_blocks_device_signal_used
     (preserving `interruptStatus`), stages `pendingConfigSpace = some cs'` with
     `deferredConfigChange = true`, and atomically exposes `cs'` + raises `MMIO_INT_CONFIG_CHANGE`
     upon resume. -/
-private theorem T_mmio_suspend_defers_config_irq_until_resume
+@[oasis_helper] theorem T_mmio_suspend_defers_config_irq_until_resume
     (cfg : MmioDeviceConfig) (st : MmioState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState .mmio}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hSusp : st.status = STATUS_SUSPENDED)
@@ -1653,7 +1650,7 @@ theorem T_mmio_suspend_raises_config_irq_on_resume
     frozen, stages `pendingConfigSpace = some cs'` with `deferredConfigChange = true`,
     survives `deviceCompleteSuspend true`, and exposes `cs'` + raises `MMIO_INT_CONFIG_CHANGE`
     on resume. -/
-private theorem T_mmio_suspending_defers_config_irq_until_resume
+@[oasis_helper] theorem T_mmio_suspending_defers_config_irq_until_resume
     (cfg : MmioDeviceConfig) (st : MmioState) {offset : Nat} {newBytes : List UInt8} {cs' : ConfigSpaceState .mmio}
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hStatus : st.status = STATUS_SUSPENDING)
@@ -1695,8 +1692,8 @@ private theorem T_mmio_suspending_defers_config_irq_until_resume
     failure, and rejects completion for ANY `ok : Bool` whenever the corresponding transition
     or `STATUS_SUSPENDING` is not active. -/
 @[model_check "lifecycle.suspend.device_completion_or_needs_reset",
-  model_check "lifecycle.suspend.driver_preconditions_and_handshake"]
-private theorem T_mmio_suspend_resume_completion_or_needs_reset
+  model_check "lifecycle.suspend.driver_preconditions_and_handshake", oasis_helper]
+theorem T_mmio_suspend_resume_completion_or_needs_reset
     (cfg : MmioDeviceConfig) (st : MmioState) :
     (st.status = STATUS_SUSPENDING → st.suspendTransition = .suspending →
       (stepMmio cfg st (.device (.completeSuspend true))).state.status = STATUS_SUSPENDED ∧
@@ -1799,8 +1796,8 @@ theorem T_mmio_resume_failure_raises_config_irq
 
 /-- §3.4.2 (`dev-device-suspend#967db59e`): `stepMmio` rejects writing `SUSPEND` to `Status`
     whenever `VIRTIO_F_SUSPEND` is unnegotiated or before `DRIVER_OK` is set. -/
-@[model_check "lifecycle.suspend.device_preinit_and_unnegotiated_ignore"]
-private theorem T_stepMmio_suspend_rejected_unnegotiated_or_preinit
+@[model_check "lifecycle.suspend.device_preinit_and_unnegotiated_ignore", oasis_helper]
+theorem T_stepMmio_suspend_rejected_unnegotiated_or_preinit
     (cfg : MmioDeviceConfig) (st : MmioState)
     (hCase : (st.status = STATUS_INIT_DRIVER_OK ∧ st.negotiated VIRTIO_F_SUSPEND = false) ∨
       (st.status = 0#8 ∨ st.status = STATUS_INIT_ACK ∨ st.status = STATUS_INIT_DRIVER ∨

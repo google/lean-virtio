@@ -22,7 +22,8 @@ Validates:
   R3 (Roles)        : Every `formalized` / `implied` requirement has `definition`,
                       `refinement`, and `witness` declarations; every `interpretation`
                       requirement has an `interpretation` declaration. Each public theorem
-                      has one obligation binding and references its model in the statement.
+                      is an explicit helper or has one obligation binding and references
+                      its model in the statement.
   R4 (Conditions)   : Every feature-gated requirement reaches the corresponding
                       `@[oasis_condition]` projection in its kernel dependency graph.
   R5 (Hygiene)      : Every exported Lean declaration uses only standard Lean axioms
@@ -961,6 +962,7 @@ def _decl_view(
         "file_rel": _module_to_rel_path(mod_nm),
         "kind": dobj["kind"],
         "is_private": dobj.get("isPrivate", False),
+        "is_helper": dobj.get("isHelper", False),
         "line_start": ls,
         "line_end": le,
         "pp_type": dobj.get("ppType"),
@@ -2223,13 +2225,18 @@ def _verify_all_impl(
         if t["role"] == "obligation":
             obligations.setdefault(t["decl"], []).append(t["reqId"])
     for d in decls:
+        if d.get("isHelper") and (d["kind"] != "thm" or d.get("isPrivate")):
+            errors.append(f"R3 (Roles): @[oasis_helper] requires a public theorem, got `{d['name']}`")
         if d["kind"] != "thm" or not d.get("lineStart") or d.get("isProjection"):
             continue
         if d.get("isInternal") or d.get("isPrivate"):
             continue
         bindings = obligations.get(d["name"], [])
-        if len(bindings) != 1:
-            errors.append(f"R3 (Roles): public theorem `{d['name']}` needs exactly one obligation, got {bindings}")
+        if d.get("isHelper") is True:
+            if bindings:
+                errors.append(f"R3 (Roles): helper `{d['name']}` cannot claim obligations {bindings}")
+        elif len(bindings) != 1:
+            errors.append(f"R3 (Roles): public theorem `{d['name']}` needs exactly one obligation or @[oasis_helper], got {bindings}")
     for t in oasis_tags:
         role = t.get("role")
         dname = t.get("decl")

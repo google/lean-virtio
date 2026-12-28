@@ -71,7 +71,7 @@ theorem packed_kick_check_ordered {L : PackedLocs} {tr : List Label}
 
 /-- Any conforming driver paired with the Packed reference device never suffers a lost
     available-buffer kick under `ConsistentNoNTA` (§2.8.14, §2.8.15, §2.8.21.3.1). -/
-private theorem packed_reference_device_no_lost_kick {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem packed_reference_device_no_lost_kick {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : PackedDriverOrderingSpec L (G.thread drvTid))
     (hDev : PackedDeviceOrderingSpec L (G.thread devTid)) :
@@ -83,7 +83,7 @@ private theorem packed_reference_device_no_lost_kick {G : Graph} {L : PackedLocs
 
 /-- Any conforming driver paired with the Packed reference device never suffers a lost
     used-buffer interrupt under `ConsistentNoNTA` (§2.8.15, §2.8.22). -/
-private theorem packed_reference_device_no_lost_interrupt {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem packed_reference_device_no_lost_interrupt {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : PackedDriverOrderingSpec L (G.thread drvTid))
     (hDev : PackedDeviceOrderingSpec L (G.thread devTid)) :
@@ -95,7 +95,7 @@ private theorem packed_reference_device_no_lost_interrupt {G : Graph} {L : Packe
 
 /-- Any conforming driver paired with the Packed reference device never observes a stale
     descriptor field or readable buffer under `ConsistentNoNTA` (§2.8.15, §2.8.21.1.1). -/
-private theorem packed_reference_device_no_stale_avail_ring {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem packed_reference_device_no_stale_avail_ring {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : PackedDriverOrderingSpec L (G.thread drvTid))
     (hDev : PackedDeviceOrderingSpec L (G.thread devTid)) :
@@ -110,7 +110,7 @@ private theorem packed_reference_device_no_stale_avail_ring {G : Graph} {L : Pac
 
 /-- Any conforming driver paired with the Packed reference device never observes a stale
     completed descriptor or writable buffer under `ConsistentNoNTA` (§2.8.15, §2.8.22). -/
-private theorem packed_reference_device_no_stale_used_ring {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem packed_reference_device_no_stale_used_ring {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : PackedDriverOrderingSpec L (G.thread drvTid))
     (hDev : PackedDeviceOrderingSpec L (G.thread devTid)) :
@@ -126,7 +126,7 @@ private theorem packed_reference_device_no_stale_used_ring {G : Graph} {L : Pack
 /-- Combined Packed Virtqueue ordering safety theorem: no lost kick, no lost interrupt, and
     no stale ring observation occurs when driver and reference device follow their ordering
     disciplines under `ConsistentNoNTA`. -/
-private theorem packed_reference_device_safe {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
+@[oasis_helper] theorem packed_reference_device_safe {G : Graph} {L : PackedLocs} {drvTid devTid : Nat}
     (hc : ConsistentNoNTA G)
     (hDrv : PackedDriverOrderingSpec L (G.thread drvTid))
     (hDev : PackedDeviceOrderingSpec L (G.thread devTid)) :

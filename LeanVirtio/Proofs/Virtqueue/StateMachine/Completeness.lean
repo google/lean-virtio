@@ -44,7 +44,6 @@ import all LeanVirtio.Proofs.Virtqueue.Packed.Notification
 import all LeanVirtio.Proofs.Virtqueue.Packed.Indirect
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.Queue
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.Split
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.Split
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
@@ -65,11 +64,6 @@ import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
 import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
 import all LeanVirtio.Spec.Virtqueue.Ordering.Split
 import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
-import all LeanVirtio.Proofs.Basic
-import all LeanVirtio.Proofs.Virtqueue.Packed.Index
-import all LeanVirtio.Proofs.Virtqueue.Packed.Layout
-import all LeanVirtio.Proofs.Virtqueue.Split.Layout
-import all LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
 
 public section
 
@@ -81,7 +75,7 @@ open LeanVirtio
 
 /-- Exact evaluation of `splitDrvConsumeUsed` at the head of `wit.completedPairs` in any reachable
     `SplitCoupledInv` state with `totalConsumed < totalCompleted`. -/
-private theorem splitCoupled_consumeUsed_head_of_witness
+@[oasis_helper] theorem splitCoupled_consumeUsed_head_of_witness
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld}
     {wit : SplitCoupledWitness pol ram w}
     {req0 : SplitDrvActiveReq} {elem0 : UsedElem}
@@ -133,7 +127,7 @@ private theorem splitCoupled_consumeUsed_head_of_witness
     In any reachable `SplitCoupledInv` state (across arbitrary `2^16` counter wraparounds,
     direct and 1-level indirect chains, and out-of-order completions), `splitDrvConsumeUsed`
     returns `some (drv', elem, req)` if and only if `w.totalConsumed < w.totalCompleted`. -/
-private theorem splitCoupled_consumeUsed_isSome_iff
+@[oasis_helper] theorem splitCoupled_consumeUsed_isSome_iff
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld}
     (hinv : SplitCoupledInv pol ram w) :
     (splitDrvConsumeUsed w.ring w.drv).isSome = true ↔ w.totalConsumed < w.totalCompleted := by
@@ -163,7 +157,7 @@ private theorem splitCoupled_consumeUsed_isSome_iff
 /-- Exact FIFO completion-sequence characterization of `splitDrvDrainAllUsed`:
     draining with `fuel >= w.totalCompleted - w.totalConsumed` yields the exact sequence of
     `UsedElem`s in `wit.completedPairs.map Prod.snd`. -/
-private theorem splitCoupled_drainAllUsed_elems_eq_witness
+@[oasis_helper] theorem splitCoupled_drainAllUsed_elems_eq_witness
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld}
     (wit : SplitCoupledWitness pol ram w) {fuel : Nat}
     (hinv : SplitCoupledInv pol ram w)
@@ -283,7 +277,7 @@ private theorem splitCoupled_drainAllUsed_elems_eq_witness
     2. Appends `expectedElem` at the tail of the Driver's pending drain stream:
        `(splitDrvDrainAllUsed w1.drv.cfg.size w1.ring w1.drv).2 = priorElems ++ [expectedElem]`,
        synchronizing `drvFinal.lastSeenUsed = w1.ring.usedIdx`! -/
-private theorem splitCoupled_completeById_fifo_consumption
+@[oasis_helper] theorem splitCoupled_completeById_fifo_consumption
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld)
     (ireq : SplitInFlightReq) (bytesWritten : Nat)
     (hinv : SplitCoupledInv pol ram w)
@@ -571,7 +565,7 @@ private theorem splitCoupled_completeById_fifo_consumption
 
 /-- Exact evaluation of `packedDrvConsumeUsed` at the head of `wit.completedEntries` in any
     reachable `PackedCoupledInv` state with `consumedSlots < completedSlots`. -/
-private theorem packedCoupled_consumeUsed_head_of_witness
+@[oasis_helper] theorem packedCoupled_consumeUsed_head_of_witness
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
     {wit : PackedCoupledWitness pol ram w}
     {c0 : PackedCompletedEntry} {restC : List PackedCompletedEntry}
@@ -604,7 +598,7 @@ private theorem packedCoupled_consumeUsed_head_of_witness
 /-- Exact FIFO completion-sequence characterization of `packedDrvDrainAllUsed`:
     draining with `fuel >= w.completedSlots - w.consumedSlots` yields the exact sequence of
     `(bufferId, writtenBytes)` pairs in `wit.completedEntries`. -/
-private theorem packedCoupled_drainAllUsed_elems_eq_witness
+@[oasis_helper] theorem packedCoupled_drainAllUsed_elems_eq_witness
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
     (wit : PackedCoupledWitness pol ram w) {fuel : Nat}
     (hinv : PackedCoupledInv pol ram w)
@@ -719,7 +713,7 @@ private theorem packedCoupled_drainAllUsed_elems_eq_witness
     2. Appends `(ireq.bufferId, bytesWritten)` at the tail of the Driver's pending drain stream:
        `(packedDrvDrainAllUsed w1.drv.cfg.size w1.ring w1.drv).2 = priorElems ++ [(ireq.bufferId, bytesWritten)]`,
        synchronizing `drvFinal.usedCursor = w1.dev.usedCursor`! -/
-private theorem packedCoupled_completeById_fifo_consumption
+@[oasis_helper] theorem packedCoupled_completeById_fifo_consumption
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld)
     (ireq : PackedInFlightReq) (bytesWritten : Nat)
     (hinv : PackedCoupledInv pol ram w)
@@ -1041,7 +1035,7 @@ def splitDevDrainAvailWithRecheck
     2. Pops all `w.totalPublished - w.totalPopped` pending available chains into `dev'.inFlight`,
     3. Synchronizes `dev'.nextAvail = w.ring.availIdx` so the next `.popAvail` returns `.spuriousKick`, and
     4. Preserves `SplitCoupledInv` at `totalPopped = w.totalPublished`! -/
-private theorem splitCoupled_drainAllAvail_drains_to_empty
+@[oasis_helper] theorem splitCoupled_drainAllAvail_drains_to_empty
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld} {fuel : Nat}
     (hinv : SplitCoupledInv pol ram w)
     (hfuel : w.totalPublished - w.totalPopped ≤ fuel) :
@@ -1192,7 +1186,7 @@ def isSplitDrvOnlyAction : SplitCoupledAction → Bool
   | .drvConsumeUsed | .drvSetUsedNotifyHints _ _ => true
   | _ => false
 
-private theorem runSplitCoupledTrace_drv_preserves_dev
+@[oasis_helper] theorem runSplitCoupledTrace_drv_preserves_dev
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld)
     (acts : List SplitCoupledAction) (hdrv : ∀ a ∈ acts, isSplitDrvOnlyAction a = true)
     (hinv : SplitCoupledInv pol ram w) :
@@ -1247,7 +1241,7 @@ private theorem runSplitCoupledTrace_drv_preserves_dev
        preserving `SplitCoupledInv`, and
     4. Guarantees that after the Driver synchronizes `lastNotifiedAvail` (via `splitDrvCheckAvailNotify`),
        any subsequent `k > 0` published buffers fire `shouldKick = true` with **zero lost kicks**! -/
-private theorem splitCoupled_drainAvailWithRecheck_complete_and_kick
+@[oasis_helper] theorem splitCoupled_drainAvailWithRecheck_complete_and_kick
     (pol : QueuePolicy) (ram : RamLayout) (w0 : SplitCoupledWorld)
     (raceActs : List SplitCoupledAction)
     (hinv0 : SplitCoupledInv pol ram w0)
@@ -1477,7 +1471,7 @@ def packedDevDrainAvailWithRecheck
        and `(popped.map PackedInFlightReq.slotCount).sum = w.publishedSlots - w.poppedSlots`),
     3. Synchronizes `dev'.availCursor = w.drv.availCursor` so `.popAvail` returns `.noAvail`, and
     4. Preserves `PackedCoupledInv` at `poppedSlots = w.publishedSlots`! -/
-private theorem packedCoupled_drainAllAvail_drains_to_empty
+@[oasis_helper] theorem packedCoupled_drainAllAvail_drains_to_empty
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld} {fuel : Nat}
     (hinv : PackedCoupledInv pol ram w)
     (hfuel : w.publishedSlots - w.poppedSlots ≤ fuel) :
@@ -1634,7 +1628,7 @@ def isPackedDrvOnlyAction : PackedCoupledAction → Bool
   | .drvConsumeUsed | .drvSetEventSuppression _ _ => true
   | _ => false
 
-private theorem runPackedCoupledTrace_drv_preserves_dev
+@[oasis_helper] theorem runPackedCoupledTrace_drv_preserves_dev
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld)
     (acts : List PackedCoupledAction) (hdrv : ∀ a ∈ acts, isPackedDrvOnlyAction a = true)
     (hinv : PackedCoupledInv pol ram w) :
@@ -1690,7 +1684,7 @@ private theorem runPackedCoupledTrace_drv_preserves_dev
     3. Guarantees that after the Driver synchronizes `lastNotifiedAvail` (via `packedDrvCheckAvailNotify`),
        any subsequent `k > 0` published slots fire `shouldKick = true` with valid `(notifOff, notifWrap)`
        payload and **zero lost kicks**! -/
-private theorem packedCoupled_drainAvailWithRecheck_complete_and_kick
+@[oasis_helper] theorem packedCoupled_drainAvailWithRecheck_complete_and_kick
     (pol : QueuePolicy) (ram : RamLayout) (w0 : PackedCoupledWorld)
     (raceActs : List PackedCoupledAction)
     (hinv0 : PackedCoupledInv pol ram w0)
@@ -1898,7 +1892,7 @@ def packedDrvDrainAllUsedInOrder (fuel : Nat) (ring : PackedSharedRing) (drv : P
     when `key` is `Nodup` across `(init ++ [last]) ++ rest`, `findIdx? (fun r => key r == key last)`
     returns `some init.length`, `take (init.length + 1) = init ++ [last]`, and
     `drop (init.length + 1) = rest`. -/
-private theorem findIdx?_key_eq
+@[oasis_helper] theorem findIdx?_key_eq
     {α : Type} (key : α → Nat) (init : List α) (last : α) (rest : List α)
     (hnd : (((init ++ [last]) ++ rest).map key).Nodup) :
     ((init ++ [last]) ++ rest).findIdx? (fun r => key r == key last) = some init.length ∧
@@ -1928,7 +1922,7 @@ private theorem findIdx?_key_eq
     · rw [List.length_cons, List.drop_succ_cons, hd]
 
 /-- Helper decomposing any non-empty `xs.take n` (`1 ≤ n ≤ xs.length`) into `init ++ [xs[n - 1]]`. -/
-private theorem take_eq_init_append_getElem {α : Type} (xs : List α) (n : Nat)
+@[oasis_helper] theorem take_eq_init_append_getElem {α : Type} (xs : List α) (n : Nat)
     (hpos : 1 ≤ n) (hle : n ≤ xs.length) :
     ∃ init,
       xs.take n = init ++ [xs[n - 1]'(by omega)] ∧
@@ -1962,7 +1956,7 @@ private theorem take_eq_init_append_getElem {α : Type} (xs : List α) (n : Nat)
        pointing at an **unwritten skipped `used.ring` slot**, and
     2. Reclaims only `1` request instead of `batchSize`, leaking all `batchSize - 1 ≥ 1` skipped
        prefix requests in `drvWrong.activeReqs`! -/
-private theorem splitDrvConsumeUsed_desyncs_on_inOrder_batch
+@[oasis_helper] theorem splitDrvConsumeUsed_desyncs_on_inOrder_batch
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld}
     {batchSize lastBytesWritten : Nat}
     (hinv : SplitCoupledInv pol ram w)
@@ -2103,7 +2097,7 @@ private theorem splitDrvConsumeUsed_desyncs_on_inOrder_batch
        `drvWrong.usedCursor ≠ dev1.usedCursor` (desynchronized onto an unwritten skipped descriptor!), and
     2. Reclaims only `1` request instead of `batchSize`, leaking all `batchSize - 1 ≥ 1` skipped
        prefix requests in `drvWrong.activeReqs`! -/
-private theorem packedDrvConsumeUsed_desyncs_on_inOrder_batch
+@[oasis_helper] theorem packedDrvConsumeUsed_desyncs_on_inOrder_batch
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
     {batchSize lastBytesWritten : Nat}
     (hinv : PackedCoupledInv pol ram w)
@@ -2271,7 +2265,7 @@ def SplitInOrderCompletedOk (size : Nat) (usedRing : List UsedElem) :
       elem.len.toNat ≤ lastReq.writableCap ∧
       SplitInOrderCompletedOk size usedRing (cur + batch.length) rest
 
-private theorem SplitInOrderCompletedOk_snoc {size : Nat} {usedRing : List UsedElem}
+@[oasis_helper] theorem SplitInOrderCompletedOk_snoc {size : Nat} {usedRing : List UsedElem}
     {cur : Nat} {batches : List (List SplitDrvActiveReq × UsedElem)}
     {newBatch : List SplitDrvActiveReq} {init : List SplitDrvActiveReq}
     {lastReq : SplitDrvActiveReq} {newElem : UsedElem}
@@ -2398,7 +2392,7 @@ structure SplitInOrderInv (pol : QueuePolicy) (ram : RamLayout) (w : SplitCouple
   witness          : Nonempty (SplitInOrderWitness pol ram w)
 
 /-- Initial Split Virtqueue world with `inOrder = true` satisfies `SplitInOrderInv`. -/
-private theorem initSplitCoupledWorld_inOrderInv (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+@[oasis_helper] theorem initSplitCoupledWorld_inOrderInv (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
     (hwf : cfg.splitWF ram = true) (hio : cfg.features.inOrder = true) :
     SplitInOrderInv pol ram (initSplitCoupledWorld cfg) := by
   have hbase := initSplitCoupledWorld_inv pol ram cfg hwf
@@ -2448,7 +2442,7 @@ private theorem initSplitCoupledWorld_inOrderInv (pol : QueuePolicy) (ram : RamL
 /-- Whenever all queued `VIRTIO_F_IN_ORDER` batches have been drained (`w.totalCompleted = w.totalConsumed`),
     `SplitInOrderInv` immediately implies standard `SplitCoupledInv` (with FIFO `activeReqs` and
     `availRing` head alignment preserved for subsequent publish/pop waves)! -/
-private theorem splitInOrderInv_empty_to_coupledInv
+@[oasis_helper] theorem splitInOrderInv_empty_to_coupledInv
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld}
     (hinv : SplitInOrderInv pol ram w)
     (hempty : w.totalCompleted = w.totalConsumed) :
@@ -2525,7 +2519,7 @@ private theorem splitInOrderInv_empty_to_coupledInv
        `(eventIdx ∧ ∃ j < batchSize, ring1.usedEvent = w.dev.nextUsed + BitVec.ofNat 16 j)` (even when
        `used_event` points to one of the `batchSize - 1` **skipped** indices!),
        `(stepSplitDevice pol ram ring1 dev1 .checkUsedNotify).2.2 = .notified true`! -/
-private theorem stepSplitDeviceCompleteInOrderBatch_preserves_inv_and_offset
+@[oasis_helper] theorem stepSplitDeviceCompleteInOrderBatch_preserves_inv_and_offset
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld)
     (batchSize lastBytesWritten : Nat) (firstReq : SplitInFlightReq)
     (hinv : SplitInOrderInv pol ram w)
@@ -3068,7 +3062,7 @@ private theorem splitPublishCore_preserves_inOrderInv
     and 1-level indirect publishes, `.devPopAvail`, kicks, notify checks/hints, single-buffer
     completions, and `.resetAll`) preserves `SplitInOrderInv` and never triggers `DEVICE_NEEDS_RESET`
     — closing the full publish → pop → multi-batch complete → in-order drain → next-lap loop! -/
-private theorem stepSplitCoupled_preserves_inOrderInv
+@[oasis_helper] theorem stepSplitCoupled_preserves_inOrderInv
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld) (act : SplitCoupledAction)
     (hinv : SplitInOrderInv pol ram w)
     (hact : act ≠ .drvConsumeUsed) :
@@ -3677,7 +3671,7 @@ private theorem stepSplitCoupled_preserves_inOrderInv
 
 /-- Multi-step trace lifting of `stepSplitCoupled_preserves_inOrderInv` across any trace `tr`
     that uses `splitDrvDrainAllUsedInOrder` instead of single-entry `.drvConsumeUsed`. -/
-private theorem runSplitCoupledTrace_preserves_inOrderInv
+@[oasis_helper] theorem runSplitCoupledTrace_preserves_inOrderInv
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld)
     (tr : List SplitCoupledAction)
     (hinv : SplitInOrderInv pol ram w)
@@ -3781,7 +3775,7 @@ private theorem batchReclaimedSlots_props
         (List.mem_append_left _ hr2_b) hr_ne_r2 s hs_r hs_r2
 
 /-- Exact single-batch evaluation & invariant step for `splitDrvConsumeUsedInOrder` (§2.7.9). -/
-private theorem splitInOrder_consumeUsed_head_of_witness
+@[oasis_helper] theorem splitInOrder_consumeUsed_head_of_witness
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld}
     {wit : SplitInOrderWitness pol ram w}
     {batch0 : List SplitDrvActiveReq} {elem0 : UsedElem}
@@ -3932,7 +3926,7 @@ private theorem splitInOrder_consumeUsed_head_of_witness
     In any reachable `SplitInOrderInv` state (across arbitrary multi-batch completions and `2^16`
     wraparounds), `splitDrvConsumeUsedInOrder w.ring w.drv` returns `some` iff
     `w.totalConsumed < w.totalCompleted`! -/
-private theorem splitInOrder_consumeUsed_isSome_iff
+@[oasis_helper] theorem splitInOrder_consumeUsed_isSome_iff
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld}
     (hinv : SplitInOrderInv pol ram w) :
     (splitDrvConsumeUsedInOrder w.ring w.drv).isSome = true ↔
@@ -3967,7 +3961,7 @@ private theorem splitInOrder_consumeUsed_isSome_iff
     4. Restores **both** `SplitInOrderInv` and standard `SplitCoupledInv` at
        `totalConsumed = w.totalCompleted`, reclaiming all descriptor slots of both skipped prefix
        requests and final requests! -/
-private theorem splitInOrder_drainAllUsed_complete
+@[oasis_helper] theorem splitInOrder_drainAllUsed_complete
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld} {fuel : Nat}
     (hinv : SplitInOrderInv pol ram w)
     (hfuel : w.totalCompleted - w.totalConsumed ≤ fuel) :
@@ -4121,7 +4115,7 @@ def PackedInOrderCompletedOk (size : Nat) (ring : List PackedDesc) :
 def packedInOrderBatchSpan (batches : List (List PackedDrvActiveReq × Nat)) : Nat :=
   (batches.map (fun b => (b.1.map PackedDrvActiveReq.slotCount).sum)).sum
 
-private theorem PackedInOrderCompletedOk_snoc {size : Nat} {ring : List PackedDesc}
+@[oasis_helper] theorem PackedInOrderCompletedOk_snoc {size : Nat} {ring : List PackedDesc}
     {cur : Nat} {batches : List (List PackedDrvActiveReq × Nat)}
     {newBatch : List PackedDrvActiveReq} {init : List PackedDrvActiveReq}
     {lastReq : PackedDrvActiveReq} {writtenBytes : Nat}
@@ -4173,7 +4167,7 @@ private theorem PackedInOrderCompletedOk_snoc {size : Nat} {ring : List PackedDe
       exact ih hrest (fun b hb => hpos_all b (List.mem_cons_of_mem _ hb))
         (by unfold packedInOrderBatchSpan; omega)
 
-private theorem PackedInOrderCompletedOk_congr {size : Nat} {ring ring' : List PackedDesc}
+@[oasis_helper] theorem PackedInOrderCompletedOk_congr {size : Nat} {ring ring' : List PackedDesc}
     {cur : Nat} {batches : List (List PackedDrvActiveReq × Nat)}
     (hok : PackedInOrderCompletedOk size ring cur batches)
     (hpos_all : ∀ b ∈ batches, 0 < (b.1.map PackedDrvActiveReq.slotCount).sum)
@@ -4204,7 +4198,7 @@ def PackedInFlightHeadSlotsOk (size : Nat) :
     p.2.headSlot = cur % size ∧
     PackedInFlightHeadSlotsOk size (cur + p.2.slotCount) rest
 
-private theorem PackedInFlightHeadSlotsOk_snoc {size : Nat}
+@[oasis_helper] theorem PackedInFlightHeadSlotsOk_snoc {size : Nat}
     (cur : Nat) (ps : List (PackedDrvActiveReq × PackedInFlightReq))
     (pNew : PackedDrvActiveReq × PackedInFlightReq)
     (hok : PackedInFlightHeadSlotsOk size cur ps)
@@ -4226,7 +4220,7 @@ private theorem PackedInFlightHeadSlotsOk_snoc {size : Nat}
         cur + (p.2.slotCount + (rest.map (fun q => q.1.slotCount)).sum) := by omega
     rw [hadd]; exact hhead
 
-private theorem PackedInFlightHeadSlotsOk_drop {size : Nat}
+@[oasis_helper] theorem PackedInFlightHeadSlotsOk_drop {size : Nat}
     (n : Nat) (cur : Nat) (ps : List (PackedDrvActiveReq × PackedInFlightReq))
     (hok : PackedInFlightHeadSlotsOk size cur ps) :
     PackedInFlightHeadSlotsOk size
@@ -4313,7 +4307,7 @@ structure PackedInOrderInv (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoup
 /-- Derived boundary lemma for `PackedInOrderInv`: at the next publish position `P = w.publishedSlots`
     (even when `P = q + size` wraps onto an unwritten skipped descriptor!), `descRing[P % size]`
     has `availBit = !(packedPos size P).wrapCounter`. -/
-private theorem PackedInOrderInv.availBit_at_published {pol : QueuePolicy} {ram : RamLayout}
+@[oasis_helper] theorem PackedInOrderInv.availBit_at_published {pol : QueuePolicy} {ram : RamLayout}
     {w : PackedCoupledWorld} (hinv : PackedInOrderInv pol ram w) :
     ∃ d, w.ring.descRing[w.publishedSlots % w.dev.cfg.size]? = some d ∧
       d.availBit = !(packedPos w.dev.cfg.size w.publishedSlots).wrapCounter := by
@@ -4343,7 +4337,7 @@ private theorem PackedInOrderInv.availBit_at_published {pol : QueuePolicy} {ram 
     simp only [Bool.not_not]
 
 /-- Initial Packed Virtqueue world with `inOrder = true` satisfies `PackedInOrderInv`. -/
-private theorem initPackedCoupledWorld_inOrderInv (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+@[oasis_helper] theorem initPackedCoupledWorld_inOrderInv (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
     (hwf : cfg.packedWF ram = true) (hio : cfg.features.inOrder = true) :
     PackedInOrderInv pol ram (initPackedCoupledWorld cfg) := by
   have hbase := initPackedCoupledWorld_inv pol ram cfg hwf
@@ -4390,7 +4384,7 @@ private theorem initPackedCoupledWorld_inOrderInv (pol : QueuePolicy) (ram : Ram
 /-- Whenever all queued `VIRTIO_F_IN_ORDER` batches have been drained (`w.completedSlots = w.consumedSlots`),
     `PackedInOrderInv` immediately restores standard `PackedCoupledInv` on the real `w` (even with
     unwritten skipped descriptors from completed batches still in `w.ring.descRing`)! -/
-private theorem packedInOrderInv_empty_to_coupledInv
+@[oasis_helper] theorem packedInOrderInv_empty_to_coupledInv
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
     (hinv : PackedInOrderInv pol ram w)
     (hempty : w.completedSlots = w.consumedSlots) :
@@ -4472,7 +4466,7 @@ private theorem packedInOrderInv_empty_to_coupledInv
        `(ring1.driverEventMode = .Desc ∧ eventIdx ∧ ∃ j < batchSlots, ring1.driverEventOff = packedPos size (w.completedSlots + j))`
        (even when `driverEventOff` points to a **skipped** descriptor offset!),
        `(stepPackedDevice pol ram ring1 dev1 .checkUsedNotify).2.2 = .notified true`! -/
-private theorem stepPackedDeviceCompleteInOrderBatch_preserves_inv_and_alignment
+@[oasis_helper] theorem stepPackedDeviceCompleteInOrderBatch_preserves_inv_and_alignment
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld)
     (batchSize lastBytesWritten : Nat) (firstReq : PackedInFlightReq)
     (hinv : PackedInOrderInv pol ram w)
@@ -5070,7 +5064,7 @@ private theorem packedPublishCore_preserves_inOrderInv
     and 1-level indirect publishes across arbitrary multi-lap wraparounds and unwritten skipped
     descriptors, `.devPopAvail`, kicks, event suppression updates, single-buffer completions, and
     `.resetAll`) preserves `PackedInOrderInv` and never triggers `DEVICE_NEEDS_RESET`! -/
-private theorem stepPackedCoupled_preserves_inOrderInv
+@[oasis_helper] theorem stepPackedCoupled_preserves_inOrderInv
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld) (act : PackedCoupledAction)
     (hinv : PackedInOrderInv pol ram w)
     (hact : act ≠ .drvConsumeUsed) :
@@ -5835,7 +5829,7 @@ private theorem stepPackedCoupled_preserves_inOrderInv
 
 /-- Multi-step trace lifting of `stepPackedCoupled_preserves_inOrderInv` across any trace `tr`
     that uses `packedDrvDrainAllUsedInOrder` instead of single-entry `.drvConsumeUsed`. -/
-private theorem runPackedCoupledTrace_preserves_inOrderInv
+@[oasis_helper] theorem runPackedCoupledTrace_preserves_inOrderInv
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld)
     (tr : List PackedCoupledAction)
     (hinv : PackedInOrderInv pol ram w)
@@ -5853,7 +5847,7 @@ private theorem runPackedCoupledTrace_preserves_inOrderInv
       exact ih w1 hstep.1 (fun a ha => htr a (List.mem_cons_of_mem _ ha))
 
 /-- Exact single-batch evaluation & invariant step for `packedDrvConsumeUsedInOrder` (§2.8.8). -/
-private theorem packedInOrder_consumeUsed_head_of_witness
+@[oasis_helper] theorem packedInOrder_consumeUsed_head_of_witness
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
     {wit : PackedInOrderWitness pol ram w}
     {batch0 : List PackedDrvActiveReq} {wb0 : Nat}
@@ -5997,7 +5991,7 @@ private theorem packedInOrder_consumeUsed_head_of_witness
     In any `PackedInOrderInv` state (across arbitrary multi-lap wraparounds, non-power-of-two ring
     sizes, and unwritten skipped descriptors), `packedDrvConsumeUsedInOrder w.ring w.drv` returns
     `some` iff `w.consumedSlots < w.completedSlots`! -/
-private theorem packedInOrder_consumeUsed_isSome_iff
+@[oasis_helper] theorem packedInOrder_consumeUsed_isSome_iff
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld}
     (hinv : PackedInOrderInv pol ram w) :
     (packedDrvConsumeUsedInOrder w.ring w.drv).isSome = true ↔
@@ -6071,7 +6065,7 @@ private theorem packedInOrder_consumeUsed_isSome_iff
        the descriptor `d` at `w.ring.descRing[P % size]` satisfies BOTH
        `d.isAvailable (packedPos size P).wrapCounter = false` AND
        `packedDescIsUsed d (packedPos size P).wrapCounter = false`! -/
-private theorem packedInOrder_drainAllUsed_complete_and_next_lap_safe
+@[oasis_helper] theorem packedInOrder_drainAllUsed_complete_and_next_lap_safe
     {pol : QueuePolicy} {ram : RamLayout} {w : PackedCoupledWorld} {fuel : Nat}
     (hinv : PackedInOrderInv pol ram w)
     (hfuel : w.completedSlots - w.consumedSlots ≤ fuel) :
@@ -6229,7 +6223,7 @@ private theorem packedInOrder_drainAllUsed_complete_and_next_lap_safe
 /-! ## 4. Packed §2.8.9 Multi-Buffer Requests (Deferred First-Descriptor Used-Flag Atomicity) -/
 
 /-- Exact slot-index bounds and `Nodup` property of `packedBuildMultiBufferUsedList` (§2.8.9). -/
-private theorem packedBuildMultiBufferUsedList_indices_and_nodup
+@[oasis_helper] theorem packedBuildMultiBufferUsedList_indices_and_nodup
     {size : Nat} (hsz : 0 < size) (cur : Nat)
     (pairs : List (PackedInFlightReq × Nat))
     (hpos : ∀ q ∈ pairs, 0 < q.1.slotCount)
@@ -6274,7 +6268,7 @@ def runPackedCompleteHeadSeq (pol : QueuePolicy) (ram : RamLayout)
     let (w1, _) := stepPackedCoupled pol ram w (.devCompleteHead wb)
     runPackedCompleteHeadSeq pol ram w1 rest
 
-private theorem runPackedCompleteHeadSeq_characterization
+@[oasis_helper] theorem runPackedCompleteHeadSeq_characterization
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld)
     (bytesWrittenList : List Nat)
     (hinv : PackedCoupledInv pol ram w)
@@ -6513,7 +6507,7 @@ private theorem runPackedCompleteHeadSeq_characterization
 
 /-- Writing a duplicate-free list of `(slot, val)` updates into `tbl` yields the exact same
     table under any permutation `l₁.Perm l₂` (§2.8.12 descriptor-write reordering invariance). -/
-private theorem writeIndexedEntries_perm_of_nodup {α : Type} {l₁ l₂ : List (Nat × α)}
+@[oasis_helper] theorem writeIndexedEntries_perm_of_nodup {α : Type} {l₁ l₂ : List (Nat × α)}
     (hperm : l₁.Perm l₂) (hnd : (l₁.map Prod.fst).Nodup) :
     ∀ tbl : List α, writeIndexedEntries tbl l₁ = writeIndexedEntries tbl l₂ := by
   induction hperm with
@@ -6565,7 +6559,7 @@ private theorem writeIndexedEntries_perm_of_nodup {α : Type} {l₁ l₂ : List 
        - `packedDrvDrainAllUsed` atomically consumes **all `m` buffers**
          `((w.dev.inFlight.take m).map (·.bufferId)).zip bytesWrittenList` in exact ring order
          and synchronizes `drvFinal.usedCursor = devFinal.usedCursor`! -/
-private theorem packedMultiBuffer_tail_invisible_and_head_atomic
+@[oasis_helper] theorem packedMultiBuffer_tail_invisible_and_head_atomic
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld)
     (bytesWrittenList : List Nat)
     (hinv : PackedCoupledInv pol ram w)
@@ -6822,7 +6816,7 @@ private theorem packedMultiBuffer_tail_invisible_and_head_atomic
 
 /-- Writing `vals` along duplicate-free addresses `addrs` (`vals.length ≤ addrs.length`) and reading
     back along `addrs` yields `vals` as its exact `vals.length`-byte prefix. -/
-private theorem writeBytes_read_prefix_of_nodup
+@[oasis_helper] theorem writeBytes_read_prefix_of_nodup
     (mem : GuestByteMem) (addrs : List Nat) (vals : List UInt8)
     (hnd : addrs.Nodup) (hle : vals.length ≤ addrs.length) :
     (addrs.map (writeBytes mem addrs vals)).take vals.length = vals := by
@@ -6844,7 +6838,7 @@ private theorem writeBytes_read_prefix_of_nodup
       rw [hhead, ih (writeByte mem a v) vs hnd.2 (by omega)]
 
 /-- Every individual `GuestRange` flattens to a duplicate-free sequence of byte addresses. -/
-private theorem GuestRange.flat_nodup (r : GuestRange) : r.flat.Nodup := by
+@[oasis_helper] theorem GuestRange.flat_nodup (r : GuestRange) : r.flat.Nodup := by
   unfold GuestRange.flat
   have hinj : ∀ x ∈ List.range r.len, ∀ y ∈ List.range r.len, r.addr + x = r.addr + y → x = y := by
     intro x _ y _ heq; omega
@@ -6864,7 +6858,7 @@ private theorem GuestRange.flat_nodup (r : GuestRange) : r.flat.Nodup := by
 
 /-- Any pairwise `GuestRange.disjoint` scatter-gather range list flattens to a duplicate-free
     sequence of byte addresses (`(flatRanges rs).Nodup`). -/
-private theorem flatRanges_nodup_of_pairwise_disjoint {rs : List GuestRange}
+@[oasis_helper] theorem flatRanges_nodup_of_pairwise_disjoint {rs : List GuestRange}
     (hpw : rs.Pairwise GuestRange.disjoint) : (flatRanges rs).Nodup := by
   induction rs with
   | nil => simp [flatRanges_nil]
@@ -6879,7 +6873,7 @@ private theorem flatRanges_nodup_of_pairwise_disjoint {rs : List GuestRange}
     exact hdisj a (by simp [flatRanges_cons, flatRanges_nil, har]) hbrest
 
 /-- Total byte length across `rs` equals `(rs.map GuestRange.len).sum`. -/
-private theorem totalRangeBytes_eq_sum_len (rs : List GuestRange) :
+@[oasis_helper] theorem totalRangeBytes_eq_sum_len (rs : List GuestRange) :
     totalRangeBytes rs = (rs.map GuestRange.len).sum := by
   induction rs with
   | nil => rfl
@@ -6892,7 +6886,7 @@ private theorem totalRangeBytes_eq_sum_len (rs : List GuestRange) :
     disjoint scatter-gather list `rs` yields `payload` as the exact `payload.length`-byte prefix of
     `readByteStream` — both under `rs` and under **any** re-segmented framing `altRs` satisfying
     `FramingEquiv altRs rs`. -/
-private theorem readByteStream_writeBytes_exact_and_framingIndependent
+@[oasis_helper] theorem readByteStream_writeBytes_exact_and_framingIndependent
     (mem : GuestByteMem) {rs altRs : List GuestRange} (payload : List UInt8)
     (hpw : rs.Pairwise GuestRange.disjoint)
     (hlen : payload.length ≤ totalRangeBytes rs)
@@ -6920,7 +6914,7 @@ private theorem readByteStream_writeBytes_exact_and_framingIndependent
 
 /-- Contiguous span writes (`writeSpan mem base vals`) leave `readByteStream mem rs` completely
     unchanged whenever `⟨base, vals.length⟩` is disjoint from every segment in `rs`. -/
-private theorem writeSpan_preserves_readByteStream_disjoint
+@[oasis_helper] theorem writeSpan_preserves_readByteStream_disjoint
     (mem : GuestByteMem) (base : Nat) (vals : List UInt8) (rs : List GuestRange)
     (hdisj : ∀ r ∈ rs, GuestRange.disjoint ⟨base, vals.length⟩ r) :
     readByteStream (writeSpan mem base vals) rs = readByteStream mem rs := by
@@ -6942,7 +6936,7 @@ private theorem writeSpan_preserves_readByteStream_disjoint
     (in particular `QueuePolicy.oasisStrict`), across **every** finite trace `tr` from
     `initSplitCoupledWorld cfg`, every in-flight request `ireq ∈ w.dev.inFlight` satisfies
     `SplitReqNonInterfering w.dev.cfg ireq` AND `ireq.writableCap = totalRangeBytes ireq.writable`. -/
-private theorem runSplitCoupledTrace_inFlight_nonInterfering_and_cap
+@[oasis_helper] theorem runSplitCoupledTrace_inFlight_nonInterfering_and_cap
     {pol : QueuePolicy} {ram : RamLayout} {cfg : VqConfig}
     (hring : pol.forbidBufferRingAliasing = true)
     (hself : pol.forbidBufferSelfAliasing = true)
@@ -7101,7 +7095,7 @@ private theorem runSplitCoupledTrace_inFlight_nonInterfering_and_cap
     (in particular `QueuePolicy.oasisStrict`), across **every** finite trace `tr` from
     `initPackedCoupledWorld cfg`, every in-flight request `ireq ∈ w.dev.inFlight` satisfies
     `PackedReqNonInterfering w.dev.cfg ireq` AND `ireq.writableCap = totalRangeBytes ireq.writable`. -/
-private theorem runPackedCoupledTrace_inFlight_nonInterfering_and_cap
+@[oasis_helper] theorem runPackedCoupledTrace_inFlight_nonInterfering_and_cap
     {pol : QueuePolicy} {ram : RamLayout} {cfg : VqConfig}
     (hring : pol.forbidBufferRingAliasing = true)
     (hself : pol.forbidBufferSelfAliasing = true)
@@ -7273,7 +7267,7 @@ private theorem runPackedCoupledTrace_inFlight_nonInterfering_and_cap
          for **every** framing `altWritable` with `FramingEquiv altWritable dreq.writable` (§2.7.4.1, §2.7.8.3), and
        - Appends `elem` (`elem.id.toNat = dreq.headIdx.toNat`, `elem.len.toNat = respPayload.length`)
          to the Driver's drained completions (`allElems = priorElems ++ [elem]`). -/
-private theorem splitCoupled_payload_request_and_response_fidelity
+@[oasis_helper] theorem splitCoupled_payload_request_and_response_fidelity
     {pol : QueuePolicy} {ram : RamLayout} {cfg : VqConfig}
     {tr : List SplitCoupledAction} {w : SplitCoupledWorld}
     (hwf : cfg.splitWF ram = true)
@@ -7432,7 +7426,7 @@ private theorem splitCoupled_payload_request_and_response_fidelity
        - Delivers `(readByteStream mem1 altWritable).take respPayload.length = respPayload` for
          **every** framing `altWritable` with `FramingEquiv altWritable dreq.writable`, and
        - Appends `(dreq.bufferId, respPayload.length)` to the Driver's drained completions. -/
-private theorem packedCoupled_payload_request_and_response_fidelity
+@[oasis_helper] theorem packedCoupled_payload_request_and_response_fidelity
     {pol : QueuePolicy} {ram : RamLayout} {cfg : VqConfig}
     {tr : List PackedCoupledAction} {w : PackedCoupledWorld}
     (hwf : cfg.packedWF ram = true)
@@ -7553,8 +7547,8 @@ private theorem packedCoupled_payload_request_and_response_fidelity
 
 /-! ### Packed §2.8.14 Raw 4-Byte LE `struct pvirtq_event_suppress` Round-Trip & `PackedByteMemMatches` Non-Interference -/
 
-@[local simp]
-private theorem encodePackedEventSuppressLE_length (mode : RingEventMode) (off : PackedIndex) :
+@[simp, oasis_helper]
+theorem encodePackedEventSuppressLE_length (mode : RingEventMode) (off : PackedIndex) :
     (encodePackedEventSuppressLE mode off).length = 4 := rfl
 
 /-- **Exact Round-Trip Decoding & Reserved-Zero Theorem for Raw 4-Byte LE
@@ -7563,7 +7557,7 @@ private theorem encodePackedEventSuppressLE_length (mode : RingEventMode) (off :
     (`32768`, fitting in the 15-bit `desc_event_off` field), `encodePackedEventSuppressLE mode off`
     satisfies the writer-side `packedEventSuppressReservedZeroCheck` (`reserved : 14 = 0`) and
     `decodePackedEventSuppressLE` recovers `some (mode, off)` with zero bitfield cross-talk. -/
-private theorem decodePackedEventSuppressLE_encodePackedEventSuppressLE
+@[oasis_helper] theorem decodePackedEventSuppressLE_encodePackedEventSuppressLE
     (mode : RingEventMode) (off : PackedIndex) (hoff : off.index < MAX_QUEUE_SIZE) :
     decodePackedEventSuppressLE (encodePackedEventSuppressLE mode off) = some (mode, off) ∧
     packedEventSuppressReservedZeroCheck (encodePackedEventSuppressLE mode off) = true := by
@@ -7600,7 +7594,7 @@ private theorem decodePackedEventSuppressLE_encodePackedEventSuppressLE
        `packedDevCheckEventParamsOk` per §2.8.10.1).
     2. Writer-side `packedEventSuppressReservedZeroCheck [b0, b1, b2, b3] = true` holds iff the
        upper 14 `reserved` bits are zero (`(decodeLE16 b2 b3).extractLsb' 2 14 = 0#14`, §2.8.14). -/
-private theorem decodePackedEventSuppressLE_reserved_characterization (b0 b1 b2 b3 : UInt8) :
+@[oasis_helper] theorem decodePackedEventSuppressLE_reserved_characterization (b0 b1 b2 b3 : UInt8) :
     (∃ mode off, decodePackedEventSuppressLE [b0, b1, b2, b3] = some (mode, off)) ∧
     ((decodeLE16 b2 b3).extractLsb' 0 2 = 3#2 →
       (decodePackedEventSuppressLE [b0, b1, b2, b3]).map Prod.fst = some .Reserved) ∧
@@ -7615,7 +7609,7 @@ private theorem decodePackedEventSuppressLE_reserved_characterization (b0 b1 b2 
   · unfold packedEventSuppressReservedZeroCheck
     simp
 
-private theorem readPackedDescAt_writeSpan_eq (mem : GuestByteMem)
+@[oasis_helper] theorem readPackedDescAt_writeSpan_eq (mem : GuestByteMem)
     (table idx : Nat) (d : PackedDesc) :
     readPackedDescAt
       (writeSpan mem (table + 16 * idx) (encodePackedDescLE d)) table idx = some d := by
@@ -7627,7 +7621,7 @@ private theorem readPackedDescAt_writeSpan_eq (mem : GuestByteMem)
   rw [hRead]
   exact decodePackedDescLE_encodePackedDescLE d
 
-private theorem readPackedDescAt_writeSpan_disjoint (mem : GuestByteMem)
+@[oasis_helper] theorem readPackedDescAt_writeSpan_disjoint (mem : GuestByteMem)
     (base table idx : Nat) (vals : List UInt8)
     (hDisj : GuestRange.disjoint ⟨base, vals.length⟩ ⟨table + 16 * idx, 16⟩) :
     readPackedDescAt (writeSpan mem base vals) table idx =
@@ -7642,7 +7636,7 @@ private example : packedEventLayout.offsetOf .desc (by decide) = 0 ∧
     packedEventLayout.offsetOf .flags (by decide) = 2 :=
   ⟨rfl, rfl⟩
 
-private theorem readPackedEventSuppressAt_writeSpan_eq (mem : GuestByteMem)
+@[oasis_helper] theorem readPackedEventSuppressAt_writeSpan_eq (mem : GuestByteMem)
     (addr : Addr) (mode : RingEventMode) (off : PackedIndex)
     (hoff : off.index < MAX_QUEUE_SIZE) :
     readPackedEventSuppressAt
@@ -7655,7 +7649,7 @@ private theorem readPackedEventSuppressAt_writeSpan_eq (mem : GuestByteMem)
   rw [hRead]
   exact (decodePackedEventSuppressLE_encodePackedEventSuppressLE mode off hoff).1
 
-private theorem readPackedEventSuppressAt_writeSpan_disjoint (mem : GuestByteMem)
+@[oasis_helper] theorem readPackedEventSuppressAt_writeSpan_disjoint (mem : GuestByteMem)
     (base addr : Addr) (vals : List UInt8)
     (hDisj : GuestRange.disjoint ⟨base, vals.length⟩ ⟨addr, 4⟩) :
     readPackedEventSuppressAt (writeSpan mem base vals) addr =
@@ -7664,7 +7658,7 @@ private theorem readPackedEventSuppressAt_writeSpan_disjoint (mem : GuestByteMem
   dsimp only [packedEventBytes_eq]
   rw [readBytesAt_writeSpan_disjoint mem base addr 4 vals hDisj]
 
-private theorem packedDescEntry_within (cfg : VqConfig) {idx : Nat} (hIdx : idx < cfg.size) :
+@[oasis_helper] theorem packedDescEntry_within (cfg : VqConfig) {idx : Nat} (hIdx : idx < cfg.size) :
     cfg.packedDescArea.containsRange ⟨cfg.descAddr + 16 * idx, 16⟩ := by
   unfold VqConfig.packedDescArea GuestRange.containsRange
   right; dsimp only [packedDescStride_eq]; omega
@@ -7682,7 +7676,7 @@ private theorem packedDescEntry_within (cfg : VqConfig) {idx : Nat} (hIdx : idx 
     3. Writing a 4-byte LE `encodePackedEventSuppressLE mode off` (`off.index < MAX_QUEUE_SIZE`) at
        `cfg.deviceEventAddr` updates `(deviceEventMode, deviceEventOff)` while leaving the entire
        descriptor ring and `driverEventAddr` untouched. -/
-private theorem packedByteMem_write_nonInterference
+@[oasis_helper] theorem packedByteMem_write_nonInterference
     {cfg : VqConfig} {ram : RamLayout} {mem : GuestByteMem} {ring : PackedSharedRing}
     (hwf : cfg.packedWF ram = true)
     (hmatch : PackedByteMemMatches cfg mem ring) :
@@ -7783,7 +7777,7 @@ private theorem packedByteMem_write_nonInterference
        and firing `.notified true` across the skipped `usedEvent = 1` offset.
     3. `splitDrvDrainAllUsedInOrder` reclaims all 3 prefix requests (`activeReqs = []`,
        `freeSlots.length = 8`, `lastSeenUsed = 3`). -/
-private theorem witness_split_inOrder_batch_and_dev_dekker :
+@[oasis_helper] theorem witness_split_inOrder_batch_and_dev_dekker :
     let cfg : VqConfig := {
       size := 8
       features := { inOrder := true, eventIdx := true }
@@ -7847,7 +7841,7 @@ private theorem witness_split_inOrder_batch_and_dev_dekker :
        (`tailWrites.reverse`, exercising §2.8.12 reordering!) yields `packedDrvConsumeUsed = none`
        both after a partial single-tail write and after `ringAfterTail`, and atomically yields
        `[(20, 24), (21, 32), (22, 64)]` after `ringFinal`. -/
-private theorem witness_packed_non_pow2_inOrder_multilap_and_multibuffer :
+@[oasis_helper] theorem witness_packed_non_pow2_inOrder_multilap_and_multibuffer :
     let ram : RamLayout := { ranges := [⟨0, 0x100000⟩] }
     let pol := QueuePolicy.oasisStrict
     -- Part A: `size = 3` non-power-of-two `VIRTIO_F_IN_ORDER` multi-lap wrap over skipped slot 1

@@ -41,20 +41,20 @@ namespace LeanVirtio.Transport
 
 /-! ## 1. Shared Bitwise, List, Address, and Notification Lemmas -/
 
-private theorem bv8_or_64_and_64 (x : BitVec 8) : ((x ||| 64#8) &&& 64#8) = 64#8 := by
+@[oasis_helper] theorem bv8_or_64_and_64 (x : BitVec 8) : ((x ||| 64#8) &&& 64#8) = 64#8 := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   simp only [BitVec.getLsbD_or, BitVec.getLsbD_and]
   cases BitVec.getLsbD 64#8 i <;> simp
 
-private theorem bv8_or_128_and_8 (x : BitVec 8) : ((x ||| 128#8) &&& 8#8) = (x &&& 8#8) := by
+@[oasis_helper] theorem bv8_or_128_and_8 (x : BitVec 8) : ((x ||| 128#8) &&& 8#8) = (x &&& 8#8) := by
   simp [BitVec.and_or_distrib_right]
 
-private theorem bv8_or_64_and_8 (x : BitVec 8) : ((x ||| 64#8) &&& 8#8) = (x &&& 8#8) := by
+@[oasis_helper] theorem bv8_or_64_and_8 (x : BitVec 8) : ((x ||| 64#8) &&& 8#8) = (x &&& 8#8) := by
   simp [BitVec.and_or_distrib_right]
 
-@[local simp]
-private theorem updateListAt_length {α : Type} (xs : List α) (idx : Nat) (f : α → α) :
+@[simp, oasis_helper]
+theorem updateListAt_length {α : Type} (xs : List α) (idx : Nat) (f : α → α) :
     (updateListAt xs idx f).length = xs.length := by
   induction xs generalizing idx with
   | nil => simp [updateListAt]
@@ -63,7 +63,7 @@ private theorem updateListAt_length {α : Type} (xs : List α) (idx : Nat) (f : 
     | zero => simp [updateListAt]
     | succ n => simp [updateListAt, ih]
 
-private theorem updateListAt_getElem?_eq {α : Type} (xs : List α) (idx : Nat) (f : α → α) :
+@[oasis_helper] theorem updateListAt_getElem?_eq {α : Type} (xs : List α) (idx : Nat) (f : α → α) :
     (updateListAt xs idx f)[idx]? = (xs[idx]?).map f := by
   induction xs generalizing idx with
   | nil => simp [updateListAt]
@@ -72,7 +72,7 @@ private theorem updateListAt_getElem?_eq {α : Type} (xs : List α) (idx : Nat) 
     | zero => simp [updateListAt]
     | succ n => simp [updateListAt, ih]
 
-private theorem updateListAt_getElem?_ne {α : Type} (xs : List α) (idx j : Nat) (f : α → α)
+@[oasis_helper] theorem updateListAt_getElem?_ne {α : Type} (xs : List α) (idx j : Nat) (f : α → α)
     (hne : j ≠ idx) :
     (updateListAt xs idx f)[j]? = xs[j]? := by
   induction xs generalizing idx j with
@@ -90,7 +90,7 @@ private theorem updateListAt_getElem?_ne {α : Type} (xs : List α) (idx j : Nat
         have hne' : m ≠ n := fun h => hne (by omega)
         simp [updateListAt, ih n m hne']
 
-private theorem updateListAt_getElem?_cases {α : Type} (xs : List α) (idx j : Nat) (f : α → α) {q : α}
+@[oasis_helper] theorem updateListAt_getElem?_cases {α : Type} (xs : List α) (idx j : Nat) (f : α → α) {q : α}
     (h : (updateListAt xs idx f)[j]? = some q) :
     (j = idx ∧ ∃ q0, xs[idx]? = some q0 ∧ q = f q0) ∨ (j ≠ idx ∧ xs[j]? = some q) := by
   by_cases hje : j = idx
@@ -104,11 +104,11 @@ private theorem updateListAt_getElem?_cases {α : Type} (xs : List α) (idx j : 
   · rw [updateListAt_getElem?_ne xs idx j f hje] at h
     exact Or.inr ⟨hje, h⟩
 
-private theorem initQueueSlots_length (kind : TransportKind) (maxSizes : List Nat) :
+@[oasis_helper] theorem initQueueSlots_length (kind : TransportKind) (maxSizes : List Nat) :
     (initQueueSlots kind maxSizes).length = maxSizes.length := by
   simp [initQueueSlots]
 
-private theorem initQueueSlots_all_disabled (kind : TransportKind) (maxSizes : List Nat) (i : Nat)
+@[oasis_helper] theorem initQueueSlots_all_disabled (kind : TransportKind) (maxSizes : List Nat) (i : Nat)
     {q : QueueSlotConfig} (hq : (initQueueSlots kind maxSizes)[i]? = some q) :
     q.enabled = false ∧
     q.resetting = false ∧
@@ -129,18 +129,18 @@ private theorem initQueueSlots_all_disabled (kind : TransportKind) (maxSizes : L
       simp [QueueSlotConfig.initFor]
 
 /-- Reassembled 64-bit address fits strictly below `2^64`. -/
-private theorem assembleAddr64_lt_U64 (lo hi : BitVec 32) :
+@[oasis_helper] theorem assembleAddr64_lt_U64 (lo hi : BitVec 32) :
     (assembleAddr64 lo hi).toNat < U64_MOD :=
   (assembleAddr64 lo hi).isLt
 
 /-- Reassembled 64-bit address decomposes cleanly into its low and high 32-bit halves. -/
-private theorem assembleAddr64_split_parts (lo hi : BitVec 32) :
+@[oasis_helper] theorem assembleAddr64_split_parts (lo hi : BitVec 32) :
     (assembleAddr64 lo hi).extractLsb' 0 32 = lo ∧
     (assembleAddr64 lo hi).extractLsb' 32 32 = hi :=
   ⟨BitVec.extractLsb'_append_eq_right, BitVec.extractLsb'_append_eq_left⟩
 
 /-- §2.9 round-trip: decoding an encoded 32-bit driver notification recovers all fields. -/
-private theorem decodeDriverNotify32_encodeDriverNotify32 (p : DriverNotifyPayload) :
+@[oasis_helper] theorem decodeDriverNotify32_encodeDriverNotify32 (p : DriverNotifyPayload) :
     decodeDriverNotify32 (encodeDriverNotify32 p) = p := by
   cases p with
   | mk vqId nextOff nextWrap =>
@@ -161,8 +161,8 @@ private theorem decodeDriverNotify32_encodeDriverNotify32 (p : DriverNotifyPaylo
 /-- Exact `exec ↔ decl` equivalence for `decodeDriverNotify` (§2.9, §4.1.5.2.1, §4.2.2.2, §6). -/
 @[model_check "lifecycle.features.notif_config_data_transport_scope",
   model_check "pci.notify.notif_config_data_token",
-  model_check "pci.notify.width_and_payload_data"]
-private theorem decodeDriverNotify_ok_iff
+  model_check "pci.notify.width_and_payload_data", oasis_helper]
+theorem decodeDriverNotify_ok_iff
     (kind : TransportKind)
     (notificationData notifConfigData ringPacked : Bool)
     (vqIndex queueNotifConfigData : BitVec 16)
@@ -217,7 +217,7 @@ private theorem decodeDriverNotify_ok_iff
 
 /-- §2.9 round-trip without `VIRTIO_F_NOTIFICATION_DATA` across PCI (2-byte) and MMIO (4-byte),
     handling both `NOTIF_CONFIG_DATA = false` (`vqIndex`) and `true` (`queueNotifConfigData`). -/
-private theorem decodeDriverNotify_vqOnly_roundtrip
+@[oasis_helper] theorem decodeDriverNotify_vqOnly_roundtrip
     (kind : TransportKind) (notifConfigData ringPacked : Bool)
     (vqIndex queueNotifConfigData : BitVec 16)
     (hMmio : kind = .mmio → notifConfigData = false) :
@@ -243,7 +243,7 @@ private theorem decodeDriverNotify_vqOnly_roundtrip
 
 /-- §2.9 Split Virtqueue round-trip with `VIRTIO_F_NOTIFICATION_DATA` (16-bit `availIdx` in `[31:16]`),
     covering both `NOTIF_CONFIG_DATA = false` and `true` on PCI and `false` on MMIO. -/
-private theorem decodeDriverNotify_encodeSplitNotify32
+@[oasis_helper] theorem decodeDriverNotify_encodeSplitNotify32
     (kind : TransportKind) (notifConfigData : Bool)
     (vqIndex queueNotifConfigData availIdx : BitVec 16)
     (hMmio : kind = .mmio → notifConfigData = false) :
@@ -270,7 +270,7 @@ private theorem decodeDriverNotify_encodeSplitNotify32
 
 /-- §2.9 Packed Virtqueue round-trip with `VIRTIO_F_NOTIFICATION_DATA` (15-bit `nextOff` in `[30:16]`,
     1-bit `nextWrap` in bit `31`), proving bit `31` never bleeds into `nextOff` when `nextWrap = true`. -/
-private theorem decodeDriverNotify_encodePackedNotify32
+@[oasis_helper] theorem decodeDriverNotify_encodePackedNotify32
     (kind : TransportKind) (notifConfigData : Bool)
     (vqIndex queueNotifConfigData : BitVec 16) (nextOff : BitVec 15) (nextWrap : Bool)
     (hMmio : kind = .mmio → notifConfigData = false) :
@@ -295,7 +295,7 @@ private theorem decodeDriverNotify_encodePackedNotify32
   · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hLo, hOffEq, hWrapEq]
 
 /-- §6 / §4.2 (`AMB-16`): `VIRTIO_F_NOTIF_CONFIG_DATA` is PCI-only; MMIO rejects it unconditionally. -/
-private theorem decodeDriverNotify_mmio_forbids_notifConfigData
+@[oasis_helper] theorem decodeDriverNotify_mmio_forbids_notifConfigData
     (nd rp : Bool) (vqIndex qcfg : BitVec 16) (widthBytes : Nat) (raw : BitVec 32) :
     decodeDriverNotify .mmio nd true rp vqIndex qcfg widthBytes raw =
       .error .notifConfigDataUnsupportedOnMmio := rfl
@@ -381,8 +381,8 @@ theorem pci_notify_config_data_with_notif_data
 @[model_check "lifecycle.features.device_offered_and_features_ok",
   model_check "lifecycle.reset.device_zero_and_quiesce",
   model_check "lifecycle.status.failed_and_needs_reset_gates",
-  model_check "lifecycle.suspend.device_preinit_and_unnegotiated_ignore"]
-private theorem validateStatusWrite_iff_rel
+  model_check "lifecycle.suspend.device_preinit_and_unnegotiated_ignore", oasis_helper]
+theorem validateStatusWrite_iff_rel
     (cur : BitVec 8) (newS : Nat) (acc suspNeg : Bool) (res : StatusWriteResult) :
     validateStatusWrite cur newS acc suspNeg = res ↔ StatusWriteRel cur newS acc suspNeg res := by
   have hOfNatEq : ∀ {a : Nat} {b : BitVec 8}, a < 256 → BitVec.ofNat 8 a = b → a = b.toNat := by
@@ -624,7 +624,7 @@ private theorem validateStatusWrite_iff_rel
     Every accepted forward `validateStatusWrite` step follows strictly one of the four
     canonical OASIS §3.1.1 initialization transitions, preserves all previously set bits,
     and requires device feature acceptance when latching `FEATURES_OK`. -/
-private theorem T_lifecycle_status_monotonic
+@[oasis_helper] theorem T_lifecycle_status_monotonic
     {cur next : BitVec 8} {newS : Nat} {acc suspNeg : Bool}
     (h : validateStatusWrite cur newS acc suspNeg = .advanced next) :
     ValidForwardStep cur next ∧
@@ -642,7 +642,7 @@ private theorem T_lifecycle_status_monotonic
     exact ⟨Or.inr (Or.inr (Or.inr ⟨rfl, rfl⟩)), rfl, fun hEq => by cases hEq⟩
 
 /-- Helper: `.failedLatched nextStatus` always equals `cur ||| VIRTIO_STATUS_FAILED`. -/
-private theorem validateStatusWrite_failedLatched_eq
+@[oasis_helper] theorem validateStatusWrite_failedLatched_eq
     {cur next : BitVec 8} {newS : Nat} {acc suspNeg : Bool}
     (h : validateStatusWrite cur newS acc suspNeg = .failedLatched next) :
     next = (cur ||| VIRTIO_STATUS_FAILED) := by
@@ -650,7 +650,7 @@ private theorem validateStatusWrite_failedLatched_eq
   | latch_failed _ _ _ _ _ _ _ hExact => exact hExact
 
 /-- Helper: `.featuresOkRejected nextStatus` leaves `status` equal to `cur`. -/
-private theorem validateStatusWrite_featuresOkRejected_eq
+@[oasis_helper] theorem validateStatusWrite_featuresOkRejected_eq
     {cur next : BitVec 8} {newS : Nat} {acc suspNeg : Bool}
     (h : validateStatusWrite cur newS acc suspNeg = .featuresOkRejected next) :
     next = cur := by
@@ -659,7 +659,7 @@ private theorem validateStatusWrite_featuresOkRejected_eq
 
 /-- Helper: `.suspendRequested nextStatus` implies `cur = STATUS_INIT_DRIVER_OK`,
     `nextStatus = STATUS_SUSPENDING`, and `suspNeg = true` (§3.4). -/
-private theorem validateStatusWrite_suspendRequested_eq
+@[oasis_helper] theorem validateStatusWrite_suspendRequested_eq
     {cur next : BitVec 8} {newS : Nat} {acc suspNeg : Bool}
     (h : validateStatusWrite cur newS acc suspNeg = .suspendRequested next) :
     cur = STATUS_INIT_DRIVER_OK ∧ next = STATUS_SUSPENDING ∧ suspNeg = true := by
@@ -668,7 +668,7 @@ private theorem validateStatusWrite_suspendRequested_eq
 
 /-- Helper: `.resumeRequested nextStatus` implies `cur = STATUS_SUSPENDED`,
     `nextStatus = STATUS_SUSPENDING`, and `suspNeg = true` (§3.4). -/
-private theorem validateStatusWrite_resumeRequested_eq
+@[oasis_helper] theorem validateStatusWrite_resumeRequested_eq
     {cur next : BitVec 8} {newS : Nat} {acc suspNeg : Bool}
     (h : validateStatusWrite cur newS acc suspNeg = .resumeRequested next) :
     cur = STATUS_SUSPENDED ∧ next = STATUS_SUSPENDING ∧ suspNeg = true := by
@@ -676,7 +676,7 @@ private theorem validateStatusWrite_resumeRequested_eq
   exact ⟨rfl, rfl, rfl⟩
 
 /-- Writing `0` to `validateStatusWrite` ALWAYS produces `.reset` from any status. -/
-private theorem validateStatusWrite_zero_always_resets (cur : BitVec 8) (acc : Bool) (suspNeg : Bool := false) :
+@[oasis_helper] theorem validateStatusWrite_zero_always_resets (cur : BitVec 8) (acc : Bool) (suspNeg : Bool := false) :
     validateStatusWrite cur 0 acc suspNeg = .reset := by
   simp [validateStatusWrite]
 
@@ -761,8 +761,8 @@ theorem T_lifecycle_needsReset_blocks_forward
     Writing `0` to status resets the transport-agnostic lifecycle FSM to `initLifecycleState`,
     clearing `status`, `driverFeatures`, `featuresLocked`, `configChangePending`,
     `suspendTransition`, and `deferredConfigChange`. -/
-@[model_check "lifecycle.reset.device_zero_and_quiesce"]
-private theorem T_lifecycle_reset_complete (cfg : LifecycleConfig) (st : LifecycleState) :
+@[model_check "lifecycle.reset.device_zero_and_quiesce", oasis_helper]
+theorem T_lifecycle_reset_complete (cfg : LifecycleConfig) (st : LifecycleState) :
     stepLifecycle cfg st (.writeStatus 0) = .ok initLifecycleState := by
   simp [stepLifecycle, validateStatusWrite_zero_always_resets]
 
@@ -778,7 +778,7 @@ theorem lifecycle_reset_clears_config_change_pending (cfg : LifecycleConfig) (st
 
 /-- Setting `DEVICE_NEEDS_RESET` while `DRIVER_OK` is set latches bit 6 AND sets
     `configChangePending = true` (§2.1.2). -/
-private theorem T_lifecycle_needsReset_notifies_when_driver_ok
+@[oasis_helper] theorem T_lifecycle_needsReset_notifies_when_driver_ok
     (cfg : LifecycleConfig) (st : LifecycleState)
     (hDrvOk : statusHasBit st.status VIRTIO_STATUS_DRIVER_OK = true) :
     ∃ st',
@@ -808,19 +808,19 @@ theorem lifecycle_needs_reset_notifies_when_driver_ok
     Inductive invariant of the lifecycle FSM asserting that whenever `featuresLocked` is true,
     the negotiated `driverFeatures` satisfy modern `VIRTIO_F_VERSION_1`, subset-of-offered,
     transport restrictions (including `cfg.sriovCap` PCI capability gating), and feature dependencies. -/
-private def LifecycleInv (cfg : LifecycleConfig) (st : LifecycleState) : Prop :=
+@[expose] def LifecycleInv (cfg : LifecycleConfig) (st : LifecycleState) : Prop :=
   (statusHasBit st.status VIRTIO_STATUS_FEATURES_OK = true → st.featuresLocked = true) ∧
   (st.featuresLocked = true →
     deviceOfferedFeaturesValid cfg.kind cfg.offeredFeatures cfg.featureDeps cfg.sriovCap = true ∧
     driverAcceptedFeaturesValid cfg.kind cfg.offeredFeatures st.driverFeatures cfg.featureDeps cfg.sriovCap = true)
 
-private theorem initLifecycleState_inv (cfg : LifecycleConfig) :
+@[oasis_helper] theorem initLifecycleState_inv (cfg : LifecycleConfig) :
     LifecycleInv cfg initLifecycleState := by
   constructor
   · intro h; simp [initLifecycleState, statusHasBit, VIRTIO_STATUS_FEATURES_OK] at h
   · intro h; simp [initLifecycleState] at h
 
-private theorem stepLifecycle_preserves_inv (cfg : LifecycleConfig) {st : LifecycleState}
+@[oasis_helper] theorem stepLifecycle_preserves_inv (cfg : LifecycleConfig) {st : LifecycleState}
     (hInv : LifecycleInv cfg st) (act : LifecycleAction) :
     LifecycleInv cfg (stepLifecycle cfg st act).state := by
   rcases hInv with ⟨hFeatLock, hValid⟩
@@ -949,7 +949,7 @@ private theorem stepLifecycle_preserves_inv (cfg : LifecycleConfig) {st : Lifecy
     · exact ⟨hFeatLock, hValid⟩
 
 /-- Trace-level preservation of `LifecycleInv` across any `runLifecycleTrace` sequence (§2.1–§3.4). -/
-private theorem T_lifecycle_trace_preserves_inv (cfg : LifecycleConfig) (acts : List LifecycleAction) :
+@[oasis_helper] theorem T_lifecycle_trace_preserves_inv (cfg : LifecycleConfig) (acts : List LifecycleAction) :
     LifecycleInv cfg (runLifecycleTrace cfg initLifecycleState acts).1 := by
   suffices h : ∀ (st : LifecycleState) (acc : List LifecycleOutcome),
       LifecycleInv cfg st →
@@ -965,8 +965,8 @@ private theorem T_lifecycle_trace_preserves_inv (cfg : LifecycleConfig) (acts : 
       (stepLifecycle_preserves_inv cfg hInv act)
 
 /-- Classification soundness of `classifyStatus` across all 9 `LifecyclePhase` variants (§2.1, §3.1, §3.4). -/
-@[model_check "lifecycle.status.monotonic_init"]
-private theorem classifyStatus_init_ladder :
+@[model_check "lifecycle.status.monotonic_init", oasis_helper]
+theorem classifyStatus_init_ladder :
     classifyStatus 0#8 = .reset ∧
     classifyStatus STATUS_INIT_ACK = .acknowledged ∧
     classifyStatus STATUS_INIT_DRIVER = .driverLoaded ∧
@@ -979,7 +979,7 @@ private theorem classifyStatus_init_ladder :
   decide
 
 /-- Feature writes are always rejected once `featuresLocked = true` (§3.1.1 step 5). -/
-private theorem T_lifecycle_features_immutable_once_locked
+@[oasis_helper] theorem T_lifecycle_features_immutable_once_locked
     (cfg : LifecycleConfig) (st : LifecycleState) (sel word : Nat)
     (hLocked : st.featuresLocked = true) :
     stepLifecycle cfg st (.writeDriverFeatureWord sel word) =
@@ -997,7 +997,7 @@ theorem lifecycle_features_immutable_after_features_ok
 /-! ## 2b. Bidirectional `exec ↔ decl` Feature & Lifecycle Equivalences and `sriovCap` Proofs -/
 
 /-- Exact `exec ↔ decl` equivalence for `featureDepsSatisfied` (§2.2.1, §2.2.2). -/
-private theorem featureDepsSatisfied_iff (mask : Nat) (deps : List FeatureDep) :
+@[oasis_helper] theorem featureDepsSatisfied_iff (mask : Nat) (deps : List FeatureDep) :
     featureDepsSatisfied mask deps = true ↔ FeatureDepsSatisfiedProp mask deps := by
   unfold featureDepsSatisfied FeatureDepsSatisfiedProp
   simp only [List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true']
@@ -1014,8 +1014,8 @@ private theorem featureDepsSatisfied_iff (mask : Nat) (deps : List FeatureDep) :
 /-- Exact `exec ↔ decl` equivalence for `deviceOfferedFeaturesValid` (§2.2.2, §6.2). -/
 @[model_check "lifecycle.features.device_offered_and_features_ok",
   model_check "lifecycle.features.sriov_pci_cap_gate",
-  model_check "lifecycle.features.version_1_required"]
-private theorem deviceOfferedFeaturesValid_iff
+  model_check "lifecycle.features.version_1_required", oasis_helper]
+theorem deviceOfferedFeaturesValid_iff
     (kind : TransportKind) (offered : Nat) (deps : List FeatureDep) (sriovCap : Bool) :
     deviceOfferedFeaturesValid kind offered deps sriovCap = true ↔
       DeviceOfferedFeaturesProp kind offered deps sriovCap := by
@@ -1027,8 +1027,8 @@ private theorem deviceOfferedFeaturesValid_iff
 @[model_check "lifecycle.features.driver_subset_and_deps",
   model_check "lifecycle.features.sriov_pci_cap_gate",
   model_check "lifecycle.features.version_1_required",
-  model_check "lifecycle.features.vq_feature_projection"]
-private theorem driverAcceptedFeaturesValid_iff
+  model_check "lifecycle.features.vq_feature_projection", oasis_helper]
+theorem driverAcceptedFeaturesValid_iff
     (kind : TransportKind) (offered accepted : Nat) (deps : List FeatureDep) (sriovCap : Bool) :
     driverAcceptedFeaturesValid kind offered accepted deps sriovCap = true ↔
       DriverAcceptedFeaturesProp kind offered accepted deps sriovCap := by
@@ -1039,8 +1039,8 @@ private theorem driverAcceptedFeaturesValid_iff
 
 /-- On MMIO transport, PCI-only reserved features (`SR_IOV`, `NOTIF_CONFIG_DATA`, `ADMIN_VQ`)
     can never be validly accepted (§6). -/
-@[model_check "lifecycle.features.notif_config_data_transport_scope"]
-private theorem T_mmio_forbids_pci_only_features (offered accepted : Nat) (deps : List FeatureDep)
+@[model_check "lifecycle.features.notif_config_data_transport_scope", oasis_helper]
+theorem T_mmio_forbids_pci_only_features (offered accepted : Nat) (deps : List FeatureDep)
     (hValid : driverAcceptedFeaturesValid .mmio offered accepted deps = true) :
     hasFeatureBit accepted VIRTIO_F_SR_IOV = false ∧
     hasFeatureBit accepted VIRTIO_F_NOTIF_CONFIG_DATA = false ∧
@@ -1154,7 +1154,7 @@ theorem mmio_device_forbids_admin_vq (offered : Nat) (deps : List FeatureDep) (s
 /-- **PCI SR-IOV Capability Gate (§6)**:
     A PCI device WITHOUT a PCI SR-IOV capability structure (`sriovCap = false`) MUST NOT offer
     `VIRTIO_F_SR_IOV`, and a driver MUST NOT negotiate `VIRTIO_F_SR_IOV` on it. -/
-private theorem pci_without_sriov_cap_forbids_sriov (offered accepted : Nat) (deps : List FeatureDep) :
+@[oasis_helper] theorem pci_without_sriov_cap_forbids_sriov (offered accepted : Nat) (deps : List FeatureDep) :
     (DeviceOfferedFeaturesProp .pci offered deps false → hasFeatureBit offered VIRTIO_F_SR_IOV = false) ∧
     (DriverAcceptedFeaturesProp .pci offered accepted deps false → hasFeatureBit accepted VIRTIO_F_SR_IOV = false) := by
   have hZero : (allowedFeaturesMask .pci false &&& featureBit VIRTIO_F_SR_IOV) = 0 := by decide
@@ -1183,7 +1183,7 @@ theorem pci_driver_without_sriov_cap_forbids_sriov (offered accepted : Nat) (dep
 /-- Independent consequence theorem on `DeviceOfferedFeaturesProp` and `DriverAcceptedFeaturesProp`
     refuting missing `VIRTIO_F_VERSION_1`, unoffered feature acceptance, broken dependencies,
     MMIO PCI-only bits, and PCI `SR_IOV` without SR-IOV capability (§2.2, §6). -/
-private theorem feature_props_consequences :
+@[oasis_helper] theorem feature_props_consequences :
     (∀ kind deps sriovCap, ¬ DeviceOfferedFeaturesProp kind 0 deps sriovCap) ∧
     (¬ DriverAcceptedFeaturesProp .pci (featureBit VIRTIO_F_VERSION_1) 0 [] true) ∧
     (¬ DriverAcceptedFeaturesProp .pci (featureBit VIRTIO_F_VERSION_1)
@@ -1221,8 +1221,8 @@ private theorem feature_props_consequences :
   model_check "lifecycle.status.monotonic_init",
   model_check "lifecycle.suspend.device_completion_or_needs_reset",
   model_check "lifecycle.suspend.device_quiescence_and_deferred_config_irq",
-  model_check "lifecycle.suspend.driver_preconditions_and_handshake"]
-private theorem stepLifecycle_iff_rel
+  model_check "lifecycle.suspend.driver_preconditions_and_handshake", oasis_helper]
+theorem stepLifecycle_iff_rel
     (cfg : LifecycleConfig) (st : LifecycleState) (act : LifecycleAction) (out : LifecycleOutcome) :
     stepLifecycle cfg st act = out ↔ LifecycleStepRel cfg st act out := by
   have hAccIff :
@@ -1408,7 +1408,7 @@ private theorem stepLifecycle_iff_rel
 /-! ## 2c. OASIS VIRTIO 1.4 Device Suspend & Resume Consequence Theorems (§2.1, §3.4, §6) -/
 
 /-- §3.4.1 / §6: Setting `SUSPEND` without negotiating `VIRTIO_F_SUSPEND` is rejected. -/
-private theorem T_lifecycle_suspend_requires_feature (acc : Bool) :
+@[oasis_helper] theorem T_lifecycle_suspend_requires_feature (acc : Bool) :
     validateStatusWrite STATUS_INIT_DRIVER_OK STATUS_SUSPENDING.toNat acc false =
       .rejected (.suspendNotNegotiated STATUS_INIT_DRIVER_OK STATUS_SUSPENDING) ∧
     validateStatusWrite STATUS_SUSPENDED STATUS_SUSPENDING.toNat acc false =
@@ -1418,7 +1418,7 @@ private theorem T_lifecycle_suspend_requires_feature (acc : Bool) :
 /-- §3.4.2 (`dev-device-suspend#967db59e`): Any driver attempt to set `SUSPEND` before
     the device has completed initialization (`DRIVER_OK`) is rejected/ignored regardless
     of feature acceptance or `VIRTIO_F_SUSPEND` negotiation. -/
-private theorem T_lifecycle_suspend_ignored_before_driver_ok
+@[oasis_helper] theorem T_lifecycle_suspend_ignored_before_driver_ok
     {cur : BitVec 8} (acc suspNeg : Bool)
     (hPre : cur = 0#8 ∨ cur = STATUS_INIT_ACK ∨ cur = STATUS_INIT_DRIVER ∨ cur = STATUS_INIT_FEATURES_OK) :
     ∃ err, validateStatusWrite cur (cur ||| VIRTIO_STATUS_SUSPEND).toNat acc suspNeg = .rejected err := by
@@ -1428,7 +1428,7 @@ private theorem T_lifecycle_suspend_ignored_before_driver_ok
 /-- §3.4: Complete Device Suspend & Resume lifecycle roundtrip:
     `DRIVER_OK` → write `SUSPEND` (`STATUS_SUSPENDING`) → `deviceCompleteSuspend true` (`STATUS_SUSPENDED`)
     → write `DRIVER_OK` (`STATUS_SUSPENDING`, resuming) → `deviceCompleteResume true` (`STATUS_INIT_DRIVER_OK`). -/
-private theorem T_lifecycle_suspend_resume_roundtrip
+@[oasis_helper] theorem T_lifecycle_suspend_resume_roundtrip
     (cfg : LifecycleConfig) (st : LifecycleState)
     (hDok : st.status = STATUS_INIT_DRIVER_OK)
     (hLocked : st.featuresLocked = true)
@@ -1497,7 +1497,7 @@ theorem lifecycle_resume_completes_to_driver_ok
 
 /-- §3.4.2: Failing to suspend or failing to resume MUST set `DEVICE_NEEDS_RESET`
     and signal a configuration-change notification. -/
-private theorem T_lifecycle_suspend_resume_failure_sets_needs_reset
+@[oasis_helper] theorem T_lifecycle_suspend_resume_failure_sets_needs_reset
     (cfg : LifecycleConfig) (st : LifecycleState)
     (hStatus : st.status = STATUS_SUSPENDING) :
     (st.suspendTransition = .suspending →
@@ -1557,7 +1557,7 @@ theorem lifecycle_resume_failure_notifies_config_change
 /-- §3.4.2 (`AMB-22`): A configuration change occurring while suspended (`STATUS_SUSPENDED`)
     MUST NOT raise `configChangePending` immediately; instead it is latched in
     `deferredConfigChange` and delivered upon successful resume. -/
-private theorem T_lifecycle_suspend_defers_config_change_until_resume
+@[oasis_helper] theorem T_lifecycle_suspend_defers_config_change_until_resume
     (cfg : LifecycleConfig) (st : LifecycleState)
     (hSusp : st.status = STATUS_SUSPENDED)
     (hClean : st.configChangePending = false)
@@ -1609,7 +1609,7 @@ theorem lifecycle_suspended_config_change_notifies_on_resume
     (`STATUS_SUSPENDING`, `suspendTransition = .suspending`) is NOT silently dropped; it is
     latched in `deferredConfigChange`, survives `deviceCompleteSuspend true`, and is delivered
     upon `deviceCompleteResume true`. -/
-private theorem T_lifecycle_suspending_defers_config_change_until_resume
+@[oasis_helper] theorem T_lifecycle_suspending_defers_config_change_until_resume
     (cfg : LifecycleConfig) (st : LifecycleState)
     (hStatus : st.status = STATUS_SUSPENDING)
     (hTrans : st.suspendTransition = .suspending)
@@ -1637,8 +1637,8 @@ private theorem T_lifecycle_suspending_defers_config_change_until_resume
 /-- §3.4.1 / §3.4.2: Whenever `SUSPEND` is set (`STATUS_SUSPENDING` or `STATUS_SUSPENDED`),
     the device is NOT live (`isDeviceLive = false`) and driver Configuration Space writes
     and feature writes are blocked (`canWriteConfigSpace = false`, `canWriteDriverFeatures = false`). -/
-@[model_check "lifecycle.suspend.driver_quiescence"]
-private theorem T_lifecycle_suspend_blocks_live_and_config_writes
+@[model_check "lifecycle.suspend.driver_quiescence", oasis_helper]
+theorem T_lifecycle_suspend_blocks_live_and_config_writes
     {s : BitVec 8} (hSusp : statusHasBit s VIRTIO_STATUS_SUSPEND = true) :
     isDeviceLive s = false ∧
     canWriteConfigSpace s = false ∧
@@ -1664,8 +1664,8 @@ theorem lifecycle_suspend_blocks_feature_writes
   (T_lifecycle_suspend_blocks_live_and_config_writes hSusp).2.2
 
 /-- §2.1 / §3.4: `isDeviceLive` is always `false` whenever `FAILED` or `DEVICE_NEEDS_RESET` is set. -/
-@[model_check "lifecycle.status.failed_and_needs_reset_gates"]
-private theorem T_isDeviceLive_false_of_failed_or_needs_reset {s : BitVec 8}
+@[model_check "lifecycle.status.failed_and_needs_reset_gates", oasis_helper]
+theorem T_isDeviceLive_false_of_failed_or_needs_reset {s : BitVec 8}
     (h : statusHasBit s VIRTIO_STATUS_FAILED = true ∨
       statusHasBit s VIRTIO_STATUS_DEVICE_NEEDS_RESET = true) :
     isDeviceLive s = false := by
@@ -1687,16 +1687,16 @@ theorem lifecycle_needs_reset_not_live {s : BitVec 8}
   T_isDeviceLive_false_of_failed_or_needs_reset (Or.inr hNr)
 
 /-- §3.4: `classifyStatus` maps `STATUS_SUSPENDING` to `.suspending` and `STATUS_SUSPENDED` to `.suspended`. -/
-@[model_check "lifecycle.suspend.driver_preconditions_and_handshake"]
-private theorem T_classifyStatus_suspend :
+@[model_check "lifecycle.suspend.driver_preconditions_and_handshake", oasis_helper]
+theorem T_classifyStatus_suspend :
     classifyStatus STATUS_SUSPENDING = .suspending ∧
     classifyStatus STATUS_SUSPENDED = .suspended := by
   decide
 
 /-- §3.4.2 (`dev-device-suspend#967db59e`): `stepLifecycle` rejects any `SUSPEND` status write
     when `VIRTIO_F_SUSPEND` is not negotiated or before `DRIVER_OK` is set. -/
-@[model_check "lifecycle.suspend.device_preinit_and_unnegotiated_ignore"]
-private theorem T_stepLifecycle_suspend_rejected_unnegotiated_or_preinit
+@[model_check "lifecycle.suspend.device_preinit_and_unnegotiated_ignore", oasis_helper]
+theorem T_stepLifecycle_suspend_rejected_unnegotiated_or_preinit
     (cfg : LifecycleConfig) (st : LifecycleState)
     (hCase : (st.status = STATUS_INIT_DRIVER_OK ∧ hasFeatureBit st.driverFeatures VIRTIO_F_SUSPEND = false) ∨
       (st.status = 0#8 ∨ st.status = STATUS_INIT_ACK ∨ st.status = STATUS_INIT_DRIVER ∨
@@ -1730,7 +1730,7 @@ theorem stepLifecycle_suspend_rejected_before_driver_ok
 
 /-- §6: `VIRTIO_F_SUSPEND` (bit 43) is a transport-common modern feature allowed on BOTH
     PCI and MMIO transports alongside `VIRTIO_F_VERSION_1`. -/
-private theorem T_suspend_feature_allowed_on_pci_and_mmio :
+@[oasis_helper] theorem T_suspend_feature_allowed_on_pci_and_mmio :
     let feats := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_SUSPEND
     deviceOfferedFeaturesValid .pci feats [] false = true ∧
     driverAcceptedFeaturesValid .pci feats feats [] false = true ∧
@@ -1743,7 +1743,7 @@ private theorem T_suspend_feature_allowed_on_pci_and_mmio :
 variable {kind : TransportKind}
 
 /-- Exact `exec ↔ decl` equivalence for `ConfigSpaceState.accessValid` (§4.1.3.1, §4.2.2.2). -/
-private theorem configAccessValid_iff (cs : ConfigSpaceState kind) (offset width : Nat) :
+@[oasis_helper] theorem configAccessValid_iff (cs : ConfigSpaceState kind) (offset width : Nat) :
     cs.accessValid offset width = true ↔ cs.AccessValidProp offset width := by
   unfold ConfigSpaceState.accessValid
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
@@ -1762,8 +1762,8 @@ private theorem configAccessValid_iff (cs : ConfigSpaceState kind) (offset width
     · exact Or.inr h4
 
 /-- §4.1.3.1 / §4.2.2.2: `ConfigSpaceState.readLE?` succeeds iff `AccessValidProp` holds. -/
-@[model_check "config.access.width_alignment_and_bounds"]
-private theorem configReadLE?_isSome_iff_accessValid (cs : ConfigSpaceState kind) (offset width : Nat) :
+@[model_check "config.access.width_alignment_and_bounds", oasis_helper]
+theorem configReadLE?_isSome_iff_accessValid (cs : ConfigSpaceState kind) (offset width : Nat) :
     (cs.readLE? offset width).isSome = true ↔ cs.AccessValidProp offset width := by
   rw [← configAccessValid_iff]
   unfold ConfigSpaceState.readLE?
@@ -1782,8 +1782,8 @@ private theorem configReadLE?_isSome_iff_accessValid (cs : ConfigSpaceState kind
         List.getElem?_eq_getElem (by omega : offset + 3 < cs.deviceConfig.length)]
 
 /-- §4.1.3.1 / §4.2.2.2: `ConfigSpaceState.writeLE?` succeeds iff `AccessValidProp` holds. -/
-@[model_check "config.access.width_alignment_and_bounds"]
-private theorem configWriteLE?_isSome_iff_accessValid (cs : ConfigSpaceState kind) (offset width val : Nat) :
+@[model_check "config.access.width_alignment_and_bounds", oasis_helper]
+theorem configWriteLE?_isSome_iff_accessValid (cs : ConfigSpaceState kind) (offset width val : Nat) :
     (cs.writeLE? offset width val).isSome = true ↔ cs.AccessValidProp offset width := by
   rw [← configAccessValid_iff]
   unfold ConfigSpaceState.writeLE?
@@ -1847,7 +1847,7 @@ private theorem configAccessValid_rejects_misaligned_and_bad_width :
   · intro h; have := h.in_bounds; simp [ConfigSpaceState.init] at this
 
 /-- Exact `exec ↔ decl` equivalence for `configSnapshotConsistentCheck` (§2.5.1, §4.2.2). -/
-private theorem configSnapshotConsistentCheck_iff (genBefore genAfter : Nat) :
+@[oasis_helper] theorem configSnapshotConsistentCheck_iff (genBefore genAfter : Nat) :
     configSnapshotConsistentCheck genBefore genAfter = true ↔
       ConfigSnapshotConsistent genBefore genAfter := by
   unfold configSnapshotConsistentCheck ConfigSnapshotConsistent
@@ -1855,8 +1855,8 @@ private theorem configSnapshotConsistentCheck_iff (genBefore genAfter : Nat) :
 
 /-- No bound on device writes is needed between consecutive data reads. A changed byte
     forces a different generation even when the increment itself wraps. -/
-@[model_check "config.generation.device_bump_on_change"]
-private theorem T_config_generation_unchanged_implies_no_update
+@[model_check "config.generation.device_bump_on_change", oasis_helper]
+theorem T_config_generation_unchanged_implies_no_update
     {cs0 cs1 : ConfigSpaceState kind} {updates : List (Nat × List UInt8)}
     (hRun : updates.foldl (fun cur u => (cur.deviceUpdate? u.1 u.2).getD cur) cs0 = cs1)
     (hGen : cs1.afterRead.configGeneration = cs0.configGeneration) :
@@ -1942,7 +1942,7 @@ private theorem readConfigSeqAt_eq_of_const_bytes
     occurred between `tStart` and `tEnd`, then:
     1. `(trace t).deviceConfig = (trace tStart).deviceConfig` at EVERY intermediate read step `t ∈ [tStart, tEnd]`, and
     2. `vals` is identical to reading `reqs` atomically from the single snapshot `trace tStart`. -/
-private theorem readConfigSnapshotLoop_atomic_snapshot_sound
+@[oasis_helper] theorem readConfigSnapshotLoop_atomic_snapshot_sound
     (kind : TransportKind)
     (trace : StepIdx → ConfigSpaceState kind)
     (reqs : List (Nat × Nat))
@@ -2003,8 +2003,8 @@ private theorem readConfigSnapshotLoop_atomic_snapshot_sound
     1. Single-pass `fuel = 1` REJECTS the torn hybrid read (`2 + 3 * 2^32`), returning `none`.
     2. Two-pass `fuel = 2` retries and returns the exact post-mutation atomic 64-bit value
        `4 + 3 * 2^32`. -/
-@[model_check "config.generation.bracket_and_retry"]
-private theorem readConfigU64Snapshot_rejects_torn_pass_and_recovers_on_retry (kind : TransportKind) :
+@[model_check "config.generation.bracket_and_retry", oasis_helper]
+theorem readConfigU64Snapshot_rejects_torn_pass_and_recovers_on_retry (kind : TransportKind) :
     let snapOld : ConfigSpaceState kind := { deviceConfig := encodeLE64 (BitVec.ofNat 64 (2 + 1 * U32_MOD)), configGeneration := 0 }
     let snapNew : ConfigSpaceState kind := { deviceConfig := encodeLE64 (BitVec.ofNat 64 (4 + 3 * U32_MOD)), configGeneration := 1 }
     let trace : StepIdx → ConfigSpaceState kind := fun t => if t ≤ 1 then snapOld else snapNew
@@ -2013,8 +2013,8 @@ private theorem readConfigU64Snapshot_rejects_torn_pass_and_recovers_on_retry (k
   cases kind <;> decide
 
 /-- 256 dirty reads wrap PCI, but not MMIO (§4.1.4.3.1, §4.2.2). -/
-@[model_check "config.generation.device_bump_on_change"]
-private theorem pci_generation_wraps_at_256_while_mmio_distinguishes
+@[model_check "config.generation.device_bump_on_change", oasis_helper]
+theorem pci_generation_wraps_at_256_while_mmio_distinguishes
     (pci : ConfigSpaceState .pci) (mmio : ConfigSpaceState .mmio) :
     ({ pci with configGeneration := pci.configGeneration + 256 }).exposedGeneration = pci.exposedGeneration ∧
     ({ mmio with configGeneration := mmio.configGeneration + 256 }).exposedGeneration ≠ mmio.exposedGeneration := by
@@ -2200,7 +2200,7 @@ private theorem readConfigSeqAt_length {trace : StepIdx → ConfigSpaceState kin
         simp [ih hr]
 
 /-- `readConfigSnapshotLoopRun` produces the exact same `result` as `readConfigSnapshotLoop`. -/
-private theorem readConfigSnapshotLoopRun_result_eq
+@[oasis_helper] theorem readConfigSnapshotLoopRun_result_eq
     (kind : TransportKind)
     (trace : StepIdx → ConfigSpaceState kind)
     (reqs : List (Nat × Nat)) (fuel : Nat) (t0 : StepIdx) :
@@ -2349,7 +2349,7 @@ theorem readConfigSnapshotLoopRun_should_conformance (kind : TransportKind) :
   fun trace reqs fuel t0 => (readConfigSnapshotLoopRun_spec kind trace reqs fuel t0).1
 
 /-- The reference §2.5.1 reader satisfies `StrictConformance` (both mandatory and recommended). -/
-private theorem readConfigSnapshotLoopRun_strict_conformance (kind : TransportKind) :
+@[oasis_helper] theorem readConfigSnapshotLoopRun_strict_conformance (kind : TransportKind) :
     StrictConformance kind readConfigSnapshotLoopRun :=
   ⟨readConfigSnapshotLoopRun_must_conformance kind,
    readConfigSnapshotLoopRun_should_conformance kind⟩
@@ -2357,7 +2357,7 @@ private theorem readConfigSnapshotLoopRun_strict_conformance (kind : TransportKi
 end ConfigReader
 
 /-- Alternative sound reader reading `config_generation` twice before the data reads and once after. -/
-private def extraGenCheckReader : ConfigReader.Reader
+@[expose] def extraGenCheckReader : ConfigReader.Reader
   | _, 0 => .done none
   | reqs, fuel' + 1 =>
     .readGen fun g0 =>
@@ -2463,7 +2463,7 @@ private theorem extraGenCheckReader_spec {kind : TransportKind}
       simpa using (ConfigReader.runReader_readConfigSeqProg_spec trace t0 (t0 + 2) reqs [] k).2 vals hs
 
 /-- Soundness proof for `extraGenCheckReader` under `ConfigReader.MustConformance`. -/
-private theorem extraGenCheckReader_mandatory (kind : TransportKind) :
+@[oasis_helper] theorem extraGenCheckReader_mandatory (kind : TransportKind) :
     ConfigReader.MustConformance kind extraGenCheckReader := by
   intro trace ticks reqs fuel t0 hMono
   dsimp only

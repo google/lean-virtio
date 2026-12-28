@@ -37,8 +37,8 @@ namespace LeanVirtio
 /-- Equivalence of bitwise two's-complement `virtq_need_event` and cyclic interval predicate (§2.7.7.2, §2.7.10.1). -/
 @[model_check "split.notify.dev_avail_flags_event_idx",
   model_check "split.notify.dev_used_event_idx",
-  model_check "split.notify.drv_used_flags_event_idx"]
-private theorem T5_virtqNeedEvent_iff_cyclic_interval (eventIdx newIdx oldIdx : BitVec 16) :
+  model_check "split.notify.drv_used_flags_event_idx", oasis_helper]
+theorem T5_virtqNeedEvent_iff_cyclic_interval (eventIdx newIdx oldIdx : BitVec 16) :
     virtqNeedEvent eventIdx newIdx oldIdx = inCyclicHalfOpen16 eventIdx newIdx oldIdx := by
   unfold virtqNeedEvent inCyclicHalfOpen16
   rw [decide_eq_decide, BitVec.lt_def]
@@ -55,7 +55,7 @@ namespace NotificationAux
 
 /-- `virtq_need_event(event, new, old)` compares the forward distances from `old` to `event`
     and from `old` to `new`. -/
-private theorem virtqNeedEvent_eq_decide_dist (e new old : BitVec 16) :
+@[oasis_helper] theorem virtqNeedEvent_eq_decide_dist (e new old : BitVec 16) :
     virtqNeedEvent e new old = decide ((e - old).toNat < (new - old).toNat) := by
   rw [T5_virtqNeedEvent_iff_cyclic_interval]
   unfold inCyclicHalfOpen16
@@ -73,7 +73,7 @@ open NotificationAux
     written since `old`, i.e. `old, old + 1, …, new - 1` (mod 2^16), equals `event`. This is the
     normative rule of §2.7.7.2: "If the idx field in the used ring (which determined where that
     descriptor index was placed) was equal to used_event, the device MUST send a notification." -/
-private theorem virtqNeedEvent_iff_passed (e new old : BitVec 16) :
+@[oasis_helper] theorem virtqNeedEvent_iff_passed (e new old : BitVec 16) :
     virtqNeedEvent e new old = true ↔ ∃ k : Nat, k < (new - old).toNat ∧ old + BitVec.ofNat 16 k = e := by
   rw [virtqNeedEvent_eq_decide_dist, decide_eq_true_eq]
   constructor
@@ -85,19 +85,19 @@ private theorem virtqNeedEvent_iff_passed (e new old : BitVec 16) :
     exact hk
 
 /-- Publishing a single used element notifies exactly when its `idx` equals `used_event`. -/
-private theorem virtqNeedEvent_succ (e old : BitVec 16) : virtqNeedEvent e (old + 1) old = decide (e = old) := by
+@[oasis_helper] theorem virtqNeedEvent_succ (e old : BitVec 16) : virtqNeedEvent e (old + 1) old = decide (e = old) := by
   rw [virtqNeedEvent_eq_decide_dist, decide_eq_decide, ← BitVec.toNat_inj]
   simp
   omega
 
 /-- No progress, no notification. -/
-private theorem virtqNeedEvent_self (e old : BitVec 16) : virtqNeedEvent e old old = false := by
+@[oasis_helper] theorem virtqNeedEvent_self (e old : BitVec 16) : virtqNeedEvent e old old = false := by
   rw [virtqNeedEvent_eq_decide_dist]
   simp
 
 /-- Batch invariance: checking once after `old → new`, or after `old → mid` and again after
     `mid → new`, gives the same decision (for fewer than 2^16 entries in total). -/
-private theorem virtqNeedEvent_split (e old mid new : BitVec 16)
+@[oasis_helper] theorem virtqNeedEvent_split (e old mid new : BitVec 16)
     (h : (mid - old).toNat + (new - mid).toNat < 65536) :
     virtqNeedEvent e new old = (virtqNeedEvent e mid old || virtqNeedEvent e new mid) := by
   simp only [virtqNeedEvent_eq_decide_dist]
@@ -107,7 +107,7 @@ private theorem virtqNeedEvent_split (e old mid new : BitVec 16)
   omega
 
 /-- ... and the two halves never both notify for the same `used_event`. -/
-private theorem virtqNeedEvent_split_disjoint (e old mid new : BitVec 16)
+@[oasis_helper] theorem virtqNeedEvent_split_disjoint (e old mid new : BitVec 16)
     (h : (mid - old).toNat + (new - mid).toNat < 65536) :
     ¬ (virtqNeedEvent e mid old = true ∧ virtqNeedEvent e new mid = true) := by
   simp only [virtqNeedEvent_eq_decide_dist, decide_eq_true_eq]
@@ -118,7 +118,7 @@ namespace NotificationAux
 
 /-- The forward distance between the endpoints of a list of batches is at most the sum of the
     per-batch distances. -/
-private theorem dist_getLast_le (a : BitVec 16) (bs : List (BitVec 16)) :
+@[oasis_helper] theorem dist_getLast_le (a : BitVec 16) (bs : List (BitVec 16)) :
     ((a :: bs).getLast (List.cons_ne_nil _ _) - a).toNat ≤
       (List.zipWith (fun a b => (b - a).toNat) (a :: bs) bs).sum := by
   induction bs generalizing a with
@@ -138,7 +138,7 @@ end NotificationAux
 /-- Exactly-once notification: if the device publishes used elements in batches
     `old → b₀ → b₁ → … → bₘ` (fewer than 2^16 entries in total) and checks `virtq_need_event`
     after each batch, then exactly one check fires if `used_event` was passed, and none otherwise. -/
-private theorem virtqNeedEvent_count_batches (e old : BitVec 16) (bs : List (BitVec 16))
+@[oasis_helper] theorem virtqNeedEvent_count_batches (e old : BitVec 16) (bs : List (BitVec 16))
     (h : (List.zipWith (fun a b => (b - a).toNat) (old :: bs) bs).sum < 65536) :
     (List.zipWith (fun a b => virtqNeedEvent e b a) (old :: bs) bs).count true =
       if virtqNeedEvent e ((old :: bs).getLast (List.cons_ne_nil _ _)) old then 1 else 0 := by
@@ -160,7 +160,7 @@ private theorem virtqNeedEvent_count_batches (e old : BitVec 16) (bs : List (Bit
     When the two steps wrap at least a full `2^16` window (`sum ≥ 65536`), `e = new` witnesses the
     failure of batch equivalence (`virtqNeedEvent new new old = false` while
     `virtqNeedEvent new mid old = true`). -/
-private theorem virtqNeedEvent_full_window_iff (old mid new : BitVec 16) :
+@[oasis_helper] theorem virtqNeedEvent_full_window_iff (old mid new : BitVec 16) :
     (∀ e, virtqNeedEvent e new old = (virtqNeedEvent e mid old || virtqNeedEvent e new mid)) ↔
       (mid - old).toNat + (new - mid).toNat < 65536 := by
   constructor
@@ -176,20 +176,20 @@ private theorem virtqNeedEvent_full_window_iff (old mid new : BitVec 16) :
 /-! ## Monotonicity, Unbounded Window Faithfulness & Linearized Distance -/
 
 /-- Forward modular distance characterization of `virtqNeedEvent` (§2.7.7.2). -/
-private theorem virtqNeedEvent_iff_forward_distance (eventIdx newIdx oldIdx : BitVec 16) :
+@[oasis_helper] theorem virtqNeedEvent_iff_forward_distance (eventIdx newIdx oldIdx : BitVec 16) :
     virtqNeedEvent eventIdx newIdx oldIdx = true ↔
       (eventIdx - oldIdx).toNat < (newIdx - oldIdx).toNat := by
   rw [virtqNeedEvent_eq_decide_dist, decide_eq_true_eq]
 
 /-- `used_event = old_idx` requests a notification on any non-zero progress (§2.7.7.2). -/
-private theorem virtqNeedEvent_at_old_iff (newIdx oldIdx : BitVec 16) :
+@[oasis_helper] theorem virtqNeedEvent_at_old_iff (newIdx oldIdx : BitVec 16) :
     virtqNeedEvent oldIdx newIdx oldIdx = true ↔ newIdx ≠ oldIdx := by
   rw [virtqNeedEvent_iff_forward_distance, ne_eq, ← BitVec.toNat_inj]
   simp
   omega
 
 /-- Monotonicity of `virtqNeedEvent` in device progress within a 16-bit window. -/
-private theorem virtqNeedEvent_mono (eventIdx newIdx newIdx' oldIdx : BitVec 16)
+@[oasis_helper] theorem virtqNeedEvent_mono (eventIdx newIdx newIdx' oldIdx : BitVec 16)
     (h : (newIdx - oldIdx).toNat ≤ (newIdx' - oldIdx).toNat) :
     virtqNeedEvent eventIdx newIdx oldIdx = true →
       virtqNeedEvent eventIdx newIdx' oldIdx = true := by
@@ -199,7 +199,7 @@ private theorem virtqNeedEvent_mono (eventIdx newIdx newIdx' oldIdx : BitVec 16)
 /-- **16-bit faithfulness over unbounded counters (§2.7.7.2).** For unbounded counters `O ≤ N`
     with `N - O < 2^16` and an event index `E ∈ [O, O + 2^16)`, the 16-bit truncated
     `virtqNeedEvent` test agrees with the unbounded inequality `E < N`. -/
-private theorem virtqNeedEvent_ofNat_iff (O N E : Nat)
+@[oasis_helper] theorem virtqNeedEvent_ofNat_iff (O N E : Nat)
     (hON : O ≤ N) (hwin : N - O < U16_MOD) (hE1 : O ≤ E) (hE2 : E < O + U16_MOD) :
     virtqNeedEvent (BitVec.ofNat 16 E) (BitVec.ofNat 16 N) (BitVec.ofNat 16 O) = true ↔ E < N := by
   rw [virtqNeedEvent_iff_forward_distance]
@@ -209,7 +209,7 @@ private theorem virtqNeedEvent_ofNat_iff (O N E : Nat)
 
 /-- Equivalence between `virtqNeedEvent` on a `k`-entry advance (`k < U16_MOD`) and crossing
     `eventIdx` at some single-entry step `i < k` (§2.7.7.2). -/
-private theorem T5_virtqNeedEvent_iff_step_crossed
+@[oasis_helper] theorem T5_virtqNeedEvent_iff_step_crossed
     (eventIdx oldIdx : BitVec 16) (k : Nat) (hk : k < U16_MOD) :
     virtqNeedEvent eventIdx (oldIdx + BitVec.ofNat 16 k) oldIdx = true ↔
       ∃ i < k, oldIdx + BitVec.ofNat 16 i = eventIdx := by
@@ -218,7 +218,7 @@ private theorem T5_virtqNeedEvent_iff_step_crossed
 
 /-- Split `SplitUsedNotifyObligation` and `SplitAvailNotifyObligation` never emit `.mayNotify`
     on any input (§2.7.7.2, §2.7.10.1). -/
-private theorem splitNotifyObligations_never_mayNotify
+@[oasis_helper] theorem splitNotifyObligations_never_mayNotify
     (features : VqFeatures) (flags eventIdx newIdx oldIdx : BitVec 16) :
     splitUsedNotifyObligation features flags eventIdx newIdx oldIdx ≠ .mayNotify ∧
     splitAvailNotifyObligation features flags eventIdx newIdx oldIdx ≠ .mayNotify := by
@@ -227,7 +227,7 @@ private theorem splitNotifyObligations_never_mayNotify
 
 /-- Without `VIRTIO_F_EVENT_IDX`, any `avail.flags` value outside `{0, 1}` (`1 < availFlags.toNat`)
     violates `SplitDriverAvailFlagsOk` and `splitDriverAvailFlagsCheck` (§2.7.7.1). -/
-private theorem splitDriverAvailFlagsOk_no_eventIdx_iff_le_one (availFlags : BitVec 16) :
+@[oasis_helper] theorem splitDriverAvailFlagsOk_no_eventIdx_iff_le_one (availFlags : BitVec 16) :
     SplitDriverAvailFlagsOk { eventIdx := false } availFlags ↔ availFlags.toNat ≤ 1 := by
   unfold SplitDriverAvailFlagsOk VIRTQ_AVAIL_F_NO_INTERRUPT
   simp only [Bool.false_eq_true, ↓reduceIte, ← BitVec.toNat_inj]
@@ -236,7 +236,7 @@ private theorem splitDriverAvailFlagsOk_no_eventIdx_iff_le_one (availFlags : Bit
 
 /-- Without `VIRTIO_F_EVENT_IDX`, any `used.flags` value outside `{0, 1}` (`1 < usedFlags.toNat`)
     violates `SplitDeviceUsedFlagsOk` and `splitDeviceUsedFlagsCheck` (§2.7.10.2). -/
-private theorem splitDeviceUsedFlagsOk_no_eventIdx_iff_le_one (usedFlags : BitVec 16) :
+@[oasis_helper] theorem splitDeviceUsedFlagsOk_no_eventIdx_iff_le_one (usedFlags : BitVec 16) :
     SplitDeviceUsedFlagsOk { eventIdx := false } usedFlags ↔ usedFlags.toNat ≤ 1 := by
   unfold SplitDeviceUsedFlagsOk VIRTQ_USED_F_NO_NOTIFY
   simp only [Bool.false_eq_true, ↓reduceIte, ← BitVec.toNat_inj]
@@ -246,12 +246,12 @@ private theorem splitDeviceUsedFlagsOk_no_eventIdx_iff_le_one (usedFlags : BitVe
 /-! ## Local `NotifyObligation` MUST / SHOULD Separation (§2.7.7.2, §2.7.10.1) -/
 
 /-- Exact equivalence between `NotifyObligation.mustCheck` and `NotifyObligation.mustHold`. -/
-private theorem notifyObligation_mustCheck_iff (o : NotifyObligation) (sent : Bool) :
+@[oasis_helper] theorem notifyObligation_mustCheck_iff (o : NotifyObligation) (sent : Bool) :
     o.mustCheck sent = true ↔ o.mustHold sent := by
   cases o <;> cases sent <;> simp [NotifyObligation.mustCheck, NotifyObligation.mustHold]
 
 /-- Exact equivalence between `NotifyObligation.shouldCheck` and `NotifyObligation.shouldHold`. -/
-private theorem notifyObligation_shouldCheck_iff (o : NotifyObligation) (sent : Bool) :
+@[oasis_helper] theorem notifyObligation_shouldCheck_iff (o : NotifyObligation) (sent : Bool) :
     o.shouldCheck sent = true ↔ o.shouldHold sent := by
   cases o <;> cases sent <;> simp [NotifyObligation.shouldCheck, NotifyObligation.shouldHold]
 
@@ -277,14 +277,14 @@ example :
   simp [NotifyObligation.mustHold, NotifyObligation.shouldHold]
 
 /-- The default `NotifyObligation.shouldSend` policy satisfies both `mustHold` and `shouldHold`. -/
-private theorem notifyObligation_shouldSend_strict (o : NotifyObligation) :
+@[oasis_helper] theorem notifyObligation_shouldSend_strict (o : NotifyObligation) :
     o.mustHold o.shouldSend ∧ o.shouldHold o.shouldSend := by
   cases o <;> simp [NotifyObligation.shouldSend, NotifyObligation.mustHold, NotifyObligation.shouldHold]
 
 /-- `splitShouldSendUsedNotify` satisfies `NotifyObligation.mustHold` across all inputs. -/
 @[model_check "split.notify.dev_used_event_idx",
-  model_check "split.notify.dev_used_no_event_idx"]
-private theorem splitShouldSendUsedNotify_mustHold
+  model_check "split.notify.dev_used_no_event_idx", oasis_helper]
+theorem splitShouldSendUsedNotify_mustHold
     (features : VqFeatures) (availFlags usedEvent newIdx oldIdx : BitVec 16) :
     (splitUsedNotifyObligation features availFlags usedEvent newIdx oldIdx).mustHold
       (splitShouldSendUsedNotify features availFlags usedEvent newIdx oldIdx) :=
@@ -292,7 +292,7 @@ private theorem splitShouldSendUsedNotify_mustHold
 
 /-- Under `.mayNotify`, both `sent = false` (default) and `sent = true` satisfy `mustHold` and
     `shouldHold`, so strict satisfaction does not force `NotifyObligation.shouldSend`. -/
-private theorem notifyObligation_mayNotify_unconstrained :
+@[oasis_helper] theorem notifyObligation_mayNotify_unconstrained :
     NotifyObligation.mayNotify.shouldSend = false ∧
     (∀ sent : Bool,
       NotifyObligation.mayNotify.mustHold sent ∧

@@ -45,7 +45,6 @@ public import LeanVirtio.Proofs.Transport.Mmio
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 import all LeanVirtio.Proofs.Transport.Mmio
-import all LeanVirtio.Proofs.Lifecycle
 
 public section
 
@@ -57,14 +56,14 @@ open LeanVirtio
 
 /-- `exec ↔ decl` equivalence for `BridgedQueueOp.isRawReset`: raw `.resetQueue` is forbidden
     in steady-state `BridgedQueueOp` and MUST go through transport reset / `VIRTIO_F_RING_RESET`. -/
-private theorem BridgedQueueOp.isRawReset_iff (op : BridgedQueueOp) :
+@[oasis_helper] theorem BridgedQueueOp.isRawReset_iff (op : BridgedQueueOp) :
     op.isRawReset = true ↔ (op = .split .resetQueue ∨ op = .packed .resetQueue) := by
   cases op with
   | split act => cases act <;> simp [BridgedQueueOp.isRawReset]
   | packed act => cases act <;> simp [BridgedQueueOp.isRawReset]
 
 /-- `exec ↔ decl` equivalence for `ActiveQueueRuntime.needsReset` across Split and Packed modes. -/
-private theorem ActiveQueueRuntime.needsReset_iff (aq : ActiveQueueRuntime) :
+@[oasis_helper] theorem ActiveQueueRuntime.needsReset_iff (aq : ActiveQueueRuntime) :
     aq.needsReset = true ↔
       ((∃ st, aq = .split st ∧ st.needsReset = true) ∨
        (∃ st, aq = .packed st ∧ st.needsReset = true)) := by
@@ -73,7 +72,7 @@ private theorem ActiveQueueRuntime.needsReset_iff (aq : ActiveQueueRuntime) :
   | packed st => simp [ActiveQueueRuntime.needsReset]
 
 /-- `exec ↔ decl` equivalence for `ActiveQueueRuntime.isPacked`. -/
-private theorem ActiveQueueRuntime.isPacked_iff (aq : ActiveQueueRuntime) :
+@[oasis_helper] theorem ActiveQueueRuntime.isPacked_iff (aq : ActiveQueueRuntime) :
     aq.isPacked = true ↔ ∃ st, aq = .packed st := by
   cases aq with
   | split st => simp [ActiveQueueRuntime.isPacked]
@@ -84,8 +83,8 @@ private theorem ActiveQueueRuntime.isPacked_iff (aq : ActiveQueueRuntime) :
 @[model_check "bridge.cleanup.device_reset_wipes_live_queues",
   model_check "bridge.queue.reset_and_state_isolation",
   model_check "lifecycle.status.device_operational_and_needs_reset",
-  model_check "lifecycle.suspend.driver_quiescence"]
-private theorem canStepBridgedQueue_iff
+  model_check "lifecycle.suspend.driver_quiescence", oasis_helper]
+theorem canStepBridgedQueue_iff
     (status : BitVec 8) (q : QueueSlotConfig) (op : BridgedQueueOp)
     (suspendTransition : SuspendTransition := .none) :
     canStepBridgedQueue status q op suspendTransition = true ↔
@@ -120,8 +119,8 @@ private theorem canStepBridgedQueue_iff
           h.slot_enabled, h.not_resetting, hRawFalse]
 
 /-- §3.4.2: Exact `exec ↔ decl` equivalence for `bridgedSuspendDrainReady`. -/
-@[model_check "lifecycle.suspend.device_drain_before_suspended"]
-private theorem bridgedSuspendDrainReady_iff (aqs : List (Nat × ActiveQueueRuntime)) :
+@[model_check "lifecycle.suspend.device_drain_before_suspended", oasis_helper]
+theorem bridgedSuspendDrainReady_iff (aqs : List (Nat × ActiveQueueRuntime)) :
     bridgedSuspendDrainReady aqs = true ↔ BridgedSuspendDrainReady aqs := by
   unfold bridgedSuspendDrainReady BridgedSuspendDrainReady
   simp only [List.all_eq_true]
@@ -148,8 +147,8 @@ private theorem bridgedSuspendDrainReady_iff (aqs : List (Nat × ActiveQueueRunt
       simp [activeQueueDrained, h1, h2]
 
 /-- §3.4.2: Exact `exec ↔ decl` equivalence for `bridgedSuspendDrainReadyFor`. -/
-@[model_check "lifecycle.suspend.device_drain_before_suspended"]
-private theorem bridgedSuspendDrainReadyFor_iff
+@[model_check "lifecycle.suspend.device_drain_before_suspended", oasis_helper]
+theorem bridgedSuspendDrainReadyFor_iff
     (lookupSlot : Nat → Option QueueSlotConfig)
     (aqs : List (Nat × ActiveQueueRuntime)) :
     bridgedSuspendDrainReadyFor lookupSlot aqs = true ↔
@@ -215,8 +214,8 @@ private theorem bridgedSuspendDrainReadyFor_iff
 /-- `initActiveQueueRuntime` dispatches to `initSplitDevState` when `!ringPacked` and to
     `initPackedDevState` (with initial wrap counters `true`) when `ringPacked` (§2.7, §2.8.1, §2.8.13). -/
 @[model_check "lifecycle.features.vq_feature_projection",
-  model_check "packed.feature.ring_packed"]
-private theorem initActiveQueueRuntime_dispatch (q : QueueSlotConfig) (features : Nat) :
+  model_check "packed.feature.ring_packed", oasis_helper]
+theorem initActiveQueueRuntime_dispatch (q : QueueSlotConfig) (features : Nat) :
     (initActiveQueueRuntime q features).vqConfig = q.toVqConfig features ∧
     (initActiveQueueRuntime q features).needsReset = false ∧
     (initActiveQueueRuntime q features).isPacked = hasFeatureBit features VIRTIO_F_RING_PACKED ∧
@@ -250,7 +249,7 @@ theorem T_vq_reenable_observes_programmed_config (q : QueueSlotConfig) (features
 /-- Full-device `QueueSlotConfig.resetSlot` clears `msixVector` to `VIRTIO_MSI_NO_VECTOR`, whereas
     per-queue `QueueSlotConfig.resetQueueOnly` (`VIRTIO_F_RING_RESET`) preserves `msixVector`
     while resetting `size`, ring GPAs, `enabled`, and `resetting` (§2.4, §2.6.1). -/
-private theorem QueueSlotConfig.resetSlot_vs_resetQueueOnly (kind : TransportKind) (q : QueueSlotConfig) :
+@[oasis_helper] theorem QueueSlotConfig.resetSlot_vs_resetQueueOnly (kind : TransportKind) (q : QueueSlotConfig) :
     (q.resetSlot kind).enabled = false ∧
     (q.resetSlot kind).resetting = false ∧
     (q.resetSlot kind).descAddr = 0 ∧
@@ -297,7 +296,7 @@ private theorem find_filter_self_key
   have hbf : (p.1 == qIdx) = false := beq_eq_false_iff_ne.mpr hne
   simp [hbf]
 
-private theorem lookupActiveQueue_mem
+@[oasis_helper] theorem lookupActiveQueue_mem
     {qs : List (Nat × ActiveQueueRuntime)} {qIdx : Nat} {aq : ActiveQueueRuntime}
     (h : lookupActiveQueue qs qIdx = some aq) :
     (qIdx, aq) ∈ qs := by
@@ -315,7 +314,7 @@ private theorem lookupActiveQueue_mem
       subst hKey; subst h
       exact hMem
 
-private theorem mem_upsertActiveQueue
+@[oasis_helper] theorem mem_upsertActiveQueue
     {qs : List (Nat × ActiveQueueRuntime)} {qIdx : Nat} {aq : ActiveQueueRuntime}
     {p : Nat × ActiveQueueRuntime}
     (h : p ∈ upsertActiveQueue qs qIdx aq) :
@@ -326,7 +325,7 @@ private theorem mem_upsertActiveQueue
   · exact Or.inl rfl
   · exact Or.inr ⟨hNe, hMem⟩
 
-private theorem mem_eraseActiveQueue
+@[oasis_helper] theorem mem_eraseActiveQueue
     {qs : List (Nat × ActiveQueueRuntime)} {qIdx : Nat}
     {p : Nat × ActiveQueueRuntime}
     (h : p ∈ eraseActiveQueue qs qIdx) :
@@ -335,12 +334,12 @@ private theorem mem_eraseActiveQueue
   simp only [List.mem_filter, bne_iff_ne] at h
   exact ⟨h.2, h.1⟩
 
-private theorem lookupActiveQueue_upsert_eq
+@[oasis_helper] theorem lookupActiveQueue_upsert_eq
     (qs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) (aq : ActiveQueueRuntime) :
     lookupActiveQueue (upsertActiveQueue qs qIdx aq) qIdx = some aq := by
   simp [lookupActiveQueue, upsertActiveQueue]
 
-private theorem lookupActiveQueue_upsert_ne
+@[oasis_helper] theorem lookupActiveQueue_upsert_ne
     (qs : List (Nat × ActiveQueueRuntime)) (qIdx j : Nat) (aq : ActiveQueueRuntime)
     (hj : j ≠ qIdx) :
     lookupActiveQueue (upsertActiveQueue qs qIdx aq) j = lookupActiveQueue qs j := by
@@ -349,14 +348,14 @@ private theorem lookupActiveQueue_upsert_ne
   simp only [List.find?_cons, hneq]
   rw [find_filter_ne_key qs qIdx j hj]
 
-private theorem lookupActiveQueue_erase_eq
+@[oasis_helper] theorem lookupActiveQueue_erase_eq
     (qs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) :
     lookupActiveQueue (eraseActiveQueue qs qIdx) qIdx = none := by
   unfold lookupActiveQueue eraseActiveQueue
   rw [find_filter_self_key]
   rfl
 
-private theorem lookupActiveQueue_erase_ne
+@[oasis_helper] theorem lookupActiveQueue_erase_ne
     (qs : List (Nat × ActiveQueueRuntime)) (qIdx j : Nat) (hj : j ≠ qIdx) :
     lookupActiveQueue (eraseActiveQueue qs qIdx) j = lookupActiveQueue qs j := by
   unfold lookupActiveQueue eraseActiveQueue
@@ -364,7 +363,7 @@ private theorem lookupActiveQueue_erase_ne
 
 /-- Exact lookup/upsert/erase laws for `lookupActiveQueue`, `upsertActiveQueue`, and
     `eraseActiveQueue`, guaranteeing sibling-queue state isolation. -/
-private theorem activeQueue_map_laws
+@[oasis_helper] theorem activeQueue_map_laws
     (qs : List (Nat × ActiveQueueRuntime)) (qIdx : Nat) (aq : ActiveQueueRuntime) :
     lookupActiveQueue (upsertActiveQueue qs qIdx aq) qIdx = some aq ∧
     (∀ j, j ≠ qIdx → lookupActiveQueue (upsertActiveQueue qs qIdx aq) j = lookupActiveQueue qs j) ∧
@@ -376,7 +375,7 @@ private theorem activeQueue_map_laws
    fun j hj => lookupActiveQueue_erase_ne qs qIdx j hj⟩
 
 /-- Phase 1a `stepSplitQueue` ALWAYS preserves `st.cfg`. -/
-private theorem stepSplitQueue_preserves_cfg
+@[oasis_helper] theorem stepSplitQueue_preserves_cfg
     (pol : QueuePolicy) (ram : RamLayout) (st : SplitDevState) (act : SplitQueueAction) :
     (stepSplitQueue pol ram st act).1.cfg = st.cfg := by
   unfold stepSplitQueue
@@ -401,7 +400,7 @@ private theorem stepSplitQueue_preserves_cfg
       repeat (first | rfl | split)
 
 /-- Phase 1a `stepPackedQueue` ALWAYS preserves `st.cfg`. -/
-private theorem stepPackedQueue_preserves_cfg
+@[oasis_helper] theorem stepPackedQueue_preserves_cfg
     (pol : QueuePolicy) (ram : RamLayout) (st : PackedDevState) (act : PackedQueueAction) :
     (stepPackedQueue pol ram st act).1.cfg = st.cfg := by
   unfold stepPackedQueue
@@ -515,7 +514,7 @@ private theorem lookupPciQueue?_eq_of_core
     lookupPciQueue? cfg s1 i = lookupPciQueue? cfg s2 i := by
   simp [lookupPciQueue?, pciAdminVqActive, PciState.negotiated, hQ, hAQ, hF, hL]
 
-private theorem initPciBridgedState_inv (cfg : PciDeviceConfig) :
+@[oasis_helper] theorem initPciBridgedState_inv (cfg : PciDeviceConfig) :
     PciBridgedInv cfg (initPciBridgedState cfg) := by
   refine ⟨initPciState_inv cfg, (fun _ hp => by cases hp), ?_⟩
   intro i q hq hEn
@@ -604,7 +603,7 @@ private theorem pciQueueOp_post_preserves_inv
     · rcases hComp i qi hqi hEni with ⟨aqI, hLookI, hCfgI, hPackI⟩
       exact ⟨aqI, by rw [lookupActiveQueue_upsert_ne _ _ _ _ hi]; exact hLookI, hCfgI, hPackI⟩
 
-private theorem stepPciBridgedQueueOp_preserves_inv
+@[oasis_helper] theorem stepPciBridgedQueueOp_preserves_inv
     (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {bs : PciBridgedState} (hInv : PciBridgedInv cfg bs)
     (qIdx : Nat) (op : BridgedQueueOp) :
@@ -1001,7 +1000,7 @@ private theorem stepPci_non_ok_preserves_core
       | split at hOut
       | dsimp only at hOut)
 
-private theorem stepPciBridged_preserves_inv
+@[oasis_helper] theorem stepPciBridged_preserves_inv
     (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {bs : PciBridgedState} (hInv : PciBridgedInv cfg bs)
     (act : PciAction) (memAvailIdx : Option (BitVec 16) := none) :
@@ -1255,7 +1254,7 @@ private theorem stepPciBridged_preserves_inv
     case driver.readDeviceConfig _ _ =>
       simp only [stepPci] at hOut; repeat (first | cases hOut | split at hOut)
 
-private theorem stepPciBridgedAction_preserves_inv
+@[oasis_helper] theorem stepPciBridgedAction_preserves_inv
     (cfg : PciDeviceConfig) (pol : QueuePolicy)
     {bs : PciBridgedState} (hInv : PciBridgedInv cfg bs) (act : PciBridgedAction) :
     PciBridgedInv cfg (stepPciBridgedAction cfg pol bs act).state := by
@@ -1268,7 +1267,7 @@ private theorem stepPciBridgedAction_preserves_inv
 /-- **Trace-Level Bridged PCI Soundness**:
     Across ANY interleaved sequence of PCI transport actions and Phase 1a virtqueue operations
     starting from `initPciBridgedState cfg`, `PciBridgedInv cfg` is inductively preserved! -/
-private theorem T_pciBridged_trace_preserves_inv
+@[oasis_helper] theorem T_pciBridged_trace_preserves_inv
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (acts : List PciBridgedAction) :
     PciBridgedInv cfg (runPciBridgedTrace cfg pol (initPciBridgedState cfg) acts).1 := by
   suffices h : ∀ (bs : PciBridgedState) (acc : List PciBridgedOutcome),
@@ -1309,7 +1308,7 @@ private theorem T_pciBridged_trace_preserves_inv
       aq.vqConfig = q.toVqConfig bs.transport.driverFeatures ∧
       aq.isPacked = hasFeatureBit bs.transport.driverFeatures VIRTIO_F_RING_PACKED)
 
-private theorem initMmioBridgedState_inv (cfg : MmioDeviceConfig) :
+@[oasis_helper] theorem initMmioBridgedState_inv (cfg : MmioDeviceConfig) :
     MmioBridgedInv cfg (initMmioBridgedState cfg) := by
   refine ⟨initMmioState_inv cfg, (fun _ hp => by cases hp), ?_⟩
   intro i q hq hEn
@@ -1372,7 +1371,7 @@ private theorem mmioQueueOp_post_preserves_inv
     · rcases hComp i qi hqi hEni with ⟨aqI, hLookI, hCfgI, hPackI⟩
       exact ⟨aqI, by rw [lookupActiveQueue_upsert_ne _ _ _ _ hi]; exact hLookI, hCfgI, hPackI⟩
 
-private theorem stepMmioBridgedQueueOp_preserves_inv
+@[oasis_helper] theorem stepMmioBridgedQueueOp_preserves_inv
     (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {bs : MmioBridgedState} (hInv : MmioBridgedInv cfg bs)
     (qIdx : Nat) (op : BridgedQueueOp) :
@@ -1701,7 +1700,7 @@ private theorem stepMmio_non_ok_preserves_core
       | split at hOut
       | dsimp only at hOut)
 
-private theorem stepMmioBridged_preserves_inv
+@[oasis_helper] theorem stepMmioBridged_preserves_inv
     (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {bs : MmioBridgedState} (hInv : MmioBridgedInv cfg bs)
     (act : MmioAction) (memAvailIdx : Option (BitVec 16) := none) :
@@ -1972,7 +1971,7 @@ private theorem stepMmioBridged_preserves_inv
       simp only [stepMmio] at hOut; unfold stepMmioRead at hOut
       repeat (first | cases hOut | split at hOut)
 
-private theorem stepMmioBridgedAction_preserves_inv
+@[oasis_helper] theorem stepMmioBridgedAction_preserves_inv
     (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     {bs : MmioBridgedState} (hInv : MmioBridgedInv cfg bs) (act : MmioBridgedAction) :
     MmioBridgedInv cfg (stepMmioBridgedAction cfg pol bs act).state := by
@@ -1985,7 +1984,7 @@ private theorem stepMmioBridgedAction_preserves_inv
 /-- **Trace-Level Bridged MMIO Soundness**:
     Across ANY interleaved sequence of MMIO transport actions and Phase 1a virtqueue operations
     starting from `initMmioBridgedState cfg`, `MmioBridgedInv cfg` is inductively preserved! -/
-private theorem T_mmioBridged_trace_preserves_inv
+@[oasis_helper] theorem T_mmioBridged_trace_preserves_inv
     (cfg : MmioDeviceConfig) (pol : QueuePolicy) (acts : List MmioBridgedAction) :
     MmioBridgedInv cfg (runMmioBridgedTrace cfg pol (initMmioBridgedState cfg) acts).1 := by
   suffices h : ∀ (bs : MmioBridgedState) (acc : List MmioBridgedOutcome),
@@ -2007,8 +2006,8 @@ private theorem T_mmioBridged_trace_preserves_inv
 /-- **Complete Bridged PCI Reset (§2.4, §4.1.4.3.1)**:
     Writing `0` to PCI `device_status` from ANY bridged state resets the PCI transport,
     wipes ALL active Phase 1a runtimes (`activeQueues = []`), and establishes `PciBridgedInv`. -/
-@[model_check "bridge.cleanup.device_reset_wipes_live_queues"]
-private theorem bridged_pci_status_zero_wipes_all_activeQueues
+@[model_check "bridge.cleanup.device_reset_wipes_live_queues", oasis_helper]
+theorem bridged_pci_status_zero_wipes_all_activeQueues
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState) :
     let (bs', tOut, kOut) := stepPciBridged cfg pol bs (.driver (.writeCommonField .deviceStatus 0))
     tOut = .ok (resetPciState cfg bs.transport.configSpace) ∧
@@ -2036,8 +2035,8 @@ theorem T_pci_bridged_reset_wipes_active_queues
     On any non-placeholder MMIO device (`cfg.deviceId ≠ 0`), writing `0` to MMIO `Status`
     from ANY bridged state resets the MMIO transport, wipes ALL active Phase 1a runtimes
     (`activeQueues = []`), and establishes `MmioBridgedInv`. -/
-@[model_check "bridge.cleanup.device_reset_wipes_live_queues"]
-private theorem bridged_mmio_status_zero_wipes_all_activeQueues
+@[model_check "bridge.cleanup.device_reset_wipes_live_queues", oasis_helper]
+theorem bridged_mmio_status_zero_wipes_all_activeQueues
     (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState)
     (hDev : cfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER) :
     let (bs', tOut, kOut) := stepMmioBridged cfg pol bs (.driver (.writeReg (mmioOffset .status) 4 0))
@@ -2067,7 +2066,7 @@ theorem T_mmio_bridged_reset_wipes_active_queues
     `offset ≠ pciCommonOffset .deviceStatus` (including illegal `queue_size`, `queue_desc/driver/device`,
     `queue_enable = 0`, `queue_enable = 1`, `queue_msix_vector`, or `queue_reset`) preserves
     `lookupActiveQueue bs'.activeQueues i = lookupActiveQueue bs.activeQueues i`. -/
-private theorem bridged_pci_post_enable_preserves_activeQueue
+@[oasis_helper] theorem bridged_pci_post_enable_preserves_activeQueue
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : PciBridgedState)
     {i : Nat} {q : QueueSlotConfig}
     (hq : lookupPciQueue? cfg bs.transport i = some q)
@@ -2108,8 +2107,8 @@ private theorem bridged_pci_post_enable_preserves_activeQueue
        while preserving `lookupActiveQueue ... j` for EVERY sibling queue `j ≠ qIdx`. -/
 @[model_check "bridge.queue.reenable_new_config",
   model_check "bridge.queue.reset_and_state_isolation",
-  model_check "mmio.queue.stop_vs_ring_reset"]
-private theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_siblings
+  model_check "mmio.queue.stop_vs_ring_reset", oasis_helper]
+theorem bridged_mmio_queueReady_stop_preserves_cursor_vs_ringReset_isolates_siblings
     (pol : QueuePolicy) :
     (∀ (cfg : MmioDeviceConfig) (bs : MmioBridgedState) (q : QueueSlotConfig)
         (aq : ActiveQueueRuntime) (op : BridgedQueueOp),
@@ -2327,8 +2326,8 @@ theorem T_mmio_ring_reset_preserves_sibling_queues
        non-raw-reset `op` returns `.blockedNotOperational` without mutating state.
     3. When `isDeviceLive = true` and slot `q` has `q.enabled = false ∨ q.resetting = true ∨ q.maxSize = 0`,
        any non-raw-reset `op` returns `.blockedQueueDisabled` without mutating state. -/
-@[model_check "bridge.cleanup.device_reset_wipes_live_queues"]
-private theorem bridged_operational_gate_forbids_rawReset_and_inactive_queue
+@[model_check "bridge.cleanup.device_reset_wipes_live_queues", oasis_helper]
+theorem bridged_operational_gate_forbids_rawReset_and_inactive_queue
     (pciCfg : PciDeviceConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (pciBs : PciBridgedState) (mmioBs : MmioBridgedState) :
     (∀ qIdx, stepPciBridgedQueueOp pciCfg pol pciBs qIdx (.split .resetQueue) = (pciBs, .invalidQueueOrMode)) ∧
@@ -2470,8 +2469,8 @@ private theorem stepMmioBridgedQueueOp_blocked_not_live
     BOTH `stepPciBridgedQueueOp` and `stepMmioBridgedQueueOp` latch `VIRTIO_STATUS_DEVICE_NEEDS_RESET`,
     trigger the `DRIVER_OK`-gated configuration-change interrupt, and halt EVERY subsequent
     steady-state queue operation across ALL queues with `.blockedNotOperational`. -/
-@[model_check "lifecycle.status.device_operational_and_needs_reset"]
-private theorem bridged_split_fault_latches_deviceNeedsReset_and_halts
+@[model_check "lifecycle.status.device_operational_and_needs_reset", oasis_helper]
+theorem bridged_split_fault_latches_deviceNeedsReset_and_halts
     (pol : QueuePolicy) :
     (∀ (cfg : PciDeviceConfig) (bs : PciBridgedState) (qIdx : Nat) (q : QueueSlotConfig)
         (st : SplitDevState) (act : SplitQueueAction),
@@ -2633,7 +2632,7 @@ theorem T_mmio_bridged_split_fault_sends_config_irq
     BOTH `stepPciBridgedQueueOp` and `stepMmioBridgedQueueOp` latch `VIRTIO_STATUS_DEVICE_NEEDS_RESET`,
     trigger the `DRIVER_OK`-gated configuration-change interrupt, and halt EVERY subsequent
     steady-state queue operation across ALL queues with `.blockedNotOperational`. -/
-private theorem bridged_packed_fault_latches_deviceNeedsReset_and_halts
+@[oasis_helper] theorem bridged_packed_fault_latches_deviceNeedsReset_and_halts
     (pol : QueuePolicy) :
     (∀ (cfg : PciDeviceConfig) (bs : PciBridgedState) (qIdx : Nat) (q : QueueSlotConfig)
         (st : PackedDevState) (act : PackedQueueAction),
@@ -2793,7 +2792,7 @@ theorem T_mmio_bridged_packed_fault_sends_config_irq
     Without `VIRTIO_F_NOTIFICATION_DATA`, Split falls back to `memAvailIdx` or `st.nextAvail` and
     Packed falls back to `st.usedCursor` (distance `0`), avoiding false wrap-jump faults; with
     `VIRTIO_F_NOTIFICATION_DATA`, both forward the exact §2.9 decoded payload. -/
-private theorem bridged_notify_kick_wrap_safe_and_payload
+@[oasis_helper] theorem bridged_notify_kick_wrap_safe_and_payload
     (rawVal : Nat) (sSt : SplitDevState) (pSt : PackedDevState) (shmIdx : BitVec 16) :
     let p := decodeDriverNotify32 (BitVec.ofNat 32 rawVal)
     splitKickActionFromNotify false rawVal sSt none = .kick sSt.nextAvail ∧
@@ -2815,8 +2814,8 @@ private theorem bridged_notify_kick_wrap_safe_and_payload
        is suppressed (`msixDelivered` unchanged, `*WillDeliver = false`).
     4. When MSI-X is enabled and the queue/config vector `v ≠ VIRTIO_MSI_NO_VECTOR`, `deliverPciQueueIrq` /
        `deliverPciConfigIrq` append `[v]` to `msixDelivered` and `*WillDeliver = true`. -/
-@[model_check "pci.msix.vector_mapping_and_delivery"]
-private theorem T_pci_msix_vector_mapping_and_irq_delivery
+@[model_check "pci.msix.vector_mapping_and_delivery", oasis_helper]
+theorem T_pci_msix_vector_mapping_and_irq_delivery
     (cfg : PciDeviceConfig) (st : PciState) (qIdx : Nat) (q : QueueSlotConfig)
     (hq : lookupPciQueue? cfg st qIdx = some q) :
     (∀ v : BitVec 16, v.toNat < min cfg.msixTableSize 0x800 →
@@ -2941,35 +2940,35 @@ private theorem bridged_pci_notify_and_irq_helpers_spec :
 
 /-! ## 5. Paired Pure Positive & Minimal Single-Violation Negative Ground Witnesses -/
 
-private def bridgeWitnessRam : RamLayout :=
+@[expose] def bridgeWitnessRam : RamLayout :=
   { ranges := [⟨0x100000000, 0x100000⟩] }
 
-private def bridgeSplitNotifFeatures : Nat :=
+@[expose] def bridgeSplitNotifFeatures : Nat :=
   featureBit VIRTIO_F_VERSION_1 |||
   featureBit VIRTIO_F_NOTIFICATION_DATA |||
   featureBit VIRTIO_F_NOTIF_CONFIG_DATA |||
   featureBit VIRTIO_F_RING_RESET
 
-private def bridgePackedResetFeatures : Nat :=
+@[expose] def bridgePackedResetFeatures : Nat :=
   featureBit VIRTIO_F_VERSION_1 |||
   featureBit VIRTIO_F_RING_PACKED |||
   featureBit VIRTIO_F_RING_RESET
 
-private def bridgePciCfgMsix : PciDeviceConfig :=
+@[expose] def bridgePciCfgMsix : PciDeviceConfig :=
   { offeredFeatures := bridgeSplitNotifFeatures ||| featureBit VIRTIO_F_RING_PACKED
     queueMaxSizes   := [16, 16]
     ram             := bridgeWitnessRam
     msixEnabled     := true
     msixTableSize   := 4 }
 
-private def bridgePciCfgIntx : PciDeviceConfig :=
+@[expose] def bridgePciCfgIntx : PciDeviceConfig :=
   { offeredFeatures := bridgeSplitNotifFeatures ||| featureBit VIRTIO_F_RING_PACKED
     queueMaxSizes   := [16, 16]
     ram             := bridgeWitnessRam
     msixEnabled     := false
     msixTableSize   := 0 }
 
-private def bridgeMmioCfg : MmioDeviceConfig :=
+@[expose] def bridgeMmioCfg : MmioDeviceConfig :=
   { deviceId        := 2
     vendorId        := 0x554D4551
     offeredFeatures := featureBit VIRTIO_F_VERSION_1 |||
@@ -3229,8 +3228,8 @@ private theorem neg_bridged_single_violations_pci_and_mmio :
     4. Completing suspend or resume preserves `activeQueues` untouched on both PCI and MMIO. -/
 @[model_check "lifecycle.suspend.device_drain_before_suspended",
   model_check "lifecycle.suspend.device_quiescence_and_deferred_config_irq",
-  model_check "lifecycle.suspend.driver_quiescence"]
-private theorem T_bridged_suspend_blocks_queue_ops_and_preserves_active_queues
+  model_check "lifecycle.suspend.driver_quiescence", oasis_helper]
+theorem T_bridged_suspend_blocks_queue_ops_and_preserves_active_queues
     (pol : QueuePolicy) :
     (∀ (cfg : PciDeviceConfig) (bs : PciBridgedState) (qIdx : Nat) (op : BridgedQueueOp),
       statusHasBit bs.transport.status VIRTIO_STATUS_SUSPEND = true →

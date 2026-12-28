@@ -277,6 +277,7 @@ def runExport (outPath : System.FilePath) : IO UInt32 := do
     let kernelName := if aliases.contains nameStr then [("kernelName", Json.str nameStr)] else []
     let declObj := Json.mkObj (kernelName ++ [
       ("name", Json.str (key nameStr)),
+      ("isHelper", Json.bool (LeanVirtio.Trace.oasisHelperAttr.hasTag env nm)),
       ("isPrivate", Json.bool (Lean.privateToUserName? nm).isSome),
       ("isProjection", Json.bool (env.isProjectionFn nm)),
       ("userName", Json.str userName),

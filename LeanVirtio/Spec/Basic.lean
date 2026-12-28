@@ -47,7 +47,7 @@ def isPowerOfTwo (n : Nat) : Bool :=
   decide (n > 0 ∧ (n &&& (n - 1) = 0))
 
 /-- Equivalence between `isPowerOfTwo n = true` and the bitmask characterization `n > 0 ∧ (n &&& (n - 1)) = 0`. -/
-private theorem isPowerOfTwo_eq_true_iff (n : Nat) :
+@[oasis_helper] theorem isPowerOfTwo_eq_true_iff (n : Nat) :
     isPowerOfTwo n = true ↔ (n > 0 ∧ (n &&& (n - 1) = 0)) := by
   simp [isPowerOfTwo]
 
@@ -66,7 +66,7 @@ def WF (r : GuestRange) : Prop :=
 def wfCheck (r : GuestRange) : Bool :=
   decide (r.addr + r.len ≤ U64_MOD)
 
-private theorem wfCheck_eq_true_iff (r : GuestRange) : r.wfCheck = true ↔ r.WF := by
+@[oasis_helper] theorem wfCheck_eq_true_iff (r : GuestRange) : r.wfCheck = true ↔ r.WF := by
   simp [wfCheck, WF]
 
 /-- Address membership in a range: `r.addr ≤ a < r.addr + r.len`. -/
@@ -80,7 +80,7 @@ def containsRange (super sub : GuestRange) : Prop :=
 def containsRangeBool (super sub : GuestRange) : Bool :=
   (sub.len == 0) || (decide (super.addr ≤ sub.addr) && decide (sub.addr + sub.len ≤ super.addr + super.len))
 
-private theorem containsRangeBool_iff (super sub : GuestRange) :
+@[oasis_helper] theorem containsRangeBool_iff (super sub : GuestRange) :
     containsRangeBool super sub = true ↔ containsRange super sub := by
   simp [containsRangeBool, containsRange]
 
@@ -97,19 +97,19 @@ def disjointBool (r1 r2 : GuestRange) : Bool :=
   decide (r1.addr + r1.len ≤ r2.addr) ||
   decide (r2.addr + r2.len ≤ r1.addr)
 
-private theorem disjointBool_iff (r1 r2 : GuestRange) :
+@[oasis_helper] theorem disjointBool_iff (r1 r2 : GuestRange) :
     disjointBool r1 r2 = true ↔ disjoint r1 r2 := by
   unfold disjointBool disjoint
   simp [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, or_assoc]
 
-private theorem disjoint_symm {r1 r2 : GuestRange} (h : disjoint r1 r2) : disjoint r2 r1 := by
+@[oasis_helper] theorem disjoint_symm {r1 r2 : GuestRange} (h : disjoint r1 r2) : disjoint r2 r1 := by
   rcases h with h1 | h2 | h3 | h4
   · exact Or.inr (Or.inl h1)
   · exact Or.inl h2
   · exact Or.inr (Or.inr (Or.inr h3))
   · exact Or.inr (Or.inr (Or.inl h4))
 
-private theorem disjoint_not_both_contain {r1 r2 : GuestRange} {a : Nat}
+@[oasis_helper] theorem disjoint_not_both_contain {r1 r2 : GuestRange} {a : Nat}
     (hd : disjoint r1 r2) (h1 : containsAddr r1 a) (h2 : containsAddr r2 a) : False := by
   have ⟨h1l, h1r⟩ := h1
   have ⟨h2l, h2r⟩ := h2
@@ -119,11 +119,11 @@ private theorem disjoint_not_both_contain {r1 r2 : GuestRange} {a : Nat}
 def flat (r : GuestRange) : List Nat :=
   (List.range r.len).map (fun i => r.addr + i)
 
-@[local simp]
-private theorem flat_length (r : GuestRange) : r.flat.length = r.len := by
+@[simp, oasis_helper]
+theorem flat_length (r : GuestRange) : r.flat.length = r.len := by
   simp [flat]
 
-private theorem mem_flat_iff (r : GuestRange) (a : Nat) :
+@[oasis_helper] theorem mem_flat_iff (r : GuestRange) (a : Nat) :
     a ∈ r.flat ↔ containsAddr r a := by
   simp only [flat, List.mem_map, List.mem_range, containsAddr]
   constructor
@@ -132,7 +132,7 @@ private theorem mem_flat_iff (r : GuestRange) (a : Nat) :
   · intro ⟨hl, hr⟩
     refine ⟨a - r.addr, ?_, ?_⟩ <;> omega
 
-private theorem containsRange_subset_flat {super sub : GuestRange}
+@[oasis_helper] theorem containsRange_subset_flat {super sub : GuestRange}
     (h : containsRange super sub) {a : Nat} (ha : a ∈ sub.flat) :
     a ∈ super.flat := by
   rw [mem_flat_iff] at ha ⊢
@@ -182,14 +182,14 @@ def coversFrom (ram : RamLayout) : Nat → Nat → Nat → Bool
 def validRange (ram : RamLayout) (seg : GuestRange) : Bool :=
   ram.coversFrom seg.len seg.addr (seg.addr + seg.len)
 
-private theorem rangeAt?_spec {ram : RamLayout} {a : Nat} {r : GuestRange} (h : ram.rangeAt? a = some r) :
+@[oasis_helper] theorem rangeAt?_spec {ram : RamLayout} {a : Nat} {r : GuestRange} (h : ram.rangeAt? a = some r) :
     r ∈ ram.ranges ∧ r.WF ∧ r.addr ≤ a ∧ a < r.addr + r.len := by
   unfold rangeAt? at h
   have hp := List.find?_some h
   simp only [Bool.and_eq_true, decide_eq_true_eq, GuestRange.wfCheck] at hp
   exact ⟨List.mem_of_find?_eq_some h, hp.1.1, hp.1.2, hp.2⟩
 
-private theorem coversFrom_sound (ram : RamLayout) :
+@[oasis_helper] theorem coversFrom_sound (ram : RamLayout) :
     ∀ fuel cur stop, ram.coversFrom fuel cur stop = true →
       ∀ a, cur ≤ a → a < stop → ram.ContainsAddr a := by
   intro fuel
@@ -211,7 +211,7 @@ private theorem coversFrom_sound (ram : RamLayout) :
         · exact ⟨r, hmem, hwf, by unfold GuestRange.containsAddr; omega⟩
         · exact ih _ _ h a (by omega) h2
 
-private theorem coversFrom_complete (ram : RamLayout) :
+@[oasis_helper] theorem coversFrom_complete (ram : RamLayout) :
     ∀ fuel cur stop, stop - cur ≤ fuel →
       (∀ a, cur ≤ a → a < stop → ram.ContainsAddr a) → ram.coversFrom fuel cur stop = true := by
   intro fuel
@@ -238,7 +238,7 @@ private theorem coversFrom_complete (ram : RamLayout) :
         exact ih _ _ (by omega) (fun a h1 h2 => hcov a (by omega) h2)
 
 /-- `validRange` decides `Covers` exactly. -/
-private theorem validRange_iff (ram : RamLayout) (seg : GuestRange) :
+@[oasis_helper] theorem validRange_iff (ram : RamLayout) (seg : GuestRange) :
     ram.validRange seg = true ↔ ram.Covers seg := by
   unfold validRange Covers GuestRange.containsAddr
   constructor
@@ -247,12 +247,12 @@ private theorem validRange_iff (ram : RamLayout) (seg : GuestRange) :
   · intro h
     exact coversFrom_complete ram _ _ _ (by omega) (fun a h1 h2 => h a ⟨h1, h2⟩)
 
-private theorem validRange_sound {ram : RamLayout} {seg : GuestRange}
+@[oasis_helper] theorem validRange_sound {ram : RamLayout} {seg : GuestRange}
     (h : ram.validRange seg = true) : ram.Covers seg :=
   (validRange_iff ram seg).mp h
 
 /-- Every guest RAM address fits in 64 bits. -/
-private theorem ContainsAddr.lt_U64 {ram : RamLayout} {a : Nat} (h : ram.ContainsAddr a) : a < U64_MOD := by
+@[oasis_helper] theorem ContainsAddr.lt_U64 {ram : RamLayout} {a : Nat} (h : ram.ContainsAddr a) : a < U64_MOD := by
   have ⟨r, _, hwf, hc⟩ := h
   unfold GuestRange.WF at hwf
   unfold GuestRange.containsAddr at hc

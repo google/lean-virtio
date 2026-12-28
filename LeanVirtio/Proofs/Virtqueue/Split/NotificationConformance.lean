@@ -227,8 +227,8 @@ private theorem splitUsed_adm_tail :
 /-- Reference `stepSplitQueue` satisfies `SplitUsedNotify.MustConformance` across all
     policies, RAM layouts, and configurations (§2.7.7.2). -/
 @[model_check "split.notify.dev_used_event_idx",
-  model_check "split.notify.dev_used_no_event_idx"]
-private theorem splitUsedNotify_ref_mandatory (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
+  model_check "split.notify.dev_used_no_event_idx", oasis_helper]
+theorem splitUsedNotify_ref_mandatory (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitUsedNotify.MustConformance cfg (stepSplitQueue pol ram) :=
   fun acts hadm =>
     runNotifyChecks_of_inv (stepSplitQueue pol ram) SplitUsedNotify.advanceObs
@@ -275,8 +275,8 @@ theorem splitUsedNotify_ref_mandatory_eventIdx
 /-- Reference `stepSplitQueue` satisfies `SplitUsedNotify.ShouldConformance` across all
     policies, RAM layouts, and configurations (§2.7.7.2). -/
 @[model_check "split.notify.dev_used_event_idx.should_not",
-  model_check "split.notify.dev_used_no_event_idx.should_not"]
-private theorem splitUsedNotify_ref_recommended (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
+  model_check "split.notify.dev_used_no_event_idx.should_not", oasis_helper]
+theorem splitUsedNotify_ref_recommended (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitUsedNotify.ShouldConformance cfg (stepSplitQueue pol ram) :=
   fun acts hadm =>
     runNotifyChecks_of_inv (stepSplitQueue pol ram) SplitUsedNotify.advanceObs
@@ -320,13 +320,13 @@ theorem splitUsedNotify_ref_recommended_eventIdx
 
 /-- Reference `stepSplitQueue` satisfies `SplitUsedNotify.StrictConformance` across all
     policies, RAM layouts, and configurations (§2.7.7.2). -/
-private theorem splitUsedNotify_ref_strict (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
+@[oasis_helper] theorem splitUsedNotify_ref_strict (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitUsedNotify.StrictConformance cfg (stepSplitQueue pol ram) :=
   ⟨splitUsedNotify_ref_mandatory pol ram cfg, splitUsedNotify_ref_recommended pol ram cfg⟩
 
 /-- A device that always notifies on non-faulting checks still satisfies
     `SplitUsedNotify.MustConformance` across all policies, RAM layouts, and configs. -/
-private theorem splitUsedNotify_alwaysNotify_mandatory (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem splitUsedNotify_alwaysNotify_mandatory (pol : QueuePolicy) (ram : RamLayout)
     (cfg : VqConfig) :
     SplitUsedNotify.MustConformance cfg (stepSplitUsedAlwaysNotify pol ram) :=
   fun acts hadm =>
@@ -353,7 +353,7 @@ private theorem splitUsedNotify_alwaysNotify_mandatory (pol : QueuePolicy) (ram 
 
 /-- A device that never notifies satisfies `SplitUsedNotify.ShouldConformance` across all
     policies, RAM layouts, and configs (it never sends a discouraged notification). -/
-private theorem splitUsedNotify_neverNotify_recommended (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem splitUsedNotify_neverNotify_recommended (pol : QueuePolicy) (ram : RamLayout)
     (cfg : VqConfig) :
     SplitUsedNotify.ShouldConformance cfg (stepSplitUsedNeverNotify pol ram) :=
   fun acts hadm =>
@@ -1070,16 +1070,16 @@ private theorem splitAvail_noSpurious_runStrict (pol : QueuePolicy) (ram : RamLa
 
 /-- Reference `stepSplitCoupledNoSpurious` satisfies `SplitAvailNotify.MustConformance`
     across all policies, RAM layouts, and configurations (§2.7.10.1). -/
-@[model_check "split.notify.drv_avail_event_idx"]
-private theorem splitAvailNotify_ref_mandatory (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
+@[model_check "split.notify.drv_avail_event_idx", oasis_helper]
+theorem splitAvailNotify_ref_mandatory (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitAvailNotify.MustConformance cfg (stepSplitCoupledNoSpurious pol ram) :=
   (splitAvail_noSpurious_runStrict pol ram cfg).1
 
 /-- Reference `stepSplitCoupledNoSpurious` satisfies `SplitAvailNotify.ShouldConformance`
     across all policies, RAM layouts, and configurations (§2.7.10.1). -/
 @[model_check "split.notify.drv_avail_event_idx.should_not",
-  model_check "split.notify.drv_avail_no_event_idx.should_not"]
-private theorem splitAvailNotify_ref_recommended (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
+  model_check "split.notify.drv_avail_no_event_idx.should_not", oasis_helper]
+theorem splitAvailNotify_ref_recommended (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitAvailNotify.ShouldConformance cfg (stepSplitCoupledNoSpurious pol ram) :=
   (splitAvail_noSpurious_runStrict pol ram cfg).2
 
@@ -1103,13 +1103,13 @@ theorem splitAvailNotify_ref_recommended_eventIdx
 
 /-- Reference `stepSplitCoupledNoSpurious` satisfies `SplitAvailNotify.StrictConformance` across
     all policies, RAM layouts, and configurations (§2.7.10.1). -/
-private theorem splitAvailNotify_ref_strict (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
+@[oasis_helper] theorem splitAvailNotify_ref_strict (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitAvailNotify.StrictConformance cfg (stepSplitCoupledNoSpurious pol ram) :=
   splitAvail_noSpurious_runStrict pol ram cfg
 
 /-- Unmodified `stepSplitCoupled` satisfies `SplitAvailNotify.MustConformance` across all
     policies, RAM layouts, and configurations — even when `forceSpurious = true` (§2.7.10.1). -/
-private theorem splitAvailNotify_coupled_mandatory (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
+@[oasis_helper] theorem splitAvailNotify_coupled_mandatory (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig) :
     SplitAvailNotify.MustConformance cfg (stepSplitCoupled pol ram) :=
   fun acts =>
     runNotifyChecks_of_inv (stepSplitCoupled pol ram) SplitAvailNotify.advanceObs
@@ -1141,7 +1141,7 @@ theorem splitAvailNotify_coupled_mandatory_eventIdx
 
 /-- `stepSplitAvailAlwaysKick` satisfies `SplitAvailNotify.MustConformance` across all
     policies, RAM layouts, and configurations. -/
-private theorem splitAvailNotify_alwaysKick_mandatory (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem splitAvailNotify_alwaysKick_mandatory (pol : QueuePolicy) (ram : RamLayout)
     (cfg : VqConfig) :
     SplitAvailNotify.MustConformance cfg (stepSplitAvailAlwaysKick pol ram) :=
   fun acts =>
@@ -1156,7 +1156,7 @@ private theorem splitAvailNotify_alwaysKick_mandatory (pol : QueuePolicy) (ram :
 
 /-- `stepSplitAvailNeverKick` satisfies `SplitAvailNotify.ShouldConformance` across all
     policies, RAM layouts, and configurations. -/
-private theorem splitAvailNotify_neverKick_recommended (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem splitAvailNotify_neverKick_recommended (pol : QueuePolicy) (ram : RamLayout)
     (cfg : VqConfig) :
     SplitAvailNotify.ShouldConformance cfg (stepSplitAvailNeverKick pol ram) :=
   fun acts =>
@@ -1678,8 +1678,8 @@ example :
     executable decision `splitShouldSendAvailNotify`: after any prefix trace reaching `r`
     with pending publications below a full `2^16` lap, a conformant `.drvCheckAndKick` must send
     whenever `splitShouldSendAvailNotify` returns `true` (§2.7.10.1). -/
-@[model_check "split.notify.drv_avail_no_event_idx"]
-private theorem splitAvailNotify_mandatory_links_shouldSend
+@[model_check "split.notify.drv_avail_no_event_idx", oasis_helper]
+theorem splitAvailNotify_mandatory_links_shouldSend
     (cfg : VqConfig) (step : SplitAvailNotify.Step)
     (hconf : SplitAvailNotify.MustConformance cfg step)
     (prefixActs : List SplitCoupledAction) (force : Bool)

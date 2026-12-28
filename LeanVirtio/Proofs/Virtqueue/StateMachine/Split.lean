@@ -42,7 +42,6 @@ module
 
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.Queue
 import all LeanVirtio.Proofs.Virtqueue.Split.Indirect
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
@@ -60,9 +59,6 @@ import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
 import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
 import all LeanVirtio.Spec.Virtqueue.Ordering.Split
 import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
-import all LeanVirtio.Proofs.Basic
-import all LeanVirtio.Proofs.Virtqueue.Split.Chain
-import all LeanVirtio.Proofs.Virtqueue.Split.Layout
 
 public section
 
@@ -72,7 +68,7 @@ open LeanVirtio
 
 /-! ## 1. Auxiliary Free-List & `SplitQueue` Helpers -/
 
-private theorem length_filter_ne_of_nodup_mem {xs : List Nat} {y : Nat}
+@[oasis_helper] theorem length_filter_ne_of_nodup_mem {xs : List Nat} {y : Nat}
     (hnd : xs.Nodup) (hy : y ∈ xs) :
     (xs.filter (fun x => x != y)).length + 1 = xs.length := by
   induction xs with
@@ -93,7 +89,7 @@ private theorem length_filter_ne_of_nodup_mem {xs : List Nat} {y : Nat}
         have := ih hnd.2 hy_rs
         omega
 
-private theorem length_filter_not_contains_add {xs ys : List Nat}
+@[oasis_helper] theorem length_filter_not_contains_add {xs ys : List Nat}
     (hxs_nd : xs.Nodup) (hys_nd : ys.Nodup) (hsub : ∀ y ∈ ys, y ∈ xs) :
     (xs.filter (fun x => !ys.contains x)).length + ys.length = xs.length := by
   induction ys generalizing xs with
@@ -121,7 +117,7 @@ private theorem length_filter_not_contains_add {xs ys : List Nat}
     simp only [xs1, List.length_cons] at h1 h2 ⊢
     omega
 
-private theorem stepSplitQueue_cfg (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem stepSplitQueue_cfg (pol : QueuePolicy) (ram : RamLayout)
     (st : SplitDevState) (act : SplitQueueAction) :
     (stepSplitQueue pol ram st act).1.cfg = st.cfg := by
   unfold stepSplitQueue
@@ -161,7 +157,7 @@ private theorem stepSplitQueue_cfg (pol : QueuePolicy) (ram : RamLayout)
                     · simp [applySplitFault_cfg]
                     · split <;> simp [applySplitFault_cfg]
 
-private theorem stepSplitDevice_cfg (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem stepSplitDevice_cfg (pol : QueuePolicy) (ram : RamLayout)
     (ring : SplitSharedRing) (dev : SplitDevState) (act : SplitDeviceAction) :
     (stepSplitDevice pol ram ring dev act).2.1.cfg = dev.cfg := by
   cases act with
@@ -185,7 +181,7 @@ private theorem stepSplitDevice_cfg (pol : QueuePolicy) (ram : RamLayout)
       rw [hsq] at h
       cases out <;> exact h
 
-private theorem stepSplitCoupled_cfg (pol : QueuePolicy) (ram : RamLayout)
+@[oasis_helper] theorem stepSplitCoupled_cfg (pol : QueuePolicy) (ram : RamLayout)
     (w : SplitCoupledWorld) (act : SplitCoupledAction) :
     (stepSplitCoupled pol ram w act).1.dev.cfg = w.dev.cfg := by
   cases act with
@@ -253,13 +249,13 @@ private theorem stepSplitCoupled_cfg (pol : QueuePolicy) (ram : RamLayout)
           exact h
   | resetAll => rfl
 
-private theorem splitWF_size_bounds {cfg : VqConfig} {ram : RamLayout}
+@[oasis_helper] theorem splitWF_size_bounds {cfg : VqConfig} {ram : RamLayout}
     (hwf : cfg.splitWF ram = true) :
     0 < cfg.size ∧ cfg.size ≤ MAX_QUEUE_SIZE := by
   have hok := (splitWF_iff_layoutOk cfg ram).mp hwf
   exact ⟨hok.size_pos, hok.size_le_max⟩
 
-private theorem splitDevCheckAvailFlagsOk_of_driverOk {features : VqFeatures} {flags : BitVec 16}
+@[oasis_helper] theorem splitDevCheckAvailFlagsOk_of_driverOk {features : VqFeatures} {flags : BitVec 16}
     (hok : SplitDriverAvailFlagsOk features flags) :
     splitDevCheckAvailFlagsOk flags = true := by
   unfold SplitDriverAvailFlagsOk at hok
@@ -272,7 +268,7 @@ private theorem splitDevCheckAvailFlagsOk_of_driverOk {features : VqFeatures} {f
 
 /-! ## 2. Genuine Driver-to-Device Split Chain Acceptance Theorems (§2.7.5, §2.7.5.3, §2.7.13.1) -/
 
-private theorem splitDrvBuildDirectChainAux_map_fst {slots : List Nat} {segs : List (GuestRange × Bool)}
+@[oasis_helper] theorem splitDrvBuildDirectChainAux_map_fst {slots : List Nat} {segs : List (GuestRange × Bool)}
     (hlen : slots.length = segs.length) :
     (splitDrvBuildDirectChainAux slots segs).map Prod.fst = slots := by
   induction slots generalizing segs with
@@ -299,7 +295,7 @@ private theorem splitDrvBuildDirectChainAux_map_fst {slots : List Nat} {segs : L
           congr 1
           exact ih (by simp only [List.length_cons] at hlen ⊢; omega)
 
-private theorem splitDrvBuildDirectChainAux_walk_accepted
+@[oasis_helper] theorem splitDrvBuildDirectChainAux_walk_accepted
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (allPairs : List (Nat × SplitDesc)) (indRd : SplitIndirectOracle)
     (slots : List Nat) (segs : List (GuestRange × Bool))
@@ -492,7 +488,7 @@ private theorem splitDrvBuildDirectChainAux_walk_accepted
 /-- **Genuine Split Driver → Device Direct Chain Acceptance (§2.7.5, §2.7.5.2, §2.7.13.1)**:
     Every direct Split chain constructed by `splitDrvBuildDirectChainAux` from valid Driver
     parameters is accepted by the Device's `chainSpecWithIndirect` across every `pol : QueuePolicy`. -/
-private theorem splitDrvDirectChain_accepted
+@[oasis_helper] theorem splitDrvDirectChain_accepted
     (pol : QueuePolicy) (cfg : VqConfig) (ram : RamLayout)
     (slots : List Nat) (readable writable : List GuestRange)
     (hne : readable.length + writable.length > 0)
@@ -551,7 +547,7 @@ private theorem splitDrvDirectChain_accepted
   rw [hwalk, hflt_r, hflt_w, hsum, hslen]
   simp
 
-private theorem splitDrvIndirectTable_walk_accepted
+@[oasis_helper] theorem splitDrvIndirectTable_walk_accepted
     (pol : ChainPolicy) (ram : RamLayout) (inOrder : Bool)
     (allIndDescs : List (Nat × SplitDesc))
     (segs : List (GuestRange × Bool))
@@ -738,7 +734,7 @@ private theorem splitDrvIndirectTable_walk_accepted
 /-- **Genuine Split Driver → Device 1-Level Indirect Chain Acceptance (§2.7.5.3.1, §2.7.5.3.2)**:
     Every 1-level `VIRTIO_F_INDIRECT_DESC` Split table constructed by `splitDrvPublishIndirect`
     is accepted by the Device's `chainSpecWithIndirect` across every `pol : QueuePolicy`. -/
-private theorem splitDrvIndirectChain_accepted
+@[oasis_helper] theorem splitDrvIndirectChain_accepted
     (pol : QueuePolicy) (cfg : VqConfig) (ram : RamLayout)
     (headSlot : Nat) (indTableAddr : Addr) (readable writable : List GuestRange)
     (hfeat : cfg.features.indirectDesc = true)
@@ -843,7 +839,7 @@ private theorem splitDrvIndirectChain_accepted
     congr 1
     simp [Nat.add_comm]
 
-private theorem splitDrvBufferPolicyOk_unpack
+@[oasis_helper] theorem splitDrvBufferPolicyOk_unpack
     {pol : QueuePolicy} {ram : RamLayout} {cfg : VqConfig}
     {active : List SplitDrvActiveReq} {descCount : Nat}
     {readable writable : List GuestRange} {indRegOpt : Option GuestRange}
@@ -883,7 +879,7 @@ private theorem splitDrvBufferPolicyOk_unpack
     simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at hself
     exact ⟨hself.1.1, hself.1.2, hself.2⟩
 
-private theorem splitDrvBufferPolicyOk_descBounds
+@[oasis_helper] theorem splitDrvBufferPolicyOk_descBounds
     {pol : QueuePolicy} {ram : RamLayout} {cfg : VqConfig}
     {active : List SplitDrvActiveReq} {descCount : Nat}
     {readable writable : List GuestRange} {indRegOpt : Option GuestRange}
@@ -912,7 +908,7 @@ def splitPairNoAlias (r : SplitDrvActiveReq) (vc : ValidatedChain) : Prop :=
     allDisjointFrom (vc.readable ++ vc.writable) w &&
     indirectTableWritableDisjoint [w] vc.indirectTableRange) = true
 
-private theorem splitDrvCrossActiveNoAlias_unpack {active : List SplitDrvActiveReq} {vc : ValidatedChain}
+@[oasis_helper] theorem splitDrvCrossActiveNoAlias_unpack {active : List SplitDrvActiveReq} {vc : ValidatedChain}
     (h : splitDrvCrossActiveNoAlias active vc.readable vc.writable vc.indirectTableRange = true) :
     indirectTableWritableDisjoint vc.readable vc.indirectTableRange = true ∧
     ∀ r ∈ active, splitPairNoAlias r vc := by
@@ -927,7 +923,7 @@ private theorem splitDrvCrossActiveNoAlias_unpack {active : List SplitDrvActiveR
   intro w hw
   exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hr1 w hw)).1
 
-private theorem splitCrossReqNoAlias_of_pairs
+@[oasis_helper] theorem splitCrossReqNoAlias_of_pairs
     {inFlightPairs : List (SplitDrvActiveReq × SplitInFlightReq)} {vc : ValidatedChain}
     (hind : indirectTableWritableDisjoint vc.readable vc.indirectTableRange = true)
     (hmatch : ∀ p ∈ inFlightPairs, p.1.readable = p.2.readable ∧ p.1.writable = p.2.writable)
@@ -1034,7 +1030,7 @@ structure SplitCoupledInv (pol : QueuePolicy) (ram : RamLayout) (w : SplitCouple
   witness          : Nonempty (SplitCoupledWitness pol ram w)
 
 /-- Initial Split Virtqueue world satisfies `SplitCoupledInv` for every `pol : QueuePolicy`. -/
-private theorem initSplitCoupledWorld_inv (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+@[oasis_helper] theorem initSplitCoupledWorld_inv (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
     (hwf : cfg.splitWF ram = true) :
     SplitCoupledInv pol ram (initSplitCoupledWorld cfg) := by
   refine {
@@ -1088,7 +1084,7 @@ private theorem initSplitCoupledWorld_inv (pol : QueuePolicy) (ram : RamLayout) 
 
 /-! ## 4. Split Driver Publish Completeness Theorems (§2.7.13.1, §2.7.5.3.1) -/
 
-private theorem splitCoupled_activeReqs_lt_size_of_free_pos
+@[oasis_helper] theorem splitCoupled_activeReqs_lt_size_of_free_pos
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld}
     (hinv : SplitCoupledInv pol ram w) (hfree_pos : 0 < w.drv.freeSlots.length) :
     w.drv.activeReqs.length < w.dev.cfg.size := by
@@ -1108,7 +1104,7 @@ private theorem splitCoupled_activeReqs_lt_size_of_free_pos
     In any reachable `SplitCoupledInv` world `w`, every non-empty `(readable, writable)` request
     satisfying pure Driver-local `splitDrvBufferPolicyOk` with sufficient free descriptor slots
     succeeds (`some (ring', drv', req)`). -/
-private theorem splitDrvPublishDirectBuffer_complete
+@[oasis_helper] theorem splitDrvPublishDirectBuffer_complete
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld)
     (readable writable : List GuestRange)
     (hinv : SplitCoupledInv pol ram w)
@@ -1208,7 +1204,7 @@ private theorem splitDrvPublishDirectBuffer_rejects_oob_freeSlot :
     In any reachable `SplitCoupledInv` world `w` with `VIRTIO_F_INDIRECT_DESC` negotiated and at
     least one free direct descriptor slot, every valid `(indTableAddr, readable, writable)` request
     satisfying `splitDrvBufferPolicyOk` succeeds (`some (ring', drv', req)`). -/
-private theorem splitDrvPublishIndirect_complete
+@[oasis_helper] theorem splitDrvPublishIndirect_complete
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld)
     (indTableAddr : Addr) (readable writable : List GuestRange)
     (hinv : SplitCoupledInv pol ram w)
@@ -2087,7 +2083,7 @@ private theorem splitComplete_preserves_inv
 /-- **Single-Step Split Closed-Loop Invariant Preservation & Fault Freedom (§2.7)**:
     Every Driver or Device transition in `stepSplitCoupled` preserves `SplitCoupledInv` and never
     emits `.faultTriggered` or `.haltedNeedsReset`, for **every** `pol : QueuePolicy`. -/
-private theorem stepSplitCoupled_preserves_inv_and_never_faults
+@[oasis_helper] theorem stepSplitCoupled_preserves_inv_and_never_faults
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld) (act : SplitCoupledAction)
     (hinv : SplitCoupledInv pol ram w) :
     let (w', out) := stepSplitCoupled pol ram w act
@@ -2752,7 +2748,7 @@ private theorem stepSplitCoupled_preserves_inv_and_never_faults
     3. **Exact Queue & Slot Conservation**:
        `dev.inFlight.length = A - U`, `drv.activeReqs.length = P - C`, and
        `drv.freeSlots.length + sum_active_slots = cfg.size`. -/
-private theorem runSplitCoupledTrace_no_spurious_needsReset_and_cursor_sync
+@[oasis_helper] theorem runSplitCoupledTrace_no_spurious_needsReset_and_cursor_sync
     (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
     (hwf : cfg.splitWF ram = true)
     (tr : List SplitCoupledAction) :
@@ -2849,7 +2845,7 @@ private theorem runSplitCoupledTrace_no_spurious_needsReset_and_cursor_sync
     1. Receives the exact `UsedElem { id := req.headIdx, len := bytesWritten }`,
     2. Extracts the exact `payload` via `splitDrvConsumeUsedBytes` (ignoring all trailing bytes), and
     3. Advances `totalConsumed = totalCompleted` while returning `req`'s descriptor slots to `freeSlots`. -/
-private theorem splitCoupled_complete_then_consume_roundtrip
+@[oasis_helper] theorem splitCoupled_complete_then_consume_roundtrip
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld)
     (req : SplitInFlightReq) (restInFlight : List SplitInFlightReq)
     (payload trailing : List UInt8)
@@ -2952,7 +2948,7 @@ private theorem splitCoupled_complete_then_consume_roundtrip
     `w.totalCompleted - w.totalConsumed` pending Used Ring entries, synchronizes
     `drv'.lastSeenUsed = w.ring.usedIdx`, leaves `splitDrvConsumeUsed w.ring drv' = none`, and
     preserves `SplitCoupledInv` at `totalConsumed = w.totalCompleted`! -/
-private theorem splitCoupled_drainAllUsed_drains_to_empty
+@[oasis_helper] theorem splitCoupled_drainAllUsed_drains_to_empty
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld} {fuel : Nat}
     (hinv : SplitCoupledInv pol ram w)
     (hfuel : w.totalCompleted - w.totalConsumed ≤ fuel) :
@@ -3052,7 +3048,7 @@ def isSplitDevAction : SplitCoupledAction → Bool
   | .devCheckUsedNotify | .devUpdateAvailEvent _ _ => true
   | _ => false
 
-private theorem runSplitCoupledTrace_dev_preserves_drv
+@[oasis_helper] theorem runSplitCoupledTrace_dev_preserves_drv
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld)
     (acts : List SplitCoupledAction) (hdev : ∀ a ∈ acts, isSplitDevAction a = true)
     (hinv : SplitCoupledInv pol ram w) :
@@ -3122,7 +3118,7 @@ private theorem runSplitCoupledTrace_dev_preserves_drv
        preserving `SplitCoupledInv`, and
     4. Guarantees that after the Device synchronizes `lastCheckedUsed` (via `.checkUsedNotify`),
        any subsequent `k > 0` completions fire `.notified true` with **zero** post-state assumptions! -/
-private theorem splitCoupled_drainUsedWithRecheck_complete_and_wakeup
+@[oasis_helper] theorem splitCoupled_drainUsedWithRecheck_complete_and_wakeup
     (pol : QueuePolicy) (ram : RamLayout) (w0 : SplitCoupledWorld)
     (raceActs : List SplitCoupledAction)
     (hinv0 : SplitCoupledInv pol ram w0)
@@ -3289,7 +3285,7 @@ private theorem splitCoupled_drainUsedWithRecheck_complete_and_wakeup
     5. Device `EVENT_IDX` notification check firing `.notified true`,
     6. Device completing the first chain, and Driver draining both `UsedElem`s in completion order,
        restoring all `4` descriptor slots to `drv.freeSlots` with `needsReset = false`! -/
-private theorem witness_split_coupled_closed_loop_ooo_and_indirect :
+@[oasis_helper] theorem witness_split_coupled_closed_loop_ooo_and_indirect :
     let cfg : VqConfig := {
       size := 4
       features := { eventIdx := true, indirectDesc := true }
@@ -3361,7 +3357,7 @@ private theorem mod16Sub_succ_one (a : BitVec 16) : ((a + 1) - a).toNat = 1 := b
 /-- §2.7.6.1 (`split.avail.monotonic_idx`): Every successful execution of
     `splitDrvPublishDirectBuffer` under `SplitCoupledInv` satisfies `SplitAvailMonotonicStep`
     (monotonic forward 16-bit `avail.idx` progression within queue capacity). -/
-private theorem splitDrvPublishDirectBuffer_monotonic_avail
+@[oasis_helper] theorem splitDrvPublishDirectBuffer_monotonic_avail
     {pol : QueuePolicy} {ram : RamLayout} {w : SplitCoupledWorld}
     {readable writable : List GuestRange}
     {ring' : SplitSharedRing} {drv' : SplitDriverState} {req : SplitDrvActiveReq}
@@ -3388,8 +3384,8 @@ private theorem splitDrvPublishDirectBuffer_monotonic_avail
 /-- §2.7.6.1 (`split.avail.monotonic_idx`): Every non-reset transition of `stepSplitCoupled`
     under `SplitCoupledInv` satisfies `SplitAvailMonotonicStep` on `(w.drv.availIdxShadow,
     w'.drv.availIdxShadow)`. -/
-@[model_check "split.avail.monotonic_idx"]
-private theorem stepSplitCoupled_monotonic_avail
+@[model_check "split.avail.monotonic_idx", oasis_helper]
+theorem stepSplitCoupled_monotonic_avail
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld)
     (act : SplitCoupledAction)
     (hinv : SplitCoupledInv pol ram w) (hnotReset : act ≠ .resetAll) :
@@ -3704,7 +3700,7 @@ open LeanVirtio.Strong
 
 /-! ## 8. Byte-Coupled Concurrent Split Driver Invariant & Completeness Theorems (§2.7) -/
 
-private theorem readBytesAt_writeSpan_eq (mem : GuestByteMem) (base : Nat)
+@[oasis_helper] theorem readBytesAt_writeSpan_eq (mem : GuestByteMem) (base : Nat)
     (vals : List UInt8) :
     readBytesAt (writeSpan mem base vals) base vals.length = vals := by
   apply List.ext_getElem
@@ -3715,7 +3711,7 @@ private theorem readBytesAt_writeSpan_eq (mem : GuestByteMem) (base : Nat)
     have hIn : base ≤ base + i ∧ base + i < base + vals.length := by omega
     simp [hIn]
 
-private theorem readBytesAt_writeSpan_disjoint (mem : GuestByteMem)
+@[oasis_helper] theorem readBytesAt_writeSpan_disjoint (mem : GuestByteMem)
     (base addr len : Nat) (vals : List UInt8)
     (hDisj : GuestRange.disjoint ⟨base, vals.length⟩ ⟨addr, len⟩) :
     readBytesAt (writeSpan mem base vals) addr len =
@@ -3729,7 +3725,7 @@ private theorem readBytesAt_writeSpan_disjoint (mem : GuestByteMem)
       rcases hDisj with h0 | h0 | hL | hR <;> dsimp only at * <;> omega
     simp [hOut]
 
-private theorem readU16At_writeSpan_eq (mem : GuestByteMem) (base : Nat) (v : BitVec 16) :
+@[oasis_helper] theorem readU16At_writeSpan_eq (mem : GuestByteMem) (base : Nat) (v : BitVec 16) :
     readU16At (writeSpan mem base (encodeLE16 v)) base = v := by
   have h := readBytesAt_writeSpan_eq mem base (encodeLE16 v)
   simp only [readBytesAt, encodeLE16, List.length_cons, List.length_nil, List.range_succ,
@@ -3739,7 +3735,7 @@ private theorem readU16At_writeSpan_eq (mem : GuestByteMem) (base : Nat) (v : Bi
   rw [h.1, h.2]
   exact decodeLE16_encodeLE16 v
 
-private theorem readU16At_writeSpan_disjoint (mem : GuestByteMem)
+@[oasis_helper] theorem readU16At_writeSpan_disjoint (mem : GuestByteMem)
     (base addr : Nat) (vals : List UInt8)
     (hDisj : GuestRange.disjoint ⟨base, vals.length⟩ ⟨addr, 2⟩) :
     readU16At (writeSpan mem base vals) addr = readU16At mem addr := by
@@ -3750,7 +3746,7 @@ private theorem readU16At_writeSpan_disjoint (mem : GuestByteMem)
   unfold readU16At
   rw [hR.1, hR.2]
 
-private theorem readSplitDescAt_writeSpan_disjoint (mem : GuestByteMem)
+@[oasis_helper] theorem readSplitDescAt_writeSpan_disjoint (mem : GuestByteMem)
     (base table idx : Nat) (vals : List UInt8)
     (hDisj : GuestRange.disjoint ⟨base, vals.length⟩ ⟨table + 16 * idx, 16⟩) :
     readSplitDescAt (writeSpan mem base vals) table idx =
@@ -3759,7 +3755,7 @@ private theorem readSplitDescAt_writeSpan_disjoint (mem : GuestByteMem)
   dsimp only [splitDescStride_eq]
   rw [readBytesAt_writeSpan_disjoint mem base (table + 16 * idx) 16 vals hDisj]
 
-private theorem readSplitDescAt_writeSpan_eq (mem : GuestByteMem)
+@[oasis_helper] theorem readSplitDescAt_writeSpan_eq (mem : GuestByteMem)
     (table idx : Nat) (d : SplitDesc) :
     readSplitDescAt
       (writeSpan mem (table + 16 * idx) (encodeSplitDescLE d)) table idx = some d := by
@@ -3771,7 +3767,7 @@ private theorem readSplitDescAt_writeSpan_eq (mem : GuestByteMem)
   rw [hRead]
   exact decodeSplitDescLE_encodeSplitDescLE d
 
-private theorem disjoint_of_containsRange {super1 super2 sub1 sub2 : GuestRange}
+@[oasis_helper] theorem disjoint_of_containsRange {super1 super2 sub1 sub2 : GuestRange}
     (hDisj : super1.disjoint super2)
     (h1 : super1.containsRange sub1)
     (h2 : super2.containsRange sub2) :
@@ -3804,7 +3800,7 @@ private example :
     usedElemAddr cfg 0 = 0x3004 ∧ usedElemAddr cfg 3 = 0x301c ∧ availEventAddr cfg = 0x3024 :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem splitDescEntry_within (cfg : VqConfig) {idx : Nat}
+@[oasis_helper] theorem splitDescEntry_within (cfg : VqConfig) {idx : Nat}
     (hIdx : idx < cfg.size) :
     cfg.splitDescArea.containsRange ⟨cfg.descTableAddr + 16 * idx, 16⟩ := by
   unfold GuestRange.containsRange VqConfig.splitDescArea VqConfig.splitDescTableBytes
@@ -3816,21 +3812,21 @@ private theorem splitDescEntry_within (cfg : VqConfig) {idx : Nat}
 private theorem splitAvailRingBytes_eq (cfg : VqConfig) :
     cfg.splitAvailRingBytes = 6 + 2 * cfg.size := rfl
 
-private theorem availFlags_within (cfg : VqConfig) :
+@[oasis_helper] theorem availFlags_within (cfg : VqConfig) :
     cfg.splitAvailArea.containsRange ⟨availFlagsAddr cfg, 2⟩ := by
   simp only [GuestRange.containsRange, VqConfig.splitAvailArea,
     splitAvailRingBytes_eq, splitRingABI, VqConfig.availRingAddr]
   right
   exact ⟨by omega, by omega⟩
 
-private theorem availIdx_within (cfg : VqConfig) :
+@[oasis_helper] theorem availIdx_within (cfg : VqConfig) :
     cfg.splitAvailArea.containsRange ⟨availIdxAddr cfg, 2⟩ := by
   simp only [GuestRange.containsRange, VqConfig.splitAvailArea,
     splitAvailRingBytes_eq, splitRingABI, VqConfig.availRingAddr]
   right
   exact ⟨by omega, by omega⟩
 
-private theorem availSlot_within (cfg : VqConfig) {slot : Nat}
+@[oasis_helper] theorem availSlot_within (cfg : VqConfig) {slot : Nat}
     (hSlot : slot < cfg.size) :
     cfg.splitAvailArea.containsRange ⟨availSlotAddr cfg slot, 2⟩ := by
   simp only [GuestRange.containsRange, VqConfig.splitAvailArea,
@@ -3838,21 +3834,21 @@ private theorem availSlot_within (cfg : VqConfig) {slot : Nat}
   right
   exact ⟨by omega, by omega⟩
 
-private theorem usedEvent_within (cfg : VqConfig) :
+@[oasis_helper] theorem usedEvent_within (cfg : VqConfig) :
     cfg.splitAvailArea.containsRange ⟨usedEventAddr cfg, 2⟩ := by
   simp only [GuestRange.containsRange, VqConfig.splitAvailArea,
     splitAvailRingBytes_eq, splitRingABI, VqConfig.availRingAddr]
   right
   exact ⟨by omega, by omega⟩
 
-private theorem disjointChainSlots_symm {a b : ActiveChain}
+@[oasis_helper] theorem disjointChainSlots_symm {a b : ActiveChain}
     (h : DisjointChainSlots a b) : DisjointChainSlots b a := by
   intro p hp hInA
   rw [List.mem_map] at hInA
   rcases hInA with ⟨q, hq, hEq⟩
   exact h q hq (hEq ▸ List.mem_map_of_mem hp)
 
-private theorem DriverWorld.Inv.heads_perm {ram : RamLayout} {cfg : VqConfig}
+@[oasis_helper] theorem DriverWorld.Inv.heads_perm {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld}
     (hInv : w.Inv ram cfg) :
     (w.drv.activeReqs.map (·.headIdx)).Perm (w.allActive.map (·.headIdx)) := by
@@ -3862,7 +3858,7 @@ private theorem DriverWorld.Inv.heads_perm {ram : RamLayout} {cfg : VqConfig}
 
 /-- Update only `avail.flags` when `splitDriverAvailFlagsCheck` holds, leaving `used_event` at
     `w.ring.usedEvent`. -/
-private theorem DriverStep.updateAvailFlags {ram : RamLayout}
+@[oasis_helper] theorem DriverStep.updateAvailFlags {ram : RamLayout}
     {w : DriverWorld} (flags : BitVec 16)
     (hFlagsOk : splitDriverAvailFlagsCheck w.drv.cfg.features flags = true) :
     DriverStep ram w
@@ -3876,7 +3872,7 @@ private theorem DriverStep.updateAvailFlags {ram : RamLayout}
 
 /-- Update only `used_event` when `splitDriverAvailFlagsCheck` already holds for
     `w.ring.availFlags`. -/
-private theorem DriverStep.updateUsedEvent {ram : RamLayout}
+@[oasis_helper] theorem DriverStep.updateUsedEvent {ram : RamLayout}
     {w : DriverWorld} (usedEvent : BitVec 16)
     (hFlagsOk : splitDriverAvailFlagsCheck w.drv.cfg.features w.ring.availFlags = true) :
     DriverStep ram w
@@ -3888,7 +3884,7 @@ private theorem DriverStep.updateUsedEvent {ram : RamLayout}
   DriverStep.updateHints w.ring.availFlags usedEvent (by
     simp [splitDrvSetUsedNotifyHints, hFlagsOk])
 
-private theorem splitWF_size_pow2_bounds {cfg : VqConfig} {ram : RamLayout}
+@[oasis_helper] theorem splitWF_size_pow2_bounds {cfg : VqConfig} {ram : RamLayout}
     (h : cfg.splitWF ram = true) :
     0 < cfg.size ∧ cfg.size ≤ MAX_QUEUE_SIZE ∧
       isPowerOfTwo cfg.size = true := by
@@ -3903,7 +3899,7 @@ private theorem mod16Sub_succ_left (a b : BitVec 16)
   simp at *
   omega
 
-private theorem DriverWorld.init_inv {mem : GuestByteMem} {ram : RamLayout}
+@[oasis_helper] theorem DriverWorld.init_inv {mem : GuestByteMem} {ram : RamLayout}
     {cfg : VqConfig}
     (hWf : cfg.splitWF ram = true) (hDisj : AreasDisjoint cfg)
     (hAvIdx : readU16At mem (availIdxAddr cfg) = 0)
@@ -3942,19 +3938,19 @@ private theorem DriverWorld.init_inv {mem : GuestByteMem} {ram : RamLayout}
     chains_trace := fun _ h => by simp [DriverWorld.allActive, DriverWorld.init] at h
     chains_oasis := fun _ h => by simp [DriverWorld.allActive, DriverWorld.init] at h }
 
-private theorem allActive_length_sum (w : DriverWorld) :
+@[oasis_helper] theorem allActive_length_sum (w : DriverWorld) :
     w.allActive.length = w.unpopped.length + w.inFlight.length + w.completed.length := by
   simp [DriverWorld.allActive, List.length_append, Nat.add_assoc]
 
-private theorem mem_allActive_of_unpopped {w : DriverWorld} {ac : ActiveChain}
+@[oasis_helper] theorem mem_allActive_of_unpopped {w : DriverWorld} {ac : ActiveChain}
     (h : ac ∈ w.unpopped) : ac ∈ w.allActive :=
   List.mem_append_left _ (List.mem_append_left _ h)
 
-private theorem mem_allActive_of_inFlight {w : DriverWorld} {ac : ActiveChain}
+@[oasis_helper] theorem mem_allActive_of_inFlight {w : DriverWorld} {ac : ActiveChain}
     (h : ac ∈ w.inFlight) : ac ∈ w.allActive :=
   List.mem_append_left _ (List.mem_append_right _ h)
 
-private theorem mem_allActive_of_completed {w : DriverWorld} {ac : ActiveChain}
+@[oasis_helper] theorem mem_allActive_of_completed {w : DriverWorld} {ac : ActiveChain}
     (h : ac ∈ w.completed) : ac ∈ w.allActive :=
   List.mem_append_right _ h
 
@@ -4011,7 +4007,7 @@ private theorem find?_headIdx_of_nodup {rs : List SplitDrvActiveReq}
         exact hNodup.1 ⟨req, hTl, hEq.symm⟩
       simp [List.find?, hNe, ih hNodup.2 hTl]
 
-private theorem splitDrvConsumeUsed_of_inv_nil {ram : RamLayout} {cfg : VqConfig}
+@[oasis_helper] theorem splitDrvConsumeUsed_of_inv_nil {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld}
     (hInv : w.Inv ram cfg) (hNil : w.completed = []) :
     splitDrvConsumeUsed w.ring w.drv = none := by
@@ -4023,7 +4019,7 @@ private theorem splitDrvConsumeUsed_of_inv_nil {ram : RamLayout} {cfg : VqConfig
     omega
   simp [splitDrvConsumeUsed, hMod0]
 
-private theorem splitDrvConsumeUsed_of_inv_cons {ram : RamLayout} {cfg : VqConfig}
+@[oasis_helper] theorem splitDrvConsumeUsed_of_inv_cons {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld}
     {ac : ActiveChain} {rest : List ActiveChain}
     (hInv : w.Inv ram cfg) (hComp : w.completed = ac :: rest) :
@@ -4076,7 +4072,7 @@ private theorem splitDrvConsumeUsed_of_inv_cons {ram : RamLayout} {cfg : VqConfi
     hPredEq, hFind, ActiveChain.toDrvActiveReq_slots]
 
 /-- Every single `DriverStep` preserves `DriverWorld.Inv`. -/
-private theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
+@[oasis_helper] theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
     {w w' : DriverWorld}
     (hInv : w.Inv ram cfg) (hStep : DriverStep ram w w') :
     w'.Inv ram cfg := by
@@ -4735,7 +4731,7 @@ private theorem DriverStep.preserves_inv {ram : RamLayout} {cfg : VqConfig}
         chains_oasis := hInv.chains_oasis }
 
 /-- Any finite `DriverStar` sequence preserves `DriverWorld.Inv`. -/
-private theorem DriverStar.preserves_inv {ram : RamLayout} {cfg : VqConfig}
+@[oasis_helper] theorem DriverStar.preserves_inv {ram : RamLayout} {cfg : VqConfig}
     {w w' : DriverWorld}
     (hInv : w.Inv ram cfg) (hStar : DriverStar ram w w') :
     w'.Inv ram cfg := by
@@ -4767,7 +4763,7 @@ private theorem DriverStar.notify_idx_eq {ram : RamLayout} {cfg : VqConfig}
     | _ => exact ih
 
 /-- Every `DriverStep` satisfies §2.7.6.1 `SplitAvailMonotonicStep` (no decrement / un-expose). -/
-private theorem DriverStep.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
+@[oasis_helper] theorem DriverStep.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
     {w w' : DriverWorld}
     (hInv : w.Inv ram cfg) (hStep : DriverStep ram w w') :
     SplitAvailMonotonicStep cfg.size w.inFlight.length
@@ -4809,7 +4805,7 @@ private theorem DriverStep.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
   | stageBuffer _ _ _ _ _ =>
     exact ⟨hMaxSize, by dsimp only; rw [hZero]; omega⟩
 
-private theorem DriverStar.preserves_devNextAvail {ram : RamLayout}
+@[oasis_helper] theorem DriverStar.preserves_devNextAvail {ram : RamLayout}
     {w w' : DriverWorld}
     (hStar : DriverStar ram w w') :
     w'.devNextAvail = w.devNextAvail := by
@@ -4817,7 +4813,7 @@ private theorem DriverStar.preserves_devNextAvail {ram : RamLayout}
   | refl => rfl
   | tail _ hStep ih => cases hStep <;> exact ih
 
-private theorem DriverStar.preserves_inFlight {ram : RamLayout}
+@[oasis_helper] theorem DriverStar.preserves_inFlight {ram : RamLayout}
     {w w' : DriverWorld}
     (hStar : DriverStar ram w w') :
     w'.inFlight = w.inFlight := by
@@ -4827,7 +4823,7 @@ private theorem DriverStar.preserves_inFlight {ram : RamLayout}
 
 /-- Throughout any `DriverStar` run (without a device pop), `unpopped` only grows by
     appending newly exposed chains at the tail. -/
-private theorem DriverStar.unpopped_prefix {ram : RamLayout}
+@[oasis_helper] theorem DriverStar.unpopped_prefix {ram : RamLayout}
     {w w' : DriverWorld}
     (hStar : DriverStar ram w w') :
     ∃ extra, w'.unpopped = w.unpopped ++ extra := by
@@ -4846,7 +4842,7 @@ private theorem DriverStar.unpopped_prefix {ram : RamLayout}
 
 /-- Every `DriverStar` burst preserves §2.7.6.1 `SplitAvailMonotonicStep` between its start and end
     states (the driver never un-exposes buffers across arbitrary interleaved driver transitions). -/
-private theorem DriverStar.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
+@[oasis_helper] theorem DriverStar.avail_monotonic {ram : RamLayout} {cfg : VqConfig}
     {w w' : DriverWorld}
     (hInv : w.Inv ram cfg) (hStar : DriverStar ram w w') :
     SplitAvailMonotonicStep cfg.size w.inFlight.length
@@ -5076,7 +5072,7 @@ private theorem dropPositions_eq_filterMap {α : Type _} (xs : List α) (positio
     congr 1
     by_cases hC : xs.length ∈ positions <;> simp [hC]
 
-private theorem dropPositions_map {α β : Type _} (f : α → β) (xs : List α) (positions : List Nat) :
+@[oasis_helper] theorem dropPositions_map {α β : Type _} (f : α → β) (xs : List α) (positions : List Nat) :
     (dropPositions xs positions).map f = dropPositions (xs.map f) positions := by
   induction xs using list_reverseRecOn with
   | nil => simp [dropPositions]
@@ -5088,7 +5084,7 @@ private theorem dropPositions_map {α β : Type _} (f : α → β) (xs : List α
     congr 1
     by_cases hC : xs.length ∈ positions <;> simp [hC]
 
-private theorem drop_append_takeByPositions_perm {α : Type _} (xs : List α) (positions : List Nat)
+@[oasis_helper] theorem drop_append_takeByPositions_perm {α : Type _} (xs : List α) (positions : List Nat)
     (hNodup : positions.Nodup) (hBound : ∀ p ∈ positions, p < xs.length) :
     (dropPositions xs positions ++ takeByPositions xs positions).Perm xs := by
   rw [dropPositions_eq_filterMap, takeByPositions, ← List.filterMap_append]
@@ -5103,7 +5099,7 @@ private theorem mod16Sub_succ_right (a b : BitVec 16)
   omega
 
 /-- Device-side `DriverWorld.devPop` preserves `DriverWorld.Inv`. -/
-private theorem DriverWorld.devPop_inv {ram : RamLayout} {cfg : VqConfig}
+@[oasis_helper] theorem DriverWorld.devPop_inv {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld}
     (hInv : w.Inv ram cfg) :
     w.devPop.Inv ram cfg := by
@@ -5203,7 +5199,7 @@ private theorem filterMap_pair_map_fst {α : Type _} (xs : List α)
     cases h : xs[p]? <;> simp [List.filterMap, h, ih]
 
 /-- Device-side batch completion (`DriverWorld.devComplete`) preserves `DriverWorld.Inv`. -/
-private theorem DriverWorld.devComplete_inv {ram : RamLayout} {cfg : VqConfig}
+@[oasis_helper] theorem DriverWorld.devComplete_inv {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld}
     {completions : List (Nat × BitVec 32)}
     (hInv : w.Inv ram cfg)
@@ -5400,7 +5396,7 @@ private theorem stageDescs_star {ram : RamLayout} {cfg : VqConfig}
     memory `mSpec` on descriptor indices disjoint from `w.allActive`) is constructively staged and
     published by `DriverStar` (`stageDesc`* → `stageAvailSlot` → `publishAvail`), producing the
     exact `(ring', drv')` state update of `splitDrvPublishDirectBuffer`. -/
-private theorem DriverStar.publish_chain_complete
+@[oasis_helper] theorem DriverStar.publish_chain_complete
     {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld} {mSpec : GuestByteMem} {ac : ActiveChain}
     (hInv : w.Inv ram cfg)
@@ -5517,7 +5513,7 @@ private theorem DriverStar.publish_chain_complete
 
 /-- **Batch Multi-Chain Publication Completeness**: iterates `DriverStar.publish_chain_complete`
     across any list `acs` of pairwise-disjoint valid chains within remaining queue capacity. -/
-private theorem DriverStar.publish_chains_complete
+@[oasis_helper] theorem DriverStar.publish_chains_complete
     {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld} {mSpec : GuestByteMem}
     (acs : List ActiveChain)
@@ -5589,7 +5585,7 @@ private theorem DriverStar.publish_chains_complete
     to completion (`splitDrvConsumeUsed w.ring w'.drv = none`), advances `w.drv.lastSeenUsed`
     to `w.drv.lastSeenUsed + BitVec.ofNat 16 w.completed.length` (with modular delta
     `w.completed.length`), and leaves `w' = w` when `devUsedIdx = w.drv.lastSeenUsed` (§2.7.8). -/
-private theorem DriverStar.consumeUsed_complete
+@[oasis_helper] theorem DriverStar.consumeUsed_complete
     {ram : RamLayout} {cfg : VqConfig}
     {w : DriverWorld}
     (hInv : w.Inv ram cfg) :

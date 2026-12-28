@@ -40,8 +40,8 @@ open LeanVirtio
 
 private theorem splitDescStride_eq : splitDescStride = 16 := rfl
 
-@[simp]
-private theorem encodeSplitDescLE_length (d : SplitDesc) : (encodeSplitDescLE d).length = 16 := rfl
+@[simp, oasis_helper]
+theorem encodeSplitDescLE_length (d : SplitDesc) : (encodeSplitDescLE d).length = 16 := rfl
 
 -- Verify that the codec and the named spans agree for every field, not just in total size.
 example (d : SplitDesc) :
@@ -56,7 +56,7 @@ example (d : SplitDesc) :
   ⟨rfl, rfl, rfl, rfl⟩
 
 /-- Exact round-trip decoding theorem for 16-byte little-endian Split descriptors (§2.7.5). -/
-private theorem decodeSplitDescLE_encodeSplitDescLE (d : SplitDesc) :
+@[oasis_helper] theorem decodeSplitDescLE_encodeSplitDescLE (d : SplitDesc) :
     decodeSplitDescLE (encodeSplitDescLE d) = some d := by
   have h1 := decodeLE64_encodeLE64 d.addr
   have h2 := decodeLE32_encodeLE32 d.len
@@ -67,7 +67,7 @@ private theorem decodeSplitDescLE_encodeSplitDescLE (d : SplitDesc) :
   rw [h1, h2, h3, h4]
 
 /-- Decoding a Split descriptor requires exactly 16 bytes. Its field widths bound each value. -/
-private theorem decodeSplitDescLE_bounds {bytes : List UInt8} {d : SplitDesc}
+@[oasis_helper] theorem decodeSplitDescLE_bounds {bytes : List UInt8} {d : SplitDesc}
     (h : decodeSplitDescLE bytes = some d) :
     bytes.length = 16 ∧ d.addr.toNat < U64_MOD ∧ d.len.toNat < U32_MOD ∧
     d.flags.toNat < U16_MOD ∧ d.next.toNat < U16_MOD := by
@@ -76,13 +76,13 @@ private theorem decodeSplitDescLE_bounds {bytes : List UInt8} {d : SplitDesc}
   · exact ⟨rfl, d.addr.isLt, d.len.isLt, d.flags.isLt, d.next.isLt⟩
   · contradiction
 
-private theorem splitRingInOrderNextOk_iff (size idx : Nat) (d : SplitDesc) :
+@[oasis_helper] theorem splitRingInOrderNextOk_iff (size idx : Nat) (d : SplitDesc) :
     splitRingInOrderNextOk size idx d = true ↔
       (d.hasNext = true → d.next.toNat = (if idx + 1 = size then 0 else idx + 1)) := by
   unfold splitRingInOrderNextOk
   cases d.hasNext <;> simp
 
-private theorem splitIndirectInOrderNextOk_iff (idx : Nat) (d : SplitDesc) :
+@[oasis_helper] theorem splitIndirectInOrderNextOk_iff (idx : Nat) (d : SplitDesc) :
     splitIndirectInOrderNextOk idx d = true ↔
       (d.hasNext = true → d.next.toNat = idx + 1) := by
   unfold splitIndirectInOrderNextOk
@@ -95,7 +95,7 @@ namespace SplitIndirectAux
 def LaterRead (pol : ChainPolicy) (d : SplitDesc) : Prop :=
   d.isWrite = false ∧ (pol.zeroLenReadAfterWriteIsViolation = true ∨ d.len.toNat > 0)
 
-private theorem not_readAfterWrite_iff {pol : ChainPolicy} {a b : SplitDesc} :
+@[oasis_helper] theorem not_readAfterWrite_iff {pol : ChainPolicy} {a b : SplitDesc} :
     ¬ ReadAfterWrite pol a b ↔ (SplitChainAux.EarlierWrite pol a → ¬ LaterRead pol b) :=
   SplitChainAux.not_readAfterWrite_iff
 
@@ -111,7 +111,7 @@ def AccFrom (pol : ChainPolicy) (ram : RamLayout) (inOrder : Bool) (sw : Bool) (
   ds.Pairwise (fun a b => ¬ ReadAfterWrite pol a b) ∧
   total + (ds.map (fun d => d.len.toNat)).sum ≤ U32_MOD
 
-private theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {inOrder : Bool} {sw : Bool} {total : Nat}
+@[oasis_helper] theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {inOrder : Bool} {sw : Bool} {total : Nat}
     {idx : Nat} {d : SplitDesc} {rest : List (Nat × SplitDesc)} :
     AccFrom pol ram inOrder sw total ((idx, d) :: rest) ↔
       SplitIndirectEntryLocalOk ram inOrder idx d ∧
@@ -132,7 +132,7 @@ private theorem accFrom_cons {pol : ChainPolicy} {ram : RamLayout} {inOrder : Bo
       ⟨fun e he => not_readAfterWrite_iff.mpr (fun hw => hsw' (by
         rw [Bool.or_eq_true, SplitChainAux.earlierWriteBool_eq_true_iff]; exact Or.inr hw) e he), hp⟩, by omega⟩
 
-private theorem segOk_iff (ram : RamLayout) (d : SplitDesc) :
+@[oasis_helper] theorem segOk_iff (ram : RamLayout) (d : SplitDesc) :
     (if d.len.toNat > 0 then ram.validRange d.toRange else true) = true ↔
       (d.len.toNat > 0 → ram.Covers d.toRange) := by
   by_cases h : d.len.toNat > 0
@@ -141,18 +141,18 @@ private theorem segOk_iff (ram : RamLayout) (d : SplitDesc) :
   · rw [ite_eq_right h]
     exact ⟨fun _ hp => False.elim (h hp), fun _ => rfl⟩
 
-private theorem inOrderCheck_iff (inOrder : Bool) (idx : Nat) (d : SplitDesc) :
+@[oasis_helper] theorem inOrderCheck_iff (inOrder : Bool) (idx : Nat) (d : SplitDesc) :
     (inOrder && d.hasNext && decide (d.next.toNat != idx + 1)) = false ↔
       (inOrder = true → d.hasNext = true → d.next.toNat = idx + 1) := by
   cases inOrder <;> cases d.hasNext <;> simp
 
-private theorem readAfterWrite_check_iff (pol : ChainPolicy) (sw : Bool) (d : SplitDesc) :
+@[oasis_helper] theorem readAfterWrite_check_iff (pol : ChainPolicy) (sw : Bool) (d : SplitDesc) :
     (sw && !d.isWrite && (pol.zeroLenReadAfterWriteIsViolation || decide (d.len.toNat > 0))) = false ↔
       ¬ (sw = true ∧ LaterRead pol d) := by
   unfold LaterRead
   cases sw <;> cases d.isWrite <;> cases pol.zeroLenReadAfterWriteIsViolation <;> simp
 
-private theorem directInOrderCheck_iff (inOrder : Bool) (size idx : Nat) (d : SplitDesc) :
+@[oasis_helper] theorem directInOrderCheck_iff (inOrder : Bool) (size idx : Nat) (d : SplitDesc) :
     (inOrder && !splitRingInOrderNextOk size idx d) = false ↔
       (inOrder = true → d.hasNext = true → d.next.toNat = (if idx + 1 = size then 0 else idx + 1)) := by
   cases inOrder with
@@ -161,7 +161,7 @@ private theorem directInOrderCheck_iff (inOrder : Bool) (size idx : Nat) (d : Sp
     simp [splitRingInOrderNextOk_iff]
 
 /-- Core inductive characterization of `walkSplitIndirectTable`. -/
-private theorem walkSplitIndirectTable_ok_iff_aux
+@[oasis_helper] theorem walkSplitIndirectTable_ok_iff_aux
     (pol : ChainPolicy) (ram : RamLayout) (inOrder : Bool) (tableEntries : Nat) (indRd : SplitIndirectOracle) :
     ∀ fuel step indIdx sw readAcc writeAcc total vc,
       (walkSplitIndirectTable pol ram inOrder tableEntries indRd
@@ -342,7 +342,7 @@ end SplitIndirectAux
     `walkSplitIndirectTable` from entry `0` succeeds with `.ok vc` iff there exists an indirect
     descriptor trace `tr` of length `≤ fuel` starting at index `0` satisfying `IndLinks`,
     `SplitIndirectTableAccepted`, and producing `vc`. -/
-private theorem walkSplitIndirectTable_ok_iff
+@[oasis_helper] theorem walkSplitIndirectTable_ok_iff
     (pol : ChainPolicy) (ram : RamLayout) (inOrder : Bool) (tableEntries : Nat)
     (indRd : SplitIndirectOracle) (fuel step : Nat) (seenWrite : Bool)
     (readAcc writeAcc : List GuestRange) (initBytes : Nat) (vc : ValidatedChain) :
@@ -359,7 +359,7 @@ private theorem walkSplitIndirectTable_ok_iff
     `walkSplitChainWithIndirect` ignores `VIRTQ_DESC_F_WRITE` on a direct indirect-pointer
     descriptor (`d.isIndirect = true`): toggling `VIRTQ_DESC_F_WRITE` on the indirect pointer
     descriptor produces the exact same `Except SplitIndirectError ValidatedChain` result! -/
-private theorem walkSplitChainWithIndirect_ignores_write_on_indirect_ptr
+@[oasis_helper] theorem walkSplitChainWithIndirect_ignores_write_on_indirect_ptr
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (d1 d2 : SplitDesc)
     (hind1 : d1.isIndirect = true) (hind2 : d2.isIndirect = true)
@@ -384,14 +384,14 @@ private theorem walkSplitChainWithIndirect_ignores_write_on_indirect_ptr
       rw [haddr, hlen]
     simp [hb, h1, h2, hind1, hind2, hnext, hlen, hreg]
 
-private theorem indLinks_iff_chainLinks (tableEntries : Nat) (indRd : SplitIndirectOracle) :
+@[oasis_helper] theorem indLinks_iff_chainLinks (tableEntries : Nat) (indRd : SplitIndirectOracle) :
     ∀ step idx tr,
       SplitIndirectAux.IndLinks tableEntries indRd step idx tr ↔
         SplitIndirectChainLinks tableEntries indRd step idx tr :=
   fun _ _ _ => Iff.rfl
 
 /-- Inductive bidirectional `iff` characterization of `walkSplitChainWithIndirect` (§2.7.5.3.2). -/
-private theorem walkSplitChainWithIndirect_ok_iff
+@[oasis_helper] theorem walkSplitChainWithIndirect_ok_iff
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (directRd : SplitDescOracle) (indRd : SplitIndirectOracle) :
     ∀ fuel step currIdx seenWrite readAcc writeAcc totalBytes vc,
@@ -588,8 +588,8 @@ private theorem walkSplitChainWithIndirect_ok_iff
 
 /-- §2.7.5.3.2 (`split.indirect.device_table_handling`): Bidirectional `iff` equivalence between
     executable `chainSpecWithIndirect` and declarative `SplitDeviceIndirectChainAccepted`. -/
-@[model_check "split.indirect.device_table_handling"]
-private theorem chainSpecWithIndirect_ok_iff
+@[model_check "split.indirect.device_table_handling", oasis_helper]
+theorem chainSpecWithIndirect_ok_iff
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (directRd : SplitDescOracle) (indRd : SplitIndirectOracle)
     (headIdx : Nat) (vc : ValidatedChain) :
@@ -704,8 +704,8 @@ theorem chainSpecWithIndirect_ignores_ptr_write_flag
 /-- §2.7.5.3 (`split.desc.indirect_negotiated`): When `VIRTIO_F_INDIRECT_DESC` is NOT negotiated
     (`cfg.features.indirectDesc = false`), `chainSpecWithIndirect` rejects any direct head
     descriptor carrying `VIRTQ_DESC_F_INDIRECT` with `.error .unnegotiatedIndirect`. -/
-@[model_check "split.desc.indirect_negotiated"]
-private theorem chainSpecWithIndirect_rejects_indirect_when_unnegotiated
+@[model_check "split.desc.indirect_negotiated", oasis_helper]
+theorem chainSpecWithIndirect_rejects_indirect_when_unnegotiated
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (directRd : SplitDescOracle) (indRd : SplitIndirectOracle)
     (headIdx : Nat) (d : SplitDesc)
@@ -757,7 +757,7 @@ theorem chainSpecWithIndirect_ok_no_indirect_when_unnegotiated
     When `cfg.features.inOrder = false` and no direct descriptor returned by `directRd` sets
     `VIRTQ_DESC_F_INDIRECT`, `chainSpecWithIndirect` accepts `vc` if and only if
     `chainSpec` accepts `vc`. -/
-private theorem chainSpecWithIndirect_ok_iff_chainSpec_of_no_indirect
+@[oasis_helper] theorem chainSpecWithIndirect_ok_iff_chainSpec_of_no_indirect
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (hnoInOrder : cfg.features.inOrder = false)
     (directRd : SplitDescOracle) (indRd : SplitIndirectOracle)

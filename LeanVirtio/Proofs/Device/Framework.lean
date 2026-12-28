@@ -38,15 +38,12 @@ module
 
 public import LeanVirtio.Spec.Device.Framework
 public import LeanVirtio.Proofs.Lifecycle
-import all LeanVirtio.Proofs.Lifecycle
 public import LeanVirtio.Proofs.Transport.Pci
 import all LeanVirtio.Proofs.Transport.Pci
 public import LeanVirtio.Proofs.Transport.Mmio
 public import LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Proofs.Virtqueue.Consumer
 
 public section
 
@@ -58,7 +55,7 @@ open LeanVirtio.Transport
 /-! ## 1. Bitwise Feature-Mask & List-Indexing Helper Lemmas -/
 
 /-- Bitwise mask inclusion is transitive: `(a &&& b) = a` and `(b &&& c) = b` imply `(a &&& c) = a`. -/
-private theorem nat_and_subset_trans {a b c : Nat}
+@[oasis_helper] theorem nat_and_subset_trans {a b c : Nat}
     (hab : (a &&& b) = a) (hbc : (b &&& c) = b) : (a &&& c) = a := by
   apply Nat.eq_of_testBit_eq
   intro i
@@ -76,14 +73,14 @@ private theorem nat_and_subset_trans {a b c : Nat}
       · rfl
 
 /-- Bitwise mask inclusion transfers bit membership: `(a &&& b) = a → a.testBit i → b.testBit i`. -/
-private theorem nat_and_subset_testBit {a b : Nat} (h : (a &&& b) = a) (i : Nat)
+@[oasis_helper] theorem nat_and_subset_testBit {a b : Nat} (h : (a &&& b) = a) (i : Nat)
     (ha : a.testBit i = true) : b.testBit i = true := by
   have hi := congrArg (fun n => n.testBit i) h
   simp only [Nat.testBit_and, ha, Bool.true_and] at hi
   exact hi
 
 /-- Characterization of `hasFeatureBit mask idx = true` in terms of `Nat.testBit`. -/
-private theorem hasFeatureBit_iff_testBit (mask idx : Nat) :
+@[oasis_helper] theorem hasFeatureBit_iff_testBit (mask idx : Nat) :
     hasFeatureBit mask idx = true ↔ mask.testBit idx = true := by
   unfold hasFeatureBit featureBit
   constructor
@@ -116,7 +113,7 @@ private theorem hasFeatureBit_iff_testBit (mask idx : Nat) :
 
 /-- Every bit in `transportReservedFeaturesMask kind sriovCap` is permitted by Phase 2
     `Transport.allowedFeaturesMask kind sriovCap` (§2.2, §6). -/
-private theorem transportReservedFeaturesMask_subset_allowedFeaturesMask
+@[oasis_helper] theorem transportReservedFeaturesMask_subset_allowedFeaturesMask
     (kind : TransportKind) (sriovCap : Bool) :
     (transportReservedFeaturesMask kind sriovCap &&&
       Transport.allowedFeaturesMask kind sriovCap) =
@@ -125,7 +122,7 @@ private theorem transportReservedFeaturesMask_subset_allowedFeaturesMask
 
 /-- Every bit in `deviceSpecificFeatureSlotMask` is permitted by Phase 2
     `Transport.allowedFeaturesMask kind sriovCap` (§2.2). -/
-private theorem deviceSpecificFeatureSlotMask_subset_allowedFeaturesMask
+@[oasis_helper] theorem deviceSpecificFeatureSlotMask_subset_allowedFeaturesMask
     (kind : TransportKind) (sriovCap : Bool) :
     (deviceSpecificFeatureSlotMask &&& Transport.allowedFeaturesMask kind sriovCap) =
       deviceSpecificFeatureSlotMask := by
@@ -133,7 +130,7 @@ private theorem deviceSpecificFeatureSlotMask_subset_allowedFeaturesMask
 
 /-- Exact §2.2 bit characterization of `deviceSpecificFeatureSlotMask`:
     a feature bit index `i` lies in the device-specific allocation iff `i < 24` or `50 ≤ i ≤ 127` (§2.2). -/
-private theorem deviceSpecificFeatureSlotMask_testBit_iff (i : Nat) :
+@[oasis_helper] theorem deviceSpecificFeatureSlotMask_testBit_iff (i : Nat) :
     deviceSpecificFeatureSlotMask.testBit i = true ↔ i < 24 ∨ (50 ≤ i ∧ i ≤ 127) := by
   by_cases hi : i < 128
   · have hFin : ∀ k : Fin 128,
@@ -151,7 +148,7 @@ private theorem deviceSpecificFeatureSlotMask_testBit_iff (i : Nat) :
 
 /-- Every feature bit permitted by any `DeviceProfile` is also permitted by Phase 2
     `Transport.allowedFeaturesMask` (§2.2, §6). -/
-private theorem DeviceProfile.allowedFeaturesMask_subset_transport
+@[oasis_helper] theorem DeviceProfile.allowedFeaturesMask_subset_transport
     (p : DeviceProfile) (kind : TransportKind) (sriovCap : Bool) :
     (p.allowedFeaturesMask kind sriovCap &&& Transport.allowedFeaturesMask kind sriovCap) =
       p.allowedFeaturesMask kind sriovCap := by
@@ -196,7 +193,7 @@ private theorem mem_take_iff_getElem? {α : Type} (xs : List α) (k : Nat) (x : 
 /-! ## 2. Bidirectional `*_iff` Equivalences for `DeviceProfile` (§2.2, §2.5, §4.1, §4.2, §5, §6) -/
 
 /-- `exec ↔ decl` equivalence for `DeviceProfile.offeredFeaturesValid` (§2.2.2, §6.2). -/
-private theorem DeviceProfile.offeredFeaturesValid_iff
+@[oasis_helper] theorem DeviceProfile.offeredFeaturesValid_iff
     (p : DeviceProfile) (kind : TransportKind) (offered : Nat)
     (extraDeps : List FeatureDep := []) (sriovCap : Bool := true) :
     p.offeredFeaturesValid kind offered extraDeps sriovCap = true ↔
@@ -208,7 +205,7 @@ private theorem DeviceProfile.offeredFeaturesValid_iff
   · rintro ⟨h1, h2, h3⟩; exact ⟨⟨h1, h2⟩, h3⟩
 
 /-- `exec ↔ decl` equivalence for `DeviceProfile.acceptedFeaturesValid` (§2.2.1, §6.1). -/
-private theorem DeviceProfile.acceptedFeaturesValid_iff
+@[oasis_helper] theorem DeviceProfile.acceptedFeaturesValid_iff
     (p : DeviceProfile) (kind : TransportKind) (offered accepted : Nat)
     (extraDeps : List FeatureDep := []) (sriovCap : Bool := true) :
     p.acceptedFeaturesValid kind offered accepted extraDeps sriovCap = true ↔
@@ -220,7 +217,7 @@ private theorem DeviceProfile.acceptedFeaturesValid_iff
   · rintro ⟨h1, h2, h3, h4⟩; exact ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
 
 /-- `exec ↔ decl` equivalence for `DeviceProfile.queueCountValid` (§2.6, §2.7, §2.8, §5). -/
-private theorem DeviceProfile.queueCountValid_iff
+@[oasis_helper] theorem DeviceProfile.queueCountValid_iff
     (p : DeviceProfile) (queueMaxSizes : List Nat) :
     p.queueCountValid queueMaxSizes = true ↔
       DeviceProfileQueueCountProp p queueMaxSizes := by
@@ -244,7 +241,7 @@ private theorem DeviceProfile.queueCountValid_iff
       exact hReq i hi sz hget
 
 /-- `exec ↔ decl` equivalence for `DeviceProfile.pciConfigValid` (§4.1.4.3.1, §4.1.4.4.1, §5, §6). -/
-private theorem DeviceProfile.pciConfigValid_iff
+@[oasis_helper] theorem DeviceProfile.pciConfigValid_iff
     (p : DeviceProfile) (cfg : PciDeviceConfig) :
     p.pciConfigValid cfg = true ↔ DeviceProfilePciConfigProp p cfg := by
   unfold DeviceProfile.pciConfigValid
@@ -268,7 +265,7 @@ private theorem DeviceProfile.pciConfigValid_iff
     · exact Or.inr hP2
 
 /-- `exec ↔ decl` equivalence for `DeviceProfile.mmioConfigValid` (§4.2, §5, §6). -/
-private theorem DeviceProfile.mmioConfigValid_iff
+@[oasis_helper] theorem DeviceProfile.mmioConfigValid_iff
     (p : DeviceProfile) (cfg : MmioDeviceConfig) :
     p.mmioConfigValid cfg = true ↔ DeviceProfileMmioConfigProp p cfg := by
   unfold DeviceProfile.mmioConfigValid
@@ -282,7 +279,7 @@ private theorem DeviceProfile.mmioConfigValid_iff
 
 /-- Declarative unpacking of `DeviceProfile.wellFormed = true` into all 5 static OASIS profile
     hygiene invariants (§2.2, §2.5, §2.6, §4.1.2, §4.1.4.3.1, §5, §6). -/
-private theorem DeviceProfile.wellFormed_iff (p : DeviceProfile) :
+@[oasis_helper] theorem DeviceProfile.wellFormed_iff (p : DeviceProfile) :
     p.wellFormed = true ↔
       p.deviceId ≠ VIRTIO_DEV_ID_RESERVED ∧
       0 < p.minQueues ∧
@@ -316,7 +313,7 @@ private theorem DeviceProfile.wellFormed_iff (p : DeviceProfile) :
 
 /-- Monotonicity of `allowedFeaturesMask` in `sriovCap`: any bit allowed with `sriovCap = false`
     is also allowed with `sriovCap = true` (§2.2, §6). -/
-private theorem DeviceProfile.allowedFeaturesMask_sriov_subset
+@[oasis_helper] theorem DeviceProfile.allowedFeaturesMask_sriov_subset
     (p : DeviceProfile) (kind : TransportKind) (sriovCap : Bool) :
     (p.allowedFeaturesMask kind sriovCap &&& p.allowedFeaturesMask kind true) =
       p.allowedFeaturesMask kind sriovCap := by
@@ -343,7 +340,7 @@ private theorem DeviceProfile.allowedFeaturesMask_sriov_subset
 /-- Any transport-accepted feature mask for `p` automatically satisfies `p.lockFeaturesValid`
     (regardless of `offered`, `extraDeps`, or `sriovCap`), bridging PCI/MMIO `FEATURES_OK`
     transitions into `ProtocolReachable.lock`. -/
-private theorem DeviceProfile.acceptedFeaturesValid_implies_lockFeaturesValid
+@[oasis_helper] theorem DeviceProfile.acceptedFeaturesValid_implies_lockFeaturesValid
     {p : DeviceProfile} {kind : TransportKind} {offered accepted : Nat}
     {extraDeps : List FeatureDep} {sriovCap : Bool}
     (h : p.acceptedFeaturesValid kind offered accepted extraDeps sriovCap = true) :
@@ -359,7 +356,7 @@ private theorem DeviceProfile.acceptedFeaturesValid_implies_lockFeaturesValid
   exact hProp.deps_satisfied dep (List.mem_append_left extraDeps hMem)
 
 /-- `exec ↔ decl` equivalence for `DeviceSpec.pciConfigValid` (§4.1, §5). -/
-private theorem DeviceSpec.pciConfigValid_iff {Cfg St : Type}
+@[oasis_helper] theorem DeviceSpec.pciConfigValid_iff {Cfg St : Type}
     {d : DeviceSpec Cfg St}
     {ConfigValid : Cfg → Prop}
     {TransportConfigCompat : Cfg → Nat → List Nat → Nat → Prop}
@@ -376,7 +373,7 @@ private theorem DeviceSpec.pciConfigValid_iff {Cfg St : Type}
   · rintro ⟨h1, h2, h3⟩; exact ⟨⟨h1, h2⟩, h3⟩
 
 /-- `exec ↔ decl` equivalence for `DeviceSpec.mmioConfigValid` (§4.2, §5). -/
-private theorem DeviceSpec.mmioConfigValid_iff {Cfg St : Type}
+@[oasis_helper] theorem DeviceSpec.mmioConfigValid_iff {Cfg St : Type}
     {d : DeviceSpec Cfg St}
     {ConfigValid : Cfg → Prop}
     {TransportConfigCompat : Cfg → Nat → List Nat → Nat → Prop}
@@ -396,7 +393,7 @@ private theorem DeviceSpec.mmioConfigValid_iff {Cfg St : Type}
 
 /-- Any device-profile-valid offered feature mask automatically satisfies Phase 2's
     transport-level `DeviceOfferedFeaturesProp` (§2.2.2, §6.2). -/
-private theorem DeviceProfile.offeredFeaturesValid_implies_transport
+@[oasis_helper] theorem DeviceProfile.offeredFeaturesValid_implies_transport
     {p : DeviceProfile} {kind : TransportKind} {offered : Nat}
     {extraDeps : List FeatureDep} {sriovCap : Bool}
     (h : DeviceProfileOfferedFeaturesProp p kind offered extraDeps sriovCap) :
@@ -409,7 +406,7 @@ private theorem DeviceProfile.offeredFeaturesValid_implies_transport
     device-profile-valid features (`DeviceProfileOfferedFeaturesProp`), EVERY transport-valid
     driver-accepted subset (`DriverAcceptedFeaturesProp`) is automatically device-profile-valid
     (`DeviceProfileAcceptedFeaturesProp`), so NO undefined device-specific bit can ever be negotiated. -/
-private theorem DeviceProfile.accepted_subset_offered_preserves_profile
+@[oasis_helper] theorem DeviceProfile.accepted_subset_offered_preserves_profile
     {p : DeviceProfile} {kind : TransportKind} {offered accepted : Nat}
     {extraDeps : List FeatureDep} {sriovCap : Bool}
     (hOff : DeviceProfileOfferedFeaturesProp p kind offered extraDeps sriovCap)
@@ -423,7 +420,7 @@ private theorem DeviceProfile.accepted_subset_offered_preserves_profile
 /-- Downstream PCI/MMIO profile configuration consequences (§4.1.2, §4.2.2, §5):
     valid device profile configs guarantee non-reserved Device ID (`pciModernDeviceId > 0x1040`),
     non-empty required queue slots within `MAX_QUEUE_SIZE`, and transport-valid offered features. -/
-private theorem DeviceProfile.config_consequences
+@[oasis_helper] theorem DeviceProfile.config_consequences
     {p : DeviceProfile} {pciCfg : PciDeviceConfig} {mmioCfg : MmioDeviceConfig}
     (hPci : DeviceProfilePciConfigProp p pciCfg)
     (hMmio : DeviceProfileMmioConfigProp p mmioCfg) :
@@ -456,7 +453,7 @@ private theorem DeviceProfile.config_consequences
 /-- §4.1.4.3.1, §2.7: Any PCI device configuration accepted by `DeviceProfile.pciConfigValid`
     without `VIRTIO_F_RING_PACKED` MUST have power-of-two default `queue_size` for every
     present queue (`sz > 0`), and `num_queues < 2^16`. -/
-private theorem DeviceProfile.pciConfigValid_split_requires_pow2
+@[oasis_helper] theorem DeviceProfile.pciConfigValid_split_requires_pow2
     {p : DeviceProfile} {cfg : PciDeviceConfig}
     (hPci : DeviceProfilePciConfigProp p cfg)
     (hNoPacked : hasFeatureBit cfg.offeredFeatures VIRTIO_F_RING_PACKED = false) :
@@ -575,7 +572,7 @@ private example :
 /-! ## 4. Universal `execDeviceProtocolChain` Safety, Bounds & Framing Theorems (§2.7.4, §2.7.5, §2.7.8) -/
 
 /-- Exact characterization of `.deferred` outcomes from `execDeviceProtocolChain`. -/
-private theorem execDeviceProtocolChain_deferred_of_false {σ : Type}
+@[oasis_helper] theorem execDeviceProtocolChain_deferred_of_false {σ : Type}
     (proto : DeviceProtocol σ) (st : σ) (mem : ByteMem)
     (qIdx : Nat) (readable writable : List GuestRange)
     (hStart : proto.canStart st qIdx = false) :
@@ -584,7 +581,7 @@ private theorem execDeviceProtocolChain_deferred_of_false {σ : Type}
   simp [hStart]
 
 /-- Any `.deferred` outcome preserves state and memory untouched and implies `canStart = false`. -/
-private theorem execDeviceProtocolChain_deferred_inv {σ : Type}
+@[oasis_helper] theorem execDeviceProtocolChain_deferred_inv {σ : Type}
     (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
     (qIdx : Nat) (readable writable : List GuestRange)
     (h : execDeviceProtocolChain proto st mem qIdx readable writable = .deferred st' mem') :
@@ -607,7 +604,7 @@ private theorem execDeviceProtocolChain_deferred_inv {σ : Type}
       · split at h <;> cases h
 
 /-- A completing `execDeviceProtocolChain` implies `proto.canStart st qIdx = true`. -/
-private theorem execDeviceProtocolChain_completed_canStart {σ : Type}
+@[oasis_helper] theorem execDeviceProtocolChain_completed_canStart {σ : Type}
     (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
     (qIdx : Nat) (readable writable : List GuestRange) (usedLen : Nat)
     (h : execDeviceProtocolChain proto st mem qIdx readable writable = .completed st' mem' usedLen) :
@@ -619,7 +616,7 @@ private theorem execDeviceProtocolChain_completed_canStart {σ : Type}
     cases h
 
 /-- A faulting `execDeviceProtocolChain` implies `proto.canStart st qIdx = true`. -/
-private theorem execDeviceProtocolChain_fault_canStart {σ : Type}
+@[oasis_helper] theorem execDeviceProtocolChain_fault_canStart {σ : Type}
     (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
     (qIdx : Nat) (readable writable : List GuestRange) (reason : DeviceFaultReason)
     (h : execDeviceProtocolChain proto st mem qIdx readable writable = .faulted st' mem' reason) :
@@ -631,7 +628,7 @@ private theorem execDeviceProtocolChain_fault_canStart {σ : Type}
     cases h
 
 /-- A faulting `execDeviceProtocolChain` NEVER modifies a single byte of guest memory (§2.7.5.1). -/
-private theorem execDeviceProtocolChain_fault_preserves_mem {σ : Type}
+@[oasis_helper] theorem execDeviceProtocolChain_fault_preserves_mem {σ : Type}
     (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
     (qIdx : Nat) (readable writable : List GuestRange) (reason : DeviceFaultReason)
     (h : execDeviceProtocolChain proto st mem qIdx readable writable = .faulted st' mem' reason) :
@@ -655,7 +652,7 @@ private theorem execDeviceProtocolChain_fault_preserves_mem {σ : Type}
 
 /-- Exact `ConsumerUsedLenSound` & memory-write characterization of any completed
     `execDeviceProtocolChain` (§2.7.8.2, §2.8.4). -/
-private theorem execDeviceProtocolChain_usedLen_sound {σ : Type}
+@[oasis_helper] theorem execDeviceProtocolChain_usedLen_sound {σ : Type}
     (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
     (qIdx : Nat) (readable writable : List GuestRange) (usedLen : Nat)
     (h : execDeviceProtocolChain proto st mem qIdx readable writable = .completed st' mem' usedLen) :
@@ -686,7 +683,7 @@ private theorem execDeviceProtocolChain_usedLen_sound {σ : Type}
 /-- Spatial write confinement for ALL Chapter 5 devices (§2.7.5.1, §2.7.8.2, §2.8.15):
     `execDeviceProtocolChain` modifies ONLY addresses within `(flatRanges writable).take usedLen`,
     leaving every address beyond `usedLen` and every address outside `flatRanges writable` intact. -/
-private theorem execDeviceProtocolChain_writes_confined {σ : Type}
+@[oasis_helper] theorem execDeviceProtocolChain_writes_confined {σ : Type}
     (proto : DeviceProtocol σ) (st st' : σ) (mem mem' : ByteMem)
     (qIdx : Nat) (readable writable : List GuestRange) (usedLen : Nat)
     (h : execDeviceProtocolChain proto st mem qIdx readable writable = .completed st' mem' usedLen) :
@@ -707,7 +704,7 @@ private theorem execDeviceProtocolChain_writes_confined {σ : Type}
 /-- Readable-buffer immutability for ALL Chapter 5 devices (§2.7.5.1, §2.8.15):
     whenever `readable` and `writable` are pairwise `GuestRange.disjoint`, `execDeviceProtocolChain`
     preserves `readByteStream _ readable` intact across `.completed`, `.faulted`, and `.deferred` outcomes. -/
-private theorem execDeviceProtocolChain_preserves_readable {σ : Type}
+@[oasis_helper] theorem execDeviceProtocolChain_preserves_readable {σ : Type}
     (proto : DeviceProtocol σ) (st : σ) (mem : ByteMem)
     (qIdx : Nat) (readable writable : List GuestRange)
     (hDisj : ∀ r ∈ readable, ∀ w ∈ writable, GuestRange.disjoint r w) :
@@ -734,7 +731,7 @@ private theorem execDeviceProtocolChain_preserves_readable {σ : Type}
 /-- Writable-buffer scatter-gather framing independence for ALL Chapter 5 devices (§2.7.4.1):
     any two writable segmentations `w1, w2` agreeing on emptiness (`w1.isEmpty = w2.isEmpty`)
     with `FramingEquiv w1 w2` yield identical `execDeviceProtocolChain` outcomes and guest byte memory. -/
-private theorem execDeviceProtocolChain_writable_framing_independent {σ : Type}
+@[oasis_helper] theorem execDeviceProtocolChain_writable_framing_independent {σ : Type}
     (proto : DeviceProtocol σ) (st : σ) (mem : ByteMem)
     (qIdx : Nat) (readable w1 w2 : List GuestRange)
     (hWEmpty : w1.isEmpty = w2.isEmpty)
@@ -748,7 +745,7 @@ private theorem execDeviceProtocolChain_writable_framing_independent {σ : Type}
 
 /-- Full two-sided scatter-gather framing independence (§2.7.4.1) whenever `r1`/`r2` and `w1`/`w2`
     agree on emptiness, `FramingEquiv r1 r2`, and `FramingEquiv w1 w2`. -/
-private theorem execDeviceProtocolChain_full_framing_independent {σ : Type}
+@[oasis_helper] theorem execDeviceProtocolChain_full_framing_independent {σ : Type}
     (proto : DeviceProtocol σ) (st : σ) (mem : ByteMem)
     (qIdx : Nat) (r1 r2 w1 w2 : List GuestRange)
     (hREmpty : r1.isEmpty = r2.isEmpty)

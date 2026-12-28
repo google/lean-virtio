@@ -62,9 +62,6 @@ import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
 import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
 import all LeanVirtio.Spec.Virtqueue.Ordering.Split
 import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
-import all LeanVirtio.Proofs.Virtqueue.Packed.Index
-import all LeanVirtio.Proofs.Virtqueue.Packed.Notification
-import all LeanVirtio.Proofs.Virtqueue.Split.Notification
 
 @[expose] public section
 
@@ -74,7 +71,7 @@ open LeanVirtio
 
 /-! ## 1. Shared-Ring Indexing, Indirect-Table Map, Deferred Head Staging, & Cyclic Window Lemmas -/
 
-private theorem find_indexedFrom_eq {α : Type} (xs : List α) (k idx : Nat) :
+@[oasis_helper] theorem find_indexedFrom_eq {α : Type} (xs : List α) (k idx : Nat) :
     ((indexedFrom k xs).find? (fun p => p.1 == idx)).map Prod.snd =
       if idx < k then none else xs[idx - k]? := by
   induction xs generalizing k with
@@ -96,7 +93,7 @@ private theorem find_indexedFrom_eq {α : Type} (xs : List α) (k idx : Nat) :
 
 /-- `oracleOfSplitList (indexedDescs tbl)` is equivalent at every step and index
     to 0-based table lookup `tbl[idx]?`. -/
-private theorem oracleOfSplitList_indexedDescs (tbl : List SplitDesc) (step : StepIdx) (idx : Nat) :
+@[oasis_helper] theorem oracleOfSplitList_indexedDescs (tbl : List SplitDesc) (step : StepIdx) (idx : Nat) :
     oracleOfSplitList (indexedDescs tbl) step idx = tbl[idx]? := by
   unfold oracleOfSplitList indexedDescs
   rw [find_indexedFrom_eq tbl 0 idx]
@@ -104,20 +101,20 @@ private theorem oracleOfSplitList_indexedDescs (tbl : List SplitDesc) (step : St
 
 /-- `oracleOfPackedList (indexedDescs ring)` is equivalent at every step and index to 0-based
     descriptor-ring lookup `ring[idx]?`. -/
-private theorem oracleOfPackedList_indexedDescs (ring : List PackedDesc) (step : StepIdx) (idx : Nat) :
+@[oasis_helper] theorem oracleOfPackedList_indexedDescs (ring : List PackedDesc) (step : StepIdx) (idx : Nat) :
     oracleOfPackedList (indexedDescs ring) step idx = ring[idx]? := by
   unfold oracleOfPackedList indexedDescs
   rw [find_indexedFrom_eq ring 0 idx]
   simp
 
-@[local simp]
-private theorem setIndTable_lookup_self {α : Type}
+@[simp, oasis_helper]
+theorem setIndTable_lookup_self {α : Type}
     (indTables : List (Nat × List (Nat × α))) (key : Nat) (tbl : List (Nat × α)) :
     lookupIndTable (setIndTable indTables key tbl) key = tbl := by
   unfold setIndTable lookupIndTable
   simp [List.find?]
 
-private theorem setIndTable_lookup_ne {α : Type}
+@[oasis_helper] theorem setIndTable_lookup_ne {α : Type}
     (indTables : List (Nat × List (Nat × α))) (key k : Nat)
     (tbl : List (Nat × α)) (hne : key ≠ k) :
     lookupIndTable (setIndTable indTables key tbl) k = lookupIndTable indTables k := by
@@ -144,8 +141,8 @@ private theorem setIndTable_lookup_ne {α : Type}
         · rfl
   rw [hfilt]
 
-@[local simp]
-private theorem writeIndexedEntries_length {α : Type} (tbl : List α) (pairs : List (Nat × α)) :
+@[simp, oasis_helper]
+theorem writeIndexedEntries_length {α : Type} (tbl : List α) (pairs : List (Nat × α)) :
     (writeIndexedEntries tbl pairs).length = tbl.length := by
   induction pairs generalizing tbl with
   | nil => rfl
@@ -154,7 +151,7 @@ private theorem writeIndexedEntries_length {α : Type} (tbl : List α) (pairs : 
     unfold writeIndexedEntries
     rw [ih, List.length_set]
 
-private theorem writeIndexedEntries_getElem?_not_mem {α : Type} (tbl : List α)
+@[oasis_helper] theorem writeIndexedEntries_getElem?_not_mem {α : Type} (tbl : List α)
     (pairs : List (Nat × α)) (i : Nat) (hnot : i ∉ pairs.map Prod.fst) :
     (writeIndexedEntries tbl pairs)[i]? = tbl[i]? := by
   induction pairs generalizing tbl with
@@ -167,7 +164,7 @@ private theorem writeIndexedEntries_getElem?_not_mem {α : Type} (tbl : List α)
     have hne : idx ≠ i := Ne.symm hnot.1
     simp [hne]
 
-private theorem writeIndexedEntries_getElem?_of_nodup {α : Type} (tbl : List α)
+@[oasis_helper] theorem writeIndexedEntries_getElem?_of_nodup {α : Type} (tbl : List α)
     (pairs : List (Nat × α)) (hnodup : (pairs.map Prod.fst).Nodup)
     (hbnd : ∀ p ∈ pairs, p.1 < tbl.length) :
     ∀ p ∈ pairs, (writeIndexedEntries tbl pairs)[p.1]? = some p.2 := by
@@ -194,7 +191,7 @@ private theorem writeIndexedEntries_getElem?_of_nodup {α : Type} (tbl : List α
     Writing tail descriptors `[1 .. n-1]` into `descRing` first and writing head descriptor `0`
     last (`packedDrvWriteTailThenHead`) produces the exact same descriptor ring as sequential
     writes whenever the chain's slot indices are pairwise distinct. -/
-private theorem packedDrvWriteTailThenHead_eq_writeIndexedEntries (descRing : List PackedDesc)
+@[oasis_helper] theorem packedDrvWriteTailThenHead_eq_writeIndexedEntries (descRing : List PackedDesc)
     (pairs : List (Nat × PackedDesc)) (hnodup : (pairs.map Prod.fst).Nodup) :
     packedDrvWriteTailThenHead descRing pairs = writeIndexedEntries descRing pairs := by
   cases pairs with
@@ -248,14 +245,14 @@ private theorem packedDrvWriteTailThenHead_eq_writeIndexedEntries (descRing : Li
           (by simp) (by rw [List.getElem?_set_ne hne])
 
 /-- Exact 16-bit modular subtraction over unbounded monotonic counters `b ≤ a` within `< 2^16`. -/
-private theorem mod16Sub_ofNat_eq_sub {a b : Nat} (hle : b ≤ a) (hbound : a - b < U16_MOD) :
+@[oasis_helper] theorem mod16Sub_ofNat_eq_sub {a b : Nat} (hle : b ≤ a) (hbound : a - b < U16_MOD) :
     (BitVec.ofNat 16 a - BitVec.ofNat 16 b).toNat = a - b := by
   unfold U16_MOD at hbound
   simp
   omega
 
 /-- Two monotonic slot indices within `< size` of each other never collide modulo `size`. -/
-private theorem mod_ne_of_lt_sub {size a b : Nat} (hab : a < b) (hdiff : b - a < size) :
+@[oasis_helper] theorem mod_ne_of_lt_sub {size a b : Nat} (hab : a < b) (hdiff : b - a < size) :
     a % size ≠ b % size := by
   have hs : 0 < size := by omega
   intro heq
@@ -272,7 +269,7 @@ private theorem mod_ne_of_lt_sub {size a b : Nat} (hab : a < b) (hdiff : b - a <
 
 /-- `packedRingDistance` from any well-formed cursor `base` to `base.advance size d` (`d ≤ size`)
     equals `d` across both non-wrapping and wrap-toggling advances (§2.8.1, §2.8.16). -/
-private theorem packedRingDistance_advance_eq {size : Nat} {base : PackedIndex} {d : Nat}
+@[oasis_helper] theorem packedRingDistance_advance_eq {size : Nat} {base : PackedIndex} {d : Nat}
     (hwf : base.WF size) (hd : d ≤ size) :
     packedRingDistance size base (base.advance size d) = d := by
   obtain ⟨bi, bw⟩ := base
@@ -286,7 +283,7 @@ private theorem packedRingDistance_advance_eq {size : Nat} {base : PackedIndex} 
     cases bw <;> simp <;> omega
 
 /-- Exact membership characterization of `packedChainSlots`. -/
-private theorem mem_packedChainSlots_iff {size start count s : Nat} (hs : 0 < size) :
+@[oasis_helper] theorem mem_packedChainSlots_iff {size start count s : Nat} (hs : 0 < size) :
     s ∈ packedChainSlots size start count ↔ ∃ i < count, s = (start + i) % size := by
   unfold packedChainSlots
   have hne : (size == 0) = false := by simp; omega
@@ -296,7 +293,7 @@ private theorem mem_packedChainSlots_iff {size start count s : Nat} (hs : 0 < si
   · rintro ⟨i, hi, rfl⟩; exact ⟨i, hi, rfl⟩
 
 /-- Two integers in `[base .. base + size)` congruent modulo `size` are equal. -/
-private theorem eq_of_mod_eq_in_window {size base a b : Nat}
+@[oasis_helper] theorem eq_of_mod_eq_in_window {size base a b : Nat}
     (ha_lo : base ≤ a) (ha_hi : a < base + size)
     (hb_lo : base ≤ b) (hb_hi : b < base + size)
     (hmod : a % size = b % size) : a = b := by
@@ -306,7 +303,7 @@ private theorem eq_of_mod_eq_in_window {size base a b : Nat}
     · exact False.elim (mod_ne_of_lt_sub hgt (by omega) hmod.symm)
     · omega
 
-private theorem packedChainSlots_nodup {size base count : Nat} (hs : 0 < size) (hle : count ≤ size) :
+@[oasis_helper] theorem packedChainSlots_nodup {size base count : Nat} (hs : 0 < size) (hle : count ≤ size) :
     (packedChainSlots size base count).Nodup := by
   unfold packedChainSlots
   have hne : (size == 0) = false := by simp; omega
@@ -333,13 +330,13 @@ private theorem packedChainSlots_nodup {size base count : Nat} (hs : 0 < size) (
       exact hnd.1 hb
   exact hmap_nd (List.range count) List.nodup_range hinj
 
-private theorem packedChainSlots_length {size base count : Nat} (hs : 0 < size) :
+@[oasis_helper] theorem packedChainSlots_length {size base count : Nat} (hs : 0 < size) :
     (packedChainSlots size base count).length = count := by
   unfold packedChainSlots
   have hne : (size == 0) = false := by simp; omega
   simp [hne]
 
-private theorem packedChainSlots_inOrder_step {size base count k : Nat}
+@[oasis_helper] theorem packedChainSlots_inOrder_step {size base count k : Nat}
     (hs : 0 < size) (hk : k + 1 < (packedChainSlots size base count).length) :
     let run := packedChainSlots size base count
     run[k + 1] =
@@ -363,16 +360,16 @@ private theorem packedChainSlots_inOrder_step {size base count k : Nat}
 
 /-- `packedEncodeAvailFlags` and `packedEncodeUsedFlags` coincide with `Strong.markAvailFlags`
     and `Strong.markUsedFlags`. -/
-private theorem packedEncodeAvailFlags_eq_markAvailFlags (f : BitVec 16) (w : Bool) :
+@[oasis_helper] theorem packedEncodeAvailFlags_eq_markAvailFlags (f : BitVec 16) (w : Bool) :
     packedEncodeAvailFlags f w = markAvailFlags f w := rfl
 
-private theorem packedEncodeUsedFlags_eq_markUsedFlags (f : BitVec 16) (w : Bool) :
+@[oasis_helper] theorem packedEncodeUsedFlags_eq_markUsedFlags (f : BitVec 16) (w : Bool) :
     packedEncodeUsedFlags f w = markUsedFlags f w := rfl
 
 /-- **Algebraic Out-of-Order Wrap-Counter Folding Identity (§2.8.1, §2.8.12, §2.8.22)**:
     Sequentially advancing a Packed Virtqueue cursor `(index, wrapCounter)` across any list of
     request slot counts `l` equals a single advance by `l.sum`. -/
-private theorem packed_advance_foldl_eq_advance_sum
+@[oasis_helper] theorem packed_advance_foldl_eq_advance_sum
     (size : Nat) (l : List Nat) (cur : PackedIndex) :
     l.foldl (fun c s => c.advance size s) cur = cur.advance size l.sum := by
   induction l generalizing cur with
@@ -387,7 +384,7 @@ private theorem packed_advance_foldl_eq_advance_sum
     order (`l1`), and the Device completes / Driver consumes those requests in **any** permutation
     `l2` (`l1.Perm l2`), both the ring index and the 1-bit wrap counter converge to the exact same
     `PackedIndex` `(index, wrapCounter)`. -/
-private theorem packed_advance_foldl_perm_invariant
+@[oasis_helper] theorem packed_advance_foldl_perm_invariant
     (size : Nat) {l1 l2 : List Nat} (hperm : l1.Perm l2) (cur : PackedIndex) :
     l1.foldl (fun c s => c.advance size s) cur =
       l2.foldl (fun c s => c.advance size s) cur := by
@@ -401,14 +398,14 @@ private theorem packed_advance_foldl_perm_invariant
 
 /-- Two-chain specialization of `packed_advance_foldl_perm_invariant`: out-of-order completion of
     two chains of arbitrary slot counts `s1` and `s2` reaches the exact same `(index, wrapCounter)`. -/
-private theorem packed_out_of_order_two_chains_wrap_counter_convergence
+@[oasis_helper] theorem packed_out_of_order_two_chains_wrap_counter_convergence
     (cur : PackedIndex) (size s1 s2 : Nat) :
     (cur.advance size s2).advance size s1 = (cur.advance size s1).advance size s2 :=
   packed_advance_foldl_perm_invariant size (List.Perm.swap s1 s2 []) cur
 
 /-! ## 2. Architectural Single-Writer Ring Separation Theorems (§2.7, §2.8) -/
 
-private theorem splitDrvPublishDirectBuffer_preserves_deviceArea
+@[oasis_helper] theorem splitDrvPublishDirectBuffer_preserves_deviceArea
     {pol : QueuePolicy} {ram : RamLayout} {ring ring' : SplitSharedRing}
     {drv drv' : SplitDriverState} {readable writable : List GuestRange}
     {req : SplitDrvActiveReq}
@@ -422,7 +419,7 @@ private theorem splitDrvPublishDirectBuffer_preserves_deviceArea
   repeat (split at h <;> try cases h)
   exact ⟨rfl, rfl, rfl, rfl⟩
 
-private theorem splitDrvPublishIndirect_preserves_deviceArea
+@[oasis_helper] theorem splitDrvPublishIndirect_preserves_deviceArea
     {pol : QueuePolicy} {ram : RamLayout} {ring ring' : SplitSharedRing}
     {drv drv' : SplitDriverState} {indTableAddr : Addr} {readable writable : List GuestRange}
     {req : SplitDrvActiveReq}
@@ -440,7 +437,7 @@ private theorem splitDrvPublishIndirect_preserves_deviceArea
     Every Driver action in `stepSplitCoupled` (`drvPublishDirect`, `drvPublishIndirect`,
     `drvCheckAndKick`, `drvConsumeUsed`, `drvSetUsedNotifyHints`) leaves the Device Area
     (`usedFlags`, `usedIdx`, `usedRing`, `availEvent`) completely unmodified. -/
-private theorem stepSplitCoupled_driver_preserves_deviceArea
+@[oasis_helper] theorem stepSplitCoupled_driver_preserves_deviceArea
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld) (act : SplitCoupledAction)
     (hdrv : match act with
       | .drvPublishDirect _ _ | .drvPublishIndirect _ _ _ | .drvCheckAndKick _
@@ -476,7 +473,7 @@ private theorem stepSplitCoupled_driver_preserves_deviceArea
 /-- **Split Single-Writer Separation (Device → Descriptor & Driver Areas, §2.7)**:
     Every Device step in `stepSplitDevice` leaves the Descriptor Area (`descTable`, `indTables`)
     and Driver Area (`availFlags`, `availIdx`, `availRing`, `usedEvent`) completely unmodified. -/
-private theorem stepSplitDevice_preserves_driverAndDescArea
+@[oasis_helper] theorem stepSplitDevice_preserves_driverAndDescArea
     (pol : QueuePolicy) (ram : RamLayout) (ring : SplitSharedRing)
     (dev : SplitDevState) (act : SplitDeviceAction) :
     let r' := (stepSplitDevice pol ram ring dev act).1
@@ -500,7 +497,7 @@ private theorem stepSplitDevice_preserves_driverAndDescArea
     dsimp only [stepSplitDevice, stepSplitDeviceWithCommitEvents]
     cases (stepSplitQueue pol ram dev (.updateAvailEvent newUsedFlags newAvailEvent)).2 <;> simp
 
-private theorem packedDrvPublishDirect_preserves_deviceEvent
+@[oasis_helper] theorem packedDrvPublishDirect_preserves_deviceEvent
     {pol : QueuePolicy} {ram : RamLayout} {ring ring' : PackedSharedRing}
     {drv drv' : PackedDriverState} {bufferId : Nat} {readable writable : List GuestRange}
     {req : PackedDrvActiveReq}
@@ -512,7 +509,7 @@ private theorem packedDrvPublishDirect_preserves_deviceEvent
   repeat (split at h <;> try cases h)
   exact ⟨rfl, rfl⟩
 
-private theorem packedDrvPublishIndirect_preserves_deviceEvent
+@[oasis_helper] theorem packedDrvPublishIndirect_preserves_deviceEvent
     {pol : QueuePolicy} {ram : RamLayout} {ring ring' : PackedSharedRing}
     {drv drv' : PackedDriverState} {bufferId : Nat} {indTableAddr : Addr}
     {readable writable : List GuestRange} {req : PackedDrvActiveReq}
@@ -529,7 +526,7 @@ private theorem packedDrvPublishIndirect_preserves_deviceEvent
     Every Driver action in `stepPackedCoupled` (`drvPublishDirect`, `drvPublishIndirect`,
     `drvCheckAndKick`, `drvConsumeUsed`, `drvSetEventSuppression`) leaves Device Event
     Suppression (`deviceEventMode`, `deviceEventOff`) completely unmodified. -/
-private theorem stepPackedCoupled_driver_preserves_deviceEvent
+@[oasis_helper] theorem stepPackedCoupled_driver_preserves_deviceEvent
     (pol : QueuePolicy) (ram : RamLayout) (w : PackedCoupledWorld) (act : PackedCoupledAction)
     (hdrv : match act with
       | .drvPublishDirect _ _ _ | .drvPublishIndirect _ _ _ _ | .drvCheckAndKick _
@@ -564,7 +561,7 @@ private theorem stepPackedCoupled_driver_preserves_deviceEvent
 /-- **Packed Single-Writer Separation (Device → Indirect Tables & Driver Event Suppression, §2.8, §2.8.10)**:
     `stepPackedDevice` never modifies `indTables` or Driver Event Suppression
     (`driverEventMode`, `driverEventOff`). -/
-private theorem stepPackedDevice_preserves_driverEvent
+@[oasis_helper] theorem stepPackedDevice_preserves_driverEvent
     (pol : QueuePolicy) (ram : RamLayout) (ring : PackedSharedRing)
     (dev : PackedDevState) (act : PackedDeviceAction) :
     let r' := (stepPackedDevice pol ram ring dev act).1
@@ -593,7 +590,7 @@ private theorem stepPackedDevice_preserves_driverEvent
     cleared `VIRTQ_USED_F_NO_NOTIFY` (`usedFlags = 0`, without `EVENT_IDX`), then
     `splitDrvCheckAvailNotify` **unconditionally returns `true`** across both sub-lap (`k < 2^16`)
     and multi-lap (`k ≥ 2^16`) batches. -/
-private theorem splitDrvCheckAvailNotify_armed_fires
+@[oasis_helper] theorem splitDrvCheckAvailNotify_armed_fires
     (ring : SplitSharedRing) (drv : SplitDriverState)
     (hpos : drv.publishedSinceNotify > 0)
     (hadv : drv.availIdxShadow = drv.lastNotifiedAvail + BitVec.ofNat 16 drv.publishedSinceNotify)
@@ -628,7 +625,7 @@ private theorem splitDrvCheckAvailNotify_armed_fires
     `EVENT_IDX`, or `availFlags = 0` without `EVENT_IDX`, with valid `availFlags`), then
     `stepSplitDevice ... .checkUsedNotify` **unconditionally returns `.notified true`** across
     both sub-lap (`k < 2^16`) and multi-lap (`k ≥ 2^16`) batches. -/
-private theorem splitDevCheckUsedNotify_armed_fires
+@[oasis_helper] theorem splitDevCheckUsedNotify_armed_fires
     (pol : QueuePolicy) (ram : RamLayout)
     (ring : SplitSharedRing) (dev : SplitDevState)
     (hnr : dev.needsReset = false)
@@ -666,7 +663,7 @@ private theorem splitDevCheckUsedNotify_armed_fires
 
 /-- Shared cyclic distance helper for Packed `.Desc` event suppression armed at `base`:
     for any `0 < k < 2 * size` and `base.WF size`, advancing `k` slots from `base` crosses `base`. -/
-private theorem packedDescEvent_armed_at_start_fires
+@[oasis_helper] theorem packedDescEvent_armed_at_start_fires
     {size k : Nat} {base : PackedIndex}
     (hwf : base.WF size) (hpos : 0 < k) (hlt : k < 2 * size) :
     packedShouldSendNotify .Desc size base base (base.advance size k) = true := by
@@ -707,7 +704,7 @@ private theorem packedDescEvent_armed_at_start_fires
     at `deviceEventOff = drv.lastNotifiedAvail`, then `packedDrvCheckAvailNotify` **unconditionally
     fires `shouldKick = true`** with valid §2.8.16 payload `(drv.availCursor.index, drv.availCursor.wrapCounter)`,
     across both single/multi-descriptor chains and multi-lap (`k ≥ 2 * size`) wraparounds! -/
-private theorem packedDrvCheckAvailNotify_armed_fires
+@[oasis_helper] theorem packedDrvCheckAvailNotify_armed_fires
     (ring : PackedSharedRing) (drv : PackedDriverState)
     (hwf : drv.lastNotifiedAvail.WF drv.cfg.size)
     (hpos : drv.publishedSlotsSinceNotify > 0)
@@ -739,8 +736,8 @@ private theorem packedDrvCheckAvailNotify_armed_fires
     matching `drv.availCursor` (satisfying `packedDrvNotificationPayloadOk`), leaves
     `drv.availCursor` unchanged, and emits the same cursor payload on an immediate repeat call
     without publishing new descriptors. -/
-@[model_check "packed.notify.drv_notification_payload_and_repeats"]
-private theorem packedDrvCheckAvailNotify_payload_and_repeat
+@[model_check "packed.notify.drv_notification_payload_and_repeats", oasis_helper]
+theorem packedDrvCheckAvailNotify_payload_and_repeat
     (ring : PackedSharedRing) (drv : PackedDriverState) :
     let (drv', _, notifOff, notifWrap) := packedDrvCheckAvailNotify ring drv
     notifOff = drv.availCursor.index ∧
@@ -772,7 +769,7 @@ theorem packedDrvCheckAvailNotify_payload_matches_next_unavail
     `driverEventOff = dev.lastCheckedUsed`, then `stepPackedDevice ... .checkUsedNotify`
     **unconditionally returns `.notified true`** across single/multi-descriptor lists and
     multi-lap (`k ≥ 2 * size`) wraparounds! -/
-private theorem packedDevCheckUsedNotify_armed_fires
+@[oasis_helper] theorem packedDevCheckUsedNotify_armed_fires
     (pol : QueuePolicy) (ram : RamLayout)
     (ring : PackedSharedRing) (dev : PackedDevState)
     (hnr : dev.needsReset = false)
@@ -877,7 +874,7 @@ def oasisLiteralSec28211StepCursor (cur : PackedIndex) (size : Nat) : PackedInde
        to `lastSeen + 1`, and only then `break`s on the second iteration with a corrupted cursor
        (`lastSeen + 1 ≠ lastSeen`), whereas `splitDrvConsumeUsed` cleanly
        returns `none`! -/
-private theorem oasis_defect_12_split_sec_2_7_14_inverted_loop
+@[oasis_helper] theorem oasis_defect_12_split_sec_2_7_14_inverted_loop
     (queueSize : Nat) (hsz : 0 < queueSize) (lastSeen usedIdx usedIdxAfterMb : BitVec 16) :
     (lastSeen ≠ usedIdx → lastSeen ≠ usedIdxAfterMb →
       oasisLiteralSec2714Poll (queueSize + 1) queueSize lastSeen usedIdx usedIdxAfterMb =
@@ -916,7 +913,7 @@ private theorem oasis_defect_12_split_sec_2_7_14_inverted_loop
     omitting `d := 0` in step 9! For every `size ≥ 2` and wrap counter `w`, at the last ring slot
     `cur = ⟨size - 1, w⟩`, literal §2.8.21.1 leaves `index = size - 1 ≠ 0`, diverging from the
     circular cursor `cur.stepOne size = ⟨0, !w⟩`. -/
-private theorem oasis_defect_13a_packed_sec_2_8_21_1_wrap_cursor_stuck
+@[oasis_helper] theorem oasis_defect_13a_packed_sec_2_8_21_1_wrap_cursor_stuck
     (size : Nat) (hsz : 2 ≤ size) (w : Bool) :
     let cur : PackedIndex := { index := size - 1, wrapCounter := w }
     oasisLiteralSec28211StepCursor cur size = { index := size - 1, wrapCounter := !w } ∧
@@ -944,7 +941,7 @@ private theorem oasis_defect_13a_packed_sec_2_8_21_1_wrap_cursor_stuck
     (skipping slot `1`), the driver matching `id = 7` against its first active request (`slotCount = 1`)
     advances `drv.usedCursor` to `⟨1, true⟩`, where `ring[1]` is still an un-updated available
     tail slot (`packedDrvConsumeUsedDesc true ring[1] = none`), permanently wedging the queue! -/
-private theorem oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync :
+@[oasis_helper] theorem oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync :
     let cfg : VqConfig := {
       size := 4, features := { ringPacked := true },
       descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000 }
@@ -981,7 +978,7 @@ private theorem oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync :
     `s2` (out-of-order completion of the second request) while `drv.usedCursor` advances by `s1`
     (matching the first active entry with the duplicate `Buffer ID`) strictly desynchronizes
     `drv.usedCursor ≠ dev.usedCursor`. -/
-private theorem oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync_universal
+@[oasis_helper] theorem oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync_universal
     {size : Nat} {usedCursor : PackedIndex} {s1 s2 : Nat}
     (hwf : usedCursor.WF size)
     (hs1 : s1 < 2 * size) (hs2 : s2 < 2 * size) (hne : s1 ≠ s2) :
@@ -999,7 +996,7 @@ private theorem oasis_defect_13b_packed_duplicate_buffer_id_ooo_desync_universal
     2nd slot of a 2-slot list), literal single-slot equality (`decide (oldUsed = eventOff)`) returns
     `false` (dropping the notification!), whereas cyclic interval crossing (`packedShouldSendNotify`)
     returns `true`. -/
-private theorem oasis_defect_15_packed_desc_event_multislot_skip_loses_wakeup
+@[oasis_helper] theorem oasis_defect_15_packed_desc_event_multislot_skip_loses_wakeup
     (size : Nat) (oldUsed : PackedIndex)
     (hsz : 2 ≤ size) (hwf : oldUsed.WF size) :
     let eventOff := oldUsed.stepOne size
@@ -1036,7 +1033,7 @@ private theorem oasis_defect_15_packed_desc_event_multislot_skip_loses_wakeup
     `used.idx` directly to `oldIdx + batchSize`! When `usedEvent = oldIdx + 1`, the single entry's
     placement index `oldIdx` is never equal to `usedEvent`, so literal §2.7.7.2 suppresses the
     notification (`false`), whereas `virtqNeedEvent` (`virtq_need_event` in Appendix A) fires `true`! -/
-private theorem oasis_defect_16_split_in_order_batch_skips_point_used_event
+@[oasis_helper] theorem oasis_defect_16_split_in_order_batch_skips_point_used_event
     (oldIdx : BitVec 16) (batchSize : Nat)
     (hb_ge : 2 ≤ batchSize) (hb_lt : batchSize < U16_MOD) :
     let usedEvent := oldIdx + 1
@@ -1056,7 +1053,7 @@ private theorem oasis_defect_16_split_in_order_batch_skips_point_used_event
 
 /-! ## 5. Shared Oracle-Subsumption & Keyed-List Lemmas for Closed-Loop Invariants -/
 
-private theorem find?_pair_mem {α : Type} {entries : List (Nat × α)} {idx : Nat} {d : α}
+@[oasis_helper] theorem find?_pair_mem {α : Type} {entries : List (Nat × α)} {idx : Nat} {d : α}
     (h : (entries.find? (fun p => p.1 == idx)).map Prod.snd = some d) :
     (idx, d) ∈ entries := by
   induction entries with
@@ -1072,19 +1069,19 @@ private theorem find?_pair_mem {α : Type} {entries : List (Nat × α)} {idx : N
     · simp only [hk] at h
       exact List.mem_cons_of_mem _ (ih h)
 
-private theorem oracleOfSplitList_mem {entries : List (Nat × SplitDesc)} {step : StepIdx} {idx : Nat} {d : SplitDesc}
+@[oasis_helper] theorem oracleOfSplitList_mem {entries : List (Nat × SplitDesc)} {step : StepIdx} {idx : Nat} {d : SplitDesc}
     (h : oracleOfSplitList entries step idx = some d) :
     (idx, d) ∈ entries :=
   find?_pair_mem h
 
-private theorem oracleOfPackedList_mem {entries : List (Nat × PackedDesc)} {step : StepIdx} {idx : Nat} {d : PackedDesc}
+@[oasis_helper] theorem oracleOfPackedList_mem {entries : List (Nat × PackedDesc)} {step : StepIdx} {idx : Nat} {d : PackedDesc}
     (h : oracleOfPackedList entries step idx = some d) :
     (idx, d) ∈ entries :=
   find?_pair_mem h
 
 /-- Oracle subsumption for `walkSplitChainWithIndirect`: if `rd1` succeeds with `.ok vc` and `rd2`
     agrees with `rd1` on every `some` entry, `rd2` also succeeds with `.ok vc`. -/
-private theorem walkSplitChainWithIndirect_mono_ok
+@[oasis_helper] theorem walkSplitChainWithIndirect_mono_ok
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd1 rd2 : SplitDescOracle) (indRd : SplitIndirectOracle)
     (fuel : Nat) (step : StepIdx) (currIdx : Nat) (seenWrite : Bool)
@@ -1134,7 +1131,7 @@ private theorem walkSplitChainWithIndirect_mono_ok
                   · rw [ite_eq_right hnext] at hok ⊢
                     exact hok
 
-private theorem chainSpecWithIndirect_mono_ok
+@[oasis_helper] theorem chainSpecWithIndirect_mono_ok
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd1 rd2 : SplitDescOracle) (indRd : SplitIndirectOracle)
     (headIdx : Nat) (vc : ValidatedChain)
@@ -1145,7 +1142,7 @@ private theorem chainSpecWithIndirect_mono_ok
     cfg.size 0 headIdx false [] [] 0 vc hsub hok
 
 /-- Oracle subsumption for `walkPackedDirectChainNoIndirect` on `.ok (some vc)`. -/
-private theorem walkPackedDirectChainNoIndirect_mono_ok_some
+@[oasis_helper] theorem walkPackedDirectChainNoIndirect_mono_ok_some
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd1 rd2 : PackedDescOracle)
     (fuel : Nat) (step : StepIdx) (curr : PackedIndex) (seenWrite : Bool)
@@ -1193,7 +1190,7 @@ private theorem walkPackedDirectChainNoIndirect_mono_ok_some
                 · rw [ite_eq_right hnext] at hok ⊢
                   exact hok
 
-private theorem packedChainSpecWithIndirect_mono_ok_some
+@[oasis_helper] theorem packedChainSpecWithIndirect_mono_ok_some
     (pol : ChainPolicy) (cfg : VqConfig) (ram : RamLayout)
     (rd1 rd2 : PackedDescOracle) (indRd : PackedIndirectOracle)
     (avail : PackedIndex) (vc : ValidatedPackedChain)
@@ -1224,7 +1221,7 @@ private theorem packedChainSpecWithIndirect_mono_ok_some
               pol cfg ram rd1 rd2 cfg.size 0 avail false [] [] 0 vc hsub hok
 
 /-- Key-uniqueness and `erase`/`find?` lemmas for lists with `Nodup` keys. -/
-private theorem eq_of_mem_nodup_key {α : Type} (key : α → Nat) {xs : List α}
+@[oasis_helper] theorem eq_of_mem_nodup_key {α : Type} (key : α → Nat) {xs : List α}
     (hnodup : (xs.map key).Nodup) {a b : α}
     (ha : a ∈ xs) (hb : b ∈ xs) (hkeq : key a = key b) :
     a = b := by
@@ -1239,7 +1236,7 @@ private theorem eq_of_mem_nodup_key {α : Type} (key : α → Nat) {xs : List α
     · exfalso; exact hnodup.1 ⟨a, ha', hkeq⟩
     · exact ih hnodup.2 ha' hb'
 
-private theorem find?_key_eq_some_of_mem {α : Type} (key : α → Nat) {xs : List α}
+@[oasis_helper] theorem find?_key_eq_some_of_mem {α : Type} (key : α → Nat) {xs : List α}
     (hnodup : (xs.map key).Nodup) {a : α} (ha : a ∈ xs) :
     xs.find? (fun r => key r == key a) = some a := by
   induction xs with
@@ -1255,7 +1252,7 @@ private theorem find?_key_eq_some_of_mem {α : Type} (key : α → Nat) {xs : Li
         exact hnodup.1 ⟨a, ha', hkeq.symm⟩
       simp [List.find?, hne, ih hnodup.2 ha']
 
-private theorem oracleOfSplitList_of_nodup_mem {entries : List (Nat × SplitDesc)}
+@[oasis_helper] theorem oracleOfSplitList_of_nodup_mem {entries : List (Nat × SplitDesc)}
     (hnodup : (entries.map Prod.fst).Nodup) {p : Nat × SplitDesc} (hp : p ∈ entries)
     (step : StepIdx) :
     oracleOfSplitList entries step p.1 = some p.2 := by
@@ -1263,7 +1260,7 @@ private theorem oracleOfSplitList_of_nodup_mem {entries : List (Nat × SplitDesc
   rw [find?_key_eq_some_of_mem Prod.fst hnodup hp]
   rfl
 
-private theorem oracleOfPackedList_of_nodup_mem {entries : List (Nat × PackedDesc)}
+@[oasis_helper] theorem oracleOfPackedList_of_nodup_mem {entries : List (Nat × PackedDesc)}
     (hnodup : (entries.map Prod.fst).Nodup) {p : Nat × PackedDesc} (hp : p ∈ entries)
     (step : StepIdx) :
     oracleOfPackedList entries step p.1 = some p.2 := by
@@ -1271,7 +1268,7 @@ private theorem oracleOfPackedList_of_nodup_mem {entries : List (Nat × PackedDe
   rw [find?_key_eq_some_of_mem Prod.fst hnodup hp]
   rfl
 
-private theorem mem_erase_iff_of_nodup_key {α : Type} [DecidableEq α] (key : α → Nat) {xs : List α}
+@[oasis_helper] theorem mem_erase_iff_of_nodup_key {α : Type} [DecidableEq α] (key : α → Nat) {xs : List α}
     (hnodup : (xs.map key).Nodup) (a x : α) :
     x ∈ xs.erase a ↔ (x ∈ xs ∧ x ≠ a) := by
   induction xs with
@@ -1303,7 +1300,7 @@ private theorem mem_erase_iff_of_nodup_key {α : Type} [DecidableEq α] (key : �
         · exact Or.inl rfl
         · exact Or.inr ⟨hx, hne⟩
 
-private theorem nodup_key_erase {α : Type} [DecidableEq α] (key : α → Nat) {xs : List α}
+@[oasis_helper] theorem nodup_key_erase {α : Type} [DecidableEq α] (key : α → Nat) {xs : List α}
     (hnodup : (xs.map key).Nodup) (a : α) :
     ((xs.erase a).map key).Nodup := by
   induction xs with
@@ -1321,7 +1318,7 @@ private theorem nodup_key_erase {α : Type} [DecidableEq α] (key : α → Nat) 
       have hz' := (mem_erase_iff_of_nodup_key key hnodup.2 a z).mp hz
       exact hnodup.1 ⟨z, hz'.1, hkz⟩
 
-private theorem sum_pos_length_le {α : Type} (f : α → Nat) (xs : List α)
+@[oasis_helper] theorem sum_pos_length_le {α : Type} (f : α → Nat) (xs : List α)
     (hpos : ∀ x ∈ xs, 0 < f x) : xs.length ≤ (xs.map f).sum := by
   induction xs with
   | nil => simp
@@ -1331,7 +1328,7 @@ private theorem sum_pos_length_le {α : Type} (f : α → Nat) (xs : List α)
     simp only [List.length_cons, List.map_cons, List.sum_cons]
     omega
 
-private theorem sum_erase_of_nodup_key {α : Type} [DecidableEq α] (key : α → Nat) (val : α → Nat)
+@[oasis_helper] theorem sum_erase_of_nodup_key {α : Type} [DecidableEq α] (key : α → Nat) (val : α → Nat)
     {xs : List α} {a : α} (hnd : (xs.map key).Nodup) (ha : a ∈ xs) :
     ((xs.erase a).map val).sum + val a = (xs.map val).sum := by
   induction xs with
@@ -1349,7 +1346,7 @@ private theorem sum_erase_of_nodup_key {α : Type} [DecidableEq α] (key : α �
         have := ih hnd.2 htl
         omega
 
-private theorem map_snd_erase_of_nodup_pair {α β : Type} [DecidableEq α] [DecidableEq β]
+@[oasis_helper] theorem map_snd_erase_of_nodup_pair {α β : Type} [DecidableEq α] [DecidableEq β]
     (keyA : α → Nat) (keyB : β → Nat)
     {ps : List (α × β)} {p0 : α × β}
     (hmatch : ∀ p ∈ ps, keyA p.1 = keyB p.2)
@@ -1379,7 +1376,7 @@ private theorem map_snd_erase_of_nodup_pair {α β : Type} [DecidableEq α] [Dec
           List.erase_cons_tail (by simp [hb_ne]),
           ih (fun p hp => hmatch p (List.mem_cons_of_mem _ hp)) hnodup.2 hmem_tl]
 
-private theorem taggedSegs_props (readable writable : List GuestRange) :
+@[oasis_helper] theorem taggedSegs_props (readable writable : List GuestRange) :
     let segs := readable.map (fun r => (r, false)) ++ writable.map (fun w => (w, true))
     segs.length = readable.length + writable.length ∧
     (segs.filter (fun sg => !sg.2 && decide (sg.1.len > 0))).map Prod.fst =
@@ -1442,15 +1439,15 @@ private theorem taggedSegs_props (readable writable : List GuestRange) :
 /-! ## 7. Shared-Ring Initialization & Device Store-Ordering Refinements -/
 
 /-- `initSplitSharedRing cfg` zero-initializes `usedFlags`. -/
-private theorem initSplitSharedRing_usedFlags_valid (cfg : VqConfig) :
+@[oasis_helper] theorem initSplitSharedRing_usedFlags_valid (cfg : VqConfig) :
     (initSplitSharedRing cfg).usedFlags = 0 := rfl
 
 /-- §2.8.1, §2.8.13 (`packed.init.wrap_counter_and_zero_ring`): `initPackedDriverState cfg`,
     `initPackedDevState cfg`, and `initPackedSharedRing cfg` initialize both driver and device wrap
     counters to `1` (`true`) and zero-initialize the descriptor ring, satisfying
     `PackedQueueInitOk`. -/
-@[model_check "packed.init.wrap_counter_and_zero_ring"]
-private theorem initPacked_satisfies_initOk (cfg : VqConfig) :
+@[model_check "packed.init.wrap_counter_and_zero_ring", oasis_helper]
+theorem initPacked_satisfies_initOk (cfg : VqConfig) :
     PackedQueueInitOk cfg (initPackedDriverState cfg).availCursor.wrapCounter
       (initPackedDevState cfg).availCursor.wrapCounter
       (initPackedSharedRing cfg).descRing :=
@@ -1487,8 +1484,8 @@ theorem initPackedSharedRing_zero_initialized (cfg : VqConfig) :
     emitted trace `evs` satisfies `SplitUsedLenPriorToIdx slot elem dev'.nextUsed evs` (non-vacuously
     rejecting any reordering of `writeUsedIdx` before `writeUsedLen`), `ring' = applySplitUsedCommit ring evs`,
     and `ring'.usedRing = ring.usedRing.set slot elem` with `ring'.usedIdx = dev'.nextUsed`. -/
-@[model_check "split.used.len_prior_to_idx"]
-private theorem stepSplitDevice_completeUsed_len_prior_to_idx
+@[model_check "split.used.len_prior_to_idx", oasis_helper]
+theorem stepSplitDevice_completeUsed_len_prior_to_idx
     {pol : QueuePolicy} {ram : RamLayout}
     {ring ring' : SplitSharedRing} {dev dev' : SplitDevState}
     {headIdx : BitVec 16} {bytesWritten : Nat} {elem : UsedElem}

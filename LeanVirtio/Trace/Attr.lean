@@ -17,7 +17,7 @@ limitations under the License.
 /-
 Machine-Checked OASIS Traceability Attributes (`@[oasis]` and `@[oasis_condition]`):
 Registers persistent environment extensions linking Lean declarations (declarative `Prop`
-definitions, executable decision procedures, public obligations, private refinements, witnesses,
+definitions, executable decision procedures, public obligations, model refinements, witnesses,
 and ambiguity counterexamples) to requirement IDs in `traceability/ledgers/*.toml`.
 -/
 
@@ -78,6 +78,12 @@ syntax (name := oasisAttr) "oasis" str ident : attr
 syntax (name := oasisConditionAttr) "oasis_condition" str : attr
 syntax (name := modelCheckAttr) "model_check" str : attr
 
+/-- Public library theorems that do not state normative obligations. -/
+initialize oasisHelperAttr : TagAttribute ←
+  registerTagAttribute `oasis_helper "Reusable theorem, not an OASIS obligation." fun name => do
+    if isPrivateName name then
+      throwError "oasis_helper requires a public theorem"
+
 initialize oasisTagExt : SimplePersistentEnvExtension OasisTag (Array OasisTag) ←
   registerSimplePersistentEnvExtension {
     addImportedFn := fun as => as.foldl (· ++ ·) #[]
@@ -118,11 +124,10 @@ initialize registerBuiltinAttribute {
 -- They are not statements of what a conforming implementation must do.
 initialize registerBuiltinAttribute {
   name := `modelCheckAttr
-  descr := "Register private model evidence for a traceability check."
+  descr := "Register model evidence for a traceability check."
   applicationTime := .afterTypeChecking
   add := fun declName stx _attrKind => do
     let `(attr| model_check $req:str) := stx | throwError "expected a requirement ID"
-    unless isPrivateName declName do throwErrorAt req "model checks must be private"
     if req.getString.isEmpty then throwErrorAt req "OASIS requirement ID must be non-empty"
     modifyEnv fun env => oasisTagExt.addEntry env { declName, reqId := req.getString, role := .refinement }
 }

@@ -43,10 +43,6 @@ public import LeanVirtio.Spec.Device.Entropy.Protocol
 public import LeanVirtio.Proofs.Device.Framework
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Proofs.Device.Framework
-import all LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.Completeness
-import all LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
 
 public section
 
@@ -59,13 +55,13 @@ open LeanVirtio.Transport
 
 /-- `entropyProfile.allowedFeaturesMask` collapses identically to `transportReservedFeaturesMask`
     because §5.4.3 defines zero device-specific feature bits. -/
-private theorem entropyProfile_allowedFeaturesMask_eq (kind : TransportKind) (sriovCap : Bool) :
+@[oasis_helper] theorem entropyProfile_allowedFeaturesMask_eq (kind : TransportKind) (sriovCap : Bool) :
     entropyProfile.allowedFeaturesMask kind sriovCap =
       transportReservedFeaturesMask kind sriovCap := by
   simp [DeviceProfile.allowedFeaturesMask, entropyProfile]
 
 /-- `drawCyclicBytes` produces exact length `count` whenever `pool ≠ []`. -/
-private theorem drawCyclicBytes_length (pool : List UInt8) (cursor count : Nat)
+@[oasis_helper] theorem drawCyclicBytes_length (pool : List UInt8) (cursor count : Nat)
     (hNonEmpty : pool ≠ []) :
     (drawCyclicBytes pool cursor count).length = count := by
   cases pool with
@@ -74,7 +70,7 @@ private theorem drawCyclicBytes_length (pool : List UInt8) (cursor count : Nat)
 
 /-- `entropyTargetFillLen` satisfies `1 ≤ n ≤ writableCap` and `n < U32_MOD` whenever
     `writableCap > 0` and `cfg.maxChunk ≠ some 0`. -/
-private theorem entropyTargetFillLen_bounds (cfg : EntropyConfig) (writableCap : Nat)
+@[oasis_helper] theorem entropyTargetFillLen_bounds (cfg : EntropyConfig) (writableCap : Nat)
     (hCap : 0 < writableCap)
     (hChunk : ∀ k, cfg.maxChunk = some k → 1 ≤ k) :
     1 ≤ entropyTargetFillLen cfg writableCap ∧
@@ -93,8 +89,8 @@ private theorem entropyTargetFillLen_bounds (cfg : EntropyConfig) (writableCap :
 /-! ## 2. Bidirectional `*_iff` Equivalences (§5.4.3, §5.4.6, §2.7.8, §2.7.9) -/
 
 /-- `exec ↔ decl` equivalence for `entropyOfferedFeaturesCheck` (§2.2.2, §5.4.3, §6.2). -/
-@[model_check "entropy.profile.no_features_and_empty_config"]
-private theorem entropyOfferedFeaturesCheck_iff
+@[model_check "entropy.profile.no_features_and_empty_config", oasis_helper]
+theorem entropyOfferedFeaturesCheck_iff
     (kind : TransportKind) (offered : Nat) (sriovCap : Bool := true) :
     entropyOfferedFeaturesCheck kind offered sriovCap = true ↔
       EntropyOfferedFeaturesValid kind offered sriovCap := by
@@ -111,8 +107,8 @@ private theorem entropyOfferedFeaturesCheck_iff
       simp [entropyProfile] at hMem
 
 /-- `exec ↔ decl` equivalence for `entropyAcceptedFeaturesCheck` (§2.2.1, §5.4.3, §6.1). -/
-@[model_check "entropy.profile.no_features_and_empty_config"]
-private theorem entropyAcceptedFeaturesCheck_iff
+@[model_check "entropy.profile.no_features_and_empty_config", oasis_helper]
+theorem entropyAcceptedFeaturesCheck_iff
     (kind : TransportKind) (offered accepted : Nat) (sriovCap : Bool := true) :
     entropyAcceptedFeaturesCheck kind offered accepted sriovCap = true ↔
       EntropyAcceptedFeaturesValid kind offered accepted sriovCap := by
@@ -129,8 +125,8 @@ private theorem entropyAcceptedFeaturesCheck_iff
       simp [entropyProfile] at hMem
 
 /-- `exec ↔ decl` equivalence for `entropyDriverRequestCheck` (§5.4.6.1). -/
-@[model_check "entropy.op.no_readable_buffers"]
-private theorem entropyDriverRequestCheck_iff
+@[model_check "entropy.op.no_readable_buffers", oasis_helper]
+theorem entropyDriverRequestCheck_iff
     (pol : EntropyPolicy) (readable writable : List GuestRange) :
     entropyDriverRequestCheck pol readable writable = true ↔
       EntropyDriverRequestValid pol readable writable := by
@@ -146,8 +142,8 @@ private theorem entropyDriverRequestCheck_iff
     · rintro ⟨hR, hW⟩; simp [hZ] at hR; exact ⟨hR, hW⟩
 
 /-- `exec ↔ decl` equivalence for `entropyDeviceResponseCheck` (§5.4.6.2, §2.7.8.2, §2.8.4). -/
-@[model_check "entropy.op.place_random_bytes_and_partial_fill"]
-private theorem entropyDeviceResponseCheck_iff
+@[model_check "entropy.op.place_random_bytes_and_partial_fill", oasis_helper]
+theorem entropyDeviceResponseCheck_iff
     (writable : List GuestRange) (payload : List UInt8) (reportedUsedLen : Nat) :
     entropyDeviceResponseCheck writable payload.length reportedUsedLen = true ↔
       EntropyDeviceResponseValid writable payload reportedUsedLen := by
@@ -158,8 +154,8 @@ private theorem entropyDeviceResponseCheck_iff
   · rintro ⟨h1, h2, h3, h4⟩; exact ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
 
 /-- `exec ↔ decl` equivalence for `entropyInOrderBatchSkipAllowed` (`AMB-ENT-05`, §2.7.9, §2.8.8). -/
-@[model_check "entropy.op.place_random_bytes_and_partial_fill"]
-private theorem entropyInOrderBatchSkipAllowed_iff (bytesWritten writableCap : Nat) :
+@[model_check "entropy.op.place_random_bytes_and_partial_fill", oasis_helper]
+theorem entropyInOrderBatchSkipAllowed_iff (bytesWritten writableCap : Nat) :
     entropyInOrderBatchSkipAllowed bytesWritten writableCap = true ↔
       EntropyInOrderBatchSkipOk bytesWritten writableCap := by
   unfold entropyInOrderBatchSkipAllowed
@@ -170,8 +166,8 @@ private theorem entropyInOrderBatchSkipAllowed_iff (bytesWritten writableCap : N
 
 /-- `classifyEntropyRequestError` returns `none` iff BOTH `EntropyDriverRequestValid` and
     `EntropyDeviceResponseValid` hold (§5.4.6.1, §5.4.6.2, §2.7.8.2). -/
-@[model_check "entropy.op.no_readable_buffers"]
-private theorem classifyEntropyRequestError_eq_none_iff
+@[model_check "entropy.op.no_readable_buffers", oasis_helper]
+theorem classifyEntropyRequestError_eq_none_iff
     (pol : EntropyPolicy) (readable writable : List GuestRange)
     (payload : List UInt8) (reportedUsedLen : Nat) :
     classifyEntropyRequestError pol readable writable payload.length reportedUsedLen = none ↔
@@ -248,8 +244,8 @@ private theorem classifyEntropyRequestError_eq_none_iff
 
 /-- §4.1.2, §4.1.2.1, §5.4.1, §5.4.2: Entropy Device ID (`4`), single `requestq` (`0`),
     modern PCI Device ID (`0x1044`), and transitional PCI Device ID (`0x1005`). -/
-@[model_check "entropy.profile.id_and_single_requestq"]
-private theorem T_entropy_pci_device_ids :
+@[model_check "entropy.profile.id_and_single_requestq", oasis_helper]
+theorem T_entropy_pci_device_ids :
     VIRTIO_DEV_ID_ENTROPY = 4 ∧
     ENTROPY_REQUESTQ = 0 ∧
     ENTROPY_NUM_QUEUES = 1 ∧
@@ -282,7 +278,7 @@ private theorem transportReservedFeaturesMask_no_device_bit
     offered mask (`EntropyOfferedFeaturesValid`) and EVERY compliant Entropy driver accepted mask
     (`EntropyAcceptedFeaturesValid`) MUST have bit `b = false` for ALL `b ∈ [0..23] ∪ [50..127]`,
     and MUST have `VIRTIO_F_VERSION_1` (`32`) set. -/
-private theorem T_entropy_no_device_specific_features
+@[oasis_helper] theorem T_entropy_no_device_specific_features
     (kind : TransportKind) (offered accepted : Nat) (sriovCap : Bool)
     (hOff : EntropyOfferedFeaturesValid kind offered sriovCap)
     (hAcc : EntropyAcceptedFeaturesValid kind offered accepted sriovCap) :
@@ -312,7 +308,7 @@ private theorem T_entropy_no_device_specific_features
     - On MMIO, PCI-only reserved bits (`VIRTIO_F_SR_IOV`, `VIRTIO_F_NOTIF_CONFIG_DATA`,
       `VIRTIO_F_ADMIN_VQ`) are strictly forbidden in offered and accepted Entropy masks.
     - On PCI with `sriovCap = false`, `VIRTIO_F_SR_IOV` is strictly forbidden. -/
-private theorem T_entropy_mmio_forbids_pci_only_features
+@[oasis_helper] theorem T_entropy_mmio_forbids_pci_only_features
     (offeredMmio acceptedMmio offeredPciNoSriov : Nat)
     (hMmioOff : EntropyOfferedFeaturesValid .mmio offeredMmio false)
     (hMmioAcc : EntropyAcceptedFeaturesValid .mmio offeredMmio acceptedMmio false)
@@ -347,7 +343,7 @@ private theorem T_entropy_mmio_forbids_pci_only_features
     Because §5.4.4 defines no device-specific configuration layout, EVERY 1-, 2-, or 4-byte
     driver read or write at ANY offset against `ConfigSpaceState.init 0` returns `none`
     (out-of-bounds). -/
-private theorem T_entropy_zero_config_space_rejects_all_accesses (kind : TransportKind) (offset width val : Nat) :
+@[oasis_helper] theorem T_entropy_zero_config_space_rejects_all_accesses (kind : TransportKind) (offset width val : Nat) :
     (ConfigSpaceState.init (kind := kind) 0).accessValid offset width = false ∧
     (ConfigSpaceState.init (kind := kind) 0).readLE? offset width = none ∧
     (ConfigSpaceState.init (kind := kind) 0).writeLE? offset width val = none := by
@@ -368,7 +364,7 @@ private theorem T_entropy_zero_config_space_rejects_all_accesses (kind : Transpo
     2. Phase 1b `ConsumerUsedLenSound writable payload reportedUsedLen` holds
     3. `decide (payload.length > 0) = true`, so in Packed Virtqueue mode (§2.8.3) `VIRTQ_DESC_F_WRITE`
        MUST be set on every compliant Entropy used descriptor. -/
-private theorem T_entropy_response_bounds_and_consumer_sound
+@[oasis_helper] theorem T_entropy_response_bounds_and_consumer_sound
     {writable : List GuestRange} {payload : List UInt8} {reportedUsedLen : Nat}
     (h : EntropyDeviceResponseValid writable payload reportedUsedLen) :
     1 ≤ reportedUsedLen ∧
@@ -390,8 +386,8 @@ private theorem T_entropy_response_bounds_and_consumer_sound
     2. Exact written bytes `payload := drawCyclicBytes cfg.pool st.cursor usedLen`
     3. Updated `EntropyState` advancing `cursor` and `totalBytesServed` by `usedLen` and `requestsServed` by `1`
     4. Spatial write confinement: every byte outside `(flatRanges writable).take usedLen` is unmodified. -/
-@[model_check "entropy.op.place_random_bytes_and_partial_fill"]
-private theorem T_entropy_step_compliant
+@[model_check "entropy.op.place_random_bytes_and_partial_fill", oasis_helper]
+theorem T_entropy_step_compliant
     (cfg : EntropyConfig) (st : EntropyState) (mem : ByteMem)
     (readable writable : List GuestRange)
     (hReq : EntropyDriverRequestValid cfg.policy readable writable)
@@ -470,8 +466,8 @@ private theorem T_entropy_step_compliant
     2. `usedLen ≤ (readByteStream mem' writable).length` and `received` equals the exact
        `usedLen`-byte prefix `(readByteStream mem' writable).take usedLen`, and
     3. Every unwritten trailing byte in `(flatRanges writable).drop usedLen` stays identical to `mem`. -/
-@[model_check "entropy.op.driver_examine_written_len"]
-private theorem T_entropy_driver_roundtrip_under_nodup
+@[model_check "entropy.op.driver_examine_written_len", oasis_helper]
+theorem T_entropy_driver_roundtrip_under_nodup
     (mem : ByteMem) (writable : List GuestRange) (payload : List UInt8) (usedLen : Nat)
     (hNodup : (flatRanges writable).Nodup)
     (hResp : EntropyDeviceResponseValid writable payload usedLen) :
@@ -501,7 +497,7 @@ private theorem T_entropy_driver_roundtrip_under_nodup
     2. When `cfg.policy.zeroLenReadableIsViolation = false`, it is fully two-sided
        `DeviceFramingIndependent` across BOTH `FramingEquiv r1 r2` and `FramingEquiv w1 w2`.
     3. `execEntropyExplicitFill` is invariant across arbitrary `FramingEquiv w1 w2`. -/
-private theorem T_entropy_framing_independent (cfg : EntropyConfig) :
+@[oasis_helper] theorem T_entropy_framing_independent (cfg : EntropyConfig) :
     (∀ st mem qIdx readable w1 w2,
       FramingEquiv w1 w2 →
       execDeviceProtocolChain (entropyProtocol cfg) st mem qIdx readable w1 =
@@ -540,7 +536,7 @@ private theorem T_entropy_framing_independent (cfg : EntropyConfig) :
     3. **Universal safety invariant**: Under ALL `EntropyPolicy` choices, whenever `readable` and
        `writable` are pairwise `GuestRange.disjoint`, `execDeviceProtocolChain (entropyProtocol cfg)`
        NEVER modifies a single byte of `readable`. -/
-private theorem T_entropy_AMB_ENT_01_readable_divergence :
+@[oasis_helper] theorem T_entropy_AMB_ENT_01_readable_divergence :
     let rBuf : List GuestRange := [⟨0x1000, 4⟩]
     let rZero : List GuestRange := [⟨0x1000, 0⟩]
     let wBuf : List GuestRange := [⟨0x2000, 4⟩]
@@ -578,7 +574,7 @@ private theorem T_entropy_AMB_ENT_01_readable_divergence :
     2. Under `.rejectFault`, a zero-writable-capacity chain faults with `.zeroWritableCapacity`
        and preserves guest memory; under `.completeZero`, it completes with `usedLen = 0` and
        preserves guest memory. -/
-private theorem T_entropy_AMB_ENT_02_zero_writable_cap_unsatisfiable :
+@[oasis_helper] theorem T_entropy_AMB_ENT_02_zero_writable_cap_unsatisfiable :
     (∀ (writable : List GuestRange) (payload : List UInt8) (usedLen : Nat),
       totalRangeBytes writable = 0 →
       ¬ EntropyDeviceResponseValid writable payload usedLen) ∧
@@ -600,7 +596,7 @@ private theorem T_entropy_AMB_ENT_02_zero_writable_cap_unsatisfiable :
     Any partial fill (`1 ≤ bytesWritten < writableCap`) CANNOT be batch-skipped under
     `VIRTIO_F_IN_ORDER` (must emit an explicit used entry), whereas any full fill
     (`1 ≤ writableCap < U32_MOD`) MAY be batch-skipped. -/
-private theorem T_entropy_AMB_ENT_05_in_order_partial_fill_no_skip :
+@[oasis_helper] theorem T_entropy_AMB_ENT_05_in_order_partial_fill_no_skip :
     (∀ bytesWritten writableCap,
       1 ≤ bytesWritten → bytesWritten < writableCap →
       ¬ EntropyInOrderBatchSkipOk bytesWritten writableCap) ∧
@@ -618,8 +614,8 @@ private theorem T_entropy_AMB_ENT_05_in_order_partial_fill_no_skip :
     `entropyDeviceConsumer cfg maxAllocBudget` automatically inherits Phase 1b's universal
     device-level framing independence (`DeviceFramingIndependent`) AND adversarial bounded-allocation
     / zero-leak / 16-bit wraparound liveness across arbitrary Split and Packed worker schedules. -/
-@[model_check "entropy.conformance.driver_and_device_clauses"]
-private theorem T_entropy_device_consumer_bridge
+@[model_check "entropy.conformance.driver_and_device_clauses", oasis_helper]
+theorem T_entropy_device_consumer_bridge
     (cfg : EntropyConfig) (maxAllocBudget : Nat) :
     DeviceFramingIndependent (execDeviceConsumer (entropyDeviceConsumer cfg maxAllocBudget)) ∧
     (∀ (pol : QueuePolicy) (ram : RamLayout) (w : SplitConsumerWorkerState EntropyState)

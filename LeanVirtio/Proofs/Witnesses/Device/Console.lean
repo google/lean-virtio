@@ -50,12 +50,10 @@ Provides kernel-checked (`decide`) constructive witnesses validating:
 module
 
 public import LeanVirtio.Proofs.Device.Console.Runtime
-import all LeanVirtio.Proofs.Device.Console.Runtime
 public import LeanVirtio.Proofs.Witnesses.Device.Entropy
 meta import LeanVirtio.Spec.Device.Console.Protocol
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Proofs.Device.Console.Protocol
 
 public section
 
