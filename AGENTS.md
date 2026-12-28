@@ -6,15 +6,25 @@ observable behavior with the pinned specification in both directions.
 
 # Public theorems
 
-Public theorems should capture OASIS VIRTIO requirements, not properties of
-our chosen implementation strategy. State what the driver or device must
-observe. Do not treat an implementation suggested in a non-normative note as
-a requirement.
+Write one public theorem per normative OASIS VIRTIO obligation. Its hypotheses
+state only when the obligation applies. Its conclusion states only the behavior
+that the obligation requires of the driver or device.
 
-Keep implementation-specific reasoning local to the proof, or use a `private`
-lemma when it improves readability. Do not give these helpers their own
-`@[oasis]` bindings or list them as requirement proofs in the traceability
-ledgers.
+- Give MUST and SHOULD obligations separate public theorems, even when they
+  appear in the same sentence.
+- Preserve the behavior permitted by MAY without requiring it. Do not turn a
+  non-normative implementation suggestion into a requirement.
+- Use multiple conjuncts only when the obligation itself requires all of them.
+- Keep additional invariants, implementation properties and stronger guarantees
+  local to the proof or in `private` theorems. Do not give these helpers their
+  own `@[oasis]` bindings or list them as requirement proofs in the ledgers.
+- Keep concrete non-vacuity witnesses as private examples. When a ledger or
+  test needs a stable name, use a `private theorem` for the example and cite
+  it as a witness, not as a requirement proof.
+
+Use `@[oasis "…" obligation]` for a public claim. Use `@[model_check "…"]`
+only when the traceability checker needs a private proof linking an executable
+check to the model. That link is not a normative claim.
 
 For example, prove that a driver reading changed configuration data observes
 a changed generation. Setting a dirty flag and coalescing updates are ways to
