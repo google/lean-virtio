@@ -271,7 +271,7 @@ def stepConsolePciHost
       | none => (ds, .controlRejected)
       | some dev' =>
         let sizeBytes := encodeLE16 cols ++ encodeLE16 rows
-        match stepPci pciCfg t (.deviceUpdateConfig (consoleConfigLayout.offsetOf .cols (by decide)) sizeBytes) with
+        match stepPci pciCfg t (.device (.updateConfig (consoleConfigLayout.offsetOf .cols (by decide)) sizeBytes)) with
         | .ok t' =>
           ({ ds with bridged := { ds.bridged with transport := t' }, devState := dev' },
             .controlEmitted true)
@@ -288,7 +288,7 @@ def stepConsolePciHost
         | .resize pid cols rows =>
           if pid.toNat == 0 && hasFeatureBit t.driverFeatures VIRTIO_CONSOLE_F_SIZE then
             let sizeBytes := encodeLE16 cols ++ encodeLE16 rows
-            match stepPci pciCfg t (.deviceUpdateConfig (consoleConfigLayout.offsetOf .cols (by decide)) sizeBytes) with
+            match stepPci pciCfg t (.device (.updateConfig (consoleConfigLayout.offsetOf .cols (by decide)) sizeBytes)) with
             | .ok t' =>
               ({ ds with bridged := { ds.bridged with transport := t' }, devState := dev' },
                 .controlEmitted true)
@@ -329,7 +329,7 @@ def stepConsoleMmioHost
         | none => (ds, .controlRejected)
         | some dev' =>
           let sizeBytes := encodeLE16 cols ++ encodeLE16 rows
-          match stepMmio mmioCfg t (.deviceUpdateConfig (consoleConfigLayout.offsetOf .cols (by decide)) sizeBytes) with
+          match stepMmio mmioCfg t (.device (.updateConfig (consoleConfigLayout.offsetOf .cols (by decide)) sizeBytes)) with
           | .ok t' =>
             ({ ds with bridged := { ds.bridged with transport := t' }, devState := dev' },
               .controlEmitted true)
@@ -346,7 +346,7 @@ def stepConsoleMmioHost
           | .resize pid cols rows =>
             if pid.toNat == 0 && hasFeatureBit t.driverFeatures VIRTIO_CONSOLE_F_SIZE then
               let sizeBytes := encodeLE16 cols ++ encodeLE16 rows
-              match stepMmio mmioCfg t (.deviceUpdateConfig (consoleConfigLayout.offsetOf .cols (by decide)) sizeBytes) with
+              match stepMmio mmioCfg t (.device (.updateConfig (consoleConfigLayout.offsetOf .cols (by decide)) sizeBytes)) with
               | .ok t' =>
                 ({ ds with bridged := { ds.bridged with transport := t' }, devState := dev' },
                   .controlEmitted true)
@@ -378,7 +378,7 @@ def consoleForallSteps {State Action Result : Type}
 def pciEmergWriteVal? (pciCfg : PciDeviceConfig) (ds : ConsolePciState)
     (act : PciDeviceAction) : Option (BitVec 32) :=
   match act with
-  | .transport (.writeDeviceConfig offset width val) _ => -- §5.3.5.1: kick payload is unused on config writes
+  | .transport (.driver (.writeDeviceConfig offset width val)) _ => -- §5.3.5.1: kick payload is unused on config writes
     if !statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND &&
         decide (CONSOLE_CONFIG_SPACE_SIZE ≤ pciCfg.configSpaceSize) &&
         consoleEmergWriteAllowed pciCfg.offeredFeatures offset width then
@@ -395,7 +395,7 @@ def pciEmergWriteVal? (pciCfg : PciDeviceConfig) (ds : ConsolePciState)
 def mmioEmergWriteVal? (mmioCfg : MmioDeviceConfig) (ds : ConsoleMmioState)
     (act : MmioDeviceAction) : Option (BitVec 32) :=
   match act with
-  | .transport (.writeReg offset width val) _ => -- §5.3.5.1: kick payload is unused on register writes
+  | .transport (.driver (.writeReg offset width val)) _ => -- §5.3.5.1: kick payload is unused on register writes
     if mmioCfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER || offset < mmioRegisterLayout.size then
       none
     else

@@ -471,11 +471,11 @@ private theorem pci_admin_vq_readbacks_and_bounds
     (hInv : PciInv cfg st)
     (hAdmin : hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ = true)
     (hLocked : st.featuresLocked = true) :
-    stepPci cfg st (.readCommon (pciCommonOffset .adminQueueIndex) 2) =
+    stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) =
       .readOk cfg.adminQueueIndex.toNat st ∧
-    stepPci cfg st (.readCommon (pciCommonOffset .numQueues) 2) =
+    stepPci cfg st (.driver (.readCommon (pciCommonOffset .numQueues) 2)) =
       .readOk st.queues.length st ∧
-    stepPci cfg st (.readCommon (pciCommonOffset .adminQueueNum) 2) =
+    stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) =
       .readOk cfg.adminQueueNum.toNat st ∧
     st.queues.length ≤ cfg.adminQueueIndex.toNat ∧
     cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat ≤ U16_MOD := by
@@ -508,8 +508,8 @@ theorem DeviceProfile.pci_admin_queue_index_ge_num_queues
     (hAdmin : hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ = true)
     (hLocked : st.featuresLocked = true) :
     ∃ adminIdx numQueues afterIdx afterCount,
-      stepPci cfg st (.readCommon (pciCommonOffset .adminQueueIndex) 2) = .readOk adminIdx afterIdx ∧
-      stepPci cfg st (.readCommon (pciCommonOffset .numQueues) 2) = .readOk numQueues afterCount ∧
+      stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk adminIdx afterIdx ∧
+      stepPci cfg st (.driver (.readCommon (pciCommonOffset .numQueues) 2)) = .readOk numQueues afterCount ∧
       numQueues ≤ adminIdx := by
   obtain ⟨hReadIdx, hReadNumQ, _, hGe, _⟩ :=
     pci_admin_vq_readbacks_and_bounds hCfg hInv hAdmin hLocked
@@ -526,8 +526,8 @@ theorem DeviceProfile.pci_admin_queue_num_le_u16_sub_index
     (hAdmin : hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ = true)
     (hLocked : st.featuresLocked = true) :
     ∃ adminIdx adminNum afterIdx afterCount,
-      stepPci cfg st (.readCommon (pciCommonOffset .adminQueueIndex) 2) = .readOk adminIdx afterIdx ∧
-      stepPci cfg st (.readCommon (pciCommonOffset .adminQueueNum) 2) = .readOk adminNum afterCount ∧
+      stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk adminIdx afterIdx ∧
+      stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .readOk adminNum afterCount ∧
       adminNum ≤ 0x10000 - adminIdx := by
   obtain ⟨hReadIdx, _, hReadNum, _, hSum⟩ :=
     pci_admin_vq_readbacks_and_bounds hCfg hInv hAdmin hLocked
@@ -550,11 +550,11 @@ private example :
         adminQueueIndex := idx
         adminQueueNum := num }
     let setup : List PciAction :=
-      [ .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat
-      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat
-      , .writeCommon (pciCommonOffset .driverFeatureSelect) 4 1
-      , .writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat
-      , .writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat ]
+      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
+      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat)
+      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat) ]
     let cfgLo := mkCfg 2#16 1#16
     let stLo := (runPciTrace cfgLo (initPciState cfgLo) setup).1
     let cfgHi := mkCfg 0xFFFF#16 1#16
@@ -563,15 +563,15 @@ private example :
     PciInv cfgLo stLo ∧
     hasFeatureBit stLo.driverFeatures VIRTIO_F_ADMIN_VQ = true ∧
     stLo.featuresLocked = true ∧
-    stepPci cfgLo stLo (.readCommon (pciCommonOffset .numQueues) 2) = .readOk 2 stLo ∧
-    stepPci cfgLo stLo (.readCommon (pciCommonOffset .adminQueueIndex) 2) = .readOk 2 stLo ∧
-    stepPci cfgLo stLo (.readCommon (pciCommonOffset .adminQueueNum) 2) = .readOk 1 stLo ∧
+    stepPci cfgLo stLo (.driver (.readCommon (pciCommonOffset .numQueues) 2)) = .readOk 2 stLo ∧
+    stepPci cfgLo stLo (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk 2 stLo ∧
+    stepPci cfgLo stLo (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .readOk 1 stLo ∧
     p.pciConfigValid cfgHi = true ∧
     PciInv cfgHi stHi ∧
     hasFeatureBit stHi.driverFeatures VIRTIO_F_ADMIN_VQ = true ∧
     stHi.featuresLocked = true ∧
-    stepPci cfgHi stHi (.readCommon (pciCommonOffset .adminQueueIndex) 2) = .readOk 0xFFFF stHi ∧
-    stepPci cfgHi stHi (.readCommon (pciCommonOffset .adminQueueNum) 2) = .readOk 1 stHi := by
+    stepPci cfgHi stHi (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk 0xFFFF stHi ∧
+    stepPci cfgHi stHi (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .readOk 1 stHi := by
   exact ⟨by decide, T_pci_trace_preserves_inv _ _, by decide, by decide, by decide, by decide,
     by decide, by decide, T_pci_trace_preserves_inv _ _, by decide, by decide, by decide, by decide⟩
 
