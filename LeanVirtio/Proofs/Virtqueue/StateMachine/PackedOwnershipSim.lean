@@ -31,6 +31,8 @@ public import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnership
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnership
 public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
 import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
+import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipPublish
+import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipComplete
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 import LeanVirtio.Spec.Basic
@@ -850,5 +852,213 @@ theorem step_drvConsumeUsed_simulates {pol : QueuePolicy} {ram : RamLayout}
   · have heq : s.world.consumedSlots = s.world.completedSlots := by have := h.1.c_le_u; omega
     obtain ⟨hobs, hw⟩ := hmatch.1 heq
     exact ⟨s, by simp [step, hobs], h, hw.symm⟩
+
+/-! ## 5. All-Actions Step & Multi-Step Trace Simulation -/
+
+/-- Every action of `stepPackedCoupled` is simulated faithfully by `PackedOwnership.step`
+    from any coupled state, across all queue policies, ring sizes, wrap laps, out-of-order
+    and `VIRTIO_F_IN_ORDER` execution, and queue resets. -/
+@[oasis_helper]
+theorem step_simulates (pol : QueuePolicy) (ram : RamLayout) (s : State)
+    (act : PackedCoupledAction) (h : Coupled pol ram s) :
+    ∃ t, step pol ram s act = some t ∧
+      Coupled pol ram t ∧
+      t.world = (stepPackedCoupled pol ram s.world act).1 := by
+  cases act with
+  | drvPublishDirect bufferId readable writable =>
+    exact step_drvPublishDirect_simulates bufferId readable writable h
+  | drvPublishIndirect bufferId indTableAddr readable writable =>
+    exact step_drvPublishIndirect_simulates bufferId indTableAddr readable writable h
+  | drvCheckAndKick forceSpurious =>
+    exact step_drvCheckAndKick_simulates forceSpurious h
+  | drvConsumeUsed =>
+    exact step_drvConsumeUsed_simulates h
+  | drvSetEventSuppression mode eventOff =>
+    exact step_drvSetEventSuppression_simulates mode eventOff h
+  | devPopAvail =>
+    exact step_devPopAvail_simulates h
+  | devCompleteHead bytesWritten =>
+    exact step_devCompleteHead_simulates bytesWritten h
+  | devCompleteById bufferId bytesWritten =>
+    exact step_devCompleteById_simulates bufferId bytesWritten h
+  | devCheckUsedNotify =>
+    exact step_devCheckUsedNotify_simulates h
+  | devUpdateDeviceEvent mode eventOff =>
+    exact step_devUpdateDeviceEvent_simulates mode eventOff h
+  | resetAll =>
+    exact step_resetAll_simulates h
+
+/-- Execute a finite sequence of coupled actions at descriptor-store granularity. -/
+@[expose] def run (pol : QueuePolicy) (ram : RamLayout) (s : State) :
+    List PackedCoupledAction → Option State
+  | [] => some s
+  | act :: rest =>
+    match step pol ram s act with
+    | none => none
+    | some t => run pol ram t rest
+
+/-- From any coupled state, `PackedOwnership.run` simulates `runPackedCoupledTrace` for
+    arbitrary action sequences, including `.resetAll`. -/
+@[oasis_helper]
+theorem run_simulates_from (pol : QueuePolicy) (ram : RamLayout) (s : State)
+    (actions : List PackedCoupledAction) (h : Coupled pol ram s) :
+    ∃ t, run pol ram s actions = some t ∧
+      Coupled pol ram t ∧
+      t.world = (runPackedCoupledTrace pol ram s.world actions).1 := by
+  induction actions generalizing s with
+  | nil => exact ⟨s, rfl, h, rfl⟩
+  | cons act rest ih =>
+    obtain ⟨s1, hstep, h1, hw1⟩ := step_simulates pol ram s act h
+    obtain ⟨t, hrun, ht, hwt⟩ := ih s1 h1
+    refine ⟨t, by simp [run, hstep, hrun], ht, ?_⟩
+    cases hr : stepPackedCoupled pol ram s.world act with
+    | mk w1 out =>
+      rw [hr] at hw1
+      dsimp only at hw1
+      simp only [runPackedCoupledTrace, hr]
+      rw [← hw1]
+      exact hwt
+
+/-- From any well-formed initial Packed queue, `PackedOwnership.run` simulates
+    `runPackedCoupledTrace` for arbitrary action sequences, including `.resetAll`. -/
+@[oasis_helper]
+theorem run_simulates (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
+    (actions : List PackedCoupledAction) (hwf : cfg.packedWF ram = true) :
+    ∃ t, run pol ram (init cfg) actions = some t ∧
+      Coupled pol ram t ∧
+      t.world = (runPackedCoupledTrace pol ram (initPackedCoupledWorld cfg) actions).1 :=
+  run_simulates_from pol ram (init cfg) actions (init_coupled pol ram cfg hwf)
+
+/-- Every reset-free coupled action sequence produces a `RunningTrace` matching
+    `runPackedCoupledTrace`, linking directly to `driver_observes_used_before_reuse`. -/
+@[oasis_helper]
+theorem run_runningTrace_of_no_reset (pol : QueuePolicy) (ram : RamLayout) (s : State)
+    (actions : List PackedCoupledAction) (h : Coupled pol ram s)
+    (hnoReset : .resetAll ∉ actions) :
+    ∃ events t,
+      run pol ram s actions = some t ∧
+      Coupled pol ram t ∧
+      t.world = (runPackedCoupledTrace pol ram s.world actions).1 ∧
+      events.map Prod.snd = actions ∧
+      RunningTrace pol ram s events t := by
+  induction actions generalizing s with
+  | nil => exact ⟨[], s, rfl, h, rfl, rfl, .nil s⟩
+  | cons act rest ih =>
+    have hnot : act ≠ .resetAll := fun he => hnoReset (by simp [he])
+    have hrest_no : .resetAll ∉ rest := fun hm => hnoReset (List.mem_cons_of_mem _ hm)
+    obtain ⟨s1, hstep, h1, hw1⟩ := step_simulates pol ram s act h
+    obtain ⟨events, t, hrun, ht, hwt, hmap, htr⟩ := ih s1 h1 hrest_no
+    refine ⟨(s, act) :: events, t, by simp [run, hstep, hrun], ht, ?_, by simp [hmap],
+      .cons hnot hstep htr⟩
+    cases hr : stepPackedCoupled pol ram s.world act with
+    | mk w1 out =>
+      rw [hr] at hw1
+      dsimp only at hw1
+      simp only [runPackedCoupledTrace, hr]
+      rw [← hw1]
+      exact hwt
+
+/-! ## 6. Non-Vacuity Witnesses -/
+
+namespace SimExamples
+
+private def testRam : RamLayout := { ranges := [⟨0, 0x100000⟩] }
+
+private def mkCfg (size : Nat) (inOrder indirectDesc : Bool) : VqConfig :=
+  { size := size
+    descAddr := 0x1000
+    driverAreaAddr := 0x2000
+    deviceAreaAddr := 0x3000
+    features := { ringPacked := true, indirectDesc := indirectDesc, eventIdx := true,
+                  inOrder := inOrder } }
+
+-- Size = 1 under oasisStrict: full lap, reject-when-full, consume (C < U then C = U),
+-- second lap flipping AVAIL and USED 1 → 0, and resetAll.
+private example :
+    let cfg := mkCfg 1 false false
+    let pol := QueuePolicy.oasisStrict
+    let trace : List PackedCoupledAction :=
+      [ .drvPublishDirect 1 [] [⟨0x4000, 8⟩]
+      , .drvPublishDirect 2 [] [⟨0x5000, 8⟩]
+      , .drvCheckAndKick false
+      , .devPopAvail
+      , .devCompleteHead 4
+      , .drvConsumeUsed
+      , .drvConsumeUsed
+      , .drvPublishDirect 3 [] [⟨0x4000, 8⟩]
+      , .devPopAvail
+      , .devCompleteHead 2
+      ]
+    cfg.packedWF testRam = true ∧
+    (match run pol testRam (init cfg) trace with
+     | some t =>
+       t.world == (runPackedCoupledTrace pol testRam (initPackedCoupledWorld cfg) trace).1 &&
+       t.phases == [.used] &&
+       ((t.world.ring.descRing[0]?).map (fun d => (d.availBit, d.usedBit)) == some (false, false)) &&
+       (observe t).isSome &&
+       (match run pol testRam t [.drvConsumeUsed] with
+        | some u => (observe u).isNone &&
+            (run pol testRam u [.resetAll] == some (init cfg))
+        | none => false)
+     | none => false) = true := by decide
+
+-- Non-power-of-two size = 3 under oasisStrict: indirect publish (accepted & rejected),
+-- multi-lap wrap-spanning direct chain, OOO completion leaving wrap-spanning used/skipped
+-- pair (U = 2 → slot 2 `.used`, slot 0 `.skipped`), and observe reclaiming across the wrap.
+private example :
+    let cfg := mkCfg 3 false true
+    let pol := QueuePolicy.oasisStrict
+    let trace : List PackedCoupledAction :=
+      [ .drvPublishIndirect 10 0x6000 [⟨0x4000, 4⟩] [⟨0x5000, 8⟩]
+      , .drvPublishIndirect 10 0x6100 [] [⟨0x5100, 8⟩]
+      , .drvPublishIndirect 11 0x6200 [] [⟨0x5200, 8⟩]
+      , .devPopAvail
+      , .devPopAvail
+      , .devCompleteById 11 5
+      , .drvConsumeUsed
+      , .devCompleteById 10 4
+      , .drvConsumeUsed
+      , .drvPublishDirect 12 [⟨0x4300, 4⟩] [⟨0x5300, 8⟩]
+      , .devPopAvail
+      , .devCompleteHead 6
+      ]
+    cfg.packedWF testRam = true ∧
+    (match run pol testRam (init cfg) trace with
+     | some t =>
+       t.world == (runPackedCoupledTrace pol testRam (initPackedCoupledWorld cfg) trace).1 &&
+       t.phases == [.skipped, .driver, .used] &&
+       t.world.completedSlots == 4 &&
+       t.world.consumedSlots == 2 &&
+       ((observe t).map (fun u => (u.phases, u.world.consumedSlots)) ==
+         some ([.driver, .driver, .driver], 4))
+     | none => false) = true := by decide
+
+-- IN_ORDER size = 3 under oasisStrict: direct + indirect publish, pop, in-order complete,
+-- drvConsumeUsed exercising packedDrvConsumeUsedInOrder, and observe returning none when C = U.
+private example :
+    let cfg := mkCfg 3 true true
+    let pol := QueuePolicy.oasisStrict
+    let trace : List PackedCoupledAction :=
+      [ .drvPublishDirect 20 [⟨0x4000, 4⟩] [⟨0x5000, 8⟩]
+      , .drvPublishIndirect 21 0x6000 [] [⟨0x5100, 8⟩]
+      , .devPopAvail
+      , .devPopAvail
+      , .devCompleteById 21 4
+      , .devCompleteHead 3
+      , .drvConsumeUsed
+      , .devCompleteById 21 4
+      , .drvConsumeUsed
+      ]
+    cfg.packedWF testRam = true ∧
+    (match run pol testRam (init cfg) trace with
+     | some t =>
+       t.world == (runPackedCoupledTrace pol testRam (initPackedCoupledWorld cfg) trace).1 &&
+       t.phases == [.driver, .driver, .driver] &&
+       t.world.completedSlots == 3 &&
+       t.world.consumedSlots == 3 &&
+       (observe t).isNone
+     | none => false) = true := by decide
+
+end SimExamples
 
 end LeanVirtio.PackedOwnership
