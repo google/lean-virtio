@@ -29,6 +29,8 @@ public import LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnership
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnership
+public import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipCoupling
+import all LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipCoupling
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.Completeness
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.Completeness
 public meta import LeanVirtio.Trace.Attr
