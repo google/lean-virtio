@@ -1016,23 +1016,14 @@ partial def classifyActionSide (runner : TraceRunner) (act : Expr) : String :=
     | `LeanVirtio.Transport.LifecycleAction.deviceSignalNeedsReset => "device"
     | `LeanVirtio.Transport.LifecycleAction.ackConfigChange => "config"
     -- Transport PCI actions
-    | `LeanVirtio.Transport.PciAction.readCommon
-    | `LeanVirtio.Transport.PciAction.writeCommon
-    | `LeanVirtio.Transport.PciAction.readIsr
-    | `LeanVirtio.Transport.PciAction.notifyQueue => "pci"
-    | `LeanVirtio.Transport.PciAction.readDeviceConfig
-    | `LeanVirtio.Transport.PciAction.writeDeviceConfig => "config"
-    | `LeanVirtio.Transport.PciAction.deviceSignalUsed
-    | `LeanVirtio.Transport.PciAction.deviceUpdateConfig
-    | `LeanVirtio.Transport.PciAction.deviceSignalNeedsReset
-    | `LeanVirtio.Transport.PciAction.completeQueueReset => "device"
+    | `LeanVirtio.Transport.PciAction.driver =>
+      if act.getAppNumArgs ≥ 1 then classifyActionSide .pci (act.getArg! 0) else "pci"
+    | `LeanVirtio.Transport.PciDriverAction.readDeviceConfig
+    | `LeanVirtio.Transport.PciDriverAction.writeDeviceConfig => "config"
+    | `LeanVirtio.Transport.PciAction.device => "device"
     -- Transport MMIO actions
-    | `LeanVirtio.Transport.MmioAction.readReg
-    | `LeanVirtio.Transport.MmioAction.writeReg => "mmio"
-    | `LeanVirtio.Transport.MmioAction.deviceSignalUsed
-    | `LeanVirtio.Transport.MmioAction.deviceUpdateConfig
-    | `LeanVirtio.Transport.MmioAction.deviceSignalNeedsReset
-    | `LeanVirtio.Transport.MmioAction.completeQueueReset => "device"
+    | `LeanVirtio.Transport.MmioAction.driver => "mmio"
+    | `LeanVirtio.Transport.MmioAction.device => "device"
     -- Bridged PCI & MMIO actions
     | `LeanVirtio.Transport.PciBridgedAction.transport =>
       if act.getAppNumArgs ≥ 1 then classifyActionSide .pci (act.getArg! 0) else "pci"

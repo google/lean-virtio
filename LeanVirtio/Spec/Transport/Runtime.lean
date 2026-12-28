@@ -316,7 +316,7 @@ def stepPciBridgedQueueOp
           | .haltedNeedsReset | .spuriousKick | .popped _ | .completed _ _ -- §2.7.7: non-notifying Split outcomes
           | .notified false | .eventIdxUpdated | .resetDone | .faultTriggered _ => (bs.transport, false) -- §2.1.2: fault latched below
         let doFault := st'.needsReset && !statusHasBit t1.status VIRTIO_STATUS_DEVICE_NEEDS_RESET
-        let t2 := if doFault then (stepPci cfg t1 .deviceSignalNeedsReset).state else t1
+        let t2 := if doFault then (stepPci cfg t1 (.device .signalNeedsReset)).state else t1
         let cfgSent := doFault && statusHasBit t1.status VIRTIO_STATUS_DRIVER_OK && pciConfigIrqWillDeliver cfg t1
         ({ transport := t2, activeQueues := aqs' }, .splitStep out usedSent doFault cfgSent)
       | some (.packed st), .packed act =>
@@ -329,7 +329,7 @@ def stepPciBridgedQueueOp
           | .haltedNeedsReset | .spuriousKick | .noAvail | .popped _ | .completed _ _ _ -- §2.8.10: non-notifying Packed outcomes
           | .notified false | .resetDone | .faultTriggered _ => (bs.transport, false) -- §2.1.2: fault latched below
         let doFault := st'.needsReset && !statusHasBit t1.status VIRTIO_STATUS_DEVICE_NEEDS_RESET
-        let t2 := if doFault then (stepPci cfg t1 .deviceSignalNeedsReset).state else t1
+        let t2 := if doFault then (stepPci cfg t1 (.device .signalNeedsReset)).state else t1
         let cfgSent := doFault && statusHasBit t1.status VIRTIO_STATUS_DRIVER_OK && pciConfigIrqWillDeliver cfg t1
         ({ transport := t2, activeQueues := aqs' }, .packedStep out usedSent doFault cfgSent)
       | _, _ => -- §2.7/§2.8: missing active runtime or Split/Packed mode mismatch
@@ -351,7 +351,7 @@ def stepPciBridged
   match tOut with
   | .ok t' =>
     match act with
-    | .writeCommon offset width val =>
+    | .driver (.writeCommon offset width val) =>
       if offset == pciCommonOffset .deviceStatus && width == 1 && val == 0 then
         ({ transport := t', activeQueues := [] }, .ok t', none)
       else if offset == pciCommonOffset .queueEnable && width == 2 && val == 1 then
@@ -364,9 +364,9 @@ def stepPciBridged
           ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)
       else
         ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)
-    | .completeQueueReset qIdx =>
+    | .device (.completeQueueReset qIdx) =>
       ({ transport := t', activeQueues := eraseActiveQueue bs.activeQueues qIdx }, .ok t', none)
-    | .notifyQueue _width rawVal => -- §4.1.5.2: width already validated by stepPci
+    | .driver (.notifyQueue _width rawVal) => -- §4.1.5.2: width already validated by stepPci
       let bsMid : PciBridgedState := { transport := t', activeQueues := bs.activeQueues }
       match resolvePciNotifyQueueIdx cfg t' rawVal with
       | none => (bsMid, .ok t', some .invalidQueueOrMode)
@@ -383,11 +383,11 @@ def stepPciBridged
           (bs', .ok t', some bOut)
         | none =>
           (bsMid, .ok t', some .invalidQueueOrMode)
-    | .readCommon _ _ | .readIsr | .readDeviceConfig _ _ | .writeDeviceConfig _ _ _ -- §4.1: non-lifecycle actions keep activeQueues
-    | .deviceSignalUsed _ | .deviceUpdateConfig _ _ | .deviceSignalNeedsReset       -- §4.1: interrupt/config/fault actions keep activeQueues
-    | .deviceCompleteResume _ =>                                                     -- §3.4: resume preserves active queue cursors
+    | .driver (.readCommon _ _) | .driver .readIsr | .driver (.readDeviceConfig _ _) | .driver (.writeDeviceConfig _ _ _) -- §4.1: non-lifecycle actions keep activeQueues
+    | .device (.signalUsed _) | .device (.updateConfig _ _) | .device .signalNeedsReset       -- §4.1: interrupt/config/fault actions keep activeQueues
+    | .device (.completeResume _) =>                                                     -- §3.4: resume preserves active queue cursors
       ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)
-    | .deviceCompleteSuspend succeeded =>                                            -- §3.4.2: require drain before presenting STATUS_SUSPENDED
+    | .device (.completeSuspend succeeded) =>                                            -- §3.4.2: require drain before presenting STATUS_SUSPENDED
       if succeeded && !bridgedSuspendDrainReadyFor (lookupPciQueue? cfg bs.transport) bs.activeQueues then
         (bs, .rejected (.suspendDrainIncomplete bs.transport.status) bs.transport, none)
       else
@@ -490,7 +490,7 @@ def stepMmioBridgedQueueOp
           | .haltedNeedsReset | .spuriousKick | .popped _ | .completed _ _ -- §2.7.7: non-notifying Split outcomes
           | .notified false | .eventIdxUpdated | .resetDone | .faultTriggered _ => (bs.transport, false) -- §2.1.2: fault latched below
         let doFault := st'.needsReset && !statusHasBit t1.status VIRTIO_STATUS_DEVICE_NEEDS_RESET
-        let t2 := if doFault then (stepMmio cfg t1 .deviceSignalNeedsReset).state else t1
+        let t2 := if doFault then (stepMmio cfg t1 (.device .signalNeedsReset)).state else t1
         let cfgSent := doFault && statusHasBit t1.status VIRTIO_STATUS_DRIVER_OK
         ({ transport := t2, activeQueues := aqs' }, .splitStep out usedSent doFault cfgSent)
       | some (.packed st), .packed act =>
@@ -503,7 +503,7 @@ def stepMmioBridgedQueueOp
           | .haltedNeedsReset | .spuriousKick | .noAvail | .popped _ | .completed _ _ _ -- §2.8.10: non-notifying Packed outcomes
           | .notified false | .resetDone | .faultTriggered _ => (bs.transport, false) -- §2.1.2: fault latched below
         let doFault := st'.needsReset && !statusHasBit t1.status VIRTIO_STATUS_DEVICE_NEEDS_RESET
-        let t2 := if doFault then (stepMmio cfg t1 .deviceSignalNeedsReset).state else t1
+        let t2 := if doFault then (stepMmio cfg t1 (.device .signalNeedsReset)).state else t1
         let cfgSent := doFault && statusHasBit t1.status VIRTIO_STATUS_DRIVER_OK
         ({ transport := t2, activeQueues := aqs' }, .packedStep out usedSent doFault cfgSent)
       | _, _ => -- §2.7/§2.8: missing active runtime or Split/Packed mode mismatch
@@ -529,7 +529,7 @@ def stepMmioBridged
   match tOut with
   | .ok t' =>
     match act with
-    | .writeReg offset width val =>
+    | .driver (.writeReg offset width val) =>
       let word := val % U32_MOD
       if offset == mmioOffset .status && width == 4 && word == 0 then
         ({ transport := t', activeQueues := [] }, .ok t', none)
@@ -572,12 +572,12 @@ def stepMmioBridged
           (bsMid, .ok t', some .invalidQueueOrMode)
       else
         ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)
-    | .completeQueueReset qIdx =>
+    | .device (.completeQueueReset qIdx) =>
       ({ transport := t', activeQueues := eraseActiveQueue bs.activeQueues qIdx }, .ok t', none)
-    | .readReg _ _ | .deviceSignalUsed _ | .deviceUpdateConfig _ _ | .deviceSignalNeedsReset -- §4.2: non-lifecycle actions keep activeQueues
-    | .deviceCompleteResume _ =>                                                              -- §3.4: resume preserves active queue cursors
+    | .driver (.readReg _ _) | .device (.signalUsed _) | .device (.updateConfig _ _) | .device .signalNeedsReset -- §4.2: non-lifecycle actions keep activeQueues
+    | .device (.completeResume _) =>                                                              -- §3.4: resume preserves active queue cursors
       ({ transport := t', activeQueues := bs.activeQueues }, .ok t', none)
-    | .deviceCompleteSuspend succeeded =>                                                     -- §3.4.2: require drain before presenting STATUS_SUSPENDED
+    | .device (.completeSuspend succeeded) =>                                                     -- §3.4.2: require drain before presenting STATUS_SUSPENDED
       if succeeded && !bridgedSuspendDrainReadyFor (fun idx => bs.transport.queues[idx]?) bs.activeQueues then
         (bs, .rejected (.suspendDrainIncomplete bs.transport.status) bs.transport, none)
       else

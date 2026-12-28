@@ -176,7 +176,7 @@ private theorem deliverPciConfigIrq_configSpace (cfg : PciDeviceConfig) (st : Pc
   repeat (first | rfl | split)
 
 private theorem stepPci_deviceSignalNeedsReset_configSpace (cfg : PciDeviceConfig) (st : PciState) :
-    (stepPci cfg st .deviceSignalNeedsReset).state.configSpace = st.configSpace := by
+    (stepPci cfg st (.device .signalNeedsReset)).state.configSpace = st.configSpace := by
   unfold stepPci
   dsimp only [PciStepOutcome.state]
   cases hDrv : statusHasBit st.status VIRTIO_STATUS_DRIVER_OK with
@@ -276,31 +276,31 @@ theorem T_entropy_pci_zero_config_space_invariant
   | transport tAct memAvailIdx =>
     have hStepPci : ∀ a : PciAction,
         (match a with
-          | .deviceUpdateConfig _ _ => True
+          | .device (.updateConfig _ _) => True
           | _ => (stepPci pciCfg ds.bridged.transport a).state.configSpace = ds.bridged.transport.configSpace) := by
       intro a
-      cases a with
-      | deviceUpdateConfig _ _ => trivial
-      | readCommon offset width =>
+      rcases a with op | op <;> cases op
+      case device.updateConfig _ _ => trivial
+      case driver.readCommon offset width =>
         exact congrArg PciState.configSpace (stepPciReadCommon_state pciCfg ds.bridged.transport offset width)
-      | writeCommon offset width val =>
+      case driver.writeCommon offset width val =>
         exact stepPciWriteCommon_configSpace pciCfg ds.bridged.transport offset width val
-      | readIsr =>
+      case driver.readIsr =>
         unfold stepPci; rfl
-      | notifyQueue width rawVal =>
+      case driver.notifyQueue width rawVal =>
         unfold stepPci; dsimp only
         repeat (first | rfl | split)
-      | readDeviceConfig offset width =>
+      case driver.readDeviceConfig offset width =>
         unfold stepPci; dsimp only; split
         · rfl
         · rw [ConfigSpaceState.readLE?_empty hEmpty]; rfl
-      | writeDeviceConfig offset width val =>
+      case driver.writeDeviceConfig offset width val =>
         have hW : ds.bridged.transport.configSpace.writeLE? offset width val = none := by
           exact ConfigSpaceState.writeLE?_empty hEmpty offset width val
         unfold stepPci; dsimp only; split
         · rfl
         · rw [hW]; rfl
-      | deviceSignalUsed qIdx =>
+      case device.signalUsed qIdx =>
         unfold stepPci; dsimp only
         split
         · rfl
@@ -311,9 +311,9 @@ theorem T_entropy_pci_zero_config_space_invariant
             split
             · exact deliverPciQueueIrq_configSpace pciCfg ds.bridged.transport qIdx
             · rfl
-      | deviceSignalNeedsReset =>
+      case device.signalNeedsReset =>
         exact stepPci_deviceSignalNeedsReset_configSpace pciCfg ds.bridged.transport
-      | completeQueueReset qIdx =>
+      case device.completeQueueReset qIdx =>
         unfold stepPci; dsimp only; split
         · rfl
         · cases lookupPciQueue? pciCfg ds.bridged.transport qIdx with
@@ -322,7 +322,7 @@ theorem T_entropy_pci_zero_config_space_invariant
             dsimp only; split
             · exact updatePciQueue_configSpace pciCfg ds.bridged.transport qIdx _
             · rfl
-      | deviceCompleteSuspend succeeded =>
+      case device.completeSuspend succeeded =>
         unfold stepPci; dsimp only
         split
         · cases succeeded
@@ -330,7 +330,7 @@ theorem T_entropy_pci_zero_config_space_invariant
             exact deliverPciConfigIrq_configSpace pciCfg _
           · simp only [↓reduceIte, PciStepOutcome.state]
         · rfl
-      | deviceCompleteResume succeeded =>
+      case device.completeResume succeeded =>
         unfold stepPci; dsimp only
         split
         · cases succeeded
@@ -341,19 +341,19 @@ theorem T_entropy_pci_zero_config_space_invariant
             · exact deliverPciConfigIrq_configSpace pciCfg _
             · rfl
         · rfl
-    cases tAct with
-    | deviceUpdateConfig offset newBytes =>
+    rcases tAct with op | op <;> cases op
+    case device.updateConfig offset newBytes =>
       simp [entropyProtocol, entropyProfile]
-    | writeCommon offset width val =>
+    case driver.writeCommon offset width val =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       split
       · rfl
-      · have hEq : (stepPci pciCfg ds.bridged.transport (.writeCommon offset width val)).state.configSpace =
-            ds.bridged.transport.configSpace := hStepPci (.writeCommon offset width val)
-        have hBrCs : (stepPciBridged pciCfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).1.transport.configSpace =
+      · have hEq : (stepPci pciCfg ds.bridged.transport (.driver (.writeCommon offset width val))).state.configSpace =
+            ds.bridged.transport.configSpace := hStepPci (.driver (.writeCommon offset width val))
+        have hBrCs : (stepPciBridged pciCfg pol ds.bridged (.driver (.writeCommon offset width val)) memAvailIdx).1.transport.configSpace =
             ds.bridged.transport.configSpace := by
           unfold stepPciBridged
-          cases hOut : stepPci pciCfg ds.bridged.transport (.writeCommon offset width val) with
+          cases hOut : stepPci pciCfg ds.bridged.transport (.driver (.writeCommon offset width val)) with
           | ok t' =>
             rw [hOut] at hEq; dsimp only [PciStepOutcome.state] at hEq
             dsimp only
@@ -364,7 +364,7 @@ theorem T_entropy_pci_zero_config_space_invariant
               · exact hEq
           | readOk _ t' | featuresRejected t' | rejected _ t' =>
             rw [hOut] at hEq; exact hEq
-        cases hOut : (stepPciBridged pciCfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).2.1 with
+        cases hOut : (stepPciBridged pciCfg pol ds.bridged (.driver (.writeCommon offset width val)) memAvailIdx).2.1 with
         | ok t' =>
           dsimp only
           split
@@ -375,21 +375,21 @@ theorem T_entropy_pci_zero_config_space_invariant
               | mk bs gen dirty =>
                 simp only [hCs] at hEmpty hBrCs
                 subst hEmpty
-                have hGen : (stepPciBridged pciCfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).1.transport.configSpace.configGeneration = gen := by
+                have hGen : (stepPciBridged pciCfg pol ds.bridged (.driver (.writeCommon offset width val)) memAvailIdx).1.transport.configSpace.configGeneration = gen := by
                   rw [hBrCs]
-                have hDirty : (stepPciBridged pciCfg pol ds.bridged (.writeCommon offset width val) memAvailIdx).1.transport.configSpace.dirty = dirty := by
+                have hDirty : (stepPciBridged pciCfg pol ds.bridged (.driver (.writeCommon offset width val)) memAvailIdx).1.transport.configSpace.dirty = dirty := by
                   rw [hBrCs]
                 simp [hGen, hDirty]
           · split
             · split <;> exact hBrCs
             · exact hBrCs
         | readOk _ _ | featuresRejected _ | rejected _ _ => exact hBrCs
-    | notifyQueue width rawVal =>
+    case driver.notifyQueue width rawVal =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepPciBridged
-      have hEq : (stepPci pciCfg ds.bridged.transport (.notifyQueue width rawVal)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepPci (.notifyQueue width rawVal)
-      cases hOut : stepPci pciCfg ds.bridged.transport (.notifyQueue width rawVal) with
+      have hEq : (stepPci pciCfg ds.bridged.transport (.driver (.notifyQueue width rawVal))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepPci (.driver (.notifyQueue width rawVal))
+      cases hOut : stepPci pciCfg ds.bridged.transport (.driver (.notifyQueue width rawVal)) with
       | ok t' =>
         rw [hOut] at hEq; dsimp only [PciStepOutcome.state] at hEq
         dsimp only
@@ -403,65 +403,65 @@ theorem T_entropy_pci_zero_config_space_invariant
             cases aq <;> exact (stepPciBridgedQueueOp_configSpace pciCfg pol _ qIdx _).trans hEq
       | readOk _ t' | featuresRejected t' | rejected _ t' =>
         rw [hOut] at hEq; exact hEq
-    | readCommon offset width =>
+    case driver.readCommon offset width =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepPciBridged
-      have hEq : (stepPci pciCfg ds.bridged.transport (.readCommon offset width)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepPci (.readCommon offset width)
-      cases hOut : stepPci pciCfg ds.bridged.transport (.readCommon offset width) <;> (rw [hOut] at hEq; exact hEq)
-    | readIsr =>
+      have hEq : (stepPci pciCfg ds.bridged.transport (.driver (.readCommon offset width))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepPci (.driver (.readCommon offset width))
+      cases hOut : stepPci pciCfg ds.bridged.transport (.driver (.readCommon offset width)) <;> (rw [hOut] at hEq; exact hEq)
+    case driver.readIsr =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepPciBridged
-      have hEq : (stepPci pciCfg ds.bridged.transport .readIsr).state.configSpace =
-          ds.bridged.transport.configSpace := hStepPci .readIsr
-      cases hOut : stepPci pciCfg ds.bridged.transport .readIsr <;> (rw [hOut] at hEq; exact hEq)
-    | readDeviceConfig offset width =>
+      have hEq : (stepPci pciCfg ds.bridged.transport (.driver .readIsr)).state.configSpace =
+          ds.bridged.transport.configSpace := hStepPci (.driver .readIsr)
+      cases hOut : stepPci pciCfg ds.bridged.transport (.driver .readIsr) <;> (rw [hOut] at hEq; exact hEq)
+    case driver.readDeviceConfig offset width =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepPciBridged
-      have hEq : (stepPci pciCfg ds.bridged.transport (.readDeviceConfig offset width)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepPci (.readDeviceConfig offset width)
-      cases hOut : stepPci pciCfg ds.bridged.transport (.readDeviceConfig offset width) <;> (rw [hOut] at hEq; exact hEq)
-    | writeDeviceConfig offset width val =>
+      have hEq : (stepPci pciCfg ds.bridged.transport (.driver (.readDeviceConfig offset width))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepPci (.driver (.readDeviceConfig offset width))
+      cases hOut : stepPci pciCfg ds.bridged.transport (.driver (.readDeviceConfig offset width)) <;> (rw [hOut] at hEq; exact hEq)
+    case driver.writeDeviceConfig offset width val =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepPciBridged
-      have hEq : (stepPci pciCfg ds.bridged.transport (.writeDeviceConfig offset width val)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepPci (.writeDeviceConfig offset width val)
-      cases hOut : stepPci pciCfg ds.bridged.transport (.writeDeviceConfig offset width val) <;> (rw [hOut] at hEq; exact hEq)
-    | deviceSignalUsed qIdx =>
+      have hEq : (stepPci pciCfg ds.bridged.transport (.driver (.writeDeviceConfig offset width val))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepPci (.driver (.writeDeviceConfig offset width val))
+      cases hOut : stepPci pciCfg ds.bridged.transport (.driver (.writeDeviceConfig offset width val)) <;> (rw [hOut] at hEq; exact hEq)
+    case device.signalUsed qIdx =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepPciBridged
-      have hEq : (stepPci pciCfg ds.bridged.transport (.deviceSignalUsed qIdx)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepPci (.deviceSignalUsed qIdx)
-      cases hOut : stepPci pciCfg ds.bridged.transport (.deviceSignalUsed qIdx) <;> (rw [hOut] at hEq; exact hEq)
-    | deviceSignalNeedsReset =>
+      have hEq : (stepPci pciCfg ds.bridged.transport (.device (.signalUsed qIdx))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepPci (.device (.signalUsed qIdx))
+      cases hOut : stepPci pciCfg ds.bridged.transport (.device (.signalUsed qIdx)) <;> (rw [hOut] at hEq; exact hEq)
+    case device.signalNeedsReset =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepPciBridged
       have hEq := stepPci_deviceSignalNeedsReset_configSpace pciCfg ds.bridged.transport
-      cases hOut : stepPci pciCfg ds.bridged.transport .deviceSignalNeedsReset <;> (rw [hOut] at hEq; exact hEq)
-    | completeQueueReset qIdx =>
+      cases hOut : stepPci pciCfg ds.bridged.transport (.device .signalNeedsReset) <;> (rw [hOut] at hEq; exact hEq)
+    case device.completeQueueReset qIdx =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepPciBridged
-      have hEq : (stepPci pciCfg ds.bridged.transport (.completeQueueReset qIdx)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepPci (.completeQueueReset qIdx)
-      cases hOut : stepPci pciCfg ds.bridged.transport (.completeQueueReset qIdx) <;> (rw [hOut] at hEq; exact hEq)
-    | deviceCompleteSuspend succeeded =>
+      have hEq : (stepPci pciCfg ds.bridged.transport (.device (.completeQueueReset qIdx))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepPci (.device (.completeQueueReset qIdx))
+      cases hOut : stepPci pciCfg ds.bridged.transport (.device (.completeQueueReset qIdx)) <;> (rw [hOut] at hEq; exact hEq)
+    case device.completeSuspend succeeded =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepPciBridged
-      have hEq : (stepPci pciCfg ds.bridged.transport (.deviceCompleteSuspend succeeded)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepPci (.deviceCompleteSuspend succeeded)
-      cases hOut : stepPci pciCfg ds.bridged.transport (.deviceCompleteSuspend succeeded) with
+      have hEq : (stepPci pciCfg ds.bridged.transport (.device (.completeSuspend succeeded))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepPci (.device (.completeSuspend succeeded))
+      cases hOut : stepPci pciCfg ds.bridged.transport (.device (.completeSuspend succeeded)) with
       | ok t' =>
         rw [hOut] at hEq; dsimp only [PciStepOutcome.state] at hEq
         dsimp only; split
         · rfl
         · exact hEq
       | readOk _ t' | featuresRejected t' | rejected _ t' => rw [hOut] at hEq; exact hEq
-    | deviceCompleteResume succeeded =>
+    case device.completeResume succeeded =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepPciBridged
-      have hEq : (stepPci pciCfg ds.bridged.transport (.deviceCompleteResume succeeded)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepPci (.deviceCompleteResume succeeded)
-      cases hOut : stepPci pciCfg ds.bridged.transport (.deviceCompleteResume succeeded) <;> (rw [hOut] at hEq; exact hEq)
+      have hEq : (stepPci pciCfg ds.bridged.transport (.device (.completeResume succeeded))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepPci (.device (.completeResume succeeded))
+      cases hOut : stepPci pciCfg ds.bridged.transport (.device (.completeResume succeeded)) <;> (rw [hOut] at hEq; exact hEq)
   | queue qAct =>
     have hCompSplit : ∀ (s : EntropyPciState) (qIdx : Nat) (headIdx : BitVec 16),
         (stepPciDeviceCompleteSplit (entropyProtocol entCfg) pciCfg pol s qIdx headIdx).1.bridged.transport.configSpace =
@@ -560,7 +560,7 @@ theorem T_entropy_pci_zero_config_space_invariant
           (stepPciBridgedQueueOp_configSpace pciCfg pol _ qIdx _).trans ((hCompPacked _ qIdx req.bufferId).trans h1))
 
 private theorem stepMmio_deviceSignalNeedsReset_configSpace (cfg : MmioDeviceConfig) (st : MmioState) :
-    (stepMmio cfg st .deviceSignalNeedsReset).state.configSpace = st.configSpace := by
+    (stepMmio cfg st (.device .signalNeedsReset)).state.configSpace = st.configSpace := by
   unfold stepMmio
   rfl
 
@@ -662,49 +662,49 @@ theorem T_entropy_mmio_zero_config_space_invariant
   | transport tAct memAvailIdx =>
     have hStepMmio : ∀ a : MmioAction,
         (match a with
-          | .deviceUpdateConfig _ _ => True
+          | .device (.updateConfig _ _) => True
           | _ => (stepMmio mmioCfg ds.bridged.transport a).state.configSpace = ds.bridged.transport.configSpace) := by
       intro a
-      cases a with
-      | deviceUpdateConfig _ _ => trivial
-      | readReg offset width =>
+      rcases a with op | op <;> cases op
+      case device.updateConfig _ _ => trivial
+      case driver.readReg offset width =>
         exact congrArg MmioState.configSpace (stepMmioRead_state mmioCfg ds.bridged.transport offset width hEmpty)
-      | writeReg offset width val =>
+      case driver.writeReg offset width val =>
         exact stepMmioWrite_configSpace mmioCfg ds.bridged.transport offset width val hEmpty
-      | deviceSignalUsed qIdx =>
+      case device.signalUsed qIdx =>
         unfold stepMmio; dsimp only; split
         · rfl
         · cases ds.bridged.transport.queues[qIdx]? with
           | none => rfl
           | some _ => dsimp only; split <;> rfl
-      | deviceSignalNeedsReset =>
+      case device.signalNeedsReset =>
         exact stepMmio_deviceSignalNeedsReset_configSpace mmioCfg ds.bridged.transport
-      | completeQueueReset qIdx =>
+      case device.completeQueueReset qIdx =>
         unfold stepMmio; dsimp only; split
         · rfl
         · cases ds.bridged.transport.queues[qIdx]? with
           | none => rfl
           | some _ => dsimp only; split <;> rfl
-      | deviceCompleteSuspend succeeded =>
+      case device.completeSuspend succeeded =>
         unfold stepMmio; dsimp only; split
         · cases succeeded <;> rfl
         · rfl
-      | deviceCompleteResume succeeded =>
+      case device.completeResume succeeded =>
         unfold stepMmio; dsimp only; split
         · cases succeeded
           · rfl
           · simp [MmioStepOutcome.state, hNoPending]
         · rfl
-    cases tAct with
-    | deviceUpdateConfig offset newBytes =>
+    rcases tAct with op | op <;> cases op
+    case device.updateConfig offset newBytes =>
       simp [entropyProtocol, entropyProfile]
-    | writeReg offset width val =>
-      have hBrCs : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.configSpace =
+    case driver.writeReg offset width val =>
+      have hBrCs : (stepMmioBridged mmioCfg pol ds.bridged (.driver (.writeReg offset width val)) memAvailIdx).1.transport.configSpace =
           ds.bridged.transport.configSpace := by
-        have hEq : (stepMmio mmioCfg ds.bridged.transport (.writeReg offset width val)).state.configSpace =
-            ds.bridged.transport.configSpace := hStepMmio (.writeReg offset width val)
+        have hEq : (stepMmio mmioCfg ds.bridged.transport (.driver (.writeReg offset width val))).state.configSpace =
+            ds.bridged.transport.configSpace := hStepMmio (.driver (.writeReg offset width val))
         unfold stepMmioBridged
-        cases hOut : stepMmio mmioCfg ds.bridged.transport (.writeReg offset width val) with
+        cases hOut : stepMmio mmioCfg ds.bridged.transport (.driver (.writeReg offset width val)) with
         | ok t' =>
           rw [hOut] at hEq; dsimp only [MmioStepOutcome.state] at hEq
           dsimp only
@@ -735,7 +735,7 @@ theorem T_entropy_mmio_zero_config_space_invariant
       · simp only [hC, hOnCW, Bool.false_eq_true, ↓reduceIte]
         split
         · rfl
-        · cases hOut : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).2.1 with
+        · cases hOut : (stepMmioBridged mmioCfg pol ds.bridged (.driver (.writeReg offset width val)) memAvailIdx).2.1 with
           | ok t' =>
             dsimp only
             split
@@ -746,9 +746,9 @@ theorem T_entropy_mmio_zero_config_space_invariant
                 | mk bs gen dirty =>
                   simp only [hCs] at hEmpty hBrCs
                   subst hEmpty
-                  have hGen : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.configSpace.configGeneration = gen := by
+                  have hGen : (stepMmioBridged mmioCfg pol ds.bridged (.driver (.writeReg offset width val)) memAvailIdx).1.transport.configSpace.configGeneration = gen := by
                     rw [hBrCs]
-                  have hDirty : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.configSpace.dirty = dirty := by
+                  have hDirty : (stepMmioBridged mmioCfg pol ds.bridged (.driver (.writeReg offset width val)) memAvailIdx).1.transport.configSpace.dirty = dirty := by
                     rw [hBrCs]
                   simp [hGen, hDirty]
             · split
@@ -758,7 +758,7 @@ theorem T_entropy_mmio_zero_config_space_invariant
       · simp only [hC, Bool.false_eq_true, ↓reduceIte]
         split
         · rfl
-        · cases hOut : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).2.1 with
+        · cases hOut : (stepMmioBridged mmioCfg pol ds.bridged (.driver (.writeReg offset width val)) memAvailIdx).2.1 with
           | ok t' =>
             dsimp only
             split
@@ -769,56 +769,56 @@ theorem T_entropy_mmio_zero_config_space_invariant
                 | mk bs gen dirty =>
                   simp only [hCs] at hEmpty hBrCs
                   subst hEmpty
-                  have hGen : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.configSpace.configGeneration = gen := by
+                  have hGen : (stepMmioBridged mmioCfg pol ds.bridged (.driver (.writeReg offset width val)) memAvailIdx).1.transport.configSpace.configGeneration = gen := by
                     rw [hBrCs]
-                  have hDirty : (stepMmioBridged mmioCfg pol ds.bridged (.writeReg offset width val) memAvailIdx).1.transport.configSpace.dirty = dirty := by
+                  have hDirty : (stepMmioBridged mmioCfg pol ds.bridged (.driver (.writeReg offset width val)) memAvailIdx).1.transport.configSpace.dirty = dirty := by
                     rw [hBrCs]
                   simp [hGen, hDirty]
             · split
               · split <;> exact hBrCs
               · exact hBrCs
           | readOk _ _ | featuresRejected _ | rejected _ _ => exact hBrCs
-    | readReg offset width =>
+    case driver.readReg offset width =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepMmioBridged
-      have hEq : (stepMmio mmioCfg ds.bridged.transport (.readReg offset width)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepMmio (.readReg offset width)
-      cases hOut : stepMmio mmioCfg ds.bridged.transport (.readReg offset width) <;> (rw [hOut] at hEq; exact hEq)
-    | deviceSignalUsed qIdx =>
+      have hEq : (stepMmio mmioCfg ds.bridged.transport (.driver (.readReg offset width))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepMmio (.driver (.readReg offset width))
+      cases hOut : stepMmio mmioCfg ds.bridged.transport (.driver (.readReg offset width)) <;> (rw [hOut] at hEq; exact hEq)
+    case device.signalUsed qIdx =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepMmioBridged
-      have hEq : (stepMmio mmioCfg ds.bridged.transport (.deviceSignalUsed qIdx)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepMmio (.deviceSignalUsed qIdx)
-      cases hOut : stepMmio mmioCfg ds.bridged.transport (.deviceSignalUsed qIdx) <;> (rw [hOut] at hEq; exact hEq)
-    | deviceSignalNeedsReset =>
+      have hEq : (stepMmio mmioCfg ds.bridged.transport (.device (.signalUsed qIdx))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepMmio (.device (.signalUsed qIdx))
+      cases hOut : stepMmio mmioCfg ds.bridged.transport (.device (.signalUsed qIdx)) <;> (rw [hOut] at hEq; exact hEq)
+    case device.signalNeedsReset =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepMmioBridged
       have hEq := stepMmio_deviceSignalNeedsReset_configSpace mmioCfg ds.bridged.transport
-      cases hOut : stepMmio mmioCfg ds.bridged.transport .deviceSignalNeedsReset <;> (rw [hOut] at hEq; exact hEq)
-    | completeQueueReset qIdx =>
+      cases hOut : stepMmio mmioCfg ds.bridged.transport (.device .signalNeedsReset) <;> (rw [hOut] at hEq; exact hEq)
+    case device.completeQueueReset qIdx =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepMmioBridged
-      have hEq : (stepMmio mmioCfg ds.bridged.transport (.completeQueueReset qIdx)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepMmio (.completeQueueReset qIdx)
-      cases hOut : stepMmio mmioCfg ds.bridged.transport (.completeQueueReset qIdx) <;> (rw [hOut] at hEq; exact hEq)
-    | deviceCompleteSuspend succeeded =>
+      have hEq : (stepMmio mmioCfg ds.bridged.transport (.device (.completeQueueReset qIdx))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepMmio (.device (.completeQueueReset qIdx))
+      cases hOut : stepMmio mmioCfg ds.bridged.transport (.device (.completeQueueReset qIdx)) <;> (rw [hOut] at hEq; exact hEq)
+    case device.completeSuspend succeeded =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepMmioBridged
-      have hEq : (stepMmio mmioCfg ds.bridged.transport (.deviceCompleteSuspend succeeded)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepMmio (.deviceCompleteSuspend succeeded)
-      cases hOut : stepMmio mmioCfg ds.bridged.transport (.deviceCompleteSuspend succeeded) with
+      have hEq : (stepMmio mmioCfg ds.bridged.transport (.device (.completeSuspend succeeded))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepMmio (.device (.completeSuspend succeeded))
+      cases hOut : stepMmio mmioCfg ds.bridged.transport (.device (.completeSuspend succeeded)) with
       | ok t' =>
         rw [hOut] at hEq; dsimp only [MmioStepOutcome.state] at hEq
         dsimp only; split
         · rfl
         · exact hEq
       | readOk _ t' | featuresRejected t' | rejected _ t' => rw [hOut] at hEq; exact hEq
-    | deviceCompleteResume succeeded =>
+    case device.completeResume succeeded =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       unfold stepMmioBridged
-      have hEq : (stepMmio mmioCfg ds.bridged.transport (.deviceCompleteResume succeeded)).state.configSpace =
-          ds.bridged.transport.configSpace := hStepMmio (.deviceCompleteResume succeeded)
-      cases hOut : stepMmio mmioCfg ds.bridged.transport (.deviceCompleteResume succeeded) <;> (rw [hOut] at hEq; exact hEq)
+      have hEq : (stepMmio mmioCfg ds.bridged.transport (.device (.completeResume succeeded))).state.configSpace =
+          ds.bridged.transport.configSpace := hStepMmio (.device (.completeResume succeeded))
+      cases hOut : stepMmio mmioCfg ds.bridged.transport (.device (.completeResume succeeded)) <;> (rw [hOut] at hEq; exact hEq)
   | queue qAct =>
     have hCompSplit : ∀ (s : EntropyMmioState) (qIdx : Nat) (headIdx : BitVec 16),
         (stepMmioDeviceCompleteSplit (entropyProtocol entCfg) mmioCfg pol s qIdx headIdx).1.bridged.transport.configSpace =
@@ -925,13 +925,13 @@ theorem T_entropy_pci_zero_config_space_rejected
     (ds : EntropyPciState)
     (hEmpty : ds.bridged.transport.configSpace.deviceConfig = []) :
     (∀ offset width, canReadConfigSpace ds.bridged.transport.status = true →
-      stepEntropyPci entCfg pciCfg pol ds (.transport (.readDeviceConfig offset width)) =
+      stepEntropyPci entCfg pciCfg pol ds (.transport (.driver (.readDeviceConfig offset width))) =
         (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)) ∧
     (∀ offset width val, canWriteConfigSpace ds.bridged.transport.status = true →
-      stepEntropyPci entCfg pciCfg pol ds (.transport (.writeDeviceConfig offset width val)) =
+      stepEntropyPci entCfg pciCfg pol ds (.transport (.driver (.writeDeviceConfig offset width val))) =
         (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)) ∧
     (∀ offset newBytes,
-      stepEntropyPci entCfg pciCfg pol ds (.transport (.deviceUpdateConfig offset newBytes)) =
+      stepEntropyPci entCfg pciCfg pol ds (.transport (.device (.updateConfig offset newBytes))) =
         (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)) := by
   have hR : ∀ offset width, ds.bridged.transport.configSpace.readLE? offset width = none := by
     intro offset width
@@ -957,13 +957,13 @@ theorem T_entropy_mmio_zero_config_space_rejected
     (hDev : mmioCfg.deviceId ≠ MMIO_DEVICE_ID_PLACEHOLDER)
     (hEmpty : ds.bridged.transport.configSpace.deviceConfig = []) :
     (∀ offset width, offset ≥ mmioRegisterLayout.size → canReadConfigSpace ds.bridged.transport.status = true →
-      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.readReg offset width)) =
+      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.driver (.readReg offset width))) =
         (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)) ∧
     (∀ offset width val, offset ≥ mmioRegisterLayout.size → canWriteConfigSpace ds.bridged.transport.status = true →
-      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.writeReg offset width val)) =
+      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.driver (.writeReg offset width val))) =
         (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)) ∧
     (∀ offset newBytes,
-      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.deviceUpdateConfig offset newBytes)) =
+      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.device (.updateConfig offset newBytes))) =
         (ds, .transportStep (.rejected (.configOutOfBounds offset newBytes.length) ds.bridged.transport) none)) := by
   have hR : ∀ off width, ds.bridged.transport.configSpace.readLE? off width = none := by
     intro off width
@@ -1005,11 +1005,11 @@ theorem T_entropy_pci_only_queue_0_exists
       (pciAdminVqActive pciCfg ds.bridged.transport = false ∨
         ds.bridged.transport.queueSelect.toNat < pciCfg.adminQueueIndex.toNat ∨
         pciCfg.adminQueueIndex.toNat + pciCfg.adminQueueNum.toNat ≤ ds.bridged.transport.queueSelect.toNat) →
-      stepEntropyPci entCfg pciCfg pol ds (.transport (.readCommon (pciCommonOffset .queueSize) 2)) =
+      stepEntropyPci entCfg pciCfg pol ds (.transport (.driver (.readCommon (pciCommonOffset .queueSize) 2))) =
         (ds, .transportStep (.readOk 0 ds.bridged.transport) none) ∧
-      (∀ val, stepEntropyPci entCfg pciCfg pol ds (.transport (.writeCommon (pciCommonOffset .queueSize) 2 val)) =
+      (∀ val, stepEntropyPci entCfg pciCfg pol ds (.transport (.driver (.writeCommon (pciCommonOffset .queueSize) 2 val))) =
         (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) ∧
-      stepEntropyPci entCfg pciCfg pol ds (.transport (.writeCommon (pciCommonOffset .queueEnable) 2 1)) =
+      stepEntropyPci entCfg pciCfg pol ds (.transport (.driver (.writeCommon (pciCommonOffset .queueEnable) 2 1))) =
         (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) := by
   have hCfgProp := (DeviceProfile.pciConfigValid_iff entropyProfile pciCfg).mp hInv.1
   have hMin : 1 ≤ pciCfg.queueMaxSizes.length := hCfgProp.queue_counts.has_min_queues
@@ -1055,11 +1055,11 @@ theorem T_entropy_mmio_only_queue_0_exists
     ds.bridged.transport.queues.length = 1 ∧
     (∀ qIdx ≥ 1, ds.bridged.transport.queues[qIdx]? = none) ∧
     (ds.bridged.transport.queueSelect.toNat ≥ 1 →
-      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.readReg (mmioOffset .queueSizeMax) 4)) =
+      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.driver (.readReg (mmioOffset .queueSizeMax) 4))) =
         (ds, .transportStep (.readOk 0 ds.bridged.transport) none) ∧
-      (∀ val, stepEntropyMmio entCfg mmioCfg pol ds (.transport (.writeReg (mmioOffset .queueSize) 4 val)) =
+      (∀ val, stepEntropyMmio entCfg mmioCfg pol ds (.transport (.driver (.writeReg (mmioOffset .queueSize) 4 val))) =
         (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) ∧
-      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.writeReg (mmioOffset .queueReady) 4 1)) =
+      stepEntropyMmio entCfg mmioCfg pol ds (.transport (.driver (.writeReg (mmioOffset .queueReady) 4 1))) =
         (ds, .transportStep (.rejected (.invalidQueueSelect ds.bridged.transport.queueSelect.toNat) ds.bridged.transport) none)) := by
   have hCfgProp := (DeviceProfile.mmioConfigValid_iff entropyProfile mmioCfg).mp hInv.1
   have hMin : 1 ≤ mmioCfg.queueMaxSizes.length := hCfgProp.queue_counts.has_min_queues

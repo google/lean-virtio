@@ -41,6 +41,8 @@ public import LeanVirtio.Proofs.Lifecycle
 public import LeanVirtio.Proofs.Transport.Pci
 public import LeanVirtio.Proofs.Transport.Mmio
 public import LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
+public meta import LeanVirtio.Trace.Attr
+import all LeanVirtio.Trace.Attr
 
 public section
 
@@ -462,6 +464,116 @@ theorem DeviceProfile.pciConfigValid_split_requires_pow2
   · omega
   · rw [hNoPacked] at hPack; cases hPack
   · exact hPow2
+
+private theorem pci_admin_vq_readbacks_and_bounds
+    {p : DeviceProfile} {cfg : PciDeviceConfig} {st : PciState}
+    (hCfg : p.pciConfigValid cfg = true)
+    (hInv : PciInv cfg st)
+    (hAdmin : hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ = true)
+    (hLocked : st.featuresLocked = true) :
+    stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) =
+      .readOk cfg.adminQueueIndex.toNat st ∧
+    stepPci cfg st (.driver (.readCommon (pciCommonOffset .numQueues) 2)) =
+      .readOk st.queues.length st ∧
+    stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) =
+      .readOk cfg.adminQueueNum.toNat st ∧
+    st.queues.length ≤ cfg.adminQueueIndex.toNat ∧
+    cfg.adminQueueIndex.toNat + cfg.adminQueueNum.toNat ≤ U16_MOD := by
+  have hPci := (DeviceProfile.pciConfigValid_iff p cfg).mp hCfg
+  have hAcc :=
+    (driverAcceptedFeaturesValid_iff .pci cfg.offeredFeatures st.driverFeatures
+      cfg.featureDeps cfg.sriovCap).mp (hInv.2.2.1 hLocked).2
+  have hOffered : hasFeatureBit cfg.offeredFeatures VIRTIO_F_ADMIN_VQ = true :=
+    (hasFeatureBit_iff_testBit _ _).mpr
+      (nat_and_subset_testBit hAcc.subset_of_offered VIRTIO_F_ADMIN_VQ
+        ((hasFeatureBit_iff_testBit _ _).mp hAdmin))
+  have ⟨hGe, hSum⟩ := hPci.admin_vq_ok hOffered
+  have hLen := hInv.1
+  have hOffIdx : pciCommonOffset .adminQueueIndex = 0x3C := by decide
+  have hOffNumQ : pciCommonOffset .numQueues = 0x12 := by decide
+  have hOffNum : pciCommonOffset .adminQueueNum = 0x3E := by decide
+  refine ⟨?_, ?_, ?_, by omega, hSum⟩
+  · simp [stepPci, stepPciReadCommon, hOffIdx, hAdmin, hLocked]
+  · simp [stepPci, stepPciReadCommon, hOffNumQ]
+  · simp [stepPci, stepPciReadCommon, hOffNum, hAdmin, hLocked]
+
+/-- §4.1.4.3.1: Once `VIRTIO_F_ADMIN_VQ` is negotiated and locked on a PCI configuration accepted
+    by `DeviceProfile.pciConfigValid`, the driver's `admin_queue_index` readback is equal to or
+    greater than its `num_queues` readback. -/
+@[oasis "pci.common.admin_vq_bounds" refinement]
+theorem DeviceProfile.pci_admin_queue_index_ge_num_queues
+    {p : DeviceProfile} {cfg : PciDeviceConfig} {st : PciState}
+    (hCfg : p.pciConfigValid cfg = true)
+    (hInv : PciInv cfg st)
+    (hAdmin : hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ = true)
+    (hLocked : st.featuresLocked = true) :
+    ∃ adminIdx numQueues afterIdx afterCount,
+      stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk adminIdx afterIdx ∧
+      stepPci cfg st (.driver (.readCommon (pciCommonOffset .numQueues) 2)) = .readOk numQueues afterCount ∧
+      numQueues ≤ adminIdx := by
+  obtain ⟨hReadIdx, hReadNumQ, _, hGe, _⟩ :=
+    pci_admin_vq_readbacks_and_bounds hCfg hInv hAdmin hLocked
+  exact ⟨cfg.adminQueueIndex.toNat, st.queues.length, st, st, hReadIdx, hReadNumQ, hGe⟩
+
+/-- §4.1.4.3.1: Once `VIRTIO_F_ADMIN_VQ` is negotiated and locked on a PCI configuration accepted
+    by `DeviceProfile.pciConfigValid`, the driver's `admin_queue_num` readback is at most
+    `0x10000 - admin_queue_index` as observed via `stepPci` readbacks. -/
+@[oasis "pci.common.admin_vq_bounds" refinement]
+theorem DeviceProfile.pci_admin_queue_num_le_u16_sub_index
+    {p : DeviceProfile} {cfg : PciDeviceConfig} {st : PciState}
+    (hCfg : p.pciConfigValid cfg = true)
+    (hInv : PciInv cfg st)
+    (hAdmin : hasFeatureBit st.driverFeatures VIRTIO_F_ADMIN_VQ = true)
+    (hLocked : st.featuresLocked = true) :
+    ∃ adminIdx adminNum afterIdx afterCount,
+      stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk adminIdx afterIdx ∧
+      stepPci cfg st (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .readOk adminNum afterCount ∧
+      adminNum ≤ 0x10000 - adminIdx := by
+  obtain ⟨hReadIdx, _, hReadNum, _, hSum⟩ :=
+    pci_admin_vq_readbacks_and_bounds hCfg hInv hAdmin hLocked
+  refine ⟨cfg.adminQueueIndex.toNat, cfg.adminQueueNum.toNat, st, st, hReadIdx, hReadNum, ?_⟩
+  simp only [U16_MOD] at hSum
+  omega
+
+/-- Non-vacuity witness exercising both §4.1.4.3.1 `VIRTIO_F_ADMIN_VQ` readback bounds on
+    validated PCI configurations at the tight lower (`num_queues = admin_queue_index = 2`) and
+    upper (`admin_queue_num = 0x10000 - 0xFFFF = 1`) boundaries after negotiation. -/
+private example :
+    let feats := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_ADMIN_VQ
+    let p : DeviceProfile := { deviceId := 1, minQueues := 2, maxQueues := some 2 }
+    let mkCfg (idx num : BitVec 16) : PciDeviceConfig :=
+      { offeredFeatures := feats
+        queueMaxSizes := [16, 32]
+        ram := { ranges := [] }
+        configSpaceSize := 0
+        sriovCap := false
+        adminQueueIndex := idx
+        adminQueueNum := num }
+    let setup : List PciAction :=
+      [ .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_ACK.toNat)
+      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_DRIVER.toNat)
+      , .driver (.writeCommon (pciCommonOffset .driverFeatureSelect) 4 1)
+      , .driver (.writeCommon (pciCommonOffset .driverFeature) 4 (featureWord feats 1).toNat)
+      , .driver (.writeCommon (pciCommonOffset .deviceStatus) 1 STATUS_INIT_FEATURES_OK.toNat) ]
+    let cfgLo := mkCfg 2#16 1#16
+    let stLo := (runPciTrace cfgLo (initPciState cfgLo) setup).1
+    let cfgHi := mkCfg 0xFFFF#16 1#16
+    let stHi := (runPciTrace cfgHi (initPciState cfgHi) setup).1
+    p.pciConfigValid cfgLo = true ∧
+    PciInv cfgLo stLo ∧
+    hasFeatureBit stLo.driverFeatures VIRTIO_F_ADMIN_VQ = true ∧
+    stLo.featuresLocked = true ∧
+    stepPci cfgLo stLo (.driver (.readCommon (pciCommonOffset .numQueues) 2)) = .readOk 2 stLo ∧
+    stepPci cfgLo stLo (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk 2 stLo ∧
+    stepPci cfgLo stLo (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .readOk 1 stLo ∧
+    p.pciConfigValid cfgHi = true ∧
+    PciInv cfgHi stHi ∧
+    hasFeatureBit stHi.driverFeatures VIRTIO_F_ADMIN_VQ = true ∧
+    stHi.featuresLocked = true ∧
+    stepPci cfgHi stHi (.driver (.readCommon (pciCommonOffset .adminQueueIndex) 2)) = .readOk 0xFFFF stHi ∧
+    stepPci cfgHi stHi (.driver (.readCommon (pciCommonOffset .adminQueueNum) 2)) = .readOk 1 stHi := by
+  exact ⟨by decide, T_pci_trace_preserves_inv _ _, by decide, by decide, by decide, by decide,
+    by decide, by decide, T_pci_trace_preserves_inv _ _, by decide, by decide, by decide, by decide⟩
 
 /-! ## 4. Universal `execDeviceProtocolChain` Safety, Bounds & Framing Theorems (§2.7.4, §2.7.5, §2.7.8) -/
 

@@ -266,19 +266,27 @@ inductive PciError where
   deriving DecidableEq, Repr
 
 /-- Transport operations on a VirtIO PCI device (§4.1, §3.4). -/
-inductive PciAction where
+inductive PciDriverAction where
   | readCommon (offset width : Nat)
   | writeCommon (offset width val : Nat)
   | readIsr
   | notifyQueue (width rawVal : Nat)
   | readDeviceConfig (offset width : Nat)
   | writeDeviceConfig (offset width val : Nat)
-  | deviceSignalUsed (queueIdx : Nat)
-  | deviceUpdateConfig (offset : Nat) (newBytes : List UInt8)
-  | deviceSignalNeedsReset
+  deriving DecidableEq, Repr
+
+inductive PciDeviceEvent where
+  | signalUsed (queueIdx : Nat)
+  | updateConfig (offset : Nat) (newBytes : List UInt8)
+  | signalNeedsReset
   | completeQueueReset (queueIdx : Nat)
-  | deviceCompleteSuspend (succeeded : Bool)
-  | deviceCompleteResume (succeeded : Bool)
+  | completeSuspend (succeeded : Bool)
+  | completeResume (succeeded : Bool)
+  deriving DecidableEq, Repr
+
+inductive PciAction where
+  | driver (act : PciDriverAction)
+  | device (event : PciDeviceEvent)
   deriving DecidableEq, Repr
 
 /-- Outcome of executing a single `PciAction`. -/
@@ -419,6 +427,20 @@ def resolvePciNotifyTargetQueue
     | [(qIdx, q)] => some (qIdx, q)
     | _ => none -- §4.1.5.2: zero matches or ambiguous duplicate notifConfigData at same BAR offset
 
+/-- Effective PCI `queue_size` presented on read and applied on enable (§4.1.4.3.1):
+    returns `0` when the queue is unavailable (`q.maxSize = 0`), `q.size` unchanged when
+    `VIRTIO_F_RING_PACKED` is negotiated and locked, and otherwise the largest power of 2
+    not exceeding `min q.size (min q.maxSize MAX_QUEUE_SIZE)`. -/
+def pciPresentedQueueSize (st : PciState) (q : QueueSlotConfig) : Nat :=
+  if q.maxSize == 0 then
+    0
+  else if hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED && st.featuresLocked then
+    q.size
+  else
+    match min q.size (min q.maxSize MAX_QUEUE_SIZE) with
+    | 0 => 0
+    | n + 1 => 1 <<< Nat.log2 (n + 1)
+
 /-- Read a register in `virtio_pci_common_cfg` enforcing exact field width (§4.1.3.1, §4.1.4.3). -/
 def stepPciReadCommon (cfg : PciDeviceConfig) (st : PciState) (offset width : Nat) :
     PciStepOutcome :=
@@ -433,7 +455,8 @@ def stepPciReadCommon (cfg : PciDeviceConfig) (st : PciState) (offset width : Na
   | pciCommonOffset .deviceStatus, pciByteWidth => .readOk st.status.toNat st
   | pciCommonOffset .configGeneration, pciByteWidth => .readOk (st.configSpace.exposedGeneration) st
   | pciCommonOffset .queueSelect, pciWordWidth => .readOk st.queueSelect.toNat st
-  | pciCommonOffset .queueSize, pciWordWidth => .readOk (match selQ? with | some q => q.size | none => 0) st
+  | pciCommonOffset .queueSize, pciWordWidth =>
+    .readOk (match selQ? with | some q => pciPresentedQueueSize st q | none => 0) st
   | pciCommonOffset .queueMsixVector, pciWordWidth => .readOk (match selQ? with | some q => q.msixVector.toNat | none => VIRTIO_MSI_NO_VECTOR.toNat) st
   | pciCommonOffset .queueEnable, pciWordWidth => .readOk (match selQ? with | some q => if q.enabled then 1 else 0 | none => 0) st
   | pciCommonOffset .queueNotifyOff, pciWordWidth => .readOk (match selQ? with | some q => q.notifyOff.toNat | none => 0) st
@@ -584,11 +607,13 @@ def stepPciWriteCommon (cfg : PciDeviceConfig) (st : PciState) (offset width val
           .rejected (.queueAlreadyEnabled sel) st
         else if !q.canMutateConfig st.status st.driverFeatures then
           .rejected (.queueConfigNotAllowed sel st.status) st
-        else if !q.canEnable st.driverFeatures cfg.ram then
-          .rejected (.queueLayoutInvalid sel) st
         else
-          .ok (updatePciQueue cfg st sel (fun slot =>
-            { slot with enabled := true, resetting := false }))
+          let effSize := pciPresentedQueueSize st q
+          if !({ q with size := effSize }).canEnable st.driverFeatures cfg.ram then
+            .rejected (.queueLayoutInvalid sel) st
+          else
+            .ok (updatePciQueue cfg st sel (fun slot =>
+              { slot with size := effSize, enabled := true, resetting := false }))
   -- Independent 32-bit split address writes (§4.1.3.1): staged without early validation
   | pciCommonOffset .queueDesc, pciDwordWidth => writePciQueueAddrHalf cfg st (fun slot => { slot with descLo := BitVec.ofNat 32 val })
   | pciHighOffset .queueDesc, pciDwordWidth => writePciQueueAddrHalf cfg st (fun slot => { slot with descHi := BitVec.ofNat 32 val })
@@ -622,9 +647,10 @@ def pciQueueEnableCheck (cfg : PciDeviceConfig) (st : PciState) : Bool :=
   match lookupPciQueue? cfg st st.queueSelect.toNat with
   | none => false
   | some q =>
+    let effSize := pciPresentedQueueSize st q
     !q.enabled &&
     q.canMutateConfig st.status st.driverFeatures &&
-    q.canEnable st.driverFeatures cfg.ram
+    ({ q with size := effSize }).canEnable st.driverFeatures cfg.ram
 
 /-- Independent declarative precondition for PCI `queue_enable = 1` on the selected queue (§4.1.4.3.2, §4.1.5.1.3). -/
 def PciQueueEnableOk (cfg : PciDeviceConfig) (st : PciState) : Prop :=
@@ -638,9 +664,10 @@ def PciQueueEnableOk (cfg : PciDeviceConfig) (st : PciState) : Prop :=
     statusHasBit st.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = false ∧
     (statusHasBit st.status VIRTIO_STATUS_DRIVER_OK = false ∨
      hasFeatureBit st.driverFeatures VIRTIO_F_RING_RESET = true) ∧
-    0 < q.size ∧ q.size ≤ q.maxSize ∧ q.maxSize ≤ MAX_QUEUE_SIZE ∧
-    (hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED = true ∨ isPowerOfTwo q.size = true) ∧
-    (q.toVqConfig st.driverFeatures).layoutWF cfg.ram = true
+    let effSize := pciPresentedQueueSize st q
+    0 < effSize ∧ effSize ≤ q.maxSize ∧ q.maxSize ≤ MAX_QUEUE_SIZE ∧
+    (hasFeatureBit st.driverFeatures VIRTIO_F_RING_PACKED = true ∨ isPowerOfTwo effSize = true) ∧
+    (({ q with size := effSize }).toVqConfig st.driverFeatures).layoutWF cfg.ram = true
 
 /-- Executable driver write-legality check for `virtio_pci_common_cfg` (§4.1.3.1, §4.1.4.3, §4.1.5.1.3):
     returns `true` iff writing `(offset, width, val)` is accepted without `.rejected`. -/
@@ -730,14 +757,14 @@ def PciCommonWriteValid (cfg : PciDeviceConfig) (st : PciState) (offset width va
 
 /-- Execute one deterministic step of the VirtIO 1.4 PCI transport state machine (§4.1, §3.4). -/
 def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutcome
-  | .readCommon offset width =>
+  | .driver (.readCommon offset width) =>
     stepPciReadCommon cfg st offset width
-  | .writeCommon offset width val =>
+  | .driver (.writeCommon offset width val) =>
     stepPciWriteCommon cfg st offset width val
-  | .readIsr =>
+  | .driver .readIsr =>
     -- §4.1.4.5.1: Reading ISR status resets it to 0.
     .readOk st.isrStatus.toNat { st with isrStatus := 0#8 }
-  | .notifyQueue width rawVal =>
+  | .driver (.notifyQueue width rawVal) =>
     if !isDeviceLive st.status then
       .rejected (.notifyBeforeDriverOk st.status) st
     else
@@ -760,7 +787,7 @@ def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutco
             | .error _ => .rejected (.notifyInactiveQueue vqId) st -- §2.9: malformed PCI notify payload (e.g. high bits non-zero without NOTIFICATION_DATA)
           else .rejected (.notifyInactiveQueue vqId) st
         | none => .rejected (.notifyInactiveQueue vqId) st
-  | .readDeviceConfig offset width =>
+  | .driver (.readDeviceConfig offset width) =>
     if !canReadConfigSpace st.status then
       .rejected (.configAccessNotAllowed st.status) st
     else
@@ -771,14 +798,14 @@ def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutco
         let pending := st.pendingConfigSpace.map fun p => { p with configGeneration := cs.configGeneration }
         .readOk v { st with configSpace := cs, pendingConfigSpace := pending }
       | none => .rejected (.configOutOfBounds offset width) st
-  | .writeDeviceConfig offset width val =>
+  | .driver (.writeDeviceConfig offset width val) =>
     if !canWriteConfigSpace st.status then
       .rejected (.configAccessNotAllowed st.status) st
     else
       match st.configSpace.writeLE? offset width val with
       | some cs' => .ok { st with configSpace := cs' }
       | none => .rejected (.configOutOfBounds offset width) st
-  | .deviceSignalUsed queueIdx =>
+  | .device (.signalUsed queueIdx) =>
     -- §2.1.2 / §2.4.1 / §3.4.2: Device MUST NOT send used buffer notifications before DRIVER_OK,
     -- while fully suspended, or for an inactive queue; permitted during §3.4.2 `.suspending` drain.
     if !(isDeviceLive st.status || isDeviceSuspendingDrain st.status st.suspendTransition) then
@@ -791,7 +818,7 @@ def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutco
         else
           .rejected (.notifyInactiveQueue queueIdx) st
       | none => .rejected (.notifyInactiveQueue queueIdx) st
-  | .deviceUpdateConfig offset newBytes =>
+  | .device (.updateConfig offset newBytes) =>
     if isDeviceConfigChangeDeferred st.status st.suspendTransition then
       -- §3.4.2: While suspending/suspended/resuming, MUST NOT expose config-space modifications or
       -- send config-change notifications; stage the update in `pendingConfigSpace` until resume.
@@ -809,7 +836,7 @@ def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutco
           .ok (deliverPciConfigIrq cfg st1)
         else
           .ok st1
-  | .deviceSignalNeedsReset =>
+  | .device .signalNeedsReset =>
     let st1 := { st with
       status := st.status ||| VIRTIO_STATUS_DEVICE_NEEDS_RESET
       suspendTransition := .none
@@ -819,7 +846,7 @@ def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutco
       .ok (deliverPciConfigIrq cfg st1)
     else
       .ok st1
-  | .completeQueueReset queueIdx =>
+  | .device (.completeQueueReset queueIdx) =>
     if !canResetQueueStatus st.status then
       .rejected (.queueConfigNotAllowed queueIdx st.status) st
     else
@@ -830,7 +857,7 @@ def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutco
         else
           .rejected (.invalidQueueSelect queueIdx) st
       | none => .rejected (.invalidQueueSelect queueIdx) st
-  | .deviceCompleteSuspend succeeded =>
+  | .device (.completeSuspend succeeded) =>
     if st.suspendTransition == .suspending && st.status == STATUS_SUSPENDING then
       if succeeded then
         .ok { st with status := STATUS_SUSPENDED, suspendTransition := .none }
@@ -843,7 +870,7 @@ def stepPci (cfg : PciDeviceConfig) (st : PciState) : PciAction → PciStepOutco
         .ok (deliverPciConfigIrq cfg st1)
     else
       .rejected (.suspendTransitionNotPending st.status) st
-  | .deviceCompleteResume succeeded =>
+  | .device (.completeResume succeeded) =>
     if st.suspendTransition == .resuming && st.status == STATUS_SUSPENDING then
       if succeeded then
         let csFinal := st.pendingConfigSpace.getD st.configSpace

@@ -355,17 +355,17 @@ def parsePciTraceStepsM (raw : String) : ParseM (List PciTraceStep) := do
       | ["RC", offStr, wStr] =>
         let off ← parseNatOrHexM offStr
         let w ← parseNatOrHexM wStr
-        .ok (.action (.readCommon off w))
+        .ok (.action (.driver (.readCommon off w)))
       | ["WC", offStr, wStr, vStr] =>
         let off ← parseNatOrHexM offStr
         let w ← parseNatOrHexM wStr
         let v ← parseU64OrHexM vStr
-        .ok (.action (.writeCommon off w v))
-      | ["ISR"] => .ok (.action .readIsr)
+        .ok (.action (.driver (.writeCommon off w v)))
+      | ["ISR"] => .ok (.action (.driver .readIsr))
       | ["N", wStr, vStr] =>
         let w ← parseNatOrHexM wStr
         let v ← parseU32OrHexM vStr
-        .ok (.action (.notifyQueue w v))
+        .ok (.action (.driver (.notifyQueue w v)))
       | ["NB", barOffStr, wStr, vStr] =>
         let barOff ← parseU32OrHexM barOffStr
         let w ← parseNatOrHexM wStr
@@ -374,29 +374,29 @@ def parsePciTraceStepsM (raw : String) : ParseM (List PciTraceStep) := do
       | ["RDC", offStr, wStr] =>
         let off ← parseNatOrHexM offStr
         let w ← parseNatOrHexM wStr
-        .ok (.action (.readDeviceConfig off w))
+        .ok (.action (.driver (.readDeviceConfig off w)))
       | ["WDC", offStr, wStr, vStr] =>
         let off ← parseNatOrHexM offStr
         let w ← parseNatOrHexM wStr
         let v ← parseU64OrHexM vStr
-        .ok (.action (.writeDeviceConfig off w v))
+        .ok (.action (.driver (.writeDeviceConfig off w v)))
       | ["SU", qStr] =>
         let q ← parseNatOrHexM qStr
-        .ok (.action (.deviceSignalUsed q))
+        .ok (.action (.device (.signalUsed q)))
       | ["UC", offStr, hexStr] =>
         let off ← parseNatOrHexM offStr
         let bs ← parseHexBytesM hexStr
-        .ok (.action (.deviceUpdateConfig off bs))
-      | ["NR"] => .ok (.action .deviceSignalNeedsReset)
+        .ok (.action (.device (.updateConfig off bs)))
+      | ["NR"] => .ok (.action (.device .signalNeedsReset))
       | ["CQR", qStr] =>
         let q ← parseNatOrHexM qStr
-        .ok (.action (.completeQueueReset q))
+        .ok (.action (.device (.completeQueueReset q)))
       | ["CS", bStr] =>
         let b ← parseBool01M bStr
-        .ok (.action (.deviceCompleteSuspend b))
+        .ok (.action (.device (.completeSuspend b)))
       | ["CR", bStr] =>
         let b ← parseBool01M bStr
-        .ok (.action (.deviceCompleteResume b))
+        .ok (.action (.device (.completeResume b)))
       | "BS" :: _ | "BP" :: _ =>
         let (q, op) ← parseBridgedOpM sp
         .ok (.bridgedOp q op)
@@ -422,29 +422,29 @@ def parseMmioTraceStepsM (raw : String) : ParseM (List MmioTraceStep) := do
       | ["R", offStr, wStr] =>
         let off ← parseNatOrHexM offStr
         let w ← parseNatOrHexM wStr
-        .ok (.action (.readReg off w))
+        .ok (.action (.driver (.readReg off w)))
       | ["W", offStr, wStr, vStr] =>
         let off ← parseNatOrHexM offStr
         let w ← parseNatOrHexM wStr
         let v ← parseU64OrHexM vStr
-        .ok (.action (.writeReg off w v))
+        .ok (.action (.driver (.writeReg off w v)))
       | ["SU", qStr] =>
         let q ← parseNatOrHexM qStr
-        .ok (.action (.deviceSignalUsed q))
+        .ok (.action (.device (.signalUsed q)))
       | ["UC", offStr, hexStr] =>
         let off ← parseNatOrHexM offStr
         let bs ← parseHexBytesM hexStr
-        .ok (.action (.deviceUpdateConfig off bs))
-      | ["NR"] => .ok (.action .deviceSignalNeedsReset)
+        .ok (.action (.device (.updateConfig off bs)))
+      | ["NR"] => .ok (.action (.device .signalNeedsReset))
       | ["CQR", qStr] =>
         let q ← parseNatOrHexM qStr
-        .ok (.action (.completeQueueReset q))
+        .ok (.action (.device (.completeQueueReset q)))
       | ["CS", bStr] =>
         let b ← parseBool01M bStr
-        .ok (.action (.deviceCompleteSuspend b))
+        .ok (.action (.device (.completeSuspend b)))
       | ["CR", bStr] =>
         let b ← parseBool01M bStr
-        .ok (.action (.deviceCompleteResume b))
+        .ok (.action (.device (.completeResume b)))
       | ["PROBE", magStr, verStr, devStr] =>
         let mag ← parseU32OrHexM magStr
         let ver ← parseU32OrHexM verStr

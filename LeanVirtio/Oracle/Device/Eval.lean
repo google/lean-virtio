@@ -259,42 +259,42 @@ def parseEntropyPciStepsM (raw : String) : ParseM (List EntropyPciTraceStep) := 
         | ["RC", offStr, wStr] =>
           let off ← parseNatOrHexM offStr
           let w ← parseNatOrHexM wStr
-          .ok (.devAction (.transport (.readCommon off w) none))
+          .ok (.devAction (.transport (.driver (.readCommon off w)) none))
         | ["WC", offStr, wStr, vStr] =>
           let off ← parseNatOrHexM offStr
           let w ← parseNatOrHexM wStr
           let v ← parseU64OrHexM vStr
-          .ok (.devAction (.transport (.writeCommon off w v) none))
+          .ok (.devAction (.transport (.driver (.writeCommon off w v)) none))
         | ["ISR"] =>
-          .ok (.devAction (.transport .readIsr none))
+          .ok (.devAction (.transport (.driver .readIsr) none))
         | ["N", wStr, vStr] =>
           let w ← parseNatOrHexM wStr
           let v ← parseU32OrHexM vStr
-          .ok (.devAction (.transport (.notifyQueue w v) none))
+          .ok (.devAction (.transport (.driver (.notifyQueue w v)) none))
         | ["RDC", offStr, wStr] =>
           let off ← parseNatOrHexM offStr
           let w ← parseNatOrHexM wStr
-          .ok (.devAction (.transport (.readDeviceConfig off w) none))
+          .ok (.devAction (.transport (.driver (.readDeviceConfig off w)) none))
         | ["WDC", offStr, wStr, vStr] =>
           let off ← parseNatOrHexM offStr
           let w ← parseNatOrHexM wStr
           let v ← parseU64OrHexM vStr
-          .ok (.devAction (.transport (.writeDeviceConfig off w v) none))
+          .ok (.devAction (.transport (.driver (.writeDeviceConfig off w v)) none))
         | ["UC", offStr, hexStr] =>
           let off ← parseNatOrHexM offStr
           let bs ← parseHexBytesM hexStr
-          .ok (.devAction (.transport (.deviceUpdateConfig off bs) none))
+          .ok (.devAction (.transport (.device (.updateConfig off bs)) none))
         | ["NR"] =>
-          .ok (.devAction (.transport .deviceSignalNeedsReset none))
+          .ok (.devAction (.transport (.device .signalNeedsReset) none))
         | ["CQR", qStr] =>
           let q ← parseNatOrHexM qStr
-          .ok (.devAction (.transport (.completeQueueReset q) none))
+          .ok (.devAction (.transport (.device (.completeQueueReset q)) none))
         | ["CS", bStr] =>
           let b ← parseBool01M bStr
-          .ok (.devAction (.transport (.deviceCompleteSuspend b) none))
+          .ok (.devAction (.transport (.device (.completeSuspend b)) none))
         | ["CR", bStr] =>
           let b ← parseBool01M bStr
-          .ok (.devAction (.transport (.deviceCompleteResume b) none))
+          .ok (.devAction (.transport (.device (.completeResume b)) none))
         | _ => .error .parse
 
 /-- Parse semicolon-separated MMIO Entropy trace steps. -/
@@ -313,27 +313,27 @@ def parseEntropyMmioStepsM (raw : String) : ParseM (List EntropyMmioTraceStep) :
         | ["R", offStr, wStr] =>
           let off ← parseNatOrHexM offStr
           let w ← parseNatOrHexM wStr
-          .ok (.devAction (.transport (.readReg off w) none))
+          .ok (.devAction (.transport (.driver (.readReg off w)) none))
         | ["W", offStr, wStr, vStr] =>
           let off ← parseNatOrHexM offStr
           let w ← parseNatOrHexM wStr
           let v ← parseU64OrHexM vStr
-          .ok (.devAction (.transport (.writeReg off w v) none))
+          .ok (.devAction (.transport (.driver (.writeReg off w v)) none))
         | ["UC", offStr, hexStr] =>
           let off ← parseNatOrHexM offStr
           let bs ← parseHexBytesM hexStr
-          .ok (.devAction (.transport (.deviceUpdateConfig off bs) none))
+          .ok (.devAction (.transport (.device (.updateConfig off bs)) none))
         | ["NR"] =>
-          .ok (.devAction (.transport .deviceSignalNeedsReset none))
+          .ok (.devAction (.transport (.device .signalNeedsReset) none))
         | ["CQR", qStr] =>
           let q ← parseNatOrHexM qStr
-          .ok (.devAction (.transport (.completeQueueReset q) none))
+          .ok (.devAction (.transport (.device (.completeQueueReset q)) none))
         | ["CS", bStr] =>
           let b ← parseBool01M bStr
-          .ok (.devAction (.transport (.deviceCompleteSuspend b) none))
+          .ok (.devAction (.transport (.device (.completeSuspend b)) none))
         | ["CR", bStr] =>
           let b ← parseBool01M bStr
-          .ok (.devAction (.transport (.deviceCompleteResume b) none))
+          .ok (.devAction (.transport (.device (.completeResume b)) none))
         | _ => .error .parse
 
 private def parseOptMaxChunkM (raw : String) : ParseM (Option Nat) := do

@@ -270,15 +270,23 @@ inductive MmioError where
   deriving DecidableEq, Repr
 
 /-- Transport operations on a VirtIO MMIO device (§4.2, §3.4). -/
-inductive MmioAction where
+inductive MmioDriverAction where
   | readReg (offset width : Nat)
   | writeReg (offset width val : Nat)
-  | deviceSignalUsed (queueIdx : Nat)
-  | deviceUpdateConfig (offset : Nat) (newBytes : List UInt8)
-  | deviceSignalNeedsReset
+  deriving DecidableEq, Repr
+
+inductive MmioDeviceEvent where
+  | signalUsed (queueIdx : Nat)
+  | updateConfig (offset : Nat) (newBytes : List UInt8)
+  | signalNeedsReset
   | completeQueueReset (queueIdx : Nat)
-  | deviceCompleteSuspend (succeeded : Bool)
-  | deviceCompleteResume (succeeded : Bool)
+  | completeSuspend (succeeded : Bool)
+  | completeResume (succeeded : Bool)
+  deriving DecidableEq, Repr
+
+inductive MmioAction where
+  | driver (act : MmioDriverAction)
+  | device (event : MmioDeviceEvent)
   deriving DecidableEq, Repr
 
 /-- Outcome of executing a single `MmioAction`. -/
@@ -711,11 +719,11 @@ def MmioDriverAccessOk
 
 /-- Execute one deterministic step of the VirtIO 1.4 MMIO transport state machine (§4.2, §3.4). -/
 def stepMmio (cfg : MmioDeviceConfig) (st : MmioState) : MmioAction → MmioStepOutcome
-  | .readReg offset width =>
+  | .driver (.readReg offset width) =>
     stepMmioRead cfg st offset width
-  | .writeReg offset width val =>
+  | .driver (.writeReg offset width val) =>
     stepMmioWrite cfg st offset width val
-  | .deviceSignalUsed queueIdx =>
+  | .device (.signalUsed queueIdx) =>
     if !(isDeviceLive st.status || isDeviceSuspendingDrain st.status st.suspendTransition) then
       .rejected (.notifyBeforeDriverOk st.status) st
     else
@@ -726,7 +734,7 @@ def stepMmio (cfg : MmioDeviceConfig) (st : MmioState) : MmioAction → MmioStep
         else
           .rejected (.notifyInactiveQueue queueIdx) st
       | none => .rejected (.notifyInactiveQueue queueIdx) st
-  | .deviceUpdateConfig offset newBytes =>
+  | .device (.updateConfig offset newBytes) =>
     if cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER then
       .rejected .placeholderDevice st
     else if isDeviceConfigChangeDeferred st.status st.suspendTransition then
@@ -746,7 +754,7 @@ def stepMmio (cfg : MmioDeviceConfig) (st : MmioState) : MmioAction → MmioStep
           .ok { st1 with interruptStatus := st1.interruptStatus ||| MMIO_INT_CONFIG_CHANGE }
         else
           .ok st1
-  | .deviceSignalNeedsReset =>
+  | .device .signalNeedsReset =>
     let irq :=
       if statusHasBit st.status VIRTIO_STATUS_DRIVER_OK then
         st.interruptStatus ||| MMIO_INT_CONFIG_CHANGE
@@ -758,7 +766,7 @@ def stepMmio (cfg : MmioDeviceConfig) (st : MmioState) : MmioAction → MmioStep
       suspendTransition := .none
       deferredConfigChange := false
       pendingConfigSpace := none }
-  | .completeQueueReset queueIdx =>
+  | .device (.completeQueueReset queueIdx) =>
     if !canResetQueueStatus st.status then
       .rejected (.queueConfigNotAllowed queueIdx st.status) st
     else
@@ -769,7 +777,7 @@ def stepMmio (cfg : MmioDeviceConfig) (st : MmioState) : MmioAction → MmioStep
         else
           .rejected (.invalidQueueSelect queueIdx) st
       | none => .rejected (.invalidQueueSelect queueIdx) st
-  | .deviceCompleteSuspend succeeded =>
+  | .device (.completeSuspend succeeded) =>
     if st.suspendTransition == .suspending && st.status == STATUS_SUSPENDING then
       if succeeded then
         .ok { st with status := STATUS_SUSPENDED, suspendTransition := .none }
@@ -782,7 +790,7 @@ def stepMmio (cfg : MmioDeviceConfig) (st : MmioState) : MmioAction → MmioStep
           pendingConfigSpace := none }
     else
       .rejected (.suspendTransitionNotPending st.status) st
-  | .deviceCompleteResume succeeded =>
+  | .device (.completeResume succeeded) =>
     if st.suspendTransition == .resuming && st.status == STATUS_SUSPENDING then
       if succeeded then
         let csFinal := st.pendingConfigSpace.getD st.configSpace

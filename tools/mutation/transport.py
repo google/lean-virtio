@@ -751,8 +751,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "  | .notifyQueue width rawVal =>\n    if !isDeviceLive st.status then\n      .rejected (.notifyBeforeDriverOk st.status) st",
-                "  | .notifyQueue width rawVal =>\n    if false then\n      .rejected (.notifyBeforeDriverOk st.status) st",
+                "  | .driver (.notifyQueue width rawVal) =>\n    if !isDeviceLive st.status then\n      .rejected (.notifyBeforeDriverOk st.status) st",
+                "  | .driver (.notifyQueue width rawVal) =>\n    if false then\n      .rejected (.notifyBeforeDriverOk st.status) st",
             ),
         ),
     ),
@@ -991,8 +991,8 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
-                "    | .completeQueueReset qIdx =>\n      ({ transport := t', activeQueues := eraseActiveQueue bs.activeQueues qIdx }, .ok t', none)\n    | .notifyQueue _width rawVal =>",
-                "    | .completeQueueReset _qIdx =>\n      ({ transport := t', activeQueues := [] }, .ok t', none)\n    | .notifyQueue _width rawVal =>",
+                "    | .device (.completeQueueReset qIdx) =>\n      ({ transport := t', activeQueues := eraseActiveQueue bs.activeQueues qIdx }, .ok t', none)\n    | .driver (.notifyQueue _width rawVal) =>",
+                "    | .device (.completeQueueReset _qIdx) =>\n      ({ transport := t', activeQueues := [] }, .ok t', none)\n    | .driver (.notifyQueue _width rawVal) =>",
             ),
         ),
     ),
@@ -1006,9 +1006,9 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
                 "        let doFault := st'.needsReset && !statusHasBit t1.status VIRTIO_STATUS_DEVICE_NEEDS_RESET\n"
-                "        let t2 := if doFault then (stepPci cfg t1 .deviceSignalNeedsReset).state else t1",
+                "        let t2 := if doFault then (stepPci cfg t1 (.device .signalNeedsReset)).state else t1",
                 "        let doFault := false\n"
-                "        let t2 := if doFault then (stepPci cfg t1 .deviceSignalNeedsReset).state else t1",
+                "        let t2 := if doFault then (stepPci cfg t1 (.device .signalNeedsReset)).state else t1",
                 count=0,
             ),
         ),
@@ -1054,12 +1054,12 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
-                "    | .completeQueueReset qIdx =>\n"
+                "    | .device (.completeQueueReset qIdx) =>\n"
                 "      ({ transport := t', activeQueues := eraseActiveQueue bs.activeQueues qIdx }, .ok t', none)\n"
-                "    | .readReg _ _",
-                "    | .completeQueueReset _qIdx =>\n"
+                "    | .driver (.readReg _ _)",
+                "    | .device (.completeQueueReset _qIdx) =>\n"
                 "      ({ transport := t', activeQueues := [] }, .ok t', none)\n"
-                "    | .readReg _ _",
+                "    | .driver (.readReg _ _)",
             ),
         ),
     ),
@@ -1073,9 +1073,9 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
                 "        let doFault := st'.needsReset && !statusHasBit t1.status VIRTIO_STATUS_DEVICE_NEEDS_RESET\n"
-                "        let t2 := if doFault then (stepMmio cfg t1 .deviceSignalNeedsReset).state else t1",
+                "        let t2 := if doFault then (stepMmio cfg t1 (.device .signalNeedsReset)).state else t1",
                 "        let doFault := false\n"
-                "        let t2 := if doFault then (stepMmio cfg t1 .deviceSignalNeedsReset).state else t1",
+                "        let t2 := if doFault then (stepMmio cfg t1 (.device .signalNeedsReset)).state else t1",
                 count=0,
             ),
         ),
@@ -1121,7 +1121,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         "conjunct_drop",
         "§3.4.2",
         "Pci",
-        "Drop `deferredConfigChange := true` latch on PCI `.deviceUpdateConfig` while suspended",
+        "Drop `deferredConfigChange := true` latch on PCI `.device (.updateConfig …)` while suspended",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
@@ -1135,7 +1135,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         "conjunct_drop",
         "§3.4.2",
         "Mmio",
-        "Drop `deferredConfigChange := true` latch on MMIO `.deviceUpdateConfig` while suspended",
+        "Drop `deferredConfigChange := true` latch on MMIO `.device (.updateConfig …)` while suspended",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
@@ -1149,13 +1149,13 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         "conjunct_drop",
         "§3.4.2",
         "BridgedRuntime",
-        "Skip `bridgedSuspendDrainReadyFor` enforcement on PCI `.deviceCompleteSuspend true`",
+        "Skip `bridgedSuspendDrainReadyFor` enforcement on PCI `.device (.completeSuspend true)`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
-                "    | .deviceCompleteSuspend succeeded =>                                            -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
+                "    | .device (.completeSuspend succeeded) =>                                            -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
                 "      if succeeded && !bridgedSuspendDrainReadyFor (lookupPciQueue? cfg bs.transport) bs.activeQueues then",
-                "    | .deviceCompleteSuspend succeeded =>                                            -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
+                "    | .device (.completeSuspend succeeded) =>                                            -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
                 "      if false && succeeded && !bridgedSuspendDrainReadyFor (lookupPciQueue? cfg bs.transport) bs.activeQueues then",
             ),
         ),
@@ -1193,13 +1193,13 @@ CONJUNCT_DROP_MUTANTS: Tuple[TransportMutant, ...] = (
         "conjunct_drop",
         "§3.4.2",
         "BridgedRuntime",
-        "Skip `bridgedSuspendDrainReadyFor` enforcement on MMIO `.deviceCompleteSuspend true`",
+        "Skip `bridgedSuspendDrainReadyFor` enforcement on MMIO `.device (.completeSuspend true)`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
-                "    | .deviceCompleteSuspend succeeded =>                                                     -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
+                "    | .device (.completeSuspend succeeded) =>                                                     -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
                 "      if succeeded && !bridgedSuspendDrainReadyFor (fun idx => bs.transport.queues[idx]?) bs.activeQueues then",
-                "    | .deviceCompleteSuspend succeeded =>                                                     -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
+                "    | .device (.completeSuspend succeeded) =>                                                     -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
                 "      if false && succeeded && !bridgedSuspendDrainReadyFor (fun idx => bs.transport.queues[idx]?) bs.activeQueues then",
             ),
         ),
@@ -1440,8 +1440,8 @@ PAIRED_CLAUSE_MUTANTS: Tuple[TransportMutant, ...] = (
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Pci.lean",
-                "    (q.toVqConfig st.driverFeatures).layoutWF cfg.ram = true",
-                "    0 ≤ q.size",
+                "    (({ q with size := effSize }).toVqConfig st.driverFeatures).layoutWF cfg.ram = true",
+                "    0 ≤ effSize",
             ),
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Mmio.lean",
@@ -2287,9 +2287,9 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
                 "        let doFault := st'.needsReset && !statusHasBit t1.status VIRTIO_STATUS_DEVICE_NEEDS_RESET\n"
-                "        let t2 := if doFault then (stepMmio cfg t1 .deviceSignalNeedsReset).state else t1",
+                "        let t2 := if doFault then (stepMmio cfg t1 (.device .signalNeedsReset)).state else t1",
                 "        let doFault := false\n"
-                "        let t2 := if doFault then (stepMmio cfg t1 .deviceSignalNeedsReset).state else t1",
+                "        let t2 := if doFault then (stepMmio cfg t1 (.device .signalNeedsReset)).state else t1",
                 count=0,
             ),
         ),
@@ -2336,13 +2336,13 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         "oracle_scenario",
         "§3.4.2",
         "BridgedRuntime",
-        "Executable oracle relaxation: skip `bridgedSuspendDrainReadyFor` enforcement on PCI `.deviceCompleteSuspend true`",
+        "Executable oracle relaxation: skip `bridgedSuspendDrainReadyFor` enforcement on PCI `.device (.completeSuspend true)`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
-                "    | .deviceCompleteSuspend succeeded =>                                            -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
+                "    | .device (.completeSuspend succeeded) =>                                            -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
                 "      if succeeded && !bridgedSuspendDrainReadyFor (lookupPciQueue? cfg bs.transport) bs.activeQueues then",
-                "    | .deviceCompleteSuspend succeeded =>                                            -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
+                "    | .device (.completeSuspend succeeded) =>                                            -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
                 "      if false && succeeded && !bridgedSuspendDrainReadyFor (lookupPciQueue? cfg bs.transport) bs.activeQueues then",
             ),
         ),
@@ -2390,13 +2390,13 @@ ORACLE_SCENARIO_MUTANTS: Tuple[TransportMutant, ...] = (
         "oracle_scenario",
         "§3.4.2",
         "BridgedRuntime",
-        "Executable oracle relaxation: skip `bridgedSuspendDrainReadyFor` enforcement on MMIO `.deviceCompleteSuspend true`",
+        "Executable oracle relaxation: skip `bridgedSuspendDrainReadyFor` enforcement on MMIO `.device (.completeSuspend true)`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Transport/Runtime.lean",
-                "    | .deviceCompleteSuspend succeeded =>                                                     -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
+                "    | .device (.completeSuspend succeeded) =>                                                     -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
                 "      if succeeded && !bridgedSuspendDrainReadyFor (fun idx => bs.transport.queues[idx]?) bs.activeQueues then",
-                "    | .deviceCompleteSuspend succeeded =>                                                     -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
+                "    | .device (.completeSuspend succeeded) =>                                                     -- §3.4.2: require drain before presenting STATUS_SUSPENDED\n"
                 "      if false && succeeded && !bridgedSuspendDrainReadyFor (fun idx => bs.transport.queues[idx]?) bs.activeQueues then",
             ),
         ),

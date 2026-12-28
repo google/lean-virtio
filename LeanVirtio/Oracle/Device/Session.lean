@@ -600,7 +600,7 @@ private def parseRegionCode? (s : String) : Option RegionCode :=
   | "mmio"   | "4" => some .mmio
   | _              => none
 
-private def pciReadAction? (reg : RegionCode) (offset width : Nat) : Option PciAction :=
+private def pciReadAction? (reg : RegionCode) (offset width : Nat) : Option PciDriverAction :=
   match reg with
   | .pciCommon => some (.readCommon offset width)
   | .pciIsr    => if offset == 0 && width == 1 then some .readIsr else none
@@ -622,12 +622,12 @@ private def finishPciPending (cfg : PciDeviceConfig) (pol : QueuePolicy) (bs : P
   let bs1 :=
     if offset == pciCommonOffset .queueReset && width == 2 && val == 1 then
       let qIdx := bs.transport.queueSelect.toNat
-      (stepPciBridged cfg pol bs (.completeQueueReset qIdx)).1
+      (stepPciBridged cfg pol bs (.device (.completeQueueReset qIdx))).1
     else bs
   if bs1.transport.suspendTransition == .suspending then
-    (stepPciBridged cfg pol bs1 (.deviceCompleteSuspend true)).1
+    (stepPciBridged cfg pol bs1 (.device (.completeSuspend true))).1
   else if bs1.transport.suspendTransition == .resuming then
-    (stepPciBridged cfg pol bs1 (.deviceCompleteResume true)).1
+    (stepPciBridged cfg pol bs1 (.device (.completeResume true))).1
   else bs1
 
 private def finishPciEntPending (entCfg : EntropyConfig) (cfg : PciDeviceConfig) (pol : QueuePolicy)
@@ -635,12 +635,12 @@ private def finishPciEntPending (entCfg : EntropyConfig) (cfg : PciDeviceConfig)
   let ds1 :=
     if offset == pciCommonOffset .queueReset && width == 2 && val == 1 then
       let qIdx := ds.bridged.transport.queueSelect.toNat
-      (stepEntropyPci entCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
+      (stepEntropyPci entCfg cfg pol ds (.transport (.device (.completeQueueReset qIdx)))).1
     else ds
   if ds1.bridged.transport.suspendTransition == .suspending then
-    (stepEntropyPci entCfg cfg pol ds1 (.transport (.deviceCompleteSuspend true))).1
+    (stepEntropyPci entCfg cfg pol ds1 (.transport (.device (.completeSuspend true)))).1
   else if ds1.bridged.transport.suspendTransition == .resuming then
-    (stepEntropyPci entCfg cfg pol ds1 (.transport (.deviceCompleteResume true))).1
+    (stepEntropyPci entCfg cfg pol ds1 (.transport (.device (.completeResume true)))).1
   else ds1
 
 private def finishPciConPending (conCfg : ConsoleConfig) (cfg : PciDeviceConfig) (pol : QueuePolicy)
@@ -648,12 +648,12 @@ private def finishPciConPending (conCfg : ConsoleConfig) (cfg : PciDeviceConfig)
   let ds1 :=
     if offset == pciCommonOffset .queueReset && width == 2 && val == 1 then
       let qIdx := ds.bridged.transport.queueSelect.toNat
-      (stepConsolePci conCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
+      (stepConsolePci conCfg cfg pol ds (.transport (.device (.completeQueueReset qIdx)))).1
     else ds
   if ds1.bridged.transport.suspendTransition == .suspending then
-    (stepConsolePci conCfg cfg pol ds1 (.transport (.deviceCompleteSuspend true))).1
+    (stepConsolePci conCfg cfg pol ds1 (.transport (.device (.completeSuspend true)))).1
   else if ds1.bridged.transport.suspendTransition == .resuming then
-    (stepConsolePci conCfg cfg pol ds1 (.transport (.deviceCompleteResume true))).1
+    (stepConsolePci conCfg cfg pol ds1 (.transport (.device (.completeResume true)))).1
   else ds1
 
 private def finishMmioPending (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs : MmioBridgedState)
@@ -661,12 +661,12 @@ private def finishMmioPending (cfg : MmioDeviceConfig) (pol : QueuePolicy) (bs :
   let bs1 :=
     if offset == mmioOffset .queueReset && width == 4 && val % U32_MOD == 1 then
       let qIdx := bs.transport.queueSelect.toNat
-      (stepMmioBridged cfg pol bs (.completeQueueReset qIdx)).1
+      (stepMmioBridged cfg pol bs (.device (.completeQueueReset qIdx))).1
     else bs
   if bs1.transport.suspendTransition == .suspending then
-    (stepMmioBridged cfg pol bs1 (.deviceCompleteSuspend true)).1
+    (stepMmioBridged cfg pol bs1 (.device (.completeSuspend true))).1
   else if bs1.transport.suspendTransition == .resuming then
-    (stepMmioBridged cfg pol bs1 (.deviceCompleteResume true)).1
+    (stepMmioBridged cfg pol bs1 (.device (.completeResume true))).1
   else bs1
 
 private def finishMmioEntPending (entCfg : EntropyConfig) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
@@ -674,12 +674,12 @@ private def finishMmioEntPending (entCfg : EntropyConfig) (cfg : MmioDeviceConfi
   let ds1 :=
     if offset == mmioOffset .queueReset && width == 4 && val % U32_MOD == 1 then
       let qIdx := ds.bridged.transport.queueSelect.toNat
-      (stepEntropyMmio entCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
+      (stepEntropyMmio entCfg cfg pol ds (.transport (.device (.completeQueueReset qIdx)))).1
     else ds
   if ds1.bridged.transport.suspendTransition == .suspending then
-    (stepEntropyMmio entCfg cfg pol ds1 (.transport (.deviceCompleteSuspend true))).1
+    (stepEntropyMmio entCfg cfg pol ds1 (.transport (.device (.completeSuspend true)))).1
   else if ds1.bridged.transport.suspendTransition == .resuming then
-    (stepEntropyMmio entCfg cfg pol ds1 (.transport (.deviceCompleteResume true))).1
+    (stepEntropyMmio entCfg cfg pol ds1 (.transport (.device (.completeResume true)))).1
   else ds1
 
 private def finishMmioConPending (conCfg : ConsoleConfig) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
@@ -687,12 +687,12 @@ private def finishMmioConPending (conCfg : ConsoleConfig) (cfg : MmioDeviceConfi
   let ds1 :=
     if offset == mmioOffset .queueReset && width == 4 && val % U32_MOD == 1 then
       let qIdx := ds.bridged.transport.queueSelect.toNat
-      (stepConsoleMmio conCfg cfg pol ds (.transport (.completeQueueReset qIdx))).1
+      (stepConsoleMmio conCfg cfg pol ds (.transport (.device (.completeQueueReset qIdx)))).1
     else ds
   if ds1.bridged.transport.suspendTransition == .suspending then
-    (stepConsoleMmio conCfg cfg pol ds1 (.transport (.deviceCompleteSuspend true))).1
+    (stepConsoleMmio conCfg cfg pol ds1 (.transport (.device (.completeSuspend true)))).1
   else if ds1.bridged.transport.suspendTransition == .resuming then
-    (stepConsoleMmio conCfg cfg pol ds1 (.transport (.deviceCompleteResume true))).1
+    (stepConsoleMmio conCfg cfg pol ds1 (.transport (.device (.completeResume true)))).1
   else ds1
 
 private def stepDevRead (dev : InteractiveDevSession) (reg : RegionCode) (off w : Nat) :
@@ -703,7 +703,7 @@ private def stepDevRead (dev : InteractiveDevSession) (reg : RegionCode) (off w 
     else match pciReadAction? reg off w with
     | none => .ok (dev, 1, 0)
     | some act =>
-      let (bs', tOut, _) := stepPciBridged cfg dev.pol bs act
+      let (bs', tOut, _) := stepPciBridged cfg dev.pol bs (.driver act)
       match tOut with
       | .readOk v _ => .ok ({ dev with inst := .pciTransport cfg bs' initBytes }, 0, v)
       | _           => .ok ({ dev with inst := .pciTransport cfg bs' initBytes }, 1, 0)
@@ -712,7 +712,7 @@ private def stepDevRead (dev : InteractiveDevSession) (reg : RegionCode) (off w 
     else match pciReadAction? reg off w with
     | none => .ok (dev, 1, 0)
     | some act =>
-      let (ds', res) := stepEntropyPci entCfg cfg dev.pol ds (.transport act)
+      let (ds', res) := stepEntropyPci entCfg cfg dev.pol ds (.transport (.driver act))
       match res with
       | .transportStep (.readOk v _) _ => .ok ({ dev with inst := .pciEntropy entCfg cfg ds' }, 0, v)
       | _                              => .ok ({ dev with inst := .pciEntropy entCfg cfg ds' }, 1, 0)
@@ -721,28 +721,28 @@ private def stepDevRead (dev : InteractiveDevSession) (reg : RegionCode) (off w 
     else match pciReadAction? reg off w with
     | none => .ok (dev, 1, 0)
     | some act =>
-      let (ds', res) := stepConsolePci conCfg cfg dev.pol ds (.transport act)
+      let (ds', res) := stepConsolePci conCfg cfg dev.pol ds (.transport (.driver act))
       match res with
       | .transportStep (.readOk v _) _ => .ok ({ dev with inst := .pciConsole conCfg cfg ds' }, 0, v)
       | _                              => .ok ({ dev with inst := .pciConsole conCfg cfg ds' }, 1, 0)
   | .mmioTransport cfg bs initBytes =>
     if reg != .mmio then .error "region_transport_mismatch"
     else
-      let (bs', tOut, _) := stepMmioBridged cfg dev.pol bs (.readReg off w)
+      let (bs', tOut, _) := stepMmioBridged cfg dev.pol bs (.driver (.readReg off w))
       match tOut with
       | .readOk v _ => .ok ({ dev with inst := .mmioTransport cfg bs' initBytes }, 0, v)
       | _           => .ok ({ dev with inst := .mmioTransport cfg bs' initBytes }, 1, 0)
   | .mmioEntropy entCfg cfg ds =>
     if reg != .mmio then .error "region_transport_mismatch"
     else
-      let (ds', res) := stepEntropyMmio entCfg cfg dev.pol ds (.transport (.readReg off w))
+      let (ds', res) := stepEntropyMmio entCfg cfg dev.pol ds (.transport (.driver (.readReg off w)))
       match res with
       | .transportStep (.readOk v _) _ => .ok ({ dev with inst := .mmioEntropy entCfg cfg ds' }, 0, v)
       | _                              => .ok ({ dev with inst := .mmioEntropy entCfg cfg ds' }, 1, 0)
   | .mmioConsole conCfg cfg ds =>
     if reg != .mmio then .error "region_transport_mismatch"
     else
-      let (ds', res) := stepConsoleMmio conCfg cfg dev.pol ds (.transport (.readReg off w))
+      let (ds', res) := stepConsoleMmio conCfg cfg dev.pol ds (.transport (.driver (.readReg off w)))
       match res with
       | .transportStep (.readOk v _) _ => .ok ({ dev with inst := .mmioConsole conCfg cfg ds' }, 0, v)
       | _                              => .ok ({ dev with inst := .mmioConsole conCfg cfg ds' }, 1, 0)
@@ -754,7 +754,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
     match reg with
     | .mmio => .error "region_transport_mismatch"
     | .pciCommon =>
-      let (bs1, tOut, _) := stepPciBridged cfg dev.pol bs (.writeCommon off w val)
+      let (bs1, tOut, _) := stepPciBridged cfg dev.pol bs (.driver (.writeCommon off w val))
       let bs2 := finishPciPending cfg dev.pol bs1 off w val
       let bs3 :=
         if off == pciCommonOffset .deviceStatus && w == 1 && val == 0 && !initBytes.isEmpty then
@@ -764,14 +764,14 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
       let rc := match tOut with | .ok _ => 0 | .featuresRejected _ => 2 | _ => 1
       .ok ({ dev with inst := .pciTransport cfg bs3 initBytes }, rc, none)
     | .pciDevCfg =>
-      let (bs1, tOut, _) := stepPciBridged cfg dev.pol bs (.writeDeviceConfig off w val)
+      let (bs1, tOut, _) := stepPciBridged cfg dev.pol bs (.driver (.writeDeviceConfig off w val))
       let rc := match tOut with | .ok _ => 0 | _ => 1
       .ok ({ dev with inst := .pciTransport cfg bs1 initBytes }, rc, none)
     | .pciNotify =>
       match pciNotifyResolve cfg bs.transport off w val with
       | none => .ok (dev, 1, none)
       | some qIdx =>
-        let (bs1, tOut, _) := stepPciBridged cfg dev.pol bs (.notifyQueue w val) hint?
+        let (bs1, tOut, _) := stepPciBridged cfg dev.pol bs (.driver (.notifyQueue w val)) hint?
         match tOut with
         | .ok _ => .ok ({ dev with inst := .pciTransport cfg bs1 initBytes }, 0, some qIdx)
         | _     => .ok ({ dev with inst := .pciTransport cfg bs1 initBytes }, 1, none)
@@ -780,19 +780,19 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
     match reg with
     | .mmio => .error "region_transport_mismatch"
     | .pciCommon =>
-      let (ds1, res) := stepEntropyPci entCfg cfg dev.pol ds (.transport (.writeCommon off w val))
+      let (ds1, res) := stepEntropyPci entCfg cfg dev.pol ds (.transport (.driver (.writeCommon off w val)))
       let ds2 := finishPciEntPending entCfg cfg dev.pol ds1 off w val
       let rc := match res with | .transportStep (.ok _) _ => 0 | .transportStep (.featuresRejected _) _ => 2 | _ => 1
       .ok ({ dev with inst := .pciEntropy entCfg cfg ds2 }, rc, none)
     | .pciDevCfg =>
-      let (ds1, res) := stepEntropyPci entCfg cfg dev.pol ds (.transport (.writeDeviceConfig off w val))
+      let (ds1, res) := stepEntropyPci entCfg cfg dev.pol ds (.transport (.driver (.writeDeviceConfig off w val)))
       let rc := match res with | .transportStep (.ok _) _ => 0 | _ => 1
       .ok ({ dev with inst := .pciEntropy entCfg cfg ds1 }, rc, none)
     | .pciNotify =>
       match pciNotifyResolve cfg ds.bridged.transport off w val with
       | none => .ok (dev, 1, none)
       | some qIdx =>
-        let (ds1, res) := stepEntropyPci entCfg cfg dev.pol ds (.transport (.notifyQueue w val) hint?)
+        let (ds1, res) := stepEntropyPci entCfg cfg dev.pol ds (.transport (.driver (.notifyQueue w val)) hint?)
         match res with
         | .transportStep (.ok _) _ => .ok ({ dev with inst := .pciEntropy entCfg cfg ds1 }, 0, some qIdx)
         | _                        => .ok ({ dev with inst := .pciEntropy entCfg cfg ds1 }, 1, none)
@@ -801,19 +801,19 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
     match reg with
     | .mmio => .error "region_transport_mismatch"
     | .pciCommon =>
-      let (ds1, res) := stepConsolePci conCfg cfg dev.pol ds (.transport (.writeCommon off w val))
+      let (ds1, res) := stepConsolePci conCfg cfg dev.pol ds (.transport (.driver (.writeCommon off w val)))
       let ds2 := finishPciConPending conCfg cfg dev.pol ds1 off w val
       let rc := match res with | .transportStep (.ok _) _ => 0 | .transportStep (.featuresRejected _) _ => 2 | _ => 1
       .ok ({ dev with inst := .pciConsole conCfg cfg ds2 }, rc, none)
     | .pciDevCfg =>
-      let (ds1, res) := stepConsolePci conCfg cfg dev.pol ds (.transport (.writeDeviceConfig off w val))
+      let (ds1, res) := stepConsolePci conCfg cfg dev.pol ds (.transport (.driver (.writeDeviceConfig off w val)))
       let rc := match res with | .transportStep (.ok _) _ => 0 | _ => 1
       .ok ({ dev with inst := .pciConsole conCfg cfg ds1 }, rc, none)
     | .pciNotify =>
       match pciNotifyResolve cfg ds.bridged.transport off w val with
       | none => .ok (dev, 1, none)
       | some qIdx =>
-        let (ds1, res) := stepConsolePci conCfg cfg dev.pol ds (.transport (.notifyQueue w val) hint?)
+        let (ds1, res) := stepConsolePci conCfg cfg dev.pol ds (.transport (.driver (.notifyQueue w val)) hint?)
         match res with
         | .transportStep (.ok _) _ => .ok ({ dev with inst := .pciConsole conCfg cfg ds1 }, 0, some qIdx)
         | _                        => .ok ({ dev with inst := .pciConsole conCfg cfg ds1 }, 1, none)
@@ -821,7 +821,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
   | .mmioTransport cfg bs initBytes =>
     if reg != .mmio then .error "region_transport_mismatch"
     else
-      let (bs1, tOut, _) := stepMmioBridged cfg dev.pol bs (.writeReg off w val) hint?
+      let (bs1, tOut, _) := stepMmioBridged cfg dev.pol bs (.driver (.writeReg off w val)) hint?
       let bs2 := finishMmioPending cfg dev.pol bs1 off w val
       let bs3 :=
         if off == mmioOffset .status && w == 4 && val % U32_MOD == 0 && !initBytes.isEmpty then
@@ -841,7 +841,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
   | .mmioEntropy entCfg cfg ds =>
     if reg != .mmio then .error "region_transport_mismatch"
     else
-      let (ds1, res) := stepEntropyMmio entCfg cfg dev.pol ds (.transport (.writeReg off w val) hint?)
+      let (ds1, res) := stepEntropyMmio entCfg cfg dev.pol ds (.transport (.driver (.writeReg off w val)) hint?)
       let ds2 := finishMmioEntPending entCfg cfg dev.pol ds1 off w val
       match res with
       | .transportStep (.ok t') _ =>
@@ -856,7 +856,7 @@ private def stepDevWrite (dev : InteractiveDevSession) (reg : RegionCode) (off w
   | .mmioConsole conCfg cfg ds =>
     if reg != .mmio then .error "region_transport_mismatch"
     else
-      let (ds1, res) := stepConsoleMmio conCfg cfg dev.pol ds (.transport (.writeReg off w val) hint?)
+      let (ds1, res) := stepConsoleMmio conCfg cfg dev.pol ds (.transport (.driver (.writeReg off w val)) hint?)
       let ds2 := finishMmioConPending conCfg cfg dev.pol ds1 off w val
       match res with
       | .transportStep (.ok t') _ =>
@@ -1349,12 +1349,12 @@ private def triggerDevConfigChange (dev : InteractiveDevSession) (tail : List St
     match tail with
     | [] =>
       let bytes := if initBytes.isEmpty then [0] else initBytes.take 4
-      let (bs', _, _) := stepPciBridged cfg dev.pol bs (.deviceUpdateConfig 0 bytes)
+      let (bs', _, _) := stepPciBridged cfg dev.pol bs (.device (.updateConfig 0 bytes))
       .ok { dev with inst := .pciTransport cfg bs' initBytes }
     | [offS, hexS] =>
       match parseBoundedNat? offS 4096, parseHexBytes? hexS with
       | some off, some ba =>
-        let (bs', _, _) := stepPciBridged cfg dev.pol bs (.deviceUpdateConfig off ba.toList)
+        let (bs', _, _) := stepPciBridged cfg dev.pol bs (.device (.updateConfig off ba.toList))
         .ok { dev with inst := .pciTransport cfg bs' initBytes }
       | _, _ => .error "invalid_config_change_args"
     | _ => .error "config_change_arity_mismatch"
@@ -1362,12 +1362,12 @@ private def triggerDevConfigChange (dev : InteractiveDevSession) (tail : List St
     match tail with
     | [] =>
       let bytes := if initBytes.isEmpty then [0] else initBytes.take 4
-      let (bs', _, _) := stepMmioBridged cfg dev.pol bs (.deviceUpdateConfig 0 bytes)
+      let (bs', _, _) := stepMmioBridged cfg dev.pol bs (.device (.updateConfig 0 bytes))
       .ok { dev with inst := .mmioTransport cfg bs' initBytes }
     | [offS, hexS] =>
       match parseBoundedNat? offS 4096, parseHexBytes? hexS with
       | some off, some ba =>
-        let (bs', _, _) := stepMmioBridged cfg dev.pol bs (.deviceUpdateConfig off ba.toList)
+        let (bs', _, _) := stepMmioBridged cfg dev.pol bs (.device (.updateConfig off ba.toList))
         .ok { dev with inst := .mmioTransport cfg bs' initBytes }
       | _, _ => .error "invalid_config_change_args"
     | _ => .error "config_change_arity_mismatch"

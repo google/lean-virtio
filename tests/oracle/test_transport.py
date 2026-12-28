@@ -190,6 +190,57 @@ class TestTransportOracle(unittest.TestCase):
         self.assertIn("OK,R:0,R:0,R:0,OK,OK,R:4022250974,R:1,R:2", out[8], out[8])
         self.assertTrue(out[9].startswith("RES|27|"), out[9])
 
+    def test_pci_queue_size_packed_offered_but_declined(self) -> None:
+        base = (
+            "TRANSPORT_PCI_TRACE|0x500000000|3|0,65536|0|0|"
+            "RC:24:2;WC:20:1:1;WC:20:1:3;WC:8:4:1;WC:12:4:{feat};WC:20:1:11;RC:20:1;WC:22:2:0;RC:24:2;"
+            "WC:32:4:4096;WC:40:4:8192;WC:48:4:12288;WC:28:2:1;RC:24:2"
+        )
+        cmds = [
+            base.format(feat=1),  # PACKED offered and declined -> reads 2, enables at 2.
+            base.format(feat=5),  # PACKED offered and locked -> reads 3, enables at 3.
+            # Extended checks: pre-lock PACKED write, rejected size 3 in Split mode, unavailable/OOB/1/300/admin queues.
+            "TRANSPORT_PCI_TRACE|0x30500000000|3,0,1,300|0x100000000,0x100000|0|0|"
+            "RC:0x18:2;WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:0x205;RC:0x18:2;"
+            "WC:0x0C:4:0x201;WC:0x14:1:11;RC:0x18:2;WC:0x18:2:3;"
+            "WC:0x20:4:0x1000;WC:0x24:4:1;WC:0x28:4:0x2000;WC:0x2C:4:1;WC:0x30:4:0x3000;WC:0x34:4:1;WC:0x1C:2:1;RC:0x18:2;"
+            "WC:0x16:2:1;RC:0x18:2;WC:0x16:2:2;RC:0x18:2;WC:0x16:2:3;RC:0x18:2;WC:0x16:2:9;RC:0x18:2;WC:0x16:2:4;RC:0x18:2|0:4:1:4",
+            # Valid Split write (1) preserved on readback; per-queue reset restores 2 and re-enables at 2.
+            "TRANSPORT_PCI_TRACE|0x10500000000|3|0x100000000,0x100000|0|0|"
+            "WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:0x101;WC:0x14:1:11;WC:0x18:2:1;RC:0x18:2;"
+            "WC:0x20:4:0x1000;WC:0x24:4:1;WC:0x28:4:0x2000;WC:0x2C:4:1;WC:0x30:4:0x3000;WC:0x34:4:1;WC:0x1C:2:1;"
+            "WC:0x14:1:15;WC:0x3A:2:1;CQR:0;RC:0x18:2;"
+            "WC:0x20:4:0x1000;WC:0x24:4:1;WC:0x28:4:0x2000;WC:0x2C:4:1;WC:0x30:4:0x3000;WC:0x34:4:1;WC:0x1C:2:1;RC:0x18:2",
+            # PACKED per-queue reset retains 3; full device reset returns 2 (pre-negotiation).
+            "TRANSPORT_PCI_TRACE|0x10500000000|3|0x100000000,0x100000|0|0|"
+            "RC:0x18:2;WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:0x105;RC:0x18:2;WC:0x14:1:11;RC:0x18:2;"
+            "WC:0x20:4:0x1000;WC:0x24:4:1;WC:0x28:4:0x2000;WC:0x2C:4:1;WC:0x30:4:0x3000;WC:0x34:4:1;WC:0x1C:2:1;"
+            "WC:0x14:1:15;RC:0x18:2;WC:0x3A:2:1;CQR:0;RC:0x18:2;WC:0x14:1:0;RC:0x18:2",
+        ]
+        out = run_oracle_lines(cmds)
+        self.assertEqual(len(out), 5)
+        for idx, sz in ((0, 2), (1, 3)):
+            self.assertIn(f"|{sz}:1:0:0x1000:0x2000:0x3000:65535|", out[idx], out[idx])
+            self.assertEqual(
+                out[idx].split("|")[-1],
+                f"R:2,OK,OK,OK,OK,OK,R:11,OK,R:{sz},OK,OK,OK,OK,R:{sz}",
+            )
+        self.assertIn("|2:1:0:0x100001000:0x100002000:0x100003000:65535,", out[2], out[2])
+        self.assertEqual(
+            out[2].split("|")[-1],
+            "R:2,OK,OK,OK,OK,R:2,OK,OK,R:2,E:BAD_QSIZE,OK,OK,OK,OK,OK,OK,OK,R:2,OK,R:0,OK,R:1,OK,R:256,OK,R:0,OK,R:64",
+        )
+        self.assertIn("|2:1:0:0x100001000:0x100002000:0x100003000:65535|", out[3], out[3])
+        self.assertEqual(
+            out[3].split("|")[-1],
+            "OK,OK,OK,OK,OK,OK,R:1,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,R:2,OK,OK,OK,OK,OK,OK,OK,R:2",
+        )
+        self.assertIn("|3:0:0:", out[4], out[4])
+        self.assertEqual(
+            out[4].split("|")[-1],
+            "R:2,OK,OK,OK,OK,R:2,OK,R:3,OK,OK,OK,OK,OK,OK,OK,OK,R:3,OK,OK,R:3,OK,R:2",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
