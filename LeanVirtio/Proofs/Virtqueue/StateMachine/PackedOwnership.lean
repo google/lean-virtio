@@ -211,7 +211,8 @@ private theorem step_reuse_requires_observation {s t : State} {pol : QueuePolicy
       subst t
       exact ⟨rfl, reuse_requires_observation ho held free⟩
   · split at h
-    · exact False.elim (held (commit_no_release h free))
+    · rw [atHead_true] at h
+      exact False.elim (held (commit_no_release h free))
     · exact False.elim (held (finish_no_release h free))
     · simp [guard, Option.bind_eq_some_iff] at h
       rcases h with ⟨_, rfl⟩
@@ -340,6 +341,7 @@ private theorem step_available_iff {pol : QueuePolicy} {ram : RamLayout} {s t : 
         split
         · exact List.Perm.refl _
         · exact List.perm_append_comm.trans (by rw [List.take_append_drop])
+      rw [atHead_true] at next
       rw [commit_phase next i]
       unfold slots at perm
       simp only [perm.mem_iff]
@@ -465,6 +467,106 @@ theorem driver_observes_used_before_reuse {pol : QueuePolicy} {ram : RamLayout}
       _ = _ := hd.symm
   cases phase <;> simp_all [store, guard, Option.bind_eq_some_iff]
 
+/-! ## Publishing a scatter-gather list (§2.8.17) -/
+
+@[model_check "packed.sg.drv_head_avail_last"]
+private theorem tailsAvailable_iff (drv : PackedDriverState) (count : Nat) (staged : State) :
+    tailsAvailable drv count staged = true ↔ TailsAvailable drv count staged := by
+  simp only [tailsAvailable, List.all_eq_true, List.mem_range,
+    Bool.or_eq_true, beq_iff_eq, Option.any_eq_true, TailsAvailable]
+  constructor
+  · exact fun h k pos hk => (h k hk).resolve_left (Nat.ne_of_gt pos)
+  · intro h k hk
+    by_cases zero : k = 0
+    · exact Or.inl zero
+    · exact Or.inr (h k (by omega) hk)
+
+/-- The last flag store changes only the head. Thus the staged ring already agrees
+    with the committed ring on every continuation, regardless of their store order. -/
+private theorem check_last_store {s t : State} {target : PackedCoupledWorld}
+    {head : Nat} {tails : List Nat} {check : (staged : State) → Bool}
+    (fresh : head ∉ tails)
+    (ready : ∀ staged : State, (∀ i, head ≠ i →
+      staged.world.ring.descRing[i]? = target.ring.descRing[i]?) → check staged = true)
+    (run : commit s .driver (tails ++ [head]) target = some t) :
+    commit s .driver (tails ++ [head]) target (atHead head check) = some t := by
+  induction tails generalizing s with
+  | nil =>
+    simp [commit, guard, atHead, Option.bind_eq_some_iff] at run ⊢
+    obtain ⟨d, hd, staged, fields, posted, flags, flip, ring, done⟩ := run
+    refine ⟨d, hd, staged, fields, ready staged ?_, posted, flags, flip, ring, done⟩
+    intro i hi
+    rw [← ring]
+    simp [write, Option.bind_eq_some_iff] at flags
+    obtain ⟨_, _, _, _, _, _, _, rfl⟩ := flags
+    simp [List.getElem?_set_ne hi]
+  | cons i rest ih =>
+    simp only [List.mem_cons, not_or] at fresh
+    simp [commit, guard, atHead, Ne.symm fresh.1, Option.bind_eq_some_iff] at run ⊢
+    obtain ⟨d, hd, staged, fields, posted, flags, flip, next⟩ := run
+    exact ⟨d, hd, staged, fields, posted, flags, flip, ih fresh.2 next⟩
+
+private theorem rotate_chain {size head count : Nat} (bound : head < size)
+    (positive : 0 < count) (fits : count ≤ size) :
+    ∃ tails, head ∉ tails ∧ (packedChainSlots size head count).rotateLeft 1 = tails ++ [head] := by
+  have hs : 0 < size := by omega
+  have nd := Strong.packedChainSlots_nodup (base := head) hs fits
+  obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt positive)
+  have nonzero : (size == 0) = false := by simp; omega
+  simp only [packedChainSlots, nonzero, Bool.false_eq_true,
+    ↓reduceIte, List.range_succ_eq_map, List.map_cons, Nat.add_zero, Nat.mod_eq_of_lt bound] at nd ⊢
+  refine ⟨_, (List.nodup_cons.mp nd).1, ?_⟩
+  unfold List.rotateLeft
+  dsimp only
+  split
+  · simp_all
+  · rename_i h
+    rw [Nat.mod_eq_of_lt (Nat.lt_of_not_ge h)]
+    rfl
+
+/-- §2.8.17: checking all continuation flags immediately before the head flag store
+    never rejects a direct publication by the coupled driver. This is store order,
+    not a claim about propagation to another processor. -/
+@[oasis "packed.sg.drv_head_avail_last" obligation]
+theorem driver_head_available_last {pol : QueuePolicy} {ram : RamLayout} {s t : State}
+    {id : Nat} {readable writable : List GuestRange} (h : Coupled pol ram s)
+    (next : step pol ram s (.drvPublishDirect id readable writable) = some t) :
+    step pol ram s (.drvPublishDirect id readable writable) (tailsAvailable s.world.drv) = some t := by
+  have inv := h.world_inv
+  have post := (Strong.stepPackedCoupled_preserves_inv_and_never_faults pol ram s.world
+    (.drvPublishDirect id readable writable) inv).1
+  cases pub : packedDrvPublishDirect pol ram s.world.ring s.world.drv id readable writable with
+  | none => simpa [step, stepPackedCoupled, pub] using next
+  | some result =>
+    obtain ⟨ring, drv, req⟩ := result
+    simp only [step, stepPackedCoupled, pub] at post next ⊢
+    obtain ⟨pos, space, _⟩ := Strong.packedDrvPublishDirect_space_before_publish pub
+    have hs := (Strong.packedWF_size_bounds inv.wf).1
+    have bound : s.world.drv.availCursor.index < s.world.drv.cfg.size := by
+      rw [inv.cfg_eq, inv.drv_avail_eq, Strong.packedPos_index hs]
+      exact Nat.mod_lt _ hs
+    obtain ⟨tails, fresh, order⟩ := rotate_chain bound pos (by omega)
+    rw [atHead_true] at next
+    rw [order] at next ⊢
+    refine check_last_store fresh ?_ next
+    intro staged frame
+    apply (tailsAvailable_iff _ _ _).mpr
+    intro k positive hk
+    dsimp only
+    rw [inv.cfg_eq] at space
+    have ne := Strong.mod_ne_of_lt_sub (size := s.world.dev.cfg.size)
+      (a := s.world.publishedSlots) (b := s.world.publishedSlots + k) (by omega) (by omega)
+    rw [inv.drv_avail_eq, inv.cfg_eq, Strong.packedPos_advance, Strong.packedPos_index hs]
+    rw [frame _ (by rw [inv.drv_avail_eq, Strong.packedPos_index hs]; exact ne)]
+    have ha := post.window_avail (s.world.publishedSlots + k) (by dsimp; omega)
+      (by dsimp; omega) (by dsimp; omega)
+    have hu := post.uncompleted_used (s.world.publishedSlots + k)
+      (by dsimp; have := inv.u_le_a; have := inv.a_le_p; omega) (by dsimp; omega)
+    dsimp only at ha hu ⊢
+    cases hd : ring.descRing[(s.world.publishedSlots + k) % s.world.dev.cfg.size]? <;>
+      simp [hd] at ha hu
+    simp [Strong.PackedDesc.isAvailable_iff, ha, hu]
+
 namespace Examples
 
 @[expose] def cfg : VqConfig := {
@@ -482,6 +584,39 @@ namespace Examples
   let posted ← advance s publish
   let popped ← advance posted .devPopAvail
   advance popped (.devCompleteHead 8)
+
+-- Check that the observer runs on the actual head store of a two-slot list.
+#guard (step {} { ranges := [⟨0, 0x100000⟩] } (init cfg) publish
+  (fun count _ => count != 2)) == none
+#guard (step {} { ranges := [⟨0, 0x100000⟩] } (init cfg) publish
+  (tailsAvailable (init cfg).world.drv)).map (·.world.publishedSlots) == some 2
+
+/-- A singleton followed by a two-slot list whose head and tail have opposite wraps. -/
+@[oasis "packed.sg.drv_head_avail_last" witness]
+private theorem pos_head_last_wrap :
+    (do
+      let start := init cfg
+      let single ← step {} { ranges := [⟨0, 0x100000⟩] } start
+        (.drvPublishDirect 1 [] [⟨0x6000, 8⟩]) (tailsAvailable start.world.drv)
+      let popped ← advance single .devPopAvail
+      let done ← advance popped (.devCompleteHead 8)
+      let ready ← observe done
+      let posted ← step {} { ranges := [⟨0, 0x100000⟩] } ready publish (tailsAvailable ready.world.drv)
+      pure (ready.world.drv.availCursor.index, posted.world.publishedSlots)) = some (1, 3) := by
+  decide
+
+/-- The same final ring passes ownership checks in either order. Only publishing
+    the head first fails the check at the flag store. -/
+@[oasis "packed.sg.drv_head_avail_last" witness]
+private theorem neg_head_first :
+    (do
+      let s := init cfg
+      let posted ← advance s publish
+      let early ← commit s .driver [0, 1] posted.world
+      let check := atHead s.world.drv.availCursor.index (tailsAvailable s.world.drv 2)
+      pure (early == posted, commit s .driver [0, 1] posted.world check,
+        commit s .driver [1, 0] posted.world check == some posted)) = some (true, none, true) := by
+  decide
 
 /-- Two laps of a two-slot chain. Only the head changes USED, including the 1 → 0 flip. -/
 @[oasis "packed.desc.dev_no_change_after_used" witness,
