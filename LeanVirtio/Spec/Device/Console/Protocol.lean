@@ -1013,8 +1013,7 @@ def consoleOnConfigWrite
 
 /-- Complete §5.3 Console `DeviceProtocol` instance (§5.3). -/
 def consoleProtocol (cfg : ConsoleConfig) : DeviceProtocol ConsoleState :=
-  { profile                 := consoleProfile
-    initState               := initConsoleState cfg
+  { initState               := initConsoleState cfg
     onReset                 := resetConsoleState cfg
     onQueueReset            := fun _ st => st -- §2.6.1: per-queue reset wipes queue in-flight chains; port state stays intact
     onFeaturesLocked        := configureConsoleFeatures cfg

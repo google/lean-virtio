@@ -126,21 +126,21 @@ def initConsolePciState
   initPciDeviceState (consoleProtocol conCfg) pciCfg mem
 
 /-- Step a bridged PCI Console Device by one `PciDeviceAction` (§2.4, §4.1, §5.3.2, §5.3.4, §5.3.5.1):
-    delegates directly to `stepPciDevice (consoleProtocol conCfg)`, which invokes
+    delegates directly to `stepPciDevice consoleProfile (consoleProtocol conCfg)`, which invokes
     `consoleOnConfigWrite`, `initConsoleConfigBytesPadded` on reset, and `queueAllowedAfterFeatures`
     on `FEATURES_OK` multiport fallback. -/
 def stepConsolePci
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (act : PciDeviceAction) :
     ConsolePciState × PciDeviceStepResult :=
-  stepPciDevice (consoleProtocol conCfg) pciCfg pol ds act
+  stepPciDevice consoleProfile (consoleProtocol conCfg) pciCfg pol ds act
 
 /-- Execute a multi-step trace on a bridged PCI Console Device. -/
 def runConsolePciTrace
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (acts : List PciDeviceAction) :
     ConsolePciState × List PciDeviceStepResult :=
-  runPciDeviceTrace (consoleProtocol conCfg) pciCfg pol ds acts
+  runPciDeviceTrace consoleProfile (consoleProtocol conCfg) pciCfg pol ds acts
 
 /-- Initial clean post-reset MMIO Console Device state with encoded `virtio_console_config`
     (preserving any trailing `mmioCfg.configSpaceSize` padding) populated in transport config space (§2.4, §4.2, §5.3.4). -/
@@ -150,21 +150,21 @@ def initConsoleMmioState
   initMmioDeviceState (consoleProtocol conCfg) mmioCfg mem
 
 /-- Step a bridged MMIO Console Device by one `MmioDeviceAction` (§2.4, §4.2, §5.3.2, §5.3.4, §5.3.5.1):
-    delegates directly to `stepMmioDevice (consoleProtocol conCfg)`, which enforces placeholder
+    delegates directly to `stepMmioDevice consoleProfile (consoleProtocol conCfg)`, which enforces placeholder
     rejection, `consoleOnConfigWrite`, `initConsoleConfigBytesPadded` on reset, and
     `queueAllowedAfterFeatures` on `FEATURES_OK` multiport fallback. -/
 def stepConsoleMmio
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (act : MmioDeviceAction) :
     ConsoleMmioState × MmioDeviceStepResult :=
-  stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds act
+  stepMmioDevice consoleProfile (consoleProtocol conCfg) mmioCfg pol ds act
 
 /-- Execute a multi-step trace on a bridged MMIO Console Device. -/
 def runConsoleMmioTrace
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (acts : List MmioDeviceAction) :
     ConsoleMmioState × List MmioDeviceStepResult :=
-  runMmioDeviceTrace (consoleProtocol conCfg) mmioCfg pol ds acts
+  runMmioDeviceTrace consoleProfile (consoleProtocol conCfg) mmioCfg pol ds acts
 
 /-! ## 3. Pre-Init Emergency Write Helpers (`AMB-CON-02`, §5.3.4, §5.3.5.1) -/
 

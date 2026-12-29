@@ -408,12 +408,12 @@ set_option maxRecDepth 4096
     let (_, mFok) := stepEntropyMmio entCfg badMmioCfg witnessPol mPre
       (.transport (.driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat)))
     -- Custom profile with deviceFeatureDeps := [(1, 0)] rejects accepting bit 1 without bit 0
+    let depProfile : DeviceProfile :=
+      { deviceId := 4, minQueues := 1, maxQueues := some 1,
+        definedDeviceFeatures := featureBit 0 ||| featureBit 1,
+        deviceFeatureDeps := [(1, 0)], minConfigSpaceSize := 0, hasConfigSpace := false }
     let depProto : DeviceProtocol Unit :=
-      { profile :=
-          { deviceId := 4, minQueues := 1, maxQueues := some 1,
-            definedDeviceFeatures := featureBit 0 ||| featureBit 1,
-            deviceFeatureDeps := [(1, 0)], minConfigSpaceSize := 0, hasConfigSpace := false }
-        initState := (), onReset := id, onQueueReset := fun _ => id,
+      { initState := (), onReset := id, onQueueReset := fun _ => id,
         handleChain := fun _ _ _ _ _ _ => .complete () [] }
     let depPciCfg : PciDeviceConfig :=
       { mkEntropyPciConfig witnessRam 8 0 false 0 false with offeredFeatures := v1 ||| featureBit 0 ||| featureBit 1 }
@@ -424,8 +424,9 @@ set_option maxRecDepth 4096
       , .transport (.driver (.writeCommonField .driverFeature (featureBit 1)))
       , .transport (.driver (.writeCommonField .driverFeatureSelect 1))
       , .transport (.driver (.writeCommonField .driverFeature 1)) ]
-    let (dPre, _) := runPciDeviceTrace depProto depPciCfg witnessPol (initPciDeviceState depProto depPciCfg sentinelMem) depActs
-    let (_, dFok) := stepPciDevice depProto depPciCfg witnessPol dPre
+    let (dPre, _) := runPciDeviceTrace depProfile depProto depPciCfg witnessPol
+      (initPciDeviceState depProto depPciCfg sentinelMem) depActs
+    let (_, dFok) := stepPciDevice depProfile depProto depPciCfg witnessPol dPre
       (.transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)))
     entropyOfferedFeaturesCheck .pci (v1 ||| featureBit 0) true = false ∧
     entropyOfferedFeaturesCheck .pci (v1 ||| featureBit 23) true = false ∧
