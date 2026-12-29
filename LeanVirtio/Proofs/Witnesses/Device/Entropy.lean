@@ -50,6 +50,7 @@ Provides kernel-checked (`decide` / `rfl` / `simp`) constructive witnesses valid
 module
 
 public import LeanVirtio.Proofs.Device.Entropy.Runtime
+meta import LeanVirtio.Spec.Device.Entropy.Protocol
 public meta import LeanVirtio.Trace.Attr
 import all LeanVirtio.Trace.Attr
 
@@ -71,11 +72,33 @@ set_option maxRecDepth 4096
 @[expose] def witnessPol : QueuePolicy := QueuePolicy.oasisStrict
 
 @[expose] def witnessEntCfg (maxChunk : Option Nat := none) : EntropyConfig :=
-  { pool     := [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]
+  { source   := some fun i => #v[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88][i % 8]
     maxChunk := maxChunk
     policy   := EntropyPolicy.oasisStrict }
 
 @[expose] def sentinelMem : ByteMem := fun _ => 0xEE
+
+-- A partial fill advances the oracle by the bytes returned, not the buffer capacity.
+#guard
+  let cfg : EntropyConfig := { source := some UInt8.ofNat, maxChunk := some 2 }
+  match handleEntropyChain cfg initEntropyState 0 [] false true 8 with
+  | .fault .. => false
+  | .complete st first =>
+    let next := (entropyDeviceConsumer cfg 3).handle st [] 8
+    first == [0, 1] && next.respBytes == [2, 3] && next.nextState.cursor == 4
+
+-- Repeated device resets do not replay the first two bytes.
+#guard
+  let cfg : EntropyConfig := { source := some UInt8.ofNat }
+  let proto := entropyProtocol cfg
+  match proto.handleChain proto.initState 0 [] false true 2 with
+  | .fault .. => false
+  | .complete st _ =>
+    proto.handleChain (proto.onReset (proto.onReset st)) 0 [] false true 2 ==
+      .complete { cursor := 4, totalBytesServed := 2, requestsServed := 1 } [2, 3]
+
+#guard handleEntropyChain { source := none } initEntropyState 0 [] false true 8 ==
+  .fault initEntropyState .emptyEntropySource
 
 /-- PCI init sequence bringing queue 0 (Split, size 8, MSI-X config=0 queue=1) to `DRIVER_OK`. -/
 @[expose] def pciSplitInitActs (featLo featHi : Nat) (qSize : Nat := 8) : List PciDeviceAction :=
@@ -124,7 +147,7 @@ set_option maxRecDepth 4096
 
 /-- **Positive Witness 1**: Full PCI §5.4 Split lifecycle with MSI-X, multi-descriptor scatter-gather
     writable chain `[4B, 8B]`, partial fill (`maxChunk = some 6` → `used.len = 6`), trailing-byte
-    preservation (`0xEE`), driver prefix extraction, and full `Status = 0` reset wiping. -/
+    preservation (`0xEE`), driver prefix extraction, and full reset preserving the source cursor. -/
 @[oasis_helper] theorem pos_entropy_pci_split_full_lifecycle_and_scatter_gather :
     let pciCfg := mkEntropyPciConfig witnessRam 8 0 true 4 false
     let entCfg := witnessEntCfg (some 6)
@@ -148,7 +171,7 @@ set_option maxRecDepth 4096
     dsServed.devState = { cursor := 6, totalBytesServed := 6, requestsServed := 1 } ∧
     dsReset.bridged.transport.status = 0 ∧
     dsReset.bridged.activeQueues = [] ∧
-    dsReset.devState = initEntropyState ∧
+    dsReset.devState = { cursor := 6, totalBytesServed := 0, requestsServed := 0 } ∧
     dsReset.mem 0x100020000 = 0x11 := by
   decide
 
@@ -253,7 +276,7 @@ set_option maxRecDepth 4096
   decide
 
 /-- **Positive Witness 5**: Full device reset (`Status = 0`) on BOTH PCI and MMIO wipes in-flight
-    `requestq` chains without mutating guest RAM, resets `EntropyState`, and allows clean re-init. -/
+    `requestq` chains without mutating guest RAM, resets the service counters, and allows clean re-init. -/
 @[oasis_helper] theorem pos_entropy_device_reset_wipes_inflight_request :
     let pciCfg := mkEntropyPciConfig witnessRam 8 0 false 0 false
     let mmioCfg := mkEntropyMmioConfig witnessRam 8 0 0
@@ -651,13 +674,13 @@ set_option maxRecDepth 4096
     entropyInOrderBatchSkipAllowed 4 16 = false := by
   decide
 
-/-- **Negative Witness 10**: Empty entropy pool (`pool = []`) and zero chunk cap (`maxChunk = some 0`)
+/-- **Negative Witness 10**: Unavailable source (`source = none`) and zero chunk cap (`maxChunk = some 0`)
     both fault with `.emptyEntropySource` without writing guest RAM or publishing `used.len = 0` (§5.4.6.2). -/
 @[oasis_helper] theorem neg_entropy_empty_pool_and_zero_maxChunk_fault :
-    let emptyPoolCfg : EntropyConfig := { pool := [], maxChunk := none, policy := EntropyPolicy.oasisStrict }
-    let zeroChunkCfg : EntropyConfig := { pool := [0xAA], maxChunk := some 0, policy := EntropyPolicy.oasisStrict }
+    let unavailableCfg : EntropyConfig := { source := none }
+    let zeroChunkCfg := witnessEntCfg (some 0)
     let w := [GuestRange.mk 0x100020000 8]
-    let out1 := execDeviceProtocolChain (entropyProtocol emptyPoolCfg) initEntropyState sentinelMem 0 [] w
+    let out1 := execDeviceProtocolChain (entropyProtocol unavailableCfg) initEntropyState sentinelMem 0 [] w
     let out2 := execDeviceProtocolChain (entropyProtocol zeroChunkCfg) initEntropyState sentinelMem 0 [] w
     (match out1 with | .faulted _ m .emptyEntropySource => m 0x100020000 == 0xEE | _ => false) = true ∧
     (match out2 with | .faulted _ m .emptyEntropySource => m 0x100020000 == 0xEE | _ => false) = true := by

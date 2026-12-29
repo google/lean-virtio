@@ -1108,34 +1108,35 @@ private theorem handleEntropyChain_strict_complete_sound
   by_cases hQ : qIdx = ENTROPY_REQUESTQ
   · subst hQ
     simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at h
-    have hWritable : ∀ s,
+    have hWritable : ∀ s : EntropyState,
         (if wCap == 0 then
           match entCfg.policy.zeroCapPolicy with
           | .rejectFault => DeviceChainResult.fault s .zeroWritableCapacity
           | .completeZero => DeviceChainResult.complete { s with requestsServed := s.requestsServed + 1 } []
         else
           let n := entropyTargetFillLen entCfg wCap
-          if entCfg.pool.isEmpty || n == 0 then
-            DeviceChainResult.fault s .emptyEntropySource
-          else
-            let payload := drawCyclicBytes entCfg.pool s.cursor n
-            DeviceChainResult.complete
-              { cursor := s.cursor + n, totalBytesServed := s.totalBytesServed + n,
-                requestsServed := s.requestsServed + 1 }
-              payload) = .complete st' resp →
+          match entCfg.source with
+          | none => DeviceChainResult.fault s .emptyEntropySource
+          | some source =>
+            if n == 0 then
+              DeviceChainResult.fault s .emptyEntropySource
+            else
+              let payload := drawEntropyBytes source s.cursor n
+              DeviceChainResult.complete (σ := EntropyState)
+                { cursor := s.cursor + n, totalBytesServed := s.totalBytesServed + n,
+                  requestsServed := s.requestsServed + 1 }
+                payload) = .complete st' resp →
         1 ≤ resp.length ∧ resp.length ≤ wCap ∧ resp.length < U32_MOD ∧
         st'.requestsServed = s.requestsServed + 1 ∧ st'.totalBytesServed = s.totalBytesServed + resp.length := by
       intro s hw
       by_cases hCap0 : wCap == 0
       · simp [hCap0, hStrictZ] at hw
       · simp only [hCap0, Bool.false_eq_true, ↓reduceIte] at hw
-        cases hEmp : (entCfg.pool.isEmpty || entropyTargetFillLen entCfg wCap == 0) with
-        | true => simp [hEmp] at hw
-        | false =>
-          have hPoolNe : entCfg.pool ≠ [] := by
-            intro hNil; simp [hNil] at hEmp
-          have hNNe : entropyTargetFillLen entCfg wCap ≠ 0 := by
-            intro hZ; simp [hZ] at hEmp
+        cases hSource : entCfg.source with
+        | none => simp [hSource] at hw
+        | some source =>
+          by_cases hN : entropyTargetFillLen entCfg wCap = 0
+          · simp [hSource, hN] at hw
           have hNLeCap : entropyTargetFillLen entCfg wCap ≤ wCap := by
             unfold entropyTargetFillLen
             cases entCfg.maxChunk with
@@ -1154,10 +1155,9 @@ private theorem handleEntropyChain_strict_complete_sound
               have hM := Nat.min_le_right (min wCap k) (U32_MOD - 1)
               have hU : U32_MOD = 0x100000000 := rfl
               omega
-          simp only [hEmp, Bool.false_eq_true, ↓reduceIte, DeviceChainResult.complete.injEq] at hw
+          simp [hSource, hN] at hw
           rcases hw with ⟨rfl, rfl⟩
-          have hLen := drawCyclicBytes_length entCfg.pool s.cursor (entropyTargetFillLen entCfg wCap) hPoolNe
-          rw [hLen]
+          rw [drawEntropyBytes_length]
           exact ⟨by omega, hNLeCap, hNLt32, rfl, rfl⟩
     cases hReadBad : (if entCfg.policy.zeroLenReadableIsViolation then hasRead else !reqBytes.isEmpty) with
     | true =>
@@ -1994,7 +1994,8 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     statusHasBit res.1.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
     res.2 = .queueFaulted (.invalidCompletionId reqId) (pciConfigIrqWillDeliver pciCfg ds.bridged.transport) := by
   have hFault := T_pciDevice_fault_propagates_needs_reset_and_halts
-    entropyProfile (entropyProtocol {}) pciCfg pol ds ENTROPY_REQUESTQ (.popSplit 0 0 0 [] []) hLive
+    entropyProfile (entropyProtocol { source := none }) pciCfg pol ds ENTROPY_REQUESTQ
+    (.popSplit 0 0 0 [] []) hLive
   have hIrq : (latchPciDeviceFault pciCfg ds.bridged ENTROPY_REQUESTQ).2 =
       pciConfigIrqWillDeliver pciCfg ds.bridged.transport := hFault.2.2.1
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
@@ -2031,7 +2032,8 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     statusHasBit res.1.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
     res.2 = .queueFaulted (.invalidCompletionId reqId) true := by
   have hFault := T_mmioDevice_fault_propagates_needs_reset_and_halts
-    entropyProfile (entropyProtocol {}) mmioCfg pol ds ENTROPY_REQUESTQ (.popSplit 0 0 0 [] []) hLive
+    entropyProfile (entropyProtocol { source := none }) mmioCfg pol ds ENTROPY_REQUESTQ
+    (.popSplit 0 0 0 [] []) hLive
   have hIrq : (latchMmioDeviceFault mmioCfg ds.bridged ENTROPY_REQUESTQ).2 = true := hFault.2.2.1
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
   simp at hCan'
@@ -2318,23 +2320,23 @@ private theorem entropy_refines (cfg : EntropyConfig) (strict : cfg.policy = .oa
           exact Nat.pos_of_ne_zero (fun e => ready.2 (hk.trans (congrArg some e)))
         have req : EntropyDriverRequestValid cfg.policy r.readable r.writable := by
           rw [strict]; exact valid.2
+        obtain ⟨source, hSource⟩ := Option.isSome_iff_exists.mp ready.1
         obtain ⟨hexec, hresp, _⟩ := T_entropy_step_compliant cfg s r.mem
-          r.readable r.writable req ready.1 chunk
+          r.readable r.writable req hSource chunk
         unfold ChainRequest.run entropySpec
         dsimp only
         rw [hq, hexec]
         exact ⟨trivial, _, hresp, ⟨valid, ready, rfl, rfl, rfl⟩,
           (T_entropy_response_bounds_and_consumer_sound hresp).2.2.2.1, rfl⟩
-      · have broken : cfg.pool = [] ∨ cfg.maxChunk = some 0 := by
-          by_cases hp : cfg.pool = []
-          · exact Or.inl hp
-          exact Or.inr (Classical.byContradiction fun hc => ready ⟨hp, hc⟩)
-        have he : r.run (entropySpec.protocol cfg) s = .faulted s r.mem .emptyEntropySource := by
-          rcases broken with hp | hc
-          · simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
-              handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd, hz, hp]
-          · simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
-              handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd, hz, entropyTargetFillLen, hc]
+      · have he : r.run (entropySpec.protocol cfg) s = .faulted s r.mem .emptyEntropySource := by
+          cases hSource : cfg.source with
+          | none =>
+            simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
+              handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd, hz, hSource]
+          | some source =>
+            have hc : cfg.maxChunk = some 0 := by simpa [entropyReady, hSource] using ready
+            simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
+              handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd, hz, hSource, entropyTargetFillLen, hc]
         rw [he]
         exact ⟨trivial, ⟨rfl, valid, ready⟩, rfl⟩
     · have he : r.run (entropySpec.protocol cfg) s =
@@ -2361,8 +2363,8 @@ theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
   transportConfigCompat_iff := fun _ _ _ _ => by
     simp [entropySpec, entropyContract]
   serviceable_valid := fun _ h => h.1
-  init_inv := fun _ _ => ⟨rfl, Nat.le_refl 0⟩
-  reset_sound := fun _ _ _ _ => ⟨⟨rfl, Nat.le_refl 0⟩, rfl⟩
+  init_inv := fun _ _ => ⟨Nat.le_refl 0, Nat.le_refl 0⟩
+  reset_sound := fun _ s _ _ => ⟨⟨Nat.zero_le s.cursor, Nat.le_refl 0⟩, rfl⟩
   queueReset_preserves := fun _ _ _ _ hi => ⟨hi, fun _ _ => trivial⟩
   lock_sound := fun _ _ _ _ _ hi _ => ⟨hi, trivial⟩
   host_preserves := fun _ _ _ _ _ h => False.elim h
@@ -2392,7 +2394,8 @@ theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
         (show EntropyDeviceResponseValid r.writable bs n from hr)).1
       obtain ⟨_, _, hcur, htotal, hcount⟩ := hn
       obtain ⟨h1, h2⟩ := hi
-      change s'.cursor = s'.totalBytesServed ∧ s'.requestsServed ≤ s'.totalBytesServed
+      change entropyInv s'
+      unfold entropyInv
       rw [hcur, htotal, hcount]
       omega
   oob_queue_faults := by
@@ -2420,8 +2423,9 @@ theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
         rw [strict]; exact ⟨rfl, by decide⟩
       have chunk : ∀ k, cfg.maxChunk = some k → 1 ≤ k :=
         fun _ h => Nat.pos_of_ne_zero (fun e => ready.2 (h.trans (congrArg some e)))
+      obtain ⟨source, hSource⟩ := Option.isSome_iff_exists.mp ready.1
       obtain ⟨he, hr, _⟩ := T_entropy_step_compliant cfg initEntropyState r.mem
-        r.readable r.writable ok ready.1 chunk
+        r.readable r.writable ok hSource chunk
       exact ⟨_, r, _, _, _, .init, rfl, ⟨rfl, rfl, by decide⟩, ready, by decide, he,
         (T_entropy_response_bounds_and_consumer_sound hr).1⟩
     · let rBad : ChainRequest := ⟨fun _ => 0, 1, [], [⟨0x2000, 1⟩]⟩
@@ -2430,7 +2434,7 @@ theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
         handleEntropyChain, rBad, ENTROPY_REQUESTQ]
   transport_inhabited := by
     let ram : RamLayout := { ranges := [{ addr := 0x1000, len := 0x10000 }] }
-    let cfg : EntropyConfig := {}
+    let cfg : EntropyConfig := { source := some UInt8.ofNat }
     have hServ : entropyContract.Serviceable cfg := ⟨rfl, by unfold entropyReady; decide⟩
     exact ⟨⟨cfg, mkEntropyPciConfig ram 16, hServ, by decide⟩,
            ⟨cfg, mkEntropyMmioConfig ram 16, hServ, by decide⟩⟩

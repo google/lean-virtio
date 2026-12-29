@@ -420,6 +420,9 @@ private def fmtExplicitFillOutcome : EntropyExplicitFillOutcome → String
   | .queueFaulted _ cfgIrq          => s!"EF_QFAULT:C{b2s cfgIrq}"
   | .entropyFaulted err cfgIrq      => s!"EF_FAULT:{entropyRequestErrTag (some err)}:C{b2s cfgIrq}"
 
+private def traceEntropyByte (index : Nat) : UInt8 :=
+  #v[0xA5, 0x5A, 0x3C, 0xC3][index % 4]
+
 private def evalEntropyTraceM
     (kindStr offeredStr qMaxStr ramStr stepsStr : String)
     (extOpt : Option String) : ParseM String := do
@@ -437,7 +440,7 @@ private def evalEntropyTraceM
         | none        => .ok (false, 0, false, none)
         | some extStr => parseEntropyPciExtCfgM extStr
       let steps ← parseEntropyPciStepsM stepsStr
-      let entCfg : EntropyConfig := { maxChunk := maxChunk }
+      let entCfg : EntropyConfig := { source := some traceEntropyByte, maxChunk := maxChunk }
       let pciCfg : PciDeviceConfig :=
         { (mkEntropyPciConfig ram qMax 0 msixEn msixCnt sriovCap) with offeredFeatures := offered }
       let (dsF, revOuts) := steps.foldl (fun (ds, acc) stp =>
@@ -463,7 +466,7 @@ private def evalEntropyTraceM
         | none        => .ok (0, none)
         | some extStr => parseEntropyMmioExtCfgM extStr
       let steps ← parseEntropyMmioStepsM stepsStr
-      let entCfg : EntropyConfig := { maxChunk := maxChunk }
+      let entCfg : EntropyConfig := { source := some traceEntropyByte, maxChunk := maxChunk }
       let mmioCfg : MmioDeviceConfig :=
         { (mkEntropyMmioConfig ram qMax 0 (BitVec.ofNat 32 vendorId)) with offeredFeatures := offered }
       let (dsF, revOuts) := steps.foldl (fun (ds, acc) stp =>

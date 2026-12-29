@@ -77,7 +77,7 @@ class TestDevSessionOracle(unittest.TestCase):
             self.skipTest(f"lean_virtio_oracle not built at {ORACLE_BIN}")
 
     def test_pci_entropy_split_end_to_end(self) -> None:
-        desc_hex = split_desc_hex(0x20000, 16, 0x2, 0)  # VIRTQ_DESC_F_WRITE
+        desc_hex = split_desc_hex(0x20000, 256, 0x2, 0)  # VIRTQ_DESC_F_WRITE
         lines = [
             "DEV_INIT pci entropy 0x10000:0x100000 queue_max=16",
             "DEV_WRITE 1 common 0x14 1 0x01",
@@ -117,15 +117,17 @@ class TestDevSessionOracle(unittest.TestCase):
         self.assertEqual(pop["status"], "popped")
         self.assertEqual(pop["head"], "0")
         self.assertEqual(pop["readable"], "-")
-        self.assertEqual(pop["writable"], "0x20000:0x10")
+        self.assertEqual(pop["writable"], "0x20000:0x100")
 
         comp = parse_kv_ok(out[16])
         self.assertEqual(comp["status"], "ok")
         self.assertEqual(comp["irq"], "1")
         self.assertEqual(comp["used_id"], "0")
-        self.assertEqual(comp["used_len"], "16")
+        self.assertEqual(comp["used_len"], "256")
         self.assertEqual(comp["next_used"], "1")
-        self.assertEqual(len(bytes.fromhex(comp["resp"])), 16)
+        # Session bytes repeat after 251 bytes, even within a single request.
+        period = bytes(((i * 73 + 41) ^ (i * 19 + 7)) % 255 + 1 for i in range(251))
+        self.assertEqual(bytes.fromhex(comp["resp"]), period + period[:5])
 
         isr = parse_kv_ok(out[17])
         self.assertEqual(isr["rc"], "0")

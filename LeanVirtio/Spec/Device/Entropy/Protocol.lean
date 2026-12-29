@@ -150,29 +150,30 @@ def oasisStrict : EntropyPolicy := {}
 end EntropyPolicy
 
 /-- Static Entropy Device configuration (§5.4):
-    - `pool`: abstract backing byte stream supplying random bytes (empty models unavailable source)
+    - `source`: byte oracle indexed by the stream cursor, or `none` when unavailable.
+      Randomness quality is an assumption, not a property of the protocol.
     - `maxChunk`: optional per-request cap (`some k` with `k ≥ 1` models §5.4.6.2 partial fills;
       `none` fills up to `min writableCap (U32_MOD - 1)`)
     - `policy`: handling policy for malformed driver chains (`AMB-ENT-01`, `AMB-ENT-02`) -/
 structure EntropyConfig where
-  pool     : List UInt8 := [0xA5, 0x5A, 0x3C, 0xC3]
+  source   : Option (Nat → UInt8)
   maxChunk : Option Nat := none
   policy   : EntropyPolicy := EntropyPolicy.oasisStrict
-  deriving DecidableEq, Repr, Inhabited
 
-/-- Dynamic session state of the Entropy Device (§5.4). -/
+/-- `cursor` is the next offset in the external byte stream. The service counters
+    count bytes and requests since the last device reset (§5.4). -/
 structure EntropyState where
   cursor           : Nat := 0
   totalBytesServed : Nat := 0
   requestsServed   : Nat := 0
   deriving DecidableEq, Repr, Inhabited
 
-/-- Clean initial post-reset Entropy Device state (§2.4, §5.4.5). -/
+/-- Initial state for a fresh entropy stream (§5.4.5). -/
 def initEntropyState : EntropyState := {}
 
-/-- Full device reset transition for `EntropyState` (`Status = 0`, §2.4). -/
+/-- Reset the device counters without rewinding the external source (§2.4). -/
 def resetEntropyState (st : EntropyState) : EntropyState :=
-  { st with cursor := 0, totalBytesServed := 0, requestsServed := 0 }
+  { st with totalBytesServed := 0, requestsServed := 0 }
 
 /-! ## 4. Independent Declarative & Executable §5.4.6 Request/Response Specifications -/
 
@@ -240,13 +241,9 @@ def entropyInOrderBatchSkipAllowed (bytesWritten writableCap : Nat) : Bool :=
 
 /-! ## 5. Executable Entropy Protocol & Explicit-Payload Validation (§5.4.6) -/
 
-/-- Draw `count` bytes cyclically from `pool` starting at `cursor`. Returns `[]` if `pool` is empty. -/
-def drawCyclicBytes (pool : List UInt8) (cursor count : Nat) : List UInt8 :=
-  match hLen : pool.length with
-  | 0 => []
-  | n + 1 =>
-    (List.range count).map fun i =>
-      pool[(cursor + i) % (n + 1)]'(by rw [hLen]; exact Nat.mod_lt _ (Nat.succ_pos n))
+/-- Read consecutive bytes from the entropy oracle starting at `cursor`. -/
+def drawEntropyBytes (source : Nat → UInt8) (cursor count : Nat) : List UInt8 :=
+  (List.range count).map fun i => source (cursor + i)
 
 /-- Compute the target fill byte count for `writableCap` under `cfg` (§5.4.6.2, `AMB-ENT-04`):
     bounded by `writableCap`, optional `cfg.maxChunk`, and `U32_MOD - 1` (`le32 used.len`). -/
@@ -278,15 +275,18 @@ def handleEntropyChain
         | .completeZero => .complete { s with requestsServed := s.requestsServed + 1 } []
       else
         let n := entropyTargetFillLen cfg writableCap
-        if cfg.pool.isEmpty || n == 0 then
-          .fault s .emptyEntropySource
-        else
-          let payload := drawCyclicBytes cfg.pool s.cursor n
-          .complete
-            { cursor           := s.cursor + n
-              totalBytesServed := s.totalBytesServed + n
-              requestsServed   := s.requestsServed + 1 }
-            payload
+        match cfg.source with
+        | none => .fault s .emptyEntropySource
+        | some source =>
+          if n == 0 then
+            .fault s .emptyEntropySource
+          else
+            let payload := drawEntropyBytes source s.cursor n
+            .complete
+              { cursor           := s.cursor + n
+                totalBytesServed := s.totalBytesServed + n
+                requestsServed   := s.requestsServed + 1 }
+              payload
     if readableBad then
       match cfg.policy.readablePolicy with
       | .rejectFault => .fault st (.forbiddenReadableBuffers reqBytes.length)
@@ -318,15 +318,14 @@ inductive EntropyOp where
   | fill
   deriving DecidableEq, Repr
 
-/-- Inductive bookkeeping invariant for `EntropyState`: under the strict OASIS policy, every
-    completed request supplies at least one byte (`requestsServed ≤ totalBytesServed`) and
-    `cursor = totalBytesServed`. -/
+/-- Under the strict policy every completion supplies at least one byte. The stream
+    cursor includes bytes served before the last device reset. -/
 def entropyInv (s : EntropyState) : Prop :=
-  s.cursor = s.totalBytesServed ∧ s.requestsServed ≤ s.totalBytesServed
+  s.totalBytesServed ≤ s.cursor ∧ s.requestsServed ≤ s.totalBytesServed
 
-/-- Source-readiness predicate: backing entropy pool is non-empty and `maxChunk ≠ some 0`. -/
+/-- Source-readiness predicate: the byte oracle is available and `maxChunk ≠ some 0`. -/
 def entropyReady (cfg : EntropyConfig) : Prop :=
-  cfg.pool ≠ [] ∧ cfg.maxChunk ≠ some 0
+  cfg.source.isSome = true ∧ cfg.maxChunk ≠ some 0
 
 /-- Declarative strict-policy driver validity on `requestq` (§5.4.6.1, `AMB-ENT-01`, `AMB-ENT-02`). -/
 def entropyValid (r : ChainRequest) : Prop :=
@@ -367,25 +366,25 @@ def entropyContract : DeviceContract entropySpec where
     draws `min (entropyTargetFillLen cfg writableCap) maxAllocBudget` bytes without ever inspecting
     descriptor boundaries. Because Phase 1b `DeviceConsumer` sees only the logical `reqBytes`
     stream (not zero-length readable descriptor count, cf. `AMB-ENT-01`) and cannot emit
-    `DeviceFaultReason`, degenerate cases (`!reqBytes.isEmpty`, `writableCap = 0`, `cfg.pool = []`,
+    `DeviceFaultReason`, degenerate cases (`!reqBytes.isEmpty`, `writableCap = 0`, `cfg.source = none`,
     `cfg.maxChunk = some 0`, or `maxAllocBudget = 0`) return `respBytes = []` (`usedLen = 0` in
     `execDeviceConsumer`) while leaving `EntropyState` unchanged. -/
 def entropyDeviceConsumer (cfg : EntropyConfig) (maxAllocBudget : Nat) : DeviceConsumer EntropyState :=
   { maxAllocBudget := maxAllocBudget
     handle := fun st reqBytes writableCap =>
-      if !reqBytes.isEmpty || writableCap == 0 || cfg.pool.isEmpty then
+      let empty : ConsumerHandlerOut EntropyState :=
         { nextState := st, respBytes := [], requestedAlloc := 0 }
-      else
+      match cfg.source with
+      | none => empty
+      | some source =>
         let n := min (entropyTargetFillLen cfg writableCap) maxAllocBudget
-        if n == 0 then
-          { nextState := st, respBytes := [], requestedAlloc := 0 }
+        if !reqBytes.isEmpty || n == 0 then empty
         else
-          let payload := drawCyclicBytes cfg.pool st.cursor n
           { nextState :=
               { cursor           := st.cursor + n
                 totalBytesServed := st.totalBytesServed + n
                 requestsServed   := st.requestsServed + 1 }
-            respBytes      := payload
+            respBytes      := drawEntropyBytes source st.cursor n
             requestedAlloc := n } }
 
 /-- Classified single-request conformance error for explicit-payload §5.4 Entropy checking (§5.4.6). -/
@@ -487,7 +486,7 @@ attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] Ent
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] EntropyState
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] initEntropyState
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] resetEntropyState
-attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] drawCyclicBytes
+attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] drawEntropyBytes
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] entropyTargetFillLen
 attribute [oasis "entropy.conformance.driver_and_device_clauses" definition] handleEntropyChain
 attribute [oasis "entropy.op.place_random_bytes_and_partial_fill" decision] entropyProtocol

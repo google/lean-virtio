@@ -287,7 +287,7 @@ rationale = "`entropyDriverConsumeBytes` specifies reference prefix slicing (`wr
 
 [[requirements]]
 id = "entropy.op.place_random_bytes_and_partial_fill"
-title = "Device Writes 1+ Bytes From cfg.pool With Optional Partial Fill"
+title = "Device Writes One or More Random Bytes With Optional Partial Fill"
 actor = "device"
 modality = "must"
 disposition = "formalized"
@@ -305,7 +305,7 @@ negative_witnesses = [
 sentence_ids = [
   "device-types/entropy/description.tex:dev-device-operation#387fcfbe",
 ]
-summary = "`EntropyDeviceResponseValid` and `entropyDeviceResponseCheck` require `1 <= payload.length <= totalRangeBytes writable`, `payload.length < 2^32`, and `reportedUsedLen = payload.length` (`AMB-ENT-03`, `AMB-ENT-04`). `handleEntropyChain` draws bytes from `cfg.pool` (source randomness quality is an unverified assumption), faults on empty sources instead of publishing `used.len = 0`, supports partial fills via `maxChunk`, and preserves scatter-gather framing independence; standalone `EntropyInOrderBatchSkipOk` prohibits `VIRTIO_F_IN_ORDER` batch-skipping on partial fills (`AMB-ENT-05`)."
+summary = "`EntropyDeviceResponseValid` and `entropyDeviceResponseCheck` require `1 <= payload.length <= totalRangeBytes writable`, `payload.length < 2^32`, and `reportedUsedLen = payload.length` (`AMB-ENT-03`, `AMB-ENT-04`). `handleEntropyChain` draws consecutive bytes from `cfg.source` (source randomness quality is an unverified assumption), faults on unavailable sources instead of publishing `used.len = 0`, supports partial fills via `maxChunk`, and preserves scatter-gather framing independence; standalone `EntropyInOrderBatchSkipOk` prohibits `VIRTIO_F_IN_ORDER` batch-skipping on partial fills (`AMB-ENT-05`)."
 
 [[requirements.alignments]]
 sentence_id = "device-types/entropy/description.tex:dev-device-operation#387fcfbe"
@@ -371,8 +371,8 @@ note = "Virtqueue index `0`: the sole regular virtqueue of the Entropy Device (�
 
 [[glossary]]
 term = "random bytes"
-lean = "LeanVirtio.Device.drawCyclicBytes"
-note = "Deterministic model of random byte generation drawn from `EntropyConfig.pool` (§5.4.6)."
+lean = "LeanVirtio.Device.drawEntropyBytes"
+note = "The model reads consecutive bytes from the oracle without rewinding it on device reset. The protocol assumes the quality of the source (§5.4.6)."
 
 [[glossary]]
 term = "device-readable buffers"
@@ -506,7 +506,7 @@ declarations = [
   "LeanVirtio.Device.EntropyDeviceResponseValid",
   "LeanVirtio.Device.EntropyInOrderBatchSkipOk",
   "LeanVirtio.Device.entropyTargetFillLen",
-  "LeanVirtio.Device.drawCyclicBytes",
+  "LeanVirtio.Device.drawEntropyBytes",
   "LeanVirtio.Device.handleEntropyChain",
   "LeanVirtio.Device.entropyDriverConsumeBytes",
   "LeanVirtio.Device.execEntropyExplicitFill",
@@ -557,7 +557,7 @@ perspective = "device-step"
 [[flows.state_map]]
 oasis_term = "random bytes"
 lean = "LeanVirtio.Device.EntropyState.totalBytesServed"
-note = "Cumulative random bytes served into guest-writable buffers."
+note = "Random bytes served into guest-writable buffers since the last device reset."
 
 [[flows.state_map]]
 oasis_term = "length written"

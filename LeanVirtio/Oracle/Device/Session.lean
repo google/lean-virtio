@@ -290,10 +290,9 @@ private def defaultMmioTransportFeatures : Nat :=
   featureBit VIRTIO_F_RING_RESET |||
   featureBit VIRTIO_F_SUSPEND
 
-private def defaultEntropyPool251 : List UInt8 :=
-  (List.range 251).map fun i =>
-    let v := ((i * 73 + 41) ^^^ (i * 19 + 7)) % 255 + 1
-    UInt8.ofNat v
+private def defaultEntropyByte (index : Nat) : UInt8 :=
+  let i := index % 251
+  UInt8.ofNat (((i * 73 + 41) ^^^ (i * 19 + 7)) % 255 + 1)
 
 /-- Concrete interactive device instance backed directly by `LeanVirtio.Spec.*`. -/
 inductive InteractiveDevInstance where
@@ -517,7 +516,7 @@ private def initDevSession (args : List String) : Except String InteractiveDevSe
       .ok { inst := .pciTransport cfg bs1 initBytes }
     | true, "entropy" =>
       let entCfg : EntropyConfig :=
-        { pool     := defaultEntropyPool251
+        { source   := some defaultEntropyByte
           maxChunk := opts.maxChunk?.getD (some 256)
           policy   := EntropyPolicy.oasisStrict }
       let extra := opts.features?.getD defaultPciTransportFeaturesNoAdmin
@@ -558,7 +557,7 @@ private def initDevSession (args : List String) : Except String InteractiveDevSe
       .ok { inst := .mmioTransport cfg bs1 initBytes }
     | false, "entropy" =>
       let entCfg : EntropyConfig :=
-        { pool     := defaultEntropyPool251
+        { source   := some defaultEntropyByte
           maxChunk := opts.maxChunk?.getD (some 256)
           policy   := EntropyPolicy.oasisStrict }
       let extra := opts.features?.getD defaultMmioTransportFeatures
