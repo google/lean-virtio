@@ -110,7 +110,7 @@ private theorem coupled_of_ring_meta_change {pol : QueuePolicy} {ram : RamLayout
     · intro _ _ _; rw [hind]
   · dsimp only; rw [hp, ha]; exact wit.unpopped_span
   · intro e he; dsimp only; rw [hact]; exact witness_mem_unpopped wit he
-  · dsimp only; rw [hcfg, hc, hu, hp]; exact hph
+  · exact hph.transfer (congrArg VqConfig.size hcfg) hc hu hp rfl
   · intro hio; dsimp only at hio ⊢; rw [hcfg] at hio; rw [hact]; exact hfifo hio
 
 @[oasis_helper]
@@ -536,7 +536,7 @@ theorem step_devPopAvail_simulates {pol : QueuePolicy} {ram : RamLayout}
         omega
       · intro e he
         exact witness_mem_unpopped wit (by rw [hunp]; exact List.mem_cons_of_mem _ he)
-      · exact hph
+      · exact hph.transfer rfl rfl rfl rfl rfl
       · intro hio
         dsimp only at hio ⊢
         have hf := hfifo hio
@@ -785,20 +785,23 @@ theorem observe_matches_pending {pol : QueuePolicy} {ram : RamLayout}
               wit.unpopped.map (·.req) :=
             List.mem_append_right _ (List.mem_map.mpr ⟨e, he, rfl⟩)
           exact ⟨witness_mem_unpopped wit he, hc0_ne_tail e.req hmem_tail⟩
-        · refine {
+        · intro next entries
+          refine {
             len := by dsimp only [t]; rw [foldl_set_length]; exact hph.len
             completed := by
-              dsimp only [t, target]
+              rw [entries]
               have hrest_span : Strong.packedCompletedSpan restC =
                   s.world.completedSlots - (s.world.consumedSlots + c0.req.slotCount) := by
                 have hsp := wit.comp_span; rw [hcs] at hsp
                 unfold Strong.packedCompletedSpan at hsp ⊢
                 simp only [List.map_cons, List.sum_cons] at hsp
                 omega
-              apply completedPhasesOk_congr hrest_ph
+              apply completedPhasesOk_congr (s := s) (t := t) (cs := restC)
+                (cur := s.world.consumedSlots + c0.req.slotCount) hrest_ph rfl rfl
               · intro c hc
                 exact (wit.reqs_valid c.req (witness_mem_completed wit (by rw [hcs]; simp [hc]))).1
               · intro q hlo hhi
+                dsimp only [t]
                 rw [foldl_set_getElem?, ite_eq_right (by
                   rintro ⟨hmem, _⟩
                   exact hnot_mem_after q hlo (by

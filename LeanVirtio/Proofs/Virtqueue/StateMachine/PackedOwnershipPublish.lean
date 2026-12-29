@@ -318,13 +318,15 @@ private theorem publish_core_simulates {pol : QueuePolicy} {ram : RamLayout} {s 
     · simp only [List.mem_singleton] at he_new
       subst he_new
       exact List.mem_append_right _ (by simp [newEntry])
-  · refine {
+  · intro next entries
+    refine {
       len := by
         dsimp only [t, phases']
         rw [foldl_set_length]
         exact hph.len
       completed := by
-        apply completedPhasesOk_congr hph.completed
+        rw [entries]
+        apply completedPhasesOk_congr (s := s) (t := t) hph.completed rfl rfl
         · intro c hc
           exact (wit.reqs_valid c.req (witness_mem_completed wit hc)).1
         · intro q hq_lo hq_hi

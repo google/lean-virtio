@@ -76,8 +76,7 @@ private theorem step_completeUsed_simulates
     {pair : PackedDrvActiveReq × PackedInFlightReq} {bytesWritten : Nat}
     {act : PackedCoupledAction}
     (hinv : Strong.PackedCoupledInv pol ram s.world)
-    (hph : PhasesOk s.world.dev.cfg.size s.world.consumedSlots s.world.completedSlots
-      s.world.publishedSlots wit.completedEntries s.phases)
+    (hph : s.PhasesOk wit)
     (hfifo : s.world.dev.cfg.features.inOrder = true →
       s.world.drv.activeReqs =
         wit.completedEntries.map (·.req) ++
@@ -109,6 +108,7 @@ private theorem step_completeUsed_simulates
   let U := w.completedSlots
   let A := w.poppedSlots
   let P := w.publishedSlots
+  have available : ∀ q, U ≤ q → q < P → phases[q % size]? = some .available := hph.available
   have ⟨hsz, _⟩ := Strong.packedWF_size_bounds hinv.wf
   have hinF1_nodup : (wit.inFlightPairs.map (fun p => p.1.bufferId)).Nodup := by
     have hall := wit.all_nodup
@@ -238,7 +238,7 @@ private theorem step_completeUsed_simulates
         intro i hi
         simp only [List.mem_singleton] at hi
         subst hi
-        simpa using hph.available U (Nat.le_refl _) (by omega))
+        simpa using available U (Nat.le_refl _) (by omega))
       (by
         intro i hi dOld dNew hOld hNew
         simp only [List.mem_singleton] at hi
@@ -284,7 +284,7 @@ private theorem step_completeUsed_simulates
     obtain ⟨j, hj1, hj2, rfl⟩ := (hmem_skipped i).mp hi
     have hne : U % size ≠ (U + j) % size :=
       Strong.mod_ne_of_lt_sub (a := U) (b := U + j) (by omega) (by omega)
-    rw [List.getElem?_set_ne hne, hph.available (U + j) (by omega) (by omega)]
+    rw [List.getElem?_set_ne hne, available (U + j) (by omega) (by omega)]
     rfl
   let phases' := skipped.foldl (fun ps i => ps.set i .skipped) (phases.set (U % size) .used)
   let t : State := { world := target, phases := phases' }
@@ -331,30 +331,31 @@ private theorem step_completeUsed_simulates
       dsimp only [phases']
       rw [foldl_set_getElem?, List.length_set, ite_eq_right (by intro hc; exact hns hc.1),
         List.getElem?_set_ne hne.symm]
-    have hph' : PhasesOk size C (U + pair.2.slotCount) P cs' phases' := by
+    have hph' : ∀ next : Strong.PackedCoupledWitness pol ram t.world,
+        next.completedEntries = cs' → t.PhasesOk next := by
+      intro next entries
       refine {
         len := by
-          dsimp only [phases']
+          dsimp only [t, phases']
           rw [foldl_set_length, List.length_set, hph.len]
         completed := by
           have hcu_eq : C + Strong.packedCompletedSpan wit.completedEntries = U := by
             rw [hcomp_span]
             omega
-          have hcomp_old : CompletedPhasesOk size phases' C wit.completedEntries :=
-            completedPhasesOk_congr hph.completed
-              (fun c hc => (wit.reqs_valid c.req (witness_mem_completed wit hc)).1)
-              (fun q hlo hhi => by
-                rw [hcu_eq] at hhi
-                obtain ⟨hne, hns⟩ := hnot_old q hlo hhi
-                exact hph_eq_old (q % size) hne hns)
-          refine completedPhasesOk_snoc hcomp_old ?_ ?_
-          · rw [hcu_eq]
-            dsimp only [phases']
+          rw [entries]
+          refine completedPhasesOk_append (s := ⟨w, phases⟩) (t := t) (cur := C)
+            (cs := wit.completedEntries) (extra := [newComp]) hph.completed rfl
+            (fun c hc => (wit.reqs_valid c.req (witness_mem_completed wit hc)).1) ?_ ?_
+          · intro q hlo hhi
+            rw [hcu_eq] at hhi
+            obtain ⟨hne, hns⟩ := hnot_old q hlo hhi
+            exact hph_eq_old (q % size) hne hns
+          refine ⟨?_, ?_, ?_⟩
+          · dsimp only [t, phases', target]
             rw [foldl_set_getElem?, List.length_set,
               ite_eq_right (by intro hc; exact hhead_not_skipped hc.1),
               List.getElem?_set_self hhead_lt_ph]
           · intro j hj1 hj2
-            rw [hcu_eq]
             dsimp only [newComp] at hj2
             rw [hp_match.2.1] at hj2
             have hmem_sk : (U + j) % size ∈ skipped :=
@@ -362,13 +363,15 @@ private theorem step_completeUsed_simulates
             have hlt_ph : (U + j) % size < phases.length := by
               rw [hph.len]
               exact Nat.mod_lt _ hsz
-            dsimp only [phases']
+            dsimp only [t, phases', target]
             rw [foldl_set_getElem?, List.length_set, ite_eq_left ⟨hmem_sk, hlt_ph⟩]
+          · change U + pair.1.slotCount = U + pair.2.slotCount
+            rw [hp_match.2.1]
         available := by
           intro q hlo hhi
           obtain ⟨hne, hns⟩ := hnot_rem q hlo hhi
           rw [hph_eq_old (q % size) hne hns]
-          exact hph.available q (by omega) hhi
+          exact available q (Nat.le_trans (Nat.le_add_right U pair.2.slotCount) hlo) hhi
         free := by
           intro x hx hfree
           obtain ⟨hne, hns⟩ := hnot_free x hx hfree

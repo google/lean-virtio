@@ -40,72 +40,69 @@ namespace LeanVirtio.PackedOwnership
 
 /-! ## 1. Slot-Phase Invariant & Witness Uniqueness -/
 
-/-- Exact ownership phase of every completed entry across `[cur .. U)`: the head slot is
-    `.used` and its `slotCount - 1` skipped tail slots are `.skipped`. -/
-def CompletedPhasesOk (size : Nat) (phases : List Phase) :
-    Nat → List Strong.PackedCompletedEntry → Prop
-  | _, [] => True
-  | cur, c :: rest =>
-    phases[cur % size]? = some .used ∧
-    (∀ j, 1 ≤ j → j < c.req.slotCount → phases[(cur + j) % size]? = some .skipped) ∧
-    CompletedPhasesOk size phases (cur + c.req.slotCount) rest
+/-- A completed chain has one used head. Skip its tails before checking the next chain. -/
+@[expose] def State.checkCompletedEntry (s : State) (c : Strong.PackedCompletedEntry)
+    (next : (cur : Nat) → Prop) (cur : Nat) : Prop :=
+  let size := s.world.dev.cfg.size
+  s.phases[cur % size]? = some .used ∧
+  (∀ j, 1 ≤ j → j < c.req.slotCount → s.phases[(cur + j) % size]? = some .skipped) ∧
+  next (cur + c.req.slotCount)
 
-@[oasis_helper]
-theorem completedPhasesOk_congr {size : Nat} {phases1 phases2 : List Phase}
-    {cur : Nat} {cs : List Strong.PackedCompletedEntry}
-    (hok : CompletedPhasesOk size phases1 cur cs)
+/-- Completed heads are used and their tails skipped. Published slots awaiting completion
+    are available to the device; slots outside the outstanding window belong to the driver. -/
+structure State.PhasesOk (s : State) {pol : QueuePolicy} {ram : RamLayout}
+    (wit : Strong.PackedCoupledWitness pol ram s.world) : Prop where
+  len : s.phases.length = s.world.dev.cfg.size
+  completed : wit.completedEntries.foldr s.checkCompletedEntry
+    (fun cur => cur = s.world.completedSlots) s.world.consumedSlots
+  available : ∀ q, s.world.completedSlots ≤ q → q < s.world.publishedSlots →
+    s.phases[q % s.world.dev.cfg.size]? = some .available
+  free : ∀ i, i < s.world.dev.cfg.size →
+    (∀ q, s.world.consumedSlots ≤ q → q < s.world.publishedSlots → i ≠ q % s.world.dev.cfg.size) →
+    s.phases[i]? = some .driver
+
+private abbrev State.completedPhasesOkAux (s : State) (cur : Nat)
+    (entries : List Strong.PackedCompletedEntry) : Prop :=
+  entries.foldr s.checkCompletedEntry (fun i => i = s.world.completedSlots) cur
+
+/-- Keep the completed prefix when its phases are unchanged, then check any new entries. -/
+private theorem completedPhasesOk_append {s t : State} {cur : Nat}
+    {cs extra : List Strong.PackedCompletedEntry}
+    (hok : s.completedPhasesOkAux cur cs) (hsize : t.world.dev.cfg.size = s.world.dev.cfg.size)
     (hpos : ∀ c ∈ cs, 0 < c.req.slotCount)
     (heq : ∀ q, cur ≤ q → q < cur + Strong.packedCompletedSpan cs →
-      phases2[q % size]? = phases1[q % size]?) :
-    CompletedPhasesOk size phases2 cur cs := by
+      t.phases[q % s.world.dev.cfg.size]? = s.phases[q % s.world.dev.cfg.size]?)
+    (tail : t.completedPhasesOkAux s.world.completedSlots extra) :
+    t.completedPhasesOkAux cur (cs ++ extra) := by
   induction cs generalizing cur with
-  | nil => trivial
+  | nil =>
+    change cur = s.world.completedSlots at hok
+    subst cur
+    exact tail
   | cons c rest ih =>
     rcases hok with ⟨hhead, hskip, hrest⟩
-    have hcpos : 0 < c.req.slotCount := hpos c List.mem_cons_self
+    have hcpos := hpos c List.mem_cons_self
     have hspan : cur + Strong.packedCompletedSpan (c :: rest) =
         cur + c.req.slotCount + Strong.packedCompletedSpan rest := by
       unfold Strong.packedCompletedSpan; simp; omega
     refine ⟨?_, ?_, ih hrest (fun c' hc' => hpos c' (List.mem_cons_of_mem _ hc')) ?_⟩
-    · rw [heq cur (Nat.le_refl cur) (by rw [hspan]; omega)]
+    · rw [hsize, heq cur (Nat.le_refl cur) (by rw [hspan]; omega)]
       exact hhead
     · intro j hj1 hj2
-      rw [heq (cur + j) (by omega) (by rw [hspan]; omega)]
+      rw [hsize, heq (cur + j) (by omega) (by rw [hspan]; omega)]
       exact hskip j hj1 hj2
     · intro q hlo hhi
       exact heq q (by omega) (by rw [hspan]; omega)
 
-@[oasis_helper]
-theorem completedPhasesOk_snoc {size : Nat} {phases : List Phase}
-    {cur : Nat} {cs : List Strong.PackedCompletedEntry} {cNew : Strong.PackedCompletedEntry}
-    (hok : CompletedPhasesOk size phases cur cs)
-    (hhead : phases[(cur + Strong.packedCompletedSpan cs) % size]? = some .used)
-    (hskip : ∀ j, 1 ≤ j → j < cNew.req.slotCount →
-      phases[(cur + Strong.packedCompletedSpan cs + j) % size]? = some .skipped) :
-    CompletedPhasesOk size phases cur (cs ++ [cNew]) := by
-  induction cs generalizing cur with
-  | nil =>
-    have h0 : cur + Strong.packedCompletedSpan [] = cur := by
-      unfold Strong.packedCompletedSpan; simp
-    rw [h0] at hhead hskip
-    exact ⟨hhead, hskip, trivial⟩
-  | cons c rest ih =>
-    rcases hok with ⟨hh, hs, hr⟩
-    have hspan : cur + Strong.packedCompletedSpan (c :: rest) =
-        cur + c.req.slotCount + Strong.packedCompletedSpan rest := by
-      unfold Strong.packedCompletedSpan; simp; omega
-    rw [hspan] at hhead hskip
-    exact ⟨hh, hs, ih hr hhead hskip⟩
-
-/-- Every ring slot carries the ownership phase matching the coupled queue: completed heads are
-    `.used`, skipped tails are `.skipped`, `[U .. P)` are `.available`, and free slots outside
-    `[C .. P)` are `.driver`. -/
-structure PhasesOk (size C U P : Nat)
-    (cs : List Strong.PackedCompletedEntry) (phases : List Phase) : Prop where
-  len : phases.length = size
-  completed : CompletedPhasesOk size phases C cs
-  available : ∀ q, U ≤ q → q < P → phases[q % size]? = some .available
-  free : ∀ s, s < size → (∀ q, C ≤ q → q < P → s ≠ q % size) → phases[s]? = some .driver
+private theorem completedPhasesOk_congr {s t : State} {cur : Nat}
+    {cs : List Strong.PackedCompletedEntry}
+    (hok : s.completedPhasesOkAux cur cs) (hsize : t.world.dev.cfg.size = s.world.dev.cfg.size)
+    (hend : t.world.completedSlots = s.world.completedSlots)
+    (hpos : ∀ c ∈ cs, 0 < c.req.slotCount)
+    (heq : ∀ q, cur ≤ q → q < cur + Strong.packedCompletedSpan cs →
+      t.phases[q % s.world.dev.cfg.size]? = s.phases[q % s.world.dev.cfg.size]?) :
+    t.completedPhasesOkAux cur cs := by
+  simpa using completedPhasesOk_append (t := t) (extra := []) hok hsize hpos heq hend.symm
 
 private theorem completedEntries_unique {size cur : Nat} {ring : List PackedDesc}
     {active : List PackedDrvActiveReq} {cs1 cs2 : List Strong.PackedCompletedEntry}
@@ -303,6 +300,23 @@ theorem witness_mem_unpopped {pol : QueuePolicy} {ram : RamLayout}
     e.req ∈ w.drv.activeReqs :=
   (wit.active_mem e.req).mpr (List.mem_append_right _ (List.mem_map.mpr ⟨e, he, rfl⟩))
 
+private theorem State.PhasesOk.transfer {pol : QueuePolicy} {ram : RamLayout}
+    {s t : State} {wit : Strong.PackedCoupledWitness pol ram s.world}
+    (h : s.PhasesOk wit) (hsize : t.world.dev.cfg.size = s.world.dev.cfg.size)
+    (hc : t.world.consumedSlots = s.world.consumedSlots)
+    (hu : t.world.completedSlots = s.world.completedSlots)
+    (hp : t.world.publishedSlots = s.world.publishedSlots) (heq : t.phases = s.phases)
+    (next : Strong.PackedCoupledWitness pol ram t.world)
+    (entries : next.completedEntries = wit.completedEntries) : t.PhasesOk next where
+  len := by rw [heq, hsize, h.len]
+  completed := by
+    rw [entries, hc]
+    exact completedPhasesOk_congr (s := s) (t := t) h.completed hsize hu
+      (fun c mem => (wit.reqs_valid c.req (witness_mem_completed wit mem)).1)
+      (fun _ _ _ => by rw [heq])
+  available := by rw [hu, hp, heq, hsize]; exact h.available
+  free := by rw [hc, hp, heq, hsize]; exact h.free
+
 /-! ## 2. Coupling Invariant & Initialization -/
 
 /-- Coupled invariant relating `PackedOwnership.State` to `Strong.PackedCoupledInv`,
@@ -310,8 +324,7 @@ theorem witness_mem_unpopped {pol : QueuePolicy} {ram : RamLayout}
 def Coupled (pol : QueuePolicy) (ram : RamLayout) (s : State) : Prop :=
   Strong.PackedCoupledInv pol ram s.world ∧
   ∃ wit : Strong.PackedCoupledWitness pol ram s.world,
-    PhasesOk s.world.dev.cfg.size s.world.consumedSlots s.world.completedSlots
-      s.world.publishedSlots wit.completedEntries s.phases ∧
+    s.PhasesOk wit ∧
     (s.world.dev.cfg.features.inOrder = true →
       s.world.drv.activeReqs =
         wit.completedEntries.map (·.req) ++
@@ -324,7 +337,7 @@ theorem Coupled.world_inv {pol : QueuePolicy} {ram : RamLayout} {s : State}
     (h : Coupled pol ram s) : Strong.PackedCoupledInv pol ram s.world :=
   h.1
 
-/-- Transfer `PhasesOk` and `inOrder` FIFO order from an expected pipeline decomposition
+/-- Transfer `State.PhasesOk` and `inOrder` FIFO order from an expected pipeline decomposition
     onto any witness of `hinv`. -/
 @[oasis_helper]
 theorem coupled_of_expected {pol : QueuePolicy} {ram : RamLayout}
@@ -343,8 +356,8 @@ theorem coupled_of_expected {pol : QueuePolicy} {ram : RamLayout}
       s.world.ring s.world.poppedSlots unp)
     (hunp_span : Strong.packedUnpoppedSpan unp = s.world.publishedSlots - s.world.poppedSlots)
     (hunp_mem : ∀ e ∈ unp, e.req ∈ s.world.drv.activeReqs)
-    (hph : PhasesOk s.world.dev.cfg.size s.world.consumedSlots s.world.completedSlots
-      s.world.publishedSlots cs s.phases)
+    (hph : ∀ wit : Strong.PackedCoupledWitness pol ram s.world, wit.completedEntries = cs →
+      s.PhasesOk wit)
     (hfifo : s.world.dev.cfg.features.inOrder = true →
       s.world.drv.activeReqs =
         cs.map (·.req) ++ inF.map Prod.fst ++ unp.map (·.req)) :
@@ -365,7 +378,7 @@ theorem coupled_of_expected {pol : QueuePolicy} {ram : RamLayout}
       wit.unpopped_ok hunp_ok (fun _ he => witness_mem_unpopped wit he) hunp_mem
       (wit.unpopped_span.trans hunp_span.symm)
   refine ⟨wit, ?_, ?_⟩
-  · rw [hcs_eq]; exact hph
+  · exact hph wit hcs_eq
   · rw [hcs_eq, hinF_fst_eq, hunp_req_eq]; exact hfifo
 
 /-- Every well-formed initial Packed queue satisfies `Coupled`. -/
@@ -393,7 +406,7 @@ theorem init_coupled (pol : QueuePolicy) (ram : RamLayout) (cfg : VqConfig)
   }, ?_, ?_⟩
   · refine {
       len := by simp [init, initPackedCoupledWorld, initPackedDevState]
-      completed := trivial
+      completed := rfl
       available := by intro q _ hq; cases hq
       free := by
         intro s hs _
