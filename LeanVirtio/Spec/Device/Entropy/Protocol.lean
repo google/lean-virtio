@@ -149,12 +149,6 @@ def oasisStrict : EntropyPolicy := {}
 
 end EntropyPolicy
 
-/-- Repeat a deterministic sequence for tests and the executable oracle. -/
-def cyclicEntropySource (bytes : List UInt8) : Option (Nat → UInt8) :=
-  match h : bytes.length with
-  | 0 => none
-  | n + 1 => some fun i => bytes[i % (n + 1)]'(by rw [h]; exact Nat.mod_lt _ (Nat.succ_pos n))
-
 /-- Static Entropy Device configuration (§5.4):
     - `source`: byte oracle indexed by the session cursor, or `none` when unavailable.
       Randomness quality is an assumption, not a property of the protocol.
@@ -162,10 +156,9 @@ def cyclicEntropySource (bytes : List UInt8) : Option (Nat → UInt8) :=
       `none` fills up to `min writableCap (U32_MOD - 1)`)
     - `policy`: handling policy for malformed driver chains (`AMB-ENT-01`, `AMB-ENT-02`) -/
 structure EntropyConfig where
-  source   : Option (Nat → UInt8) := cyclicEntropySource [0xA5, 0x5A, 0x3C, 0xC3]
+  source   : Option (Nat → UInt8)
   maxChunk : Option Nat := none
   policy   : EntropyPolicy := EntropyPolicy.oasisStrict
-  deriving Inhabited
 
 /-- Dynamic session state of the Entropy Device (§5.4). -/
 structure EntropyState where

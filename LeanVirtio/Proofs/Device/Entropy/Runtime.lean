@@ -1994,7 +1994,7 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     statusHasBit res.1.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
     res.2 = .queueFaulted (.invalidCompletionId reqId) (pciConfigIrqWillDeliver pciCfg ds.bridged.transport) := by
   have hFault := T_pciDevice_fault_propagates_needs_reset_and_halts
-    (entropyProtocol {}) pciCfg pol ds ENTROPY_REQUESTQ (.popSplit 0 0 0 [] []) hLive
+    (entropyProtocol { source := none }) pciCfg pol ds ENTROPY_REQUESTQ (.popSplit 0 0 0 [] []) hLive
   have hIrq : (latchPciDeviceFault pciCfg ds.bridged ENTROPY_REQUESTQ).2 =
       pciConfigIrqWillDeliver pciCfg ds.bridged.transport := hFault.2.2.1
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
@@ -2031,7 +2031,7 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     statusHasBit res.1.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
     res.2 = .queueFaulted (.invalidCompletionId reqId) true := by
   have hFault := T_mmioDevice_fault_propagates_needs_reset_and_halts
-    (entropyProtocol {}) mmioCfg pol ds ENTROPY_REQUESTQ (.popSplit 0 0 0 [] []) hLive
+    (entropyProtocol { source := none }) mmioCfg pol ds ENTROPY_REQUESTQ (.popSplit 0 0 0 [] []) hLive
   have hIrq : (latchMmioDeviceFault mmioCfg ds.bridged ENTROPY_REQUESTQ).2 = true := hFault.2.2.1
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
   simp at hCan'
@@ -2432,7 +2432,7 @@ theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
         handleEntropyChain, rBad, ENTROPY_REQUESTQ]
   transport_inhabited := by
     let ram : RamLayout := { ranges := [{ addr := 0x1000, len := 0x10000 }] }
-    let cfg : EntropyConfig := {}
+    let cfg : EntropyConfig := { source := some UInt8.ofNat }
     have hServ : entropyContract.Serviceable cfg := ⟨rfl, by unfold entropyReady; decide⟩
     exact ⟨⟨cfg, mkEntropyPciConfig ram 16, hServ, by decide⟩,
            ⟨cfg, mkEntropyMmioConfig ram 16, hServ, by decide⟩⟩

@@ -532,10 +532,10 @@ theorem T_entropy_driver_roundtrip_under_nodup
     let rZero : List GuestRange := [⟨0x1000, 0⟩]
     let wBuf : List GuestRange := [⟨0x2000, 4⟩]
     let mem0 : ByteMem := fun _ => 0x11
-    let cfgStrict : EntropyConfig := { policy := { readablePolicy := .rejectFault } }
-    let cfgZero   : EntropyConfig := { policy := { readablePolicy := .completeZero } }
-    let cfgLenient : EntropyConfig := { policy := { readablePolicy := .ignoreReadableFillWritable } }
-    let cfgPermZeroLen : EntropyConfig := { policy := { readablePolicy := .rejectFault, zeroLenReadableIsViolation := false } }
+    let cfgStrict : EntropyConfig := { source := some UInt8.ofNat }
+    let cfgZero := { cfgStrict with policy.readablePolicy := .completeZero }
+    let cfgLenient := { cfgStrict with policy.readablePolicy := .ignoreReadableFillWritable }
+    let cfgPermZeroLen := { cfgStrict with policy.zeroLenReadableIsViolation := false }
     (match execDeviceProtocolChain (entropyProtocol cfgStrict) initEntropyState mem0 ENTROPY_REQUESTQ rBuf wBuf with
      | .faulted _ _ (.forbiddenReadableBuffers 4) => true | _ => false) = true ∧
     (match execDeviceProtocolChain (entropyProtocol cfgZero) initEntropyState mem0 ENTROPY_REQUESTQ rBuf wBuf with
@@ -571,8 +571,8 @@ theorem T_entropy_driver_roundtrip_under_nodup
       ¬ EntropyDeviceResponseValid writable payload usedLen) ∧
     (let wZero : List GuestRange := [⟨0x2000, 0⟩]
      let mem0 : ByteMem := fun _ => 0x22
-     let cfgStrict : EntropyConfig := { policy := { zeroCapPolicy := .rejectFault } }
-     let cfgZero   : EntropyConfig := { policy := { zeroCapPolicy := .completeZero } }
+     let cfgStrict : EntropyConfig := { source := some UInt8.ofNat }
+     let cfgZero := { cfgStrict with policy.zeroCapPolicy := .completeZero }
      (match execDeviceProtocolChain (entropyProtocol cfgStrict) initEntropyState mem0 ENTROPY_REQUESTQ [] wZero with
       | .faulted _ _ .zeroWritableCapacity => true | _ => false) = true ∧
      (match execDeviceProtocolChain (entropyProtocol cfgZero) initEntropyState mem0 ENTROPY_REQUESTQ [] wZero with

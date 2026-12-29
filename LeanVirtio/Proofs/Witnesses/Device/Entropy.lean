@@ -72,7 +72,7 @@ set_option maxRecDepth 4096
 @[expose] def witnessPol : QueuePolicy := QueuePolicy.oasisStrict
 
 @[expose] def witnessEntCfg (maxChunk : Option Nat := none) : EntropyConfig :=
-  { source   := cyclicEntropySource [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]
+  { source   := some fun i => #v[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88][i % 8]
     maxChunk := maxChunk
     policy   := EntropyPolicy.oasisStrict }
 
@@ -667,7 +667,7 @@ set_option maxRecDepth 4096
     both fault with `.emptyEntropySource` without writing guest RAM or publishing `used.len = 0` (§5.4.6.2). -/
 @[oasis_helper] theorem neg_entropy_empty_pool_and_zero_maxChunk_fault :
     let unavailableCfg : EntropyConfig := { source := none }
-    let zeroChunkCfg : EntropyConfig := { maxChunk := some 0 }
+    let zeroChunkCfg := witnessEntCfg (some 0)
     let w := [GuestRange.mk 0x100020000 8]
     let out1 := execDeviceProtocolChain (entropyProtocol unavailableCfg) initEntropyState sentinelMem 0 [] w
     let out2 := execDeviceProtocolChain (entropyProtocol zeroChunkCfg) initEntropyState sentinelMem 0 [] w
