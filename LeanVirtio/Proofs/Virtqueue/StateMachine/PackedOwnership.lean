@@ -16,6 +16,7 @@ limitations under the License.
 
 module
 
+public import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipSim
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.Queue
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.Queue
 public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
@@ -36,8 +37,7 @@ public section
 namespace LeanVirtio.PackedOwnership
 
 /-- A device store cannot change a descriptor after the device marks it used. -/
-@[oasis "packed.desc.dev_no_change_after_used" obligation]
-theorem device_no_change_after_used (d : PackedDesc) (op : Store)
+private theorem device_store_after_used (d : PackedDesc) (op : Store)
     (result : Phase × PackedDesc) (h : store .device .used d op = some result) :
     result.2 = d := by
   by_cases he : op.apply d = d <;> simp [store, he, guard, Option.bind_eq_some_iff] at h
@@ -45,8 +45,7 @@ theorem device_no_change_after_used (d : PackedDesc) (op : Store)
   rfl
 
 /-- A driver store cannot change a descriptor after the driver makes it available. -/
-@[oasis "packed.desc.drv_no_change_after_avail" obligation]
-theorem driver_no_change_after_avail (d : PackedDesc) (op : Store)
+private theorem driver_store_after_avail (d : PackedDesc) (op : Store)
     (result : Phase × PackedDesc) (h : store .driver .available d op = some result) :
     result.2 = d := by
   by_cases he : op.apply d = d <;> simp [store, he, guard, Option.bind_eq_some_iff] at h
@@ -232,6 +231,214 @@ private theorem trace_observes_slot {pol : QueuePolicy} {ram : RamLayout}
     · obtain ⟨seen, mem, observed⟩ := ih released free
       exact ⟨seen, List.mem_cons_of_mem _ mem, observed⟩
 
+/-! ## Descriptor stability between handoffs -/
+
+/-- Slots published by a successful driver action, including the tails of a chain. -/
+def Publishes (pol : QueuePolicy) (ram : RamLayout) (s : State) (act : PackedCoupledAction)
+    (slot : Nat) : Prop :=
+  ∃ id count, (stepPackedCoupled pol ram s.world act).2 = .drvPublished id count ∧
+    slot ∈ packedChainSlots s.world.drv.cfg.size s.world.drv.availCursor.index count
+
+/-- A completion returns its used head and the slots skipped by that head. -/
+def Returns (pol : QueuePolicy) (ram : RamLayout) (s : State) (act : PackedCoupledAction)
+    (slot : Nat) : Prop :=
+  let (target, out) := stepPackedCoupled pol ram s.world act
+  ∃ id len pos, out = .devStep (.completed id len pos) ∧
+    (slot = pos.index ∨ slot ∈ packedChainSlots s.world.dev.cfg.size s.world.dev.usedCursor.index
+      (target.completedSlots - s.world.completedSlots))
+
+private theorem store_phase {writer : Writer} {p q : Phase} {d d' : PackedDesc} {op : Store}
+    (h : store writer p d op = some (q, d')) :
+    q = p ∨ q = (if writer = .driver then Phase.available else Phase.used) := by
+  by_cases same : op.apply d = d
+  · simp [store, same] at h
+    exact .inl h.1.symm
+  cases writer <;> simp [store, same, guard, Option.bind_eq_some_iff] at h ⊢ <;> grind
+
+private theorem commit_phase {s t : State} {writer : Writer} {slots : List Nat}
+    {target : PackedCoupledWorld} (h : commit s writer slots target = some t) (i : Nat) :
+    t.phases[i]? = if i ∈ slots then
+      some (if writer = .driver then Phase.available else Phase.used) else s.phases[i]? := by
+  induction slots generalizing s with
+  | nil =>
+    simp [commit, guard, Option.bind_eq_some_iff] at h
+    rcases h with ⟨_, rfl⟩
+    simp
+  | cons j js ih =>
+    simp [commit, guard, Option.bind_eq_some_iff] at h
+    obtain ⟨d, _, mid, fields, posted, flags, flip, rest⟩ := h
+    rw [ih rest]
+    by_cases hmem : i ∈ js
+    · simp [hmem]
+    simp only [List.mem_cons, hmem, or_false, ite_false]
+    simp [write, Option.bind_eq_some_iff] at fields flags
+    obtain ⟨old, _, p, hp, q, staged, h₁, rfl⟩ := fields
+    obtain ⟨_, _, _, hq, r, _, h₂, rfl⟩ := flags
+    by_cases he : i = j
+    · subst j
+      have hi := (List.getElem?_eq_some_iff.mp hp).1
+      simp [hi] at hq flip ⊢
+      simp [hi] at hp
+      have := store_phase h₁
+      have := store_phase h₂
+      grind
+    · simp [he, List.getElem?_set_ne (Ne.symm he)]
+
+private theorem observe_available_iff {s t : State} {pol : QueuePolicy} {ram : RamLayout}
+    (h : Coupled pol ram s) (ho : observe s = some t) (i : Nat) :
+    t.phases[i]? = some .available ↔ s.phases[i]? = some .available := by
+  simp [observe, guard, Option.bind_eq_some_iff] at ho
+  obtain ⟨head, drv, count, _, tails, rfl⟩ := ho
+  dsimp only
+  rw [foldl_set_getElem?]
+  split
+  · rename_i hm
+    have ⟨hsz, _⟩ := Strong.packedWF_size_bounds h.world_inv.wf
+    have hidx : s.world.drv.usedCursor.index < s.world.drv.cfg.size := by
+      rw [h.world_inv.cfg_eq, h.world_inv.drv_used_eq, Strong.packedPos_index hsz]
+      exact Nat.mod_lt _ hsz
+    have mem := hm.1
+    have htail : i = s.world.drv.usedCursor.index ∨ i ∈
+        (packedChainSlots s.world.drv.cfg.size s.world.drv.usedCursor.index count).drop 1 := by
+      have hn : s.world.drv.cfg.size ≠ 0 := by omega
+      cases count with
+      | zero => simp [packedChainSlots] at mem
+      | succ n =>
+        simpa [packedChainSlots, hn, List.range_succ_eq_map, Nat.mod_eq_of_lt hidx] using mem
+    rcases htail with rfl | ht
+    · simp [head]
+    · have := tails i (by simpa using ht)
+      simp [this]
+  · rfl
+
+private theorem step_available_iff {pol : QueuePolicy} {ram : RamLayout} {s t : State}
+    {act : PackedCoupledAction} (h : Coupled pol ram s) (next : step pol ram s act = some t)
+    (hr : act ≠ .resetAll) (i : Nat) :
+    t.phases[i]? = some .available ↔ Publishes pol ram s act i ∨
+      (s.phases[i]? = some .available ∧ ¬ Returns pol ram s act i) := by
+  unfold step at next
+  dsimp only at next
+  split at next
+  · contradiction
+  · have same : t.phases[i]? = some .available ↔ s.phases[i]? = some .available := by
+      cases ho : observe s with
+      | none => simp [ho] at next; subst t; rfl
+      | some u => simp [ho] at next; subst t; exact observe_available_iff h ho i
+    rw [same]
+    cases hc : packedDrvConsumeUsed s.world.ring s.world.drv <;>
+      simp [Publishes, Returns, stepPackedCoupled, hc]
+  · unfold Publishes Returns
+    generalize stepPackedCoupled pol ram s.world act = res at next ⊢
+    obtain ⟨target, out⟩ := res
+    dsimp only at next ⊢
+    split at next
+    · rename_i id count
+      let slots := packedChainSlots s.world.drv.cfg.size s.world.drv.availCursor.index count
+      have perm : (slots.rotateLeft 1).Perm slots := by
+        unfold List.rotateLeft
+        dsimp only
+        split
+        · exact List.Perm.refl _
+        · exact List.perm_append_comm.trans (by rw [List.take_append_drop])
+      rw [commit_phase next i]
+      unfold slots at perm
+      simp only [perm.mem_iff]
+      split <;> simp <;> grind
+    · rename_i id len pos
+      simp [finish, guard, Option.bind_eq_some_iff] at next
+      obtain ⟨posted, hc, hskip, rfl⟩ := next
+      dsimp only
+      rw [foldl_set_getElem?]
+      have hpost := commit_phase hc i
+      let slots := packedChainSlots s.world.dev.cfg.size s.world.dev.usedCursor.index
+        (target.completedSlots - s.world.completedSlots)
+      by_cases head : i = pos.index
+      · simp [head] at hpost ⊢
+        simp [hpost]
+      by_cases mem : i ∈ slots
+      · have hi : posted.phases[i]? = some .available := hskip i mem head
+        have bound := (List.getElem?_eq_some_iff.mp hi).1
+        simp [head, show i ∈ packedChainSlots _ _ _ from mem, bound]
+      · simp [head] at hpost
+        simp [head, show i ∉ packedChainSlots _ _ _ from mem, hpost]
+    · simp [guard, Option.bind_eq_some_iff] at next
+      obtain ⟨_, rfl⟩ := next
+      grind
+
+private theorem coupled_next {pol : QueuePolicy} {ram : RamLayout} {s t : State}
+    {act : PackedCoupledAction} (h : Coupled pol ram s) (next : step pol ram s act = some t) :
+    Coupled pol ram t := by
+  obtain ⟨u, hu, hc, _⟩ := step_simulates pol ram s act h
+  rw [next] at hu
+  cases hu
+  exact hc
+
+private theorem trace_handoff {pol : QueuePolicy} {ram : RamLayout} {s t : State}
+    {events : List (State × PackedCoupledAction)} {slot : Nat} (h : Coupled pol ram s)
+    (trace : RunningTrace pol ram s events t) :
+    (s.phases[slot]? ≠ some .available → t.phases[slot]? = some .available →
+      ∃ w act, (w, act) ∈ events ∧ Publishes pol ram w act slot) ∧
+    (s.phases[slot]? = some .available → t.phases[slot]? ≠ some .available →
+      ∃ w act, (w, act) ∈ events ∧ Returns pol ram w act slot) := by
+  induction trace with
+  | nil => simp
+  | @cons s u last act events notReset next rest ih =>
+    have change := step_available_iff h next notReset slot
+    obtain ⟨publish, complete⟩ := ih (coupled_next h next)
+    constructor
+    · intro held free
+      by_cases hu : u.phases[slot]? = some .available
+      · exact ⟨s, act, by simp, (change.mp hu).resolve_right (fun ha => held ha.1)⟩
+      obtain ⟨w, a, mem, pub⟩ := publish hu free
+      exact ⟨w, a, List.mem_cons_of_mem _ mem, pub⟩
+    · intro free held
+      by_cases ret : Returns pol ram s act slot
+      · exact ⟨s, act, by simp, ret⟩
+      obtain ⟨w, a, mem, done⟩ := complete (change.mpr (.inr ⟨free, ret⟩)) held
+      exact ⟨w, a, List.mem_cons_of_mem _ mem, done⟩
+
+/-- After the device flips USED, another device change to that descriptor requires
+    an intervening driver publication of the same slot. A driver poll is not enough. -/
+@[oasis "packed.desc.dev_no_change_after_used" obligation]
+theorem device_no_change_after_used {pol : QueuePolicy} {ram : RamLayout}
+    {s before after : State} {events : List (State × PackedCoupledAction)}
+    {act : PackedCoupledAction} {id len : Nat} {pos : PackedIndex} {op : Store}
+    (h : Coupled pol ram s)
+    (used : (stepPackedCoupled pol ram s.world act).2 = .devStep (.completed id len pos))
+    (trace : RunningTrace pol ram s ((s, act) :: events) before)
+    (written : write before .device pos.index op = some after)
+    (changed : after.world.ring.descRing[pos.index]? ≠ before.world.ring.descRing[pos.index]?) :
+    ∃ w a, (w, a) ∈ events ∧ Publishes pol ram w a pos.index := by
+  cases trace with
+  | @cons _ returned _ _ _ hr next rest =>
+    have held : returned.phases[pos.index]? ≠ some .available := by
+      rw [Ne, step_available_iff h next hr]
+      have ret : Returns pol ram s act pos.index := ⟨id, len, pos, used, .inl rfl⟩
+      simp [Publishes, used, ret]
+    apply (trace_handoff (coupled_next h next) rest).1 held
+    apply Classical.byContradiction
+    intro hp
+    exact changed (write_frame written (i := pos.index) hp).2
+
+/-- After the driver flips AVAIL, another driver change requires a completion covering
+    that slot. The completion may return a chain without writing USED on each tail. -/
+@[oasis "packed.desc.drv_no_change_after_avail" obligation]
+theorem driver_no_change_after_avail {pol : QueuePolicy} {ram : RamLayout}
+    {s before after : State} {events : List (State × PackedCoupledAction)}
+    {act : PackedCoupledAction} {slot : Nat} {op : Store}
+    (h : Coupled pol ram s)
+    (avail : Publishes pol ram s act slot)
+    (trace : RunningTrace pol ram s ((s, act) :: events) before)
+    (written : write before .driver slot op = some after)
+    (changed : after.world.ring.descRing[slot]? ≠ before.world.ring.descRing[slot]?) :
+    ∃ w a, (w, a) ∈ events ∧ Returns pol ram w a slot := by
+  cases trace with
+  | cons hr next rest =>
+    have available := (step_available_iff h next hr slot).mpr (.inl avail)
+    apply (trace_handoff (coupled_next h next) rest).2 available
+    intro held
+    exact changed (write_frame written (i := slot) (by simp [Protected, held])).2
+
 /-- After publishing a slot, a driver must observe a used completion covering it
     before changing that descriptor again in the same running queue. -/
 @[oasis "packed.desc.drv_observe_used_before_reuse" obligation]
@@ -315,6 +522,20 @@ private theorem neg_reuse_without_observation :
       let t ← observe s
       let op := Store.fields 0x6000 16 1
       pure (write s .driver 0 op, (write t .driver 0 op).isSome)) = some (none, true) := by decide
+
+-- The completion returns both slots. Polling allows driver reuse, but only a new
+-- publication lets the device change the descriptor again.
+private example :
+    (do
+      let posted ← advance (init cfg) publish
+      let popped ← advance posted .devPopAvail
+      let returned ← advance popped (.devCompleteHead 8)
+      let reclaimed ← observe returned
+      let reposted ← advance reclaimed publish
+      let op := Store.fields 0 0 0
+      pure (write popped .driver 1 op, write returned .driver 1 op,
+        (write reclaimed .driver 1 op).isSome, write reclaimed .device 0 op,
+        (write reposted .device 0 op).isSome)) = some (none, none, true, none, true) := by decide
 
 private def twoPopped (inOrder : Bool) : Option State := do
   let s := init { cfg with features.inOrder := inOrder }

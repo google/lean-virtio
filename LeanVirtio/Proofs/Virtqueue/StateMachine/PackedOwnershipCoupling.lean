@@ -15,17 +15,13 @@ limitations under the License.
 -/
 
 /-
-Totality and simulation of `PackedOwnership.step` over `stepPackedCoupled` (§2.8.15–16).
-Kept in a dedicated module so `PackedOwnership.lean` isolates the three normative
-descriptor-ownership obligations cleanly.
+Relate the packed queue's cursors and pending requests to per-slot ownership (§2.8.15–16).
 -/
 
 module
 
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
-public import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnership
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnership
 public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
 import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
 public meta import LeanVirtio.Trace.Attr

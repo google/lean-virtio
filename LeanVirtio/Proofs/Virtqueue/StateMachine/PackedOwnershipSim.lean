@@ -27,8 +27,6 @@ public import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedReplay
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.PackedReplay
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
 import all LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
-public import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnership
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnership
 public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
 import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
 import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipPublish

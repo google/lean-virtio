@@ -1752,7 +1752,7 @@ disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:dev-the-virtqueue-descriptor-table#74b72fa8",
 ]
-summary = "A USED flip prevents further device changes until republication. `PackedOwnership.step_simulates` proves that every coupled step, including out-of-order completion, succeeds under the field and flag store checks and yields the same queue state."
+summary = "After the device marks a descriptor used, a later device change requires an intervening driver publication of the same slot. A driver poll alone does not permit the device to change it."
 positive_witnesses = ["LeanVirtio.PackedOwnership.Examples.pos_ownership_cycle"]
 negative_witnesses = ["LeanVirtio.PackedOwnership.Examples.neg_device_after_used"]
 
@@ -1778,7 +1778,7 @@ disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:drv-the-virtqueue-descriptor-table#9d6e4bec",
 ]
-summary = "The AVAIL flip prevents driver changes until reclamation. `PackedOwnership.run_simulates` proves that all coupled action sequences from a well-formed queue, including direct and indirect publication, pass the ownership checks and yield the same queue state."
+summary = "After the driver publishes a descriptor, a later driver change requires an intervening completion covering that slot. The used head can also return skipped chain slots. The separate observation rule governs reuse."
 positive_witnesses = ["LeanVirtio.PackedOwnership.Examples.pos_ownership_cycle"]
 negative_witnesses = ["LeanVirtio.PackedOwnership.Examples.neg_driver_after_avail"]
 
