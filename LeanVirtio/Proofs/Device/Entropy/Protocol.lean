@@ -60,13 +60,10 @@ open LeanVirtio.Transport
       transportReservedFeaturesMask kind sriovCap := by
   simp [DeviceProfile.allowedFeaturesMask, entropyProfile]
 
-/-- `drawCyclicBytes` produces exact length `count` whenever `pool ≠ []`. -/
-@[oasis_helper] theorem drawCyclicBytes_length (pool : List UInt8) (cursor count : Nat)
-    (hNonEmpty : pool ≠ []) :
-    (drawCyclicBytes pool cursor count).length = count := by
-  cases pool with
-  | nil => exact absurd rfl hNonEmpty
-  | cons _ _ => simp [drawCyclicBytes]
+/-- The number of bytes drawn does not depend on the oracle's values. -/
+@[oasis_helper] theorem drawEntropyBytes_length (source : Nat → UInt8) (cursor count : Nat) :
+    (drawEntropyBytes source cursor count).length = count := by
+  simp [drawEntropyBytes]
 
 /-- `entropyTargetFillLen` satisfies `1 ≤ n ≤ writableCap` and `n < U32_MOD` whenever
     `writableCap > 0` and `cfg.maxChunk ≠ some 0`. -/
@@ -380,10 +377,10 @@ private theorem transportReservedFeaturesMask_no_device_bit
 
 /-- **§5.4.6 Compliant Execution Theorem**:
     On any valid §5.4.6.1 driver request (`EntropyDriverRequestValid cfg.policy readable writable`)
-    with a non-empty entropy pool (`cfg.pool ≠ []`) and positive chunk cap (`∀ k, maxChunk = some k → 1 ≤ k`),
+    with any available byte oracle and positive chunk cap (`∀ k, maxChunk = some k → 1 ≤ k`),
     `execDeviceProtocolChain (entropyProtocol cfg)` completes on `ENTROPY_REQUESTQ` (`0`) with:
     1. `usedLen = entropyTargetFillLen cfg (totalRangeBytes writable)` satisfying `EntropyDeviceResponseValid`
-    2. Exact written bytes `payload := drawCyclicBytes cfg.pool st.cursor usedLen`
+    2. Exact written bytes `payload := drawEntropyBytes source st.cursor usedLen`
     3. Updated `EntropyState` advancing `cursor` and `totalBytesServed` by `usedLen` and `requestsServed` by `1`
     4. Spatial write confinement: every byte outside `(flatRanges writable).take usedLen` is unmodified. -/
 @[model_check "entropy.op.place_random_bytes_and_partial_fill", oasis_helper]
@@ -391,10 +388,10 @@ theorem T_entropy_step_compliant
     (cfg : EntropyConfig) (st : EntropyState) (mem : ByteMem)
     (readable writable : List GuestRange)
     (hReq : EntropyDriverRequestValid cfg.policy readable writable)
-    (hPool : cfg.pool ≠ [])
+    {source : Nat → UInt8} (hSource : cfg.source = some source)
     (hChunk : ∀ k, cfg.maxChunk = some k → 1 ≤ k) :
     let n := entropyTargetFillLen cfg (totalRangeBytes writable)
-    let payload := drawCyclicBytes cfg.pool st.cursor n
+    let payload := drawEntropyBytes source st.cursor n
     let st' : EntropyState :=
       { cursor           := st.cursor + n
         totalBytesServed := st.totalBytesServed + n
@@ -405,9 +402,7 @@ theorem T_entropy_step_compliant
     EntropyDeviceResponseValid writable payload n ∧
     (∀ a, a ∉ (flatRanges writable).take n → mem' a = mem a) := by
   have hBnd := entropyTargetFillLen_bounds cfg (totalRangeBytes writable) hReq.has_writable_cap hChunk
-  have hLen : (drawCyclicBytes cfg.pool st.cursor (entropyTargetFillLen cfg (totalRangeBytes writable))).length =
-      entropyTargetFillLen cfg (totalRangeBytes writable) :=
-    drawCyclicBytes_length cfg.pool st.cursor _ hPool
+  have hLen := drawEntropyBytes_length source st.cursor (entropyTargetFillLen cfg (totalRangeBytes writable))
   have hReadBadF : (if cfg.policy.zeroLenReadableIsViolation then !readable.isEmpty
                     else !(readByteStream mem readable).isEmpty) = false := by
     have hNoR := hReq.no_readable
@@ -419,10 +414,6 @@ theorem T_entropy_step_compliant
     · simp only [hZ, ↓reduceIte] at hNoR ⊢
       subst hNoR; rfl
   have hCapNe0 : (totalRangeBytes writable == 0) = false := beq_false_of_ne (by have := hReq.has_writable_cap; omega)
-  have hPoolF : cfg.pool.isEmpty = false := by
-    cases hp : cfg.pool with
-    | nil => exact absurd hp hPool
-    | cons _ _ => rfl
   have hNNe0 : (entropyTargetFillLen cfg (totalRangeBytes writable) == 0) = false :=
     beq_false_of_ne (by omega)
   have hHandle :
@@ -432,10 +423,10 @@ theorem T_entropy_step_compliant
         { cursor           := st.cursor + entropyTargetFillLen cfg (totalRangeBytes writable)
           totalBytesServed := st.totalBytesServed + entropyTargetFillLen cfg (totalRangeBytes writable)
           requestsServed   := st.requestsServed + 1 }
-        (drawCyclicBytes cfg.pool st.cursor (entropyTargetFillLen cfg (totalRangeBytes writable))) := by
+        (drawEntropyBytes source st.cursor (entropyTargetFillLen cfg (totalRangeBytes writable))) := by
     unfold entropyProtocol handleEntropyChain
     dsimp only
-    simp [hReadBadF, hCapNe0, hPoolF, hNNe0]
+    simp [hReadBadF, hCapNe0, hSource, hNNe0]
   have hExec :
       execDeviceProtocolChain (entropyProtocol cfg) st mem ENTROPY_REQUESTQ readable writable =
       .completed
@@ -443,7 +434,7 @@ theorem T_entropy_step_compliant
           totalBytesServed := st.totalBytesServed + entropyTargetFillLen cfg (totalRangeBytes writable)
           requestsServed   := st.requestsServed + 1 }
         (writeConsumerStream mem writable
-          (drawCyclicBytes cfg.pool st.cursor (entropyTargetFillLen cfg (totalRangeBytes writable))))
+          (drawEntropyBytes source st.cursor (entropyTargetFillLen cfg (totalRangeBytes writable))))
         (entropyTargetFillLen cfg (totalRangeBytes writable)) := by
     unfold execDeviceProtocolChain
     dsimp only
@@ -710,22 +701,14 @@ theorem entropy_step_places_nonzero_bytes
   unfold entropyProtocol handleEntropyChain at hHandle
   dsimp only at hHandle
   simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hReadBadF, hCapNe0] at hHandle
-  cases hEmpty : (cfg.pool.isEmpty || entropyTargetFillLen cfg (totalRangeBytes writable) == 0) with
-  | true =>
-    simp [hEmpty] at hHandle
-  | false =>
-    simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne] at hEmpty
-    have hPool : cfg.pool ≠ [] := by
-      cases hp : cfg.pool with
-      | nil => simp [hp] at hEmpty
-      | cons _ _ => simp
-    simp only [hEmpty.1, beq_false_of_ne hEmpty.2, Bool.false_or, Bool.false_eq_true,
-      ↓reduceIte] at hHandle
-    cases hHandle
-    have hLen := drawCyclicBytes_length cfg.pool st.cursor
-      (entropyTargetFillLen cfg (totalRangeBytes writable)) hPool
-    have hEq := hSound.exact_used_len
-    omega
+  cases hSource : cfg.source with
+  | none => simp [hSource] at hHandle
+  | some source =>
+    by_cases hZero : entropyTargetFillLen cfg (totalRangeBytes writable) = 0
+    · simp [hSource, hZero] at hHandle
+    simp [hSource, hZero] at hHandle
+    rw [hSound.exact_used_len, ← hHandle.2, drawEntropyBytes_length]
+    exact Nat.pos_of_ne_zero hZero
 
 /-- §5.4.6.2 (MAY): The Entropy device MAY use fewer bytes than the entire writable buffer length. -/
 theorem entropy_partial_fill_allowed

@@ -708,18 +708,16 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         ),
     ),
     DeviceMutant(
-        "S34_ENT_HANDLE_IGNORE_EMPTY_POOL",
+        "S34_ENT_HANDLE_IGNORE_MISSING_SOURCE",
         "conjunct_drop",
         "§5.4.6.2",
         "Entropy",
-        "Bypass `cfg.pool.isEmpty || n == 0` empty-entropy fault guard in `handleEntropyChain`",
+        "Substitute zero bytes for an unavailable source in `handleEntropyChain`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Entropy/Protocol.lean",
-                "        if cfg.pool.isEmpty || n == 0 then\n"
-                "          .fault s .emptyEntropySource",
-                "        if false then\n"
-                "          .fault s .emptyEntropySource",
+                "        match cfg.source with",
+                "        match some (cfg.source.getD (fun _ => 0)) with",
             ),
         ),
     ),

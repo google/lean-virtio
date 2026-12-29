@@ -1108,34 +1108,35 @@ private theorem handleEntropyChain_strict_complete_sound
   by_cases hQ : qIdx = ENTROPY_REQUESTQ
   · subst hQ
     simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at h
-    have hWritable : ∀ s,
+    have hWritable : ∀ s : EntropyState,
         (if wCap == 0 then
           match entCfg.policy.zeroCapPolicy with
           | .rejectFault => DeviceChainResult.fault s .zeroWritableCapacity
           | .completeZero => DeviceChainResult.complete { s with requestsServed := s.requestsServed + 1 } []
         else
           let n := entropyTargetFillLen entCfg wCap
-          if entCfg.pool.isEmpty || n == 0 then
-            DeviceChainResult.fault s .emptyEntropySource
-          else
-            let payload := drawCyclicBytes entCfg.pool s.cursor n
-            DeviceChainResult.complete
-              { cursor := s.cursor + n, totalBytesServed := s.totalBytesServed + n,
-                requestsServed := s.requestsServed + 1 }
-              payload) = .complete st' resp →
+          match entCfg.source with
+          | none => DeviceChainResult.fault s .emptyEntropySource
+          | some source =>
+            if n == 0 then
+              DeviceChainResult.fault s .emptyEntropySource
+            else
+              let payload := drawEntropyBytes source s.cursor n
+              DeviceChainResult.complete (σ := EntropyState)
+                { cursor := s.cursor + n, totalBytesServed := s.totalBytesServed + n,
+                  requestsServed := s.requestsServed + 1 }
+                payload) = .complete st' resp →
         1 ≤ resp.length ∧ resp.length ≤ wCap ∧ resp.length < U32_MOD ∧
         st'.requestsServed = s.requestsServed + 1 ∧ st'.totalBytesServed = s.totalBytesServed + resp.length := by
       intro s hw
       by_cases hCap0 : wCap == 0
       · simp [hCap0, hStrictZ] at hw
       · simp only [hCap0, Bool.false_eq_true, ↓reduceIte] at hw
-        cases hEmp : (entCfg.pool.isEmpty || entropyTargetFillLen entCfg wCap == 0) with
-        | true => simp [hEmp] at hw
-        | false =>
-          have hPoolNe : entCfg.pool ≠ [] := by
-            intro hNil; simp [hNil] at hEmp
-          have hNNe : entropyTargetFillLen entCfg wCap ≠ 0 := by
-            intro hZ; simp [hZ] at hEmp
+        cases hSource : entCfg.source with
+        | none => simp [hSource] at hw
+        | some source =>
+          by_cases hN : entropyTargetFillLen entCfg wCap = 0
+          · simp [hSource, hN] at hw
           have hNLeCap : entropyTargetFillLen entCfg wCap ≤ wCap := by
             unfold entropyTargetFillLen
             cases entCfg.maxChunk with
@@ -1154,10 +1155,9 @@ private theorem handleEntropyChain_strict_complete_sound
               have hM := Nat.min_le_right (min wCap k) (U32_MOD - 1)
               have hU : U32_MOD = 0x100000000 := rfl
               omega
-          simp only [hEmp, Bool.false_eq_true, ↓reduceIte, DeviceChainResult.complete.injEq] at hw
+          simp [hSource, hN] at hw
           rcases hw with ⟨rfl, rfl⟩
-          have hLen := drawCyclicBytes_length entCfg.pool s.cursor (entropyTargetFillLen entCfg wCap) hPoolNe
-          rw [hLen]
+          rw [drawEntropyBytes_length]
           exact ⟨by omega, hNLeCap, hNLt32, rfl, rfl⟩
     cases hReadBad : (if entCfg.policy.zeroLenReadableIsViolation then hasRead else !reqBytes.isEmpty) with
     | true =>
@@ -2318,23 +2318,23 @@ private theorem entropy_refines (cfg : EntropyConfig) (strict : cfg.policy = .oa
           exact Nat.pos_of_ne_zero (fun e => ready.2 (hk.trans (congrArg some e)))
         have req : EntropyDriverRequestValid cfg.policy r.readable r.writable := by
           rw [strict]; exact valid.2
+        obtain ⟨source, hSource⟩ := Option.isSome_iff_exists.mp ready.1
         obtain ⟨hexec, hresp, _⟩ := T_entropy_step_compliant cfg s r.mem
-          r.readable r.writable req ready.1 chunk
+          r.readable r.writable req hSource chunk
         unfold ChainRequest.run entropySpec
         dsimp only
         rw [hq, hexec]
         exact ⟨trivial, _, hresp, ⟨valid, ready, rfl, rfl, rfl⟩,
           (T_entropy_response_bounds_and_consumer_sound hresp).2.2.2.1, rfl⟩
-      · have broken : cfg.pool = [] ∨ cfg.maxChunk = some 0 := by
-          by_cases hp : cfg.pool = []
-          · exact Or.inl hp
-          exact Or.inr (Classical.byContradiction fun hc => ready ⟨hp, hc⟩)
-        have he : r.run (entropySpec.protocol cfg) s = .faulted s r.mem .emptyEntropySource := by
-          rcases broken with hp | hc
-          · simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
-              handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd, hz, hp]
-          · simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
-              handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd, hz, entropyTargetFillLen, hc]
+      · have he : r.run (entropySpec.protocol cfg) s = .faulted s r.mem .emptyEntropySource := by
+          cases hSource : cfg.source with
+          | none =>
+            simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
+              handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd, hz, hSource]
+          | some source =>
+            have hc : cfg.maxChunk = some 0 := by simpa [entropyReady, hSource] using ready
+            simp [ChainRequest.run, execDeviceProtocolChain, entropySpec, entropyProtocol,
+              handleEntropyChain, strict, EntropyPolicy.oasisStrict, hq, hd, hz, hSource, entropyTargetFillLen, hc]
         rw [he]
         exact ⟨trivial, ⟨rfl, valid, ready⟩, rfl⟩
     · have he : r.run (entropySpec.protocol cfg) s =
@@ -2421,8 +2421,9 @@ theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
         rw [strict]; exact ⟨rfl, by decide⟩
       have chunk : ∀ k, cfg.maxChunk = some k → 1 ≤ k :=
         fun _ h => Nat.pos_of_ne_zero (fun e => ready.2 (h.trans (congrArg some e)))
+      obtain ⟨source, hSource⟩ := Option.isSome_iff_exists.mp ready.1
       obtain ⟨he, hr, _⟩ := T_entropy_step_compliant cfg initEntropyState r.mem
-        r.readable r.writable ok ready.1 chunk
+        r.readable r.writable ok hSource chunk
       exact ⟨_, r, _, _, _, .init, rfl, ⟨rfl, rfl, by decide⟩, ready, by decide, he,
         (T_entropy_response_bounds_and_consumer_sound hr).1⟩
     · let rBad : ChainRequest := ⟨fun _ => 0, 1, [], [⟨0x2000, 1⟩]⟩
