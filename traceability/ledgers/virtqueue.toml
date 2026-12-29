@@ -1739,7 +1739,7 @@ disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:dev-the-virtqueue-descriptor-table#74b72fa8",
 ]
-summary = "`stepPackedQueue` tracks `deviceOwnedSlots`, releases completed slots on `.completeUsed`, and gates re-popping owned slots on `forbidInFlightCollision` (`stepPackedQueue_ooo_completion_preserves_inflight_slots` is one concrete 4-slot witness); `stepPackedCoupled_slot_ownership_cycle` proves a single publish-pop-complete cycle marks `w.drv.availCursor` unavailable then available and marks `usedAt` used on completion, and `runPackedCoupledTrace_no_spurious_needsReset_and_cursor_sync` proves `deviceOwnedSlots` equals the uncompleted popped range. Non-mutation after `VIRTQ_DESC_F_USED` flips is deferred (`packed.desc.dev_no_change_after_used`)."
+summary = "`stepPackedQueue` tracks `deviceOwnedSlots`, releases completed slots on `.completeUsed`, and gates re-popping owned slots on `forbidInFlightCollision` (`stepPackedQueue_ooo_completion_preserves_inflight_slots` is one concrete 4-slot witness); `stepPackedCoupled_slot_ownership_cycle` proves a single publish-pop-complete cycle marks `w.drv.availCursor` unavailable then available and marks `usedAt` used on completion, and `runPackedCoupledTrace_no_spurious_needsReset_and_cursor_sync` proves `deviceOwnedSlots` equals the uncompleted popped range. `PackedOwnership` checks individual descriptor stores and driver observations."
 positive_witnesses = ["LeanVirtio.pos_packed_slot_ownership_release"]
 negative_witnesses = ["LeanVirtio.neg_packed_slot_ownership_collision"]
 
@@ -1748,33 +1748,39 @@ id = "packed.desc.dev_no_change_after_used"
 title = "Packed Device Does Not Change a Descriptor After Flipping `VIRTQ_DESC_F_USED`"
 actor = "device"
 modality = "must_not"
-disposition = "gap"
+disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:dev-the-virtqueue-descriptor-table#74b72fa8",
 ]
-rationale = "Device `.completeUsed` writes `usedDesc` atomically at `usedCursor` without checking `deviceOwnedSlots` or emitting separate field-write and `VIRTQ_DESC_F_USED` flip events."
+summary = "After the device marks a descriptor used, a later device change requires an intervening driver publication of the same slot. A driver poll alone does not permit the device to change it."
+positive_witnesses = ["LeanVirtio.PackedOwnership.Examples.pos_ownership_cycle"]
+negative_witnesses = ["LeanVirtio.PackedOwnership.Examples.neg_device_after_used"]
 
 [[requirements]]
 id = "packed.desc.drv_observe_used_before_reuse"
 title = "Packed Driver Observes `VIRTQ_DESC_F_USED` Change Before Modifying a Descriptor"
 actor = "driver"
 modality = "must_not"
-disposition = "gap"
+disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:drv-the-virtqueue-descriptor-table#7da8a681",
 ]
-rationale = "Driver publication (`packedDrvPublishDirect`) gates slot reuse on its private `usedSlotsInRing` counter (decremented by `packedDrvConsumeUsed` at `usedCursor`), not by observing `VIRTQ_DESC_F_USED` change on the overwritten slot, and `stepPackedCoupled_slot_ownership_cycle` stops before reuse."
+summary = "`PackedOwnership.observe_matches_pending` proves that the driver observes a completion exactly when one is pending in the coupled queue. The used head covers skipped slots without a USED flip on each tail (§2.8.2, §2.8.6, §2.8.8). `run_runningTrace_of_no_reset` connects reuse to observations between resets. The separate `completeBatch` and `completeMulti` helpers are outside the coupled action set."
+positive_witnesses = ["LeanVirtio.PackedOwnership.Examples.pos_ownership_cycle"]
+negative_witnesses = ["LeanVirtio.PackedOwnership.Examples.neg_reuse_without_observation"]
 
 [[requirements]]
 id = "packed.desc.drv_no_change_after_avail"
 title = "Packed Driver Does Not Change a Descriptor After Flipping `VIRTQ_DESC_F_AVAIL`"
 actor = "driver"
 modality = "must_not"
-disposition = "gap"
+disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:drv-the-virtqueue-descriptor-table#9d6e4bec",
 ]
-rationale = "Driver publication writes whole `PackedDesc` entries atomically (`packedDrvWriteTailThenHead`) without emitting separate field-write and `VIRTQ_DESC_F_AVAIL` flip events or checking `AVAIL` ownership on subsequent updates."
+summary = "After the driver publishes a descriptor, a later driver change requires an intervening completion covering that slot. The used head can also return skipped chain slots. The separate observation rule governs reuse."
+positive_witnesses = ["LeanVirtio.PackedOwnership.Examples.pos_ownership_cycle"]
+negative_witnesses = ["LeanVirtio.PackedOwnership.Examples.neg_driver_after_avail"]
 
 [[requirements]]
 id = "packed.notify.drv_notification_payload_and_repeats"
@@ -1950,7 +1956,7 @@ disposition = "gap"
 sentence_ids = [
   "packed-ring.tex:drv-scatter-gather-support#a1db0a53",
 ]
-rationale = "Although `packedDrvWriteTailThenHead` constructs the ring update tail-first, it returns the final `descRing` in one step with no observable intermediate visibility, and `PackedLocs` tracks one `descFlags` location rather than head versus tail descriptors. Execution does not expose separate tail and head availability stores to verify publication order."
+rationale = "`PackedOwnership.step` stages tail slots before the head but checks ownership per slot, not cross-slot visibility. `PackedLocs` tracks one `descFlags` location rather than head versus tail descriptors."
 
 [[requirements]]
 id = "packed.sg.use_in_chained_order"

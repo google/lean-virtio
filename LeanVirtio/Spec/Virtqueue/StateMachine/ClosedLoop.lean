@@ -351,4 +351,191 @@ def runPackedCoupledTrace
     let (wFinal, outs) := runPackedCoupledTrace pol ram w1 rest
     (wFinal, out :: outs)
 
+namespace PackedOwnership
+
+/-- Ownership of a physical ring slot (§2.8.15–16). Publishing USED does not by itself
+    give the driver permission to write. The driver has to observe the completion first. -/
+inductive Phase where
+  | driver
+  | available
+  | used
+  | skipped
+  deriving DecidableEq, Repr
+
+/-- The descriptor fields and the publication flag word are separate stores. -/
+inductive Store where
+  | fields (addr : BitVec 64) (len : BitVec 32) (id : BitVec 16)
+  | flags (value : BitVec 16)
+  deriving DecidableEq, Repr
+
+def Store.apply (op : Store) (d : PackedDesc) : PackedDesc :=
+  match op with
+  | .fields addr len id => { d with addr, len, id }
+  | .flags value => { d with flags := value }
+
+inductive Writer where
+  | driver
+  | device
+  deriving DecidableEq, Repr
+
+/-- §2.8.15: after returning a slot the device cannot change it until republication. -/
+@[oasis "packed.desc.dev_no_change_after_used" definition]
+def DeviceStable (phase : Phase) (before after : PackedDesc) : Prop :=
+  phase ≠ .available → after = before
+
+/-- §2.8.16: a driver cannot change a descriptor it has made available. -/
+@[oasis "packed.desc.drv_no_change_after_avail" definition]
+def DriverStable (phase : Phase) (before after : PackedDesc) : Prop :=
+  phase = .available → after = before
+
+/-- §2.8.16: even a visible USED transition is insufficient until the driver's read. -/
+@[oasis "packed.desc.drv_observe_used_before_reuse" definition]
+def ObserveBeforeReuse (phase : Phase) (before after : PackedDesc) : Prop :=
+  (phase = .used ∨ phase = .skipped) → after = before
+
+/-- Execute a single store. A same-value store does not change the descriptor. Only an
+    actual AVAIL or USED transition transfers ownership, in either wrap direction. -/
+@[oasis "packed.desc.dev_no_change_after_used" decision,
+  oasis "packed.desc.drv_no_change_after_avail" decision,
+  oasis "packed.desc.drv_observe_used_before_reuse" decision]
+def store (writer : Writer) (phase : Phase) (d : PackedDesc) (op : Store) :
+    Option (Phase × PackedDesc) := do
+  let next := op.apply d
+  if next = d then return (phase, d)
+  match writer with
+  | .driver =>
+    guard (phase == .driver)
+    return (if next.availBit != d.availBit then .available else phase, next)
+  | .device =>
+    guard (phase == .available)
+    return (if next.usedBit != d.usedBit then .used else phase, next)
+
+/-- A fine-grained execution shares the descriptor memory of the coupled queue. -/
+structure State where
+  world : PackedCoupledWorld
+  phases : List Phase
+  deriving DecidableEq, Repr
+
+def init (cfg : VqConfig) : State :=
+  ⟨initPackedCoupledWorld cfg, List.replicate cfg.size .driver⟩
+
+/-- Each store sees the previous store's descriptor and ownership, not just the
+    final descriptor at the end of the queue operation. -/
+def write (s : State) (writer : Writer) (slot : Nat) (op : Store) : Option State := do
+  let d ← s.world.ring.descRing[slot]?
+  let phase ← s.phases[slot]?
+  let (phase', d') ← store writer phase d op
+  return { world := { s.world with ring.descRing := s.world.ring.descRing.set slot d' }
+           phases := s.phases.set slot phase' }
+
+/-- §2.8.2, §2.8.6, §2.8.8: the driver polls the next used head. Its buffer ID determines
+    the span, including skipped slots which have no individual USED transition. -/
+def poll (w : PackedCoupledWorld) : Option (PackedDriverState × Nat) := do
+  if w.drv.cfg.features.inOrder then
+    let (drv, _, _, batch) ← packedDrvConsumeUsedInOrder w.ring w.drv
+    return (drv, (batch.map PackedDrvActiveReq.slotCount).sum)
+  let (drv, _, _, req) ← packedDrvConsumeUsed w.ring w.drv
+  return (drv, req.slotCount)
+
+/-- Observation reads the shared ring, never a caller-supplied flag or span. -/
+@[oasis "packed.desc.drv_observe_used_before_reuse" decision]
+def observe (s : State) : Option State := do
+  let w := s.world
+  let head := w.drv.usedCursor.index
+  guard (s.phases[head]? == some .used)
+  let (drv, count) ← poll w
+  let slots := packedChainSlots w.drv.cfg.size head count
+  guard (slots.drop 1 |>.all fun i => s.phases[i]? == some .skipped)
+  return { world := { w with drv, consumedSlots := w.consumedSlots + count }
+           phases := slots.foldl (fun ps i => ps.set i .driver) s.phases }
+
+/-- An observation covers the polled descriptor and any slots skipped by that completion. -/
+@[oasis "packed.desc.drv_observe_used_before_reuse" definition]
+def Observed (s : State) (i : Nat) : Prop :=
+  let w := s.world
+  let cur := w.drv.usedCursor
+  ∃ d drv count, s.phases[cur.index]? = some .used ∧ w.ring.descRing[cur.index]? = some d ∧
+    packedDescIsUsed d cur.wrapCounter = true ∧ poll w = some (drv, count) ∧
+    i ∈ packedChainSlots w.drv.cfg.size cur.index count
+
+/-- Refine the descriptor writes of a queue operation into field and flag stores.
+    Require a real handoff at every published slot. The resulting ring must agree with
+    the queue transition, including untouched slots. -/
+@[oasis "packed.desc.dev_no_change_after_used" decision,
+  oasis "packed.desc.drv_no_change_after_avail" decision,
+  oasis "packed.desc.drv_observe_used_before_reuse" decision]
+def commit (s : State) (writer : Writer) (slots : List Nat) (target : PackedCoupledWorld) :
+    Option State := do
+  match slots with
+  | [] =>
+    guard (s.world.ring.descRing == target.ring.descRing)
+    return { s with world := target }
+  | i :: rest =>
+    let d ← target.ring.descRing[i]?
+    let staged ← write s writer i (.fields d.addr d.len d.id)
+    let published ← write staged writer i (.flags d.flags)
+    guard (s.phases[i]? != published.phases[i]?)
+    commit published writer rest target
+
+/-- Mark skipped slots as returned without inventing a flag store. For a multi-buffer
+    request, each written head has its own USED transition (§2.8.9). -/
+def finish (s : State) (heads : List Nat) (target : PackedCoupledWorld) : Option State := do
+  let w := s.world
+  let span := target.completedSlots - w.completedSlots
+  let slots := packedChainSlots w.dev.cfg.size w.dev.usedCursor.index span
+  let skipped := slots.filter fun i => !heads.contains i
+  let published ← commit s .device heads target
+  guard (skipped.all fun i => published.phases[i]? == some .available)
+  return { published with phases := skipped.foldl (fun ps i => ps.set i .skipped) published.phases }
+
+/-- Execute the coupled queue at descriptor-store granularity. Only a successful poll
+    can return slots to the driver. A failed poll leaves the state unchanged. -/
+@[oasis "packed.desc.dev_no_change_after_used" decision,
+  oasis "packed.desc.drv_no_change_after_avail" decision,
+  oasis "packed.desc.drv_observe_used_before_reuse" decision]
+def step (pol : QueuePolicy) (ram : RamLayout) (s : State) (act : PackedCoupledAction) :
+    Option State := do
+  let w := s.world
+  match act with
+  | .resetAll => return init w.dev.cfg
+  | .drvConsumeUsed => return (observe s).getD s
+  | _ =>
+    let (target, out) := stepPackedCoupled pol ram w act
+    match out with
+    | .drvPublished _ count =>
+      let slots := packedChainSlots w.drv.cfg.size w.drv.availCursor.index count
+      commit s .driver (slots.rotateLeft 1) target
+    | .devStep (.completed _ _ usedAt) => finish s [usedAt.index] target
+    | _ =>
+      guard (w.ring.descRing == target.ring.descRing)
+      return { s with world := target }
+
+/-- A running-queue trace records each action with the state in which it occurs. -/
+inductive RunningTrace (pol : QueuePolicy) (ram : RamLayout) :
+    (start : State) → (events : List (State × PackedCoupledAction)) → (last : State) → Prop where
+  | nil (s : State) : RunningTrace pol ram s [] s
+  | cons {s t last : State} {act : PackedCoupledAction}
+      {events : List (State × PackedCoupledAction)}
+      (notReset : act ≠ .resetAll) (next : step pol ram s act = some t)
+      (rest : RunningTrace pol ram t events last) :
+      RunningTrace pol ram s ((s, act) :: events) last
+
+/-- Compressed IN_ORDER completion writes only the head of the batch (§2.8.8). -/
+def completeBatch (s : State) (count written : Nat) : Option State := do
+  let w := s.world
+  let (ring, dev, _, pos) ← stepPackedDeviceCompleteInOrderBatch w.ring w.dev count written
+  let span := ((w.dev.inFlight.take count).map PackedInFlightReq.slotCount).sum
+  finish s [pos.index] { w with ring, dev, completedSlots := w.completedSlots + span }
+
+/-- §2.8.9: complete the tail buffers before publishing the first used descriptor. -/
+def completeMulti (s : State) (written : List Nat) : Option State := do
+  let w := s.world
+  let (head, tail, dev) ← packedMultiBufferWrites w.dev written
+  let writes := tail ++ [head]
+  let span := ((w.dev.inFlight.take written.length).map PackedInFlightReq.slotCount).sum
+  let ring := { w.ring with descRing := writeIndexedEntries w.ring.descRing writes }
+  finish s (writes.map Prod.fst) { w with ring, dev, completedSlots := w.completedSlots + span }
+
+end PackedOwnership
+
 end LeanVirtio
