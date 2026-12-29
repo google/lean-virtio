@@ -87,6 +87,16 @@ set_option maxRecDepth 4096
     let next := (entropyDeviceConsumer cfg 3).handle st [] 8
     first == [0, 1] && next.respBytes == [2, 3] && next.nextState.cursor == 4
 
+-- Repeated device resets do not replay the first two bytes.
+#guard
+  let cfg : EntropyConfig := { source := some UInt8.ofNat }
+  let proto := entropyProtocol cfg
+  match proto.handleChain proto.initState 0 [] false true 2 with
+  | .fault .. => false
+  | .complete st _ =>
+    proto.handleChain (proto.onReset (proto.onReset st)) 0 [] false true 2 ==
+      .complete { cursor := 4, totalBytesServed := 2, requestsServed := 1 } [2, 3]
+
 #guard handleEntropyChain { source := none } initEntropyState 0 [] false true 8 ==
   .fault initEntropyState .emptyEntropySource
 
@@ -137,7 +147,7 @@ set_option maxRecDepth 4096
 
 /-- **Positive Witness 1**: Full PCI §5.4 Split lifecycle with MSI-X, multi-descriptor scatter-gather
     writable chain `[4B, 8B]`, partial fill (`maxChunk = some 6` → `used.len = 6`), trailing-byte
-    preservation (`0xEE`), driver prefix extraction, and full `Status = 0` reset wiping. -/
+    preservation (`0xEE`), driver prefix extraction, and full reset preserving the source cursor. -/
 @[oasis_helper] theorem pos_entropy_pci_split_full_lifecycle_and_scatter_gather :
     let pciCfg := mkEntropyPciConfig witnessRam 8 0 true 4 false
     let entCfg := witnessEntCfg (some 6)
@@ -161,7 +171,7 @@ set_option maxRecDepth 4096
     dsServed.devState = { cursor := 6, totalBytesServed := 6, requestsServed := 1 } ∧
     dsReset.bridged.transport.status = 0 ∧
     dsReset.bridged.activeQueues = [] ∧
-    dsReset.devState = initEntropyState ∧
+    dsReset.devState = { cursor := 6, totalBytesServed := 0, requestsServed := 0 } ∧
     dsReset.mem 0x100020000 = 0x11 := by
   decide
 
@@ -266,7 +276,7 @@ set_option maxRecDepth 4096
   decide
 
 /-- **Positive Witness 5**: Full device reset (`Status = 0`) on BOTH PCI and MMIO wipes in-flight
-    `requestq` chains without mutating guest RAM, resets `EntropyState`, and allows clean re-init. -/
+    `requestq` chains without mutating guest RAM, resets the service counters, and allows clean re-init. -/
 @[oasis_helper] theorem pos_entropy_device_reset_wipes_inflight_request :
     let pciCfg := mkEntropyPciConfig witnessRam 8 0 false 0 false
     let mmioCfg := mkEntropyMmioConfig witnessRam 8 0 0

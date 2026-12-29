@@ -2362,8 +2362,8 @@ theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
   transportConfigCompat_iff := fun _ _ _ _ => by
     simp [entropySpec, entropyContract]
   serviceable_valid := fun _ h => h.1
-  init_inv := fun _ _ => ⟨rfl, Nat.le_refl 0⟩
-  reset_sound := fun _ _ _ _ => ⟨⟨rfl, Nat.le_refl 0⟩, rfl⟩
+  init_inv := fun _ _ => ⟨Nat.le_refl 0, Nat.le_refl 0⟩
+  reset_sound := fun _ s _ _ => ⟨⟨Nat.zero_le s.cursor, Nat.le_refl 0⟩, rfl⟩
   queueReset_preserves := fun _ _ _ _ hi => ⟨hi, fun _ _ => trivial⟩
   lock_sound := fun _ _ _ _ _ hi _ => ⟨hi, trivial⟩
   host_preserves := fun _ _ _ _ _ h => False.elim h
@@ -2393,7 +2393,8 @@ theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
         (show EntropyDeviceResponseValid r.writable bs n from hr)).1
       obtain ⟨_, _, hcur, htotal, hcount⟩ := hn
       obtain ⟨h1, h2⟩ := hi
-      change s'.cursor = s'.totalBytesServed ∧ s'.requestsServed ≤ s'.totalBytesServed
+      change entropyInv s'
+      unfold entropyInv
       rw [hcur, htotal, hcount]
       omega
   oob_queue_faults := by

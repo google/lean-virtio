@@ -150,7 +150,7 @@ def oasisStrict : EntropyPolicy := {}
 end EntropyPolicy
 
 /-- Static Entropy Device configuration (§5.4):
-    - `source`: byte oracle indexed by the session cursor, or `none` when unavailable.
+    - `source`: byte oracle indexed by the stream cursor, or `none` when unavailable.
       Randomness quality is an assumption, not a property of the protocol.
     - `maxChunk`: optional per-request cap (`some k` with `k ≥ 1` models §5.4.6.2 partial fills;
       `none` fills up to `min writableCap (U32_MOD - 1)`)
@@ -160,19 +160,20 @@ structure EntropyConfig where
   maxChunk : Option Nat := none
   policy   : EntropyPolicy := EntropyPolicy.oasisStrict
 
-/-- Dynamic session state of the Entropy Device (§5.4). -/
+/-- `cursor` is the next offset in the external byte stream. The service counters
+    count bytes and requests since the last device reset (§5.4). -/
 structure EntropyState where
   cursor           : Nat := 0
   totalBytesServed : Nat := 0
   requestsServed   : Nat := 0
   deriving DecidableEq, Repr, Inhabited
 
-/-- Clean initial post-reset Entropy Device state (§2.4, §5.4.5). -/
+/-- Initial state for a fresh entropy stream (§5.4.5). -/
 def initEntropyState : EntropyState := {}
 
-/-- Full device reset transition for `EntropyState` (`Status = 0`, §2.4). -/
+/-- Reset the device counters without rewinding the external source (§2.4). -/
 def resetEntropyState (st : EntropyState) : EntropyState :=
-  { st with cursor := 0, totalBytesServed := 0, requestsServed := 0 }
+  { st with totalBytesServed := 0, requestsServed := 0 }
 
 /-! ## 4. Independent Declarative & Executable §5.4.6 Request/Response Specifications -/
 
@@ -318,11 +319,10 @@ inductive EntropyOp where
   | fill
   deriving DecidableEq, Repr
 
-/-- Inductive bookkeeping invariant for `EntropyState`: under the strict OASIS policy, every
-    completed request supplies at least one byte (`requestsServed ≤ totalBytesServed`) and
-    `cursor = totalBytesServed`. -/
+/-- Under the strict policy every completion supplies at least one byte. The stream
+    cursor includes bytes served before the last device reset. -/
 def entropyInv (s : EntropyState) : Prop :=
-  s.cursor = s.totalBytesServed ∧ s.requestsServed ≤ s.totalBytesServed
+  s.totalBytesServed ≤ s.cursor ∧ s.requestsServed ≤ s.totalBytesServed
 
 /-- Source-readiness predicate: the byte oracle is available and `maxChunk ≠ some 0`. -/
 def entropyReady (cfg : EntropyConfig) : Prop :=

@@ -372,7 +372,7 @@ note = "Virtqueue index `0`: the sole regular virtqueue of the Entropy Device (�
 [[glossary]]
 term = "random bytes"
 lean = "LeanVirtio.Device.drawEntropyBytes"
-note = "The oracle supplies each byte at its session offset. The protocol assumes the quality of the source (§5.4.6)."
+note = "The model reads consecutive bytes from the oracle without rewinding it on device reset. The protocol assumes the quality of the source (§5.4.6)."
 
 [[glossary]]
 term = "device-readable buffers"
@@ -557,7 +557,7 @@ perspective = "device-step"
 [[flows.state_map]]
 oasis_term = "random bytes"
 lean = "LeanVirtio.Device.EntropyState.totalBytesServed"
-note = "Cumulative random bytes served into guest-writable buffers."
+note = "Random bytes served into guest-writable buffers since the last device reset."
 
 [[flows.state_map]]
 oasis_term = "length written"
