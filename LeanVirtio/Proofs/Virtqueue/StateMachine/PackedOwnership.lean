@@ -567,6 +567,121 @@ theorem driver_head_available_last {pol : QueuePolicy} {ram : RamLayout} {s t : 
       simp [hd] at ha hu
     simp [Strong.PackedDesc.isAvailable_iff, ha, hu]
 
+namespace Completion
+
+private theorem awaitingFirstStore_step {pol : QueuePolicy} {ram : RamLayout} {b t : Burst} {a : Action}
+    (h : step pol ram b a = some t) :
+    b.awaitingFirstStore.map Head.id ++ completions [a] = starts [a] ++ t.awaitingFirstStore.map Head.id := by
+  cases a with
+  | complete id written =>
+    simp [step, Option.bind_eq_some_iff, guard] at h
+    rcases h with ⟨target, head, _, hid, rfl⟩
+    simp [completions, starts, hid]
+  | start id =>
+    cases hr : b.awaitingFirstStore with
+    | nil => simp [step, hr] at h
+    | cons head rest =>
+      simp [step, hr, Option.bind_eq_some_iff, guard] at h
+      rcases h with ⟨hid, live, _, rfl⟩
+      simp [completions, starts, hid]
+  | publish id =>
+    simp [step, Option.bind_eq_some_iff] at h
+    rcases h with ⟨head, _, live, _, rfl⟩
+    simp [completions, starts]
+
+private theorem awaitingFirstStore_run {pol : QueuePolicy} {ram : RamLayout} {b t : Burst} {as : List Action}
+    (h : run pol ram b as = some t) :
+    b.awaitingFirstStore.map Head.id ++ completions as = starts as ++ t.awaitingFirstStore.map Head.id := by
+  induction as generalizing b with
+  | nil =>
+    simp [run] at h
+    subst t
+    simp [starts, completions]
+  | cons a rest ih =>
+    change (step pol ram b a).bind (fun next => run pol ram next rest) = some t at h
+    obtain ⟨next, ha, hs⟩ := Option.bind_eq_some_iff.mp h
+    have hc : completions (a :: rest) = completions [a] ++ completions rest := by
+      simp [completions, ← List.filterMap_append]
+    have hw : starts (a :: rest) = starts [a] ++ starts rest := by
+      simp [starts, ← List.filterMap_append]
+    rw [hc, hw, ← List.append_assoc, awaitingFirstStore_step ha, List.append_assoc, ih hs, List.append_assoc]
+
+/-- The first store writes the selected buffer's fields into the live ring. -/
+private theorem start_store {pol : QueuePolicy} {ram : RamLayout} {b t : Burst} {id : Nat}
+    (h : step pol ram b (.start id) = some t) :
+    ∃ head, b.awaitingFirstStore.head? = some head ∧ head.id = id ∧
+      write b.storeState .device head.slot (.fields head.desc.addr head.desc.len head.desc.id) =
+        some t.storeState := by
+  cases hr : b.awaitingFirstStore with
+  | nil => simp [step, hr] at h
+  | cons head rest =>
+    simp [step, hr, Option.bind_eq_some_iff, guard] at h
+    obtain ⟨hid, live, hw, rfl⟩ := h
+    exact ⟨head, rfl, hid, hw⟩
+
+private def queueActions (actions : List Action) : List PackedCoupledAction :=
+  actions.filterMap fun | .complete id n => some (.devCompleteById id n) | _ => none
+
+private theorem completionState_run {pol : QueuePolicy} {ram : RamLayout} {b t : Burst} {as : List Action}
+    (h : run pol ram b as = some t) :
+    PackedOwnership.run pol ram b.completionState (queueActions as) = some t.completionState := by
+  induction as generalizing b with
+  | nil =>
+    simp [run] at h
+    subst t
+    rfl
+  | cons a rest ih =>
+    change (step pol ram b a).bind (fun next => run pol ram next rest) = some t at h
+    obtain ⟨next, ha, hs⟩ := Option.bind_eq_some_iff.mp h
+    have hr := ih hs
+    cases a with
+    | complete id written =>
+      simp [step, reserve, Option.bind_eq_some_iff, guard] at ha
+      rcases ha with ⟨target, head, ⟨s, hstep, _, d, _, rfl, rfl⟩, _, rfl⟩
+      simpa [queueActions, PackedOwnership.run, hstep] using hr
+    | start id =>
+      cases he : b.awaitingFirstStore with
+      | nil => simp [step, he] at ha
+      | cons head rest =>
+        simp [step, he, Option.bind_eq_some_iff, guard] at ha
+        obtain ⟨_, live, _, rfl⟩ := ha
+        exact hr
+    | publish id =>
+      simp [step, Option.bind_eq_some_iff] at ha
+      obtain ⟨head, _, live, _, rfl⟩ := ha
+      exact hr
+
+/-- At a drained boundary, the observed ring matches the coupled execution of the
+    same completions, even when the flag stores finished out of order. -/
+@[model_check "packed.ring.write_start_in_completion_order"]
+private theorem drain_simulates {pol : QueuePolicy} {ram : RamLayout} {s u : State} {t : Burst}
+    {actions : List Action} (hc : Coupled pol ram s)
+    (h : run pol ram { storeState := s, completionState := s } actions = some t) (hd : drain t = some u) :
+    Coupled pol ram u ∧ u.world = (runPackedCoupledTrace pol ram s.world (queueActions actions)).1 ∧
+      t.storeState.world.ring.descRing = u.world.ring.descRing := by
+  obtain ⟨v, hv, hvc, hvw⟩ := run_simulates_from pol ram s (queueActions actions) hc
+  have he : v = t.completionState := Option.some.inj (hv.symm.trans (completionState_run h))
+  simp [drain, guard, Option.bind_eq_some_iff] at hd
+  obtain ⟨_, heq, rfl⟩ := hd
+  exact ⟨he ▸ hvc, he ▸ hvw, heq⟩
+
+@[model_check "packed.ring.write_start_in_completion_order"]
+private theorem run_order {pol : QueuePolicy} {ram : RamLayout} {b t : Burst}
+    {actions : List Action} (h : run pol ram b actions = some t) (empty : b.awaitingFirstStore = []) :
+    StartsInCompletionOrder actions := by
+  have eq := awaitingFirstStore_run h
+  rw [empty, List.map_nil, List.nil_append] at eq
+  exact ⟨t.awaitingFirstStore.map Head.id, eq.symm⟩
+
+/-- §2.8.12: the device starts used-descriptor writes in processing-completion order. -/
+@[oasis "packed.ring.write_start_in_completion_order" obligation]
+theorem write_start_in_completion_order {pol : QueuePolicy} {ram : RamLayout} {s : State}
+    {t : Burst} {actions : List Action}
+    (h : run pol ram { storeState := s, completionState := s } actions = some t) :
+    StartsInCompletionOrder actions := run_order h rfl
+
+end Completion
+
 namespace Examples
 
 @[expose] def cfg : VqConfig := {
@@ -678,6 +793,33 @@ private def twoPopped (inOrder : Bool) : Option State := do
   let b ← advance a (.drvPublishIndirect 5 0x6000 [] [⟨0x5000, 8⟩])
   let c ← advance b .devPopAvail
   advance c .devPopAvail
+
+private def burst (actions : List Completion.Action) (inOrder := false) : Option Completion.Burst := do
+  let s ← twoPopped inOrder
+  Completion.run {} { ranges := [⟨0, 0x100000⟩] } { storeState := s, completionState := s } actions
+
+-- Submit 3, 5; complete and start 5, 3; publish 3, 5. The first head stays unavailable
+-- to the driver while the second already carries USED.
+@[oasis "packed.ring.write_start_in_completion_order" witness]
+private theorem pos_reordered_publication :
+    (do
+      let b ← burst [.complete 5 4, .complete 3 2, .start 5, .start 3, .publish 3]
+      let t ← Completion.step {} { ranges := [⟨0, 0x100000⟩] } b (.publish 5)
+      let s ← Completion.drain t
+      pure (b.storeState.phases, s.world.ring.descRing.map (fun d => d.id.toNat))) =
+        some ([.available, .used], [5, 3]) := by decide
+
+@[oasis "packed.ring.write_start_in_completion_order" witness]
+private theorem neg_reordered_start :
+    burst [.complete 5 4, .complete 3 2, .start 3] = none := by decide
+
+#guard (burst [.complete 5 4, .start 5]).map (fun b =>
+  (b.storeState.world.ring.descRing.map (fun d => d.id.toNat), b.storeState.phases)) ==
+    some ([5, 5], [.available, .available])
+#guard burst [.complete 5 4, .publish 5] == none
+#guard burst [.complete 5 4] true == none
+#guard burst [.complete 5 4, .complete 5 4] == none
+#guard burst [.complete 5 9] == none
 
 -- A poll before completion is not evidence of a USED change.
 #guard (twoPopped false).map observe == some none

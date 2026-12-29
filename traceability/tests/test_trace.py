@@ -1433,8 +1433,13 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
                 "LeanVirtio.PackedOwnership.step_simulates",
                 [decl["name"] for decl in req["roles"]["refinement"] if decl["is_helper"]],
             )
+        order = reqs["packed.ring.write_start_in_completion_order"]
+        self.assertEqual(order["disposition"], "formalized")
+        self.assertEqual(
+            [decl["name"] for decl in order["roles"]["obligation"]],
+            ["LeanVirtio.PackedOwnership.Completion.write_start_in_completion_order"],
+        )
         required_gap_obligations = {
-            ("packed-ring.tex:dev-packed-virtqueues#0eacbb6d", "device", "must"),
             ("content.tex:drv-device-suspend#b8d99226", "driver", "must"),
             ("transport-pci.tex:drv-common-configuration-structure-layout#d04b82ca", "driver", "must"),
             ("device-types/console/description.tex:drv-multiport-device-operation#7449596e", "driver", "should"),
