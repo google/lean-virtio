@@ -333,6 +333,7 @@ inductive DeviceEvent where
 /-- Lifecycle events return the new state. Writes and chains also report their outcome. -/
 abbrev DeviceEvent.Result (event : DeviceEvent) (σ : Type) : Type :=
   match event with
+  -- The result type ignores the payload: every lifecycle event returns only state.
   | .reset | .queueReset _ | .featuresLocked _ => σ
   | .configWrite .. => DeviceConfigWriteOutcome σ
   | .chain .. => DeviceChainResult σ
