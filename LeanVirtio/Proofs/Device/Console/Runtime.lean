@@ -221,7 +221,7 @@ theorem T_console_pci_init_config_space_sound
     decodeConsoleConfig? (ds0.bridged.transport.configSpace.deviceConfig.take CONSOLE_CONFIG_SPACE_SIZE) =
       some { cols := conCfg.initialCols, rows := conCfg.initialRows,
              maxNrPorts := BitVec.ofNat 32 (max 1 conCfg.maxNrPorts), emergWr := 0 } ∧
-    PciDeviceInv (consoleProtocol conCfg) pciCfg ds0 ∧
+    PciDeviceInv consoleProfile pciCfg ds0 ∧
     ConsolePortLifecycleInv ds0.devState := by
   have hProp := (DeviceProfile.pciConfigValid_iff consoleProfile pciCfg).mp hCfg
   have hMin : CONSOLE_CONFIG_SPACE_SIZE ≤ pciCfg.configSpaceSize := hProp.config_min_size
@@ -235,7 +235,7 @@ theorem T_console_pci_init_config_space_sound
   refine ⟨by rw [hBytes, hLen], by rw [hBytes, hLen]; exact hMin, ?_, ?_, initConsoleState_portLifecycleInv conCfg⟩
   · rw [hBytes, hTake]
     exact T_console_config_roundtrip _
-  · exact initPciDeviceState_inv (consoleProtocol conCfg) pciCfg mem hCfg
+  · exact initPciDeviceState_inv consoleProfile (consoleProtocol conCfg) pciCfg mem hCfg
 
 /-- `initConsoleMmioState` populates a valid `virtio_console_config` (preserving any trailing
     `mmioCfg.configSpaceSize` padding) and satisfies `MmioDeviceInv` and `ConsolePortLifecycleInv`
@@ -250,7 +250,7 @@ theorem T_console_mmio_init_config_space_sound
     decodeConsoleConfig? (ds0.bridged.transport.configSpace.deviceConfig.take CONSOLE_CONFIG_SPACE_SIZE) =
       some { cols := conCfg.initialCols, rows := conCfg.initialRows,
              maxNrPorts := BitVec.ofNat 32 (max 1 conCfg.maxNrPorts), emergWr := 0 } ∧
-    MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds0 ∧
+    MmioDeviceInv consoleProfile mmioCfg ds0 ∧
     ConsolePortLifecycleInv ds0.devState := by
   have hProp := (DeviceProfile.mmioConfigValid_iff consoleProfile mmioCfg).mp hCfg
   have hMin : CONSOLE_CONFIG_SPACE_SIZE ≤ mmioCfg.configSpaceSize := hProp.config_min_size
@@ -264,7 +264,7 @@ theorem T_console_mmio_init_config_space_sound
   refine ⟨by rw [hBytes, hLen], by rw [hBytes, hLen]; exact hMin, ?_, ?_, initConsoleState_portLifecycleInv conCfg⟩
   · rw [hBytes, hTake]
     exact T_console_config_roundtrip _
-  · exact initMmioDeviceState_inv (consoleProtocol conCfg) mmioCfg mem hCfg
+  · exact initMmioDeviceState_inv consoleProfile (consoleProtocol conCfg) mmioCfg mem hCfg
 
 private theorem pciWriteCommon_featuresLocked_transition_is_status
     (cfg : PciDeviceConfig) (st : PciState) (offset width val : Nat)
@@ -338,56 +338,56 @@ private theorem mmioWrite_featuresLocked_transition_is_status
 /-- **Single-Step Bridged PCI Console Invariant Preservation**. -/
 @[oasis_helper] theorem stepConsolePci_preserves_inv
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
-    {ds : ConsolePciState} (hInv : PciDeviceInv (consoleProtocol conCfg) pciCfg ds)
+    {ds : ConsolePciState} (hInv : PciDeviceInv consoleProfile pciCfg ds)
     (act : PciDeviceAction) :
-    PciDeviceInv (consoleProtocol conCfg) pciCfg (stepConsolePci conCfg pciCfg pol ds act).1 :=
-  stepPciDevice_preserves_inv (consoleProtocol conCfg) pciCfg pol hInv act
+    PciDeviceInv consoleProfile pciCfg (stepConsolePci conCfg pciCfg pol ds act).1 :=
+  stepPciDevice_preserves_inv consoleProfile (consoleProtocol conCfg) pciCfg pol hInv act
 
 /-- **Bridged PCI Console Trace Invariant & RAM Confinement Theorem**. -/
 @[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_pci_trace_preserves_inv
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (acts : List PciDeviceAction)
-    (hInv : PciDeviceInv (consoleProtocol conCfg) pciCfg ds) :
-    PciDeviceInv (consoleProtocol conCfg) pciCfg (runConsolePciTrace conCfg pciCfg pol ds acts).1 :=
-  T_pciDevice_trace_preserves_inv (consoleProtocol conCfg) pciCfg pol ds acts hInv
+    (hInv : PciDeviceInv consoleProfile pciCfg ds) :
+    PciDeviceInv consoleProfile pciCfg (runConsolePciTrace conCfg pciCfg pol ds acts).1 :=
+  T_pciDevice_trace_preserves_inv consoleProfile (consoleProtocol conCfg) pciCfg pol ds acts hInv
 
 /-- **Single-Step Bridged MMIO Console Invariant Preservation**. -/
 @[oasis_helper] theorem stepConsoleMmio_preserves_inv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
-    {ds : ConsoleMmioState} (hInv : MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds)
+    {ds : ConsoleMmioState} (hInv : MmioDeviceInv consoleProfile mmioCfg ds)
     (act : MmioDeviceAction) :
-    MmioDeviceInv (consoleProtocol conCfg) mmioCfg (stepConsoleMmio conCfg mmioCfg pol ds act).1 :=
-  stepMmioDevice_preserves_inv (consoleProtocol conCfg) mmioCfg pol hInv act
+    MmioDeviceInv consoleProfile mmioCfg (stepConsoleMmio conCfg mmioCfg pol ds act).1 :=
+  stepMmioDevice_preserves_inv consoleProfile (consoleProtocol conCfg) mmioCfg pol hInv act
 
 /-- **Bridged MMIO Console Trace Invariant & RAM Confinement Theorem**. -/
 @[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_mmio_trace_preserves_inv
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (acts : List MmioDeviceAction)
-    (hInv : MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds) :
-    MmioDeviceInv (consoleProtocol conCfg) mmioCfg (runConsoleMmioTrace conCfg mmioCfg pol ds acts).1 :=
-  T_mmioDevice_trace_preserves_inv (consoleProtocol conCfg) mmioCfg pol ds acts hInv
+    (hInv : MmioDeviceInv consoleProfile mmioCfg ds) :
+    MmioDeviceInv consoleProfile mmioCfg (runConsoleMmioTrace conCfg mmioCfg pol ds acts).1 :=
+  T_mmioDevice_trace_preserves_inv consoleProfile (consoleProtocol conCfg) mmioCfg pol ds acts hInv
 
 /-- Every bridged PCI Console step confines all guest memory writes strictly to configured `pciCfg.ram`. -/
 @[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_pci_step_writes_confined_to_ram
     (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : ConsolePciState) (act : PciDeviceAction)
-    (hInv : PciDeviceInv (consoleProtocol conCfg) pciCfg ds) :
+    (hInv : PciDeviceInv consoleProfile pciCfg ds) :
     ∀ a, ¬ pciCfg.ram.ContainsAddr a →
       (stepConsolePci conCfg pciCfg pol ds act).1.mem a = ds.mem a :=
-  T_pciDevice_step_writes_confined_to_ram (consoleProtocol conCfg) pciCfg pol ds act hInv
+  T_pciDevice_step_writes_confined_to_ram consoleProfile (consoleProtocol conCfg) pciCfg pol ds act hInv
 
 /-- Every bridged MMIO Console step confines all guest memory writes strictly to configured `mmioCfg.ram`. -/
 @[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_mmio_step_writes_confined_to_ram
     (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : ConsoleMmioState) (act : MmioDeviceAction)
-    (hInv : MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds) :
+    (hInv : MmioDeviceInv consoleProfile mmioCfg ds) :
     ∀ a, ¬ mmioCfg.ram.ContainsAddr a →
       (stepConsoleMmio conCfg mmioCfg pol ds act).1.mem a = ds.mem a :=
-  T_mmioDevice_step_writes_confined_to_ram (consoleProtocol conCfg) mmioCfg pol ds act hInv
+  T_mmioDevice_step_writes_confined_to_ram consoleProfile (consoleProtocol conCfg) mmioCfg pol ds act hInv
 
 private theorem console_wire_layout_abi :
     consoleConfigLayout.offsetOf .cols (by decide) = 0 ∧
@@ -418,9 +418,9 @@ private theorem console_emerg_config_access_valid {kind : TransportKind} (cs : C
     NOT offered (and not suspended), it returns `.rejectedFeatureNotOffered`. -/
 @[model_check "console.emerg.allow_unconfigured_write", oasis_helper]
 theorem T_console_pci_emergWrite_pre_init_sound
-    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig)
+    (pciCfg : PciDeviceConfig)
     (ds : ConsolePciState) (offset width : Nat) (val : BitVec 32)
-    (hInv : PciDeviceInv (consoleProtocol conCfg) pciCfg ds)
+    (hInv : PciDeviceInv consoleProfile pciCfg ds)
     (hPortInv : ConsolePortLifecycleInv ds.devState) :
     (hasFeatureBit pciCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
@@ -430,7 +430,7 @@ theorem T_console_pci_emergWrite_pre_init_sound
       out = .written (consoleEmergWrByte val) ∧
       ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte val] ∧
       ds'.mem = ds.mem ∧
-      PciDeviceInv (consoleProtocol conCfg) pciCfg ds' ∧
+      PciDeviceInv consoleProfile pciCfg ds' ∧
       ConsolePortLifecycleInv ds'.devState) ∧
     (statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = true →
       stepConsolePciEmergWrite pciCfg ds offset width val = (ds, .rejectedSuspended)) ∧
@@ -458,9 +458,9 @@ theorem T_console_pci_emergWrite_pre_init_sound
 /-- **§5.3.5.1 MMIO Pre-Init Emergency Write Soundness (`AMB-CON-02`)**. -/
 @[model_check "console.emerg.allow_unconfigured_write", oasis_helper]
 theorem T_console_mmio_emergWrite_pre_init_sound
-    (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig)
+    (mmioCfg : MmioDeviceConfig)
     (ds : ConsoleMmioState) (offset width : Nat) (val : BitVec 32)
-    (hInv : MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds)
+    (hInv : MmioDeviceInv consoleProfile mmioCfg ds)
     (hPortInv : ConsolePortLifecycleInv ds.devState) :
     (hasFeatureBit mmioCfg.offeredFeatures VIRTIO_CONSOLE_F_EMERG_WRITE = true →
       statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = false →
@@ -470,7 +470,7 @@ theorem T_console_mmio_emergWrite_pre_init_sound
       out = .written (consoleEmergWrByte val) ∧
       ds'.devState.emergLog = ds.devState.emergLog ++ [consoleEmergWrByte val] ∧
       ds'.mem = ds.mem ∧
-      MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds' ∧
+      MmioDeviceInv consoleProfile mmioCfg ds' ∧
       ConsolePortLifecycleInv ds'.devState) ∧
     (statusHasBit ds.bridged.transport.status VIRTIO_STATUS_SUSPEND = true →
       stepConsoleMmioEmergWrite mmioCfg ds offset width val = (ds, .rejectedSuspended)) ∧
@@ -633,6 +633,7 @@ theorem T_console_mmio_emergWrite_pre_init_sound
 @[model_check "console.multiport.device_add_unique_and_bounded",
   model_check "console.multiport.device_remove_existing_only",
   model_check "console.multiport.driver_device_ready",
+  model_check "console.multiport.init_handshake_order",
   model_check "console.multiport.multiple_console_ports", oasis_helper]
 theorem T_console_configureFeatures_sound
     (conCfg : ConsoleConfig) (driverFeatures : Nat) (st : ConsoleState) :
@@ -800,59 +801,44 @@ private theorem resizeConsoleSinglePort_preserves_portLifecycleInv
         exact hPortInv.ports_unique
 
 private theorem stepPci_deviceUpdateConfig_ok_preserves_deviceInv
-    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig)
-    {ds : ConsolePciState} (hInv : PciDeviceInv (consoleProtocol conCfg) pciCfg ds)
+    (pciCfg : PciDeviceConfig)
+    {ds : ConsolePciState} (hInv : PciDeviceInv consoleProfile pciCfg ds)
     (offset : Nat) (newBytes : List UInt8) (t' : PciState)
     (hOk : stepPci pciCfg ds.bridged.transport (.device (.updateConfig offset newBytes)) = .ok t')
     (dev' : ConsoleState) :
-    PciDeviceInv (consoleProtocol conCfg) pciCfg
+    PciDeviceInv consoleProfile pciCfg
       { ds with bridged := { ds.bridged with transport := t' }, devState := dev' } := by
-  have hStepDev := stepPciDevice_preserves_inv (consoleProtocol conCfg) pciCfg
-    QueuePolicy.oasisStrict hInv (.transport (.device (.updateConfig offset newBytes)) none)
-  cases hEmpty : ds.bridged.transport.configSpace.deviceConfig.isEmpty with
-  | true =>
-    have hLen0 : ds.bridged.transport.configSpace.deviceConfig.length = 0 := by
-      cases hB : ds.bridged.transport.configSpace.deviceConfig with
-      | nil => rfl
-      | cons _ _ => simp [hB] at hEmpty
-    have hBr : stepPciBridged pciCfg QueuePolicy.oasisStrict ds.bridged (.device (.updateConfig offset newBytes)) none =
-        ({ ds.bridged with transport := t' }, .ok t', none) := by
-      unfold stepPciBridged; rw [hOk]
-    have hBInv := stepPciBridged_preserves_inv pciCfg QueuePolicy.oasisStrict hInv.2.1 (.device (.updateConfig offset newBytes)) none
-    rw [hBr] at hBInv
-    have hF : t'.featuresLocked = ds.bridged.transport.featuresLocked ∧
-        t'.driverFeatures = ds.bridged.transport.driverFeatures := by
-      unfold stepPci at hOk; dsimp only at hOk
-      have hDc : ∀ s : PciState, (deliverPciConfigIrq pciCfg s).featuresLocked = s.featuresLocked ∧
-          (deliverPciConfigIrq pciCfg s).driverFeatures = s.driverFeatures := by
-        intro s; unfold deliverPciConfigIrq; repeat (first | exact ⟨rfl, rfl⟩ | split)
-      split at hOk
-      · cases hU : (ds.bridged.transport.pendingConfigSpace.getD ds.bridged.transport.configSpace).deviceUpdate? offset newBytes with
-        | none => simp [hU] at hOk
-        | some cs' => simp [hU] at hOk; subst hOk; exact ⟨rfl, rfl⟩
-      · cases hU : ds.bridged.transport.configSpace.deviceUpdate? offset newBytes with
-        | none => simp [hU] at hOk
-        | some cs' =>
-          simp only [hU] at hOk
-          split at hOk
-          · cases hOk; exact hDc _
-          · cases hOk; exact ⟨rfl, rfl⟩
-    exact ⟨hInv.1, hBInv, hInv.2.2.1, by simpa [hF.1, hF.2] using hInv.2.2.2⟩
-  | false =>
-    have hBrEq : (stepPciDevice (consoleProtocol conCfg) pciCfg QueuePolicy.oasisStrict ds
-        (.transport (.device (.updateConfig offset newBytes)) none)).1.bridged =
-      { ds.bridged with transport := t' } := by
-      unfold stepPciDevice stepPciBridged consoleProtocol consoleProfile
-      simp only [hEmpty, Bool.not_true, Bool.or_false, Bool.false_eq_true, ↓reduceIte, hOk]
-    simpa [PciDeviceInv, hBrEq] using hStepDev
+  have hBr : stepPciBridged pciCfg QueuePolicy.oasisStrict ds.bridged (.device (.updateConfig offset newBytes)) none =
+      ({ ds.bridged with transport := t' }, .ok t', none) := by
+    unfold stepPciBridged; rw [hOk]
+  have hBInv := stepPciBridged_preserves_inv pciCfg QueuePolicy.oasisStrict hInv.2.1 (.device (.updateConfig offset newBytes)) none
+  rw [hBr] at hBInv
+  have hF : t'.featuresLocked = ds.bridged.transport.featuresLocked ∧
+      t'.driverFeatures = ds.bridged.transport.driverFeatures := by
+    unfold stepPci at hOk; dsimp only at hOk
+    have hDc : ∀ s : PciState, (deliverPciConfigIrq pciCfg s).featuresLocked = s.featuresLocked ∧
+        (deliverPciConfigIrq pciCfg s).driverFeatures = s.driverFeatures := by
+      intro s; unfold deliverPciConfigIrq; repeat (first | exact ⟨rfl, rfl⟩ | split)
+    split at hOk
+    · cases hU : (ds.bridged.transport.pendingConfigSpace.getD ds.bridged.transport.configSpace).deviceUpdate? offset newBytes with
+      | none => simp [hU] at hOk
+      | some cs' => simp [hU] at hOk; subst hOk; exact ⟨rfl, rfl⟩
+    · cases hU : ds.bridged.transport.configSpace.deviceUpdate? offset newBytes with
+      | none => simp [hU] at hOk
+      | some cs' =>
+        simp only [hU] at hOk
+        split at hOk
+        · cases hOk; exact hDc _
+        · cases hOk; exact ⟨rfl, rfl⟩
+  exact ⟨hInv.1, hBInv, hInv.2.2.1, by simpa [hF.1, hF.2] using hInv.2.2.2⟩
 
 private theorem stepMmio_deviceUpdateConfig_ok_preserves_deviceInv
-    (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig)
-    {ds : ConsoleMmioState} (hInv : MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds)
+    (mmioCfg : MmioDeviceConfig)
+    {ds : ConsoleMmioState} (hInv : MmioDeviceInv consoleProfile mmioCfg ds)
     (offset : Nat) (newBytes : List UInt8) (t' : MmioState)
     (hOk : stepMmio mmioCfg ds.bridged.transport (.device (.updateConfig offset newBytes)) = .ok t')
     (dev' : ConsoleState) :
-    MmioDeviceInv (consoleProtocol conCfg) mmioCfg
+    MmioDeviceInv consoleProfile mmioCfg
       { ds with bridged := { ds.bridged with transport := t' }, devState := dev' } := by
   have hBInv := stepMmioBridged_preserves_inv mmioCfg QueuePolicy.oasisStrict hInv.2.1 (.device (.updateConfig offset newBytes)) none
   have hBr : stepMmioBridged mmioCfg QueuePolicy.oasisStrict ds.bridged (.device (.updateConfig offset newBytes)) none =
@@ -879,13 +865,13 @@ private theorem stepMmio_deviceUpdateConfig_ok_preserves_deviceInv
     across all control emissions, single-port resizes, and host RX injections (§5.3.6.2, §2.5). -/
 @[model_check "console.multiport.init_handshake_order", oasis_helper]
 theorem stepConsolePciHost_preserves_inv
-    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig)
+    (pciCfg : PciDeviceConfig)
     {ds : ConsolePciState}
-    (hInv : PciDeviceInv (consoleProtocol conCfg) pciCfg ds)
+    (hInv : PciDeviceInv consoleProfile pciCfg ds)
     (hPortInv : ConsolePortLifecycleInv ds.devState)
     (act : ConsoleHostAction) :
     let (ds', _) := stepConsolePciHost pciCfg ds act
-    PciDeviceInv (consoleProtocol conCfg) pciCfg ds' ∧
+    PciDeviceInv consoleProfile pciCfg ds' ∧
     ConsolePortLifecycleInv ds'.devState ∧
     ds'.mem = ds.mem := by
   cases act with
@@ -910,7 +896,7 @@ theorem stepConsolePciHost_preserves_inv
         cases hStep : stepPci pciCfg ds.bridged.transport
             (.device (.updateConfig (consoleConfigLayout.offsetOf .cols (by decide)) (encodeLE16 cols ++ encodeLE16 rows))) with
         | ok t' =>
-          exact ⟨stepPci_deviceUpdateConfig_ok_preserves_deviceInv conCfg pciCfg hInv _ _ t' hStep dev', hP', rfl⟩
+          exact ⟨stepPci_deviceUpdateConfig_ok_preserves_deviceInv pciCfg hInv _ _ t' hStep dev', hP', rfl⟩
         | readOk _ _ | featuresRejected _ | rejected _ _ =>
           exact ⟨hInv, hPortInv, rfl⟩
   | emitControl msg =>
@@ -929,7 +915,7 @@ theorem stepConsolePciHost_preserves_inv
           · cases hStep : stepPci pciCfg ds.bridged.transport
                 (.device (.updateConfig (consoleConfigLayout.offsetOf .cols (by decide)) (encodeLE16 cols ++ encodeLE16 rows))) with
             | ok t' =>
-              exact ⟨stepPci_deviceUpdateConfig_ok_preserves_deviceInv conCfg pciCfg hInv _ _ t' hStep dev', hPortInv', rfl⟩
+              exact ⟨stepPci_deviceUpdateConfig_ok_preserves_deviceInv pciCfg hInv _ _ t' hStep dev', hPortInv', rfl⟩
             | readOk _ _ | featuresRejected _ | rejected _ _ =>
               exact ⟨hInv, hPortInv, rfl⟩
           · exact ⟨hInv, hPortInv', rfl⟩
@@ -940,13 +926,13 @@ theorem stepConsolePciHost_preserves_inv
     across all control emissions, single-port resizes, and host RX injections (§5.3.6.2, §2.5). -/
 @[model_check "console.multiport.init_handshake_order", oasis_helper]
 theorem stepConsoleMmioHost_preserves_inv
-    (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig)
+    (mmioCfg : MmioDeviceConfig)
     {ds : ConsoleMmioState}
-    (hInv : MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds)
+    (hInv : MmioDeviceInv consoleProfile mmioCfg ds)
     (hPortInv : ConsolePortLifecycleInv ds.devState)
     (act : ConsoleHostAction) :
     let (ds', _) := stepConsoleMmioHost mmioCfg ds act
-    MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds' ∧
+    MmioDeviceInv consoleProfile mmioCfg ds' ∧
     ConsolePortLifecycleInv ds'.devState ∧
     ds'.mem = ds.mem := by
   unfold stepConsoleMmioHost
@@ -973,7 +959,7 @@ theorem stepConsoleMmioHost_preserves_inv
           cases hStep : stepMmio mmioCfg ds.bridged.transport
               (.device (.updateConfig (consoleConfigLayout.offsetOf .cols (by decide)) (encodeLE16 cols ++ encodeLE16 rows))) with
           | ok t' =>
-            exact ⟨stepMmio_deviceUpdateConfig_ok_preserves_deviceInv conCfg mmioCfg hInv _ _ t' hStep dev', hP', rfl⟩
+            exact ⟨stepMmio_deviceUpdateConfig_ok_preserves_deviceInv mmioCfg hInv _ _ t' hStep dev', hP', rfl⟩
           | readOk _ _ | featuresRejected _ | rejected _ _ =>
             exact ⟨hInv, hPortInv, rfl⟩
     | emitControl msg =>
@@ -991,7 +977,7 @@ theorem stepConsoleMmioHost_preserves_inv
             · cases hStep : stepMmio mmioCfg ds.bridged.transport
                   (.device (.updateConfig (consoleConfigLayout.offsetOf .cols (by decide)) (encodeLE16 cols ++ encodeLE16 rows))) with
               | ok t' =>
-                exact ⟨stepMmio_deviceUpdateConfig_ok_preserves_deviceInv conCfg mmioCfg hInv _ _ t' hStep dev', hPortInv', rfl⟩
+                exact ⟨stepMmio_deviceUpdateConfig_ok_preserves_deviceInv mmioCfg hInv _ _ t' hStep dev', hPortInv', rfl⟩
               | readOk _ _ | featuresRejected _ | rejected _ _ =>
                 exact ⟨hInv, hPortInv, rfl⟩
             · exact ⟨hInv, hPortInv', rfl⟩
@@ -1122,7 +1108,7 @@ theorem T_console_resize_port0_syncs_config_space
     `≥ 12`-byte `configSpace` & `pendingConfigSpace` preservation, and `FEATURES_OK`
     multiport agreement (`featuresLocked = true → devState.multiport = conCfg.multiport && F_MULTIPORT`). -/
 @[expose] def ConsolePciInv (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (ds : ConsolePciState) : Prop :=
-  PciDeviceInv (consoleProtocol conCfg) pciCfg ds ∧
+  PciDeviceInv consoleProfile pciCfg ds ∧
   ConsolePortLifecycleInv ds.devState ∧
   CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length ∧
   (∀ pcs, ds.bridged.transport.pendingConfigSpace = some pcs →
@@ -1133,7 +1119,7 @@ theorem T_console_resize_port0_syncs_config_space
 
 /-- Full end-to-end inductive invariant for a bridged MMIO §5.3 Console device. -/
 @[expose] def ConsoleMmioInv (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) (ds : ConsoleMmioState) : Prop :=
-  MmioDeviceInv (consoleProtocol conCfg) mmioCfg ds ∧
+  MmioDeviceInv consoleProfile mmioCfg ds ∧
   ConsolePortLifecycleInv ds.devState ∧
   CONSOLE_CONFIG_SPACE_SIZE ≤ ds.bridged.transport.configSpace.deviceConfig.length ∧
   (∀ pcs, ds.bridged.transport.pendingConfigSpace = some pcs →
@@ -1976,7 +1962,7 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
     have hCP := stepPciBridgedQueueOp_preserves_cfgLen_and_pending pciCfg pol s.bridged qIdx
       (.split (.popAvail aIdx aHead dD iD)) hS.2.2.1 hS.2.2.2.1
     have hF := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.split (.popAvail aIdx aHead dD iD))
-    exact ⟨stepPciDevicePopSplit_preserves_inv (consoleProtocol conCfg) pciCfg pol hS.1 qIdx aIdx aHead dD iD,
+    exact ⟨stepPciDevicePopSplit_preserves_inv consoleProfile pciCfg pol hS.1 qIdx aIdx aHead dD iD,
       hS.2.1, hCP.1, hCP.2, by simpa [stepPciDevicePopSplit, hF.1, hF.2] using hS.2.2.2.2⟩
   have hChkS : ∀ s qIdx aF uE, ConsolePciInv conCfg pciCfg s →
       ConsolePciInv conCfg pciCfg (stepPciDeviceCheckSplitNotify pciCfg pol s qIdx aF uE).1 := by
@@ -1984,7 +1970,7 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
     have hCP := stepPciBridgedQueueOp_preserves_cfgLen_and_pending pciCfg pol s.bridged qIdx
       (.split (.checkUsedNotify aF uE)) hS.2.2.1 hS.2.2.2.1
     have hF := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.split (.checkUsedNotify aF uE))
-    exact ⟨stepPciDeviceCheckSplitNotify_preserves_inv (consoleProtocol conCfg) pciCfg pol hS.1 qIdx aF uE,
+    exact ⟨stepPciDeviceCheckSplitNotify_preserves_inv consoleProfile pciCfg pol hS.1 qIdx aF uE,
       hS.2.1, hCP.1, hCP.2, by simpa [stepPciDeviceCheckSplitNotify, hF.1, hF.2] using hS.2.2.2.2⟩
   have hPopP : ∀ s qIdx dD iD, ConsolePciInv conCfg pciCfg s →
       ConsolePciInv conCfg pciCfg (stepPciDevicePopPacked pciCfg pol s qIdx dD iD).1 := by
@@ -1992,7 +1978,7 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
     have hCP := stepPciBridgedQueueOp_preserves_cfgLen_and_pending pciCfg pol s.bridged qIdx
       (.packed (.popAvail dD iD)) hS.2.2.1 hS.2.2.2.1
     have hF := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.packed (.popAvail dD iD))
-    exact ⟨stepPciDevicePopPacked_preserves_inv (consoleProtocol conCfg) pciCfg pol hS.1 qIdx dD iD,
+    exact ⟨stepPciDevicePopPacked_preserves_inv consoleProfile pciCfg pol hS.1 qIdx dD iD,
       hS.2.1, hCP.1, hCP.2, by simpa [stepPciDevicePopPacked, hF.1, hF.2] using hS.2.2.2.2⟩
   have hChkP : ∀ s qIdx mode evOff, ConsolePciInv conCfg pciCfg s →
       ConsolePciInv conCfg pciCfg (stepPciDeviceCheckPackedNotify pciCfg pol s qIdx mode evOff).1 := by
@@ -2000,12 +1986,12 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
     have hCP := stepPciBridgedQueueOp_preserves_cfgLen_and_pending pciCfg pol s.bridged qIdx
       (.packed (.checkUsedNotify mode evOff)) hS.2.2.1 hS.2.2.2.1
     have hF := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.packed (.checkUsedNotify mode evOff))
-    exact ⟨stepPciDeviceCheckPackedNotify_preserves_inv (consoleProtocol conCfg) pciCfg pol hS.1 qIdx mode evOff,
+    exact ⟨stepPciDeviceCheckPackedNotify_preserves_inv consoleProfile pciCfg pol hS.1 qIdx mode evOff,
       hS.2.1, hCP.1, hCP.2, by simpa [stepPciDeviceCheckPackedNotify, hF.1, hF.2] using hS.2.2.2.2⟩
   have hCompS : ∀ s qIdx hid, ConsolePciInv conCfg pciCfg s →
       ConsolePciInv conCfg pciCfg (stepPciDeviceCompleteSplit (consoleProtocol conCfg) pciCfg pol s qIdx hid).1 := by
     intro s qIdx hid hS
-    have hD := stepPciDeviceCompleteSplit_preserves_inv (consoleProtocol conCfg) pciCfg pol hS.1 qIdx hid
+    have hD := stepPciDeviceCompleteSplit_preserves_inv consoleProfile (consoleProtocol conCfg) pciCfg pol hS.1 qIdx hid
     refine ⟨hD, ?_⟩
     unfold stepPciDeviceCompleteSplit
     cases s.bridged.transport.queues[qIdx]? with
@@ -2052,7 +2038,7 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
   have hCompP : ∀ s qIdx bid, ConsolePciInv conCfg pciCfg s →
       ConsolePciInv conCfg pciCfg (stepPciDeviceCompletePacked (consoleProtocol conCfg) pciCfg pol s qIdx bid).1 := by
     intro s qIdx bid hS
-    have hD := stepPciDeviceCompletePacked_preserves_inv (consoleProtocol conCfg) pciCfg pol hS.1 qIdx bid
+    have hD := stepPciDeviceCompletePacked_preserves_inv consoleProfile (consoleProtocol conCfg) pciCfg pol hS.1 qIdx bid
     refine ⟨hD, ?_⟩
     unfold stepPciDeviceCompletePacked
     cases s.bridged.transport.queues[qIdx]? with
@@ -2142,7 +2128,7 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
     have hCP := stepMmioBridgedQueueOp_preserves_cfgLen_and_pending mmioCfg pol s.bridged qIdx
       (.split (.popAvail aIdx aHead dD iD)) hS.2.2.1 hS.2.2.2.1
     have hF := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol s.bridged qIdx (.split (.popAvail aIdx aHead dD iD))
-    exact ⟨stepMmioDevicePopSplit_preserves_inv (consoleProtocol conCfg) mmioCfg pol hS.1 qIdx aIdx aHead dD iD,
+    exact ⟨stepMmioDevicePopSplit_preserves_inv consoleProfile mmioCfg pol hS.1 qIdx aIdx aHead dD iD,
       hS.2.1, hCP.1, hCP.2, by simpa [stepMmioDevicePopSplit, hF.1, hF.2] using hS.2.2.2.2⟩
   have hChkS : ∀ s qIdx aF uE, ConsoleMmioInv conCfg mmioCfg s →
       ConsoleMmioInv conCfg mmioCfg (stepMmioDeviceCheckSplitNotify mmioCfg pol s qIdx aF uE).1 := by
@@ -2150,7 +2136,7 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
     have hCP := stepMmioBridgedQueueOp_preserves_cfgLen_and_pending mmioCfg pol s.bridged qIdx
       (.split (.checkUsedNotify aF uE)) hS.2.2.1 hS.2.2.2.1
     have hF := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol s.bridged qIdx (.split (.checkUsedNotify aF uE))
-    exact ⟨stepMmioDeviceCheckSplitNotify_preserves_inv (consoleProtocol conCfg) mmioCfg pol hS.1 qIdx aF uE,
+    exact ⟨stepMmioDeviceCheckSplitNotify_preserves_inv consoleProfile mmioCfg pol hS.1 qIdx aF uE,
       hS.2.1, hCP.1, hCP.2, by simpa [stepMmioDeviceCheckSplitNotify, hF.1, hF.2] using hS.2.2.2.2⟩
   have hPopP : ∀ s qIdx dD iD, ConsoleMmioInv conCfg mmioCfg s →
       ConsoleMmioInv conCfg mmioCfg (stepMmioDevicePopPacked mmioCfg pol s qIdx dD iD).1 := by
@@ -2158,7 +2144,7 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
     have hCP := stepMmioBridgedQueueOp_preserves_cfgLen_and_pending mmioCfg pol s.bridged qIdx
       (.packed (.popAvail dD iD)) hS.2.2.1 hS.2.2.2.1
     have hF := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol s.bridged qIdx (.packed (.popAvail dD iD))
-    exact ⟨stepMmioDevicePopPacked_preserves_inv (consoleProtocol conCfg) mmioCfg pol hS.1 qIdx dD iD,
+    exact ⟨stepMmioDevicePopPacked_preserves_inv consoleProfile mmioCfg pol hS.1 qIdx dD iD,
       hS.2.1, hCP.1, hCP.2, by simpa [stepMmioDevicePopPacked, hF.1, hF.2] using hS.2.2.2.2⟩
   have hChkP : ∀ s qIdx mode evOff, ConsoleMmioInv conCfg mmioCfg s →
       ConsoleMmioInv conCfg mmioCfg (stepMmioDeviceCheckPackedNotify mmioCfg pol s qIdx mode evOff).1 := by
@@ -2166,12 +2152,12 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
     have hCP := stepMmioBridgedQueueOp_preserves_cfgLen_and_pending mmioCfg pol s.bridged qIdx
       (.packed (.checkUsedNotify mode evOff)) hS.2.2.1 hS.2.2.2.1
     have hF := stepMmioBridgedQueueOp_features_unchanged mmioCfg pol s.bridged qIdx (.packed (.checkUsedNotify mode evOff))
-    exact ⟨stepMmioDeviceCheckPackedNotify_preserves_inv (consoleProtocol conCfg) mmioCfg pol hS.1 qIdx mode evOff,
+    exact ⟨stepMmioDeviceCheckPackedNotify_preserves_inv consoleProfile mmioCfg pol hS.1 qIdx mode evOff,
       hS.2.1, hCP.1, hCP.2, by simpa [stepMmioDeviceCheckPackedNotify, hF.1, hF.2] using hS.2.2.2.2⟩
   have hCompS : ∀ s qIdx hid, ConsoleMmioInv conCfg mmioCfg s →
       ConsoleMmioInv conCfg mmioCfg (stepMmioDeviceCompleteSplit (consoleProtocol conCfg) mmioCfg pol s qIdx hid).1 := by
     intro s qIdx hid hS
-    have hD := stepMmioDeviceCompleteSplit_preserves_inv (consoleProtocol conCfg) mmioCfg pol hS.1 qIdx hid
+    have hD := stepMmioDeviceCompleteSplit_preserves_inv consoleProfile (consoleProtocol conCfg) mmioCfg pol hS.1 qIdx hid
     refine ⟨hD, ?_⟩
     unfold stepMmioDeviceCompleteSplit
     cases s.bridged.transport.queues[qIdx]? with
@@ -2218,7 +2204,7 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
   have hCompP : ∀ s qIdx bid, ConsoleMmioInv conCfg mmioCfg s →
       ConsoleMmioInv conCfg mmioCfg (stepMmioDeviceCompletePacked (consoleProtocol conCfg) mmioCfg pol s qIdx bid).1 := by
     intro s qIdx bid hS
-    have hD := stepMmioDeviceCompletePacked_preserves_inv (consoleProtocol conCfg) mmioCfg pol hS.1 qIdx bid
+    have hD := stepMmioDeviceCompletePacked_preserves_inv consoleProfile (consoleProtocol conCfg) mmioCfg pol hS.1 qIdx bid
     refine ⟨hD, ?_⟩
     unfold stepMmioDeviceCompletePacked
     cases s.bridged.transport.queues[qIdx]? with
@@ -2467,21 +2453,21 @@ private theorem ite_bool_imp {α : Type} (b : Bool) (t e : α) (P Q : α → Pro
     exact stepPciDeviceQueue_preserves_consoleInv conCfg pciCfg pol hInv qAct
   | transport tAct memAvailIdx =>
     unfold stepConsolePci
-    have hD1 := stepPciDevice_preserves_inv (consoleProtocol conCfg) pciCfg pol hInv.1 (.transport tAct memAvailIdx)
+    have hD1 := stepPciDevice_preserves_inv consoleProfile (consoleProtocol conCfg) pciCfg pol hInv.1 (.transport tAct memAvailIdx)
     have hNonCfgBranch :
         (match tAct with
         | .driver (.writeDeviceConfig _ _ _) => False
         | _ => True) →
         ConsolePciInv conCfg pciCfg
-          (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds (.transport tAct memAvailIdx)).1 := by
+          (stepPciDevice consoleProfile (consoleProtocol conCfg) pciCfg pol ds (.transport tAct memAvailIdx)).1 := by
       intro hNotWdc
       have hB := stepPciBridged_preserves_cfgLen_and_pending_and_feats pciCfg pol ds.bridged tAct memAvailIdx
         hMinCfg hInv.2.2.1 hInv.2.2.2.1
-      have hGoal : (stepPciDevice (consoleProtocol conCfg) pciCfg pol ds (.transport tAct memAvailIdx)) =
+      have hGoal : (stepPciDevice consoleProfile (consoleProtocol conCfg) pciCfg pol ds (.transport tAct memAvailIdx)) =
           (let blockedZeroCfg :=
             match tAct with
             | .device (.updateConfig _ _) =>
-              !(consoleProtocol conCfg).profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
+              !consoleProfile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
             | _ => false
           let blockedProfileFeatures :=
             match tAct with
@@ -2489,8 +2475,8 @@ private theorem ite_bool_imp {α : Type} (b : Bool) (t e : α) (P Q : α → Pro
               (offset, width) == pciCommonAccess .deviceStatus &&
               ds.bridged.transport.status == STATUS_INIT_DRIVER &&
               val == STATUS_INIT_FEATURES_OK.toNat &&
-              !((consoleProtocol conCfg).profile.offeredFeaturesValid .pci pciCfg.offeredFeatures pciCfg.featureDeps pciCfg.sriovCap &&
-                (consoleProtocol conCfg).profile.acceptedFeaturesValid .pci pciCfg.offeredFeatures
+              !(consoleProfile.offeredFeaturesValid .pci pciCfg.offeredFeatures pciCfg.featureDeps pciCfg.sriovCap &&
+                consoleProfile.acceptedFeaturesValid .pci pciCfg.offeredFeatures
                   ds.bridged.transport.driverFeatures pciCfg.featureDeps pciCfg.sriovCap)
             | _ => false
           if blockedZeroCfg then
@@ -2547,11 +2533,11 @@ private theorem ite_bool_imp {α : Type} (b : Bool) (t e : α) (P Q : α → Pro
         rcases tAct with op | op <;> cases op <;> first | rfl | exact False.elim hNotWdc
       rw [hGoal] at hD1 ⊢
       dsimp only at hD1 ⊢
-      refine ite_bool_imp _ _ _ (fun x : ConsolePciState × PciDeviceStepResult => PciDeviceInv (consoleProtocol conCfg) pciCfg x.1)
+      refine ite_bool_imp _ _ _ (fun x : ConsolePciState × PciDeviceStepResult => PciDeviceInv consoleProfile pciCfg x.1)
         (fun x : ConsolePciState × PciDeviceStepResult => ConsolePciInv conCfg pciCfg x.1) hD1 ?_ ?_
       · intro _; rcases tAct with op | op <;> cases op <;> exact hInv
       · intro hD2
-        refine ite_bool_imp _ _ _ (fun x : ConsolePciState × PciDeviceStepResult => PciDeviceInv (consoleProtocol conCfg) pciCfg x.1)
+        refine ite_bool_imp _ _ _ (fun x : ConsolePciState × PciDeviceStepResult => PciDeviceInv consoleProfile pciCfg x.1)
           (fun x : ConsolePciState × PciDeviceStepResult => ConsolePciInv conCfg pciCfg x.1) hD2 ?_ ?_
         · intro _; exact hInv
         · intro hD3
@@ -2771,21 +2757,21 @@ private theorem ite_bool_imp {α : Type} (b : Bool) (t e : α) (P Q : α → Pro
     exact stepMmioDeviceQueue_preserves_consoleInv conCfg mmioCfg pol hInv qAct
   | transport tAct memAvailIdx =>
     unfold stepConsoleMmio
-    have hD1 := stepMmioDevice_preserves_inv (consoleProtocol conCfg) mmioCfg pol hInv.1 (.transport tAct memAvailIdx)
+    have hD1 := stepMmioDevice_preserves_inv consoleProfile (consoleProtocol conCfg) mmioCfg pol hInv.1 (.transport tAct memAvailIdx)
     have hNonCfgBranch :
         (match tAct with
         | .driver (.writeReg offset _ _) => ¬ (offset ≥ mmioRegisterLayout.size)
         | _ => True) →
         ConsoleMmioInv conCfg mmioCfg
-          (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds (.transport tAct memAvailIdx)).1 := by
+          (stepMmioDevice consoleProfile (consoleProtocol conCfg) mmioCfg pol ds (.transport tAct memAvailIdx)).1 := by
       intro hNotCfg
       have hB := stepMmioBridged_preserves_cfgLen_and_pending_and_feats mmioCfg pol ds.bridged tAct memAvailIdx
         hInv.2.2.1 hInv.2.2.2.1
-      have hGoal : (stepMmioDevice (consoleProtocol conCfg) mmioCfg pol ds (.transport tAct memAvailIdx)) =
+      have hGoal : (stepMmioDevice consoleProfile (consoleProtocol conCfg) mmioCfg pol ds (.transport tAct memAvailIdx)) =
           (let blockedZeroCfg :=
             match tAct with
             | .device (.updateConfig _ _) =>
-              !(consoleProtocol conCfg).profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
+              !consoleProfile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
             | _ => false
           let blockedProfileFeatures :=
             match tAct with
@@ -2794,8 +2780,8 @@ private theorem ite_bool_imp {α : Type} (b : Bool) (t e : α) (P Q : α → Pro
               offset == mmioOffset .status && width == 4 &&
               ds.bridged.transport.status == STATUS_INIT_DRIVER &&
               (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat &&
-              !((consoleProtocol conCfg).profile.offeredFeaturesValid .mmio mmioCfg.offeredFeatures mmioCfg.featureDeps false &&
-                (consoleProtocol conCfg).profile.acceptedFeaturesValid .mmio mmioCfg.offeredFeatures
+              !(consoleProfile.offeredFeaturesValid .mmio mmioCfg.offeredFeatures mmioCfg.featureDeps false &&
+                consoleProfile.acceptedFeaturesValid .mmio mmioCfg.offeredFeatures
                   ds.bridged.transport.driverFeatures mmioCfg.featureDeps false)
             | _ => false
           if blockedZeroCfg then
@@ -2859,11 +2845,11 @@ private theorem ite_bool_imp {α : Type} (b : Bool) (t e : α) (P Q : α → Pro
         all_goals rfl
       rw [hGoal] at hD1 ⊢
       dsimp only at hD1 ⊢
-      refine ite_bool_imp _ _ _ (fun x : ConsoleMmioState × MmioDeviceStepResult => MmioDeviceInv (consoleProtocol conCfg) mmioCfg x.1)
+      refine ite_bool_imp _ _ _ (fun x : ConsoleMmioState × MmioDeviceStepResult => MmioDeviceInv consoleProfile mmioCfg x.1)
         (fun x : ConsoleMmioState × MmioDeviceStepResult => ConsoleMmioInv conCfg mmioCfg x.1) hD1 ?_ ?_
       · intro _; rcases tAct with op | op <;> cases op <;> exact hInv
       · intro hD2
-        refine ite_bool_imp _ _ _ (fun x : ConsoleMmioState × MmioDeviceStepResult => MmioDeviceInv (consoleProtocol conCfg) mmioCfg x.1)
+        refine ite_bool_imp _ _ _ (fun x : ConsoleMmioState × MmioDeviceStepResult => MmioDeviceInv consoleProfile mmioCfg x.1)
           (fun x : ConsoleMmioState × MmioDeviceStepResult => ConsoleMmioInv conCfg mmioCfg x.1) hD2 ?_ ?_
         · intro _; exact hInv
         · intro hD3
@@ -3087,6 +3073,7 @@ private theorem ite_bool_imp {α : Type} (b : Bool) (t e : α) (P Q : α → Pro
 
 /-! ## 7. Mandatory Chapter 5 Device Certificate (`T_console_certified`) -/
 
+@[model_check "console.multiport.init_handshake_order"]
 private theorem consoleCtlStep_iff (s : ConsoleState) (msg : ConsoleControlMsg) (s' : ConsoleState) :
     applyConsoleDriverControl s msg = some s' ↔ ConsoleCtlStep s msg s' := by
   cases msg with
@@ -3703,7 +3690,6 @@ private theorem console_faultWitness (cfg : ConsoleConfig) (hCfg : ConsoleConfig
 @[model_check "console.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_console_certified : DeviceCertified consoleSpec consoleContract where
   profile_wf := by decide
-  protocol_profile_eq := fun _ => rfl
   configValid_iff := by
     intro cfg
     simp [consoleSpec, consoleContract, consoleConfigValid, ConsoleConfigValid,

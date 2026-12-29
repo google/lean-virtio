@@ -315,7 +315,6 @@ inductive DeviceConfigWriteOutcome (σ : Type) where
   deriving DecidableEq, Repr
 
 /-- Reusable Chapter 5 VirtIO device protocol interface parameterized by internal device state `σ`:
-    - `profile`: static OASIS Chapter 5 `DeviceProfile`
     - `initState`: clean initial device state after reset
     - `onReset`: full device reset hook (`Status = 0`, §2.4)
     - `onQueueReset`: per-queue reset completion hook (`VIRTIO_F_RING_RESET`, §2.6.1)
@@ -330,7 +329,6 @@ inductive DeviceConfigWriteOutcome (σ : Type) where
     - `queueAllowedAfterFeatures`: least-privilege post-`FEATURES_OK` queue-availability mask
       (`false` marks slot `qIdx` unavailable with `maxSize := 0, size := 0`, §3.1.1, §5). -/
 structure DeviceProtocol (σ : Type) where
-  profile                   : DeviceProfile
   initState                 : σ
   onReset                   : σ → σ
   onQueueReset              : Nat → σ → σ
