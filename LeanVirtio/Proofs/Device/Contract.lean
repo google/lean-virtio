@@ -78,11 +78,9 @@ open LeanVirtio.Transport
     constructive dual-polarity non-vacuity (for all `Serviceable cfg`). -/
 structure DeviceCertified {Cfg St : Type}
     (d : DeviceSpec Cfg St) (C : DeviceContract d) : Prop where
-  -- 1. Static profile hygiene & config equivalences (4 fields)
+  -- 1. Static profile hygiene & config equivalences (3 fields)
   /-- Static `DeviceProfile` sanity (§2.2, §2.5, §2.6, §4.1.2, §5); discharged by `decide`. -/
   profile_wf                : d.profile.wellFormed = true
-  /-- Every dynamic protocol instance advertises the static `d.profile`. -/
-  protocol_profile_eq       : ∀ cfg, (d.protocol cfg).profile = d.profile
   /-- Bidirectional `exec ↔ decl` equivalence for device-specific static config validation. -/
   configValid_iff           : ∀ cfg, d.configValid cfg = true ↔ C.ConfigValid cfg
   /-- Bidirectional `exec ↔ decl` equivalence for device-to-transport compatibility. -/

@@ -297,8 +297,7 @@ def handleEntropyChain
 
 /-- Complete §5.4 Entropy `DeviceProtocol` instance (§5.4). -/
 def entropyProtocol (cfg : EntropyConfig) : DeviceProtocol EntropyState :=
-  { profile         := entropyProfile
-    initState       := initEntropyState
+  { initState       := initEntropyState
     onReset         := resetEntropyState
     onQueueReset    := fun _ st => st -- §2.6.1: per-queue reset wipes in-flight chains in queue state; completed counters stay intact
     handleChain     := handleEntropyChain cfg

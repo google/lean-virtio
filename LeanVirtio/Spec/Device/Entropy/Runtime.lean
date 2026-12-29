@@ -99,14 +99,14 @@ def stepEntropyPci
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState) (act : PciDeviceAction) :
     EntropyPciState × PciDeviceStepResult :=
-  stepPciDevice (entropyProtocol entCfg) pciCfg pol ds act
+  stepPciDevice entropyProfile (entropyProtocol entCfg) pciCfg pol ds act
 
 /-- Execute a multi-step trace on a bridged PCI Entropy Device. -/
 def runEntropyPciTrace
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState) (acts : List PciDeviceAction) :
     EntropyPciState × List PciDeviceStepResult :=
-  runPciDeviceTrace (entropyProtocol entCfg) pciCfg pol ds acts
+  runPciDeviceTrace entropyProfile (entropyProtocol entCfg) pciCfg pol ds acts
 
 /-- Initial clean post-reset MMIO Entropy Device state (§2.4, §4.2, §5.4). -/
 def initEntropyMmioState
@@ -119,14 +119,14 @@ def stepEntropyMmio
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyMmioState) (act : MmioDeviceAction) :
     EntropyMmioState × MmioDeviceStepResult :=
-  stepMmioDevice (entropyProtocol entCfg) mmioCfg pol ds act
+  stepMmioDevice entropyProfile (entropyProtocol entCfg) mmioCfg pol ds act
 
 /-- Execute a multi-step trace on a bridged MMIO Entropy Device. -/
 def runEntropyMmioTrace
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyMmioState) (acts : List MmioDeviceAction) :
     EntropyMmioState × List MmioDeviceStepResult :=
-  runMmioDeviceTrace (entropyProtocol entCfg) mmioCfg pol ds acts
+  runMmioDeviceTrace entropyProfile (entropyProtocol entCfg) mmioCfg pol ds acts
 
 /-! ## 3. Explicit-Payload Completion Helpers for Interactive Split/Packed Traces (§5.4.6) -/
 

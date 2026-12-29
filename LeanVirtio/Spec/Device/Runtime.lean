@@ -22,7 +22,7 @@ virtqueue runtimes with guest physical byte memory (`ByteMem`) and any Chapter 5
 `DeviceProtocol σ`:
 - Transport actions delegate to `stepPciBridged` / `stepMmioBridged`, enforcing `DeviceProfile`
   feature rules (`definedDeviceFeatures`, `deviceFeatureDeps`) at `FEATURES_OK`, rejecting
-  `deviceUpdateConfig` on 0-byte config spaces (`!proto.profile.hasConfigSpace`), triggering
+  `deviceUpdateConfig` on 0-byte config spaces (`!profile.hasConfigSpace`), triggering
   `proto.onReset` on full device reset (`Status = 0`, §2.4), and triggering `proto.onQueueReset`
   on per-queue reset completion (`VIRTIO_F_RING_RESET`, §2.6.1) or MMIO queue reconfiguration
   while preserving sibling queues.
@@ -476,15 +476,15 @@ def stepPciDeviceQueue {σ : Type}
     - Routes `.writeDeviceConfig` through `proto.onConfigWrite`, centrally enforcing
       `hasConfigSpace`, `ConfigSpaceState.accessValid`, `!VIRTIO_STATUS_SUSPEND`, and exact
       `configSpace.bytes.length` preservation before accepting `.handled`.
-    - Rejects `.deviceUpdateConfig` on 0-byte config spaces (`!proto.profile.hasConfigSpace`
+    - Rejects `.deviceUpdateConfig` on 0-byte config spaces (`!profile.hasConfigSpace`
       or empty `configSpace.deviceConfig`), preventing spurious `config_generation` bumps & IRQs.
-    - Enforces `proto.profile` feature rules (`definedDeviceFeatures` & `deviceFeatureDeps`)
+    - Enforces `profile` feature rules (`definedDeviceFeatures` & `deviceFeatureDeps`)
       at `FEATURES_OK` before delegating to Phase 2 `stepPciBridged`, then applies
       `proto.queueAllowedAfterFeatures` via `applyQueueFeatureMask`.
     - Invokes `proto.onReset` and restores `proto.initConfigBytes` on `device_status = 0`, and
       invokes `proto.onQueueReset` on `completeQueueReset`. -/
 def stepPciDevice {σ : Type}
-    (proto : DeviceProtocol σ)
+    (profile : DeviceProfile) (proto : DeviceProtocol σ)
     (cfg : PciDeviceConfig)
     (pol : QueuePolicy)
     (ds : PciDeviceState σ) : PciDeviceAction → PciDeviceState σ × PciDeviceStepResult
@@ -496,7 +496,7 @@ def stepPciDevice {σ : Type}
             ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
         | .delegateTransport => none
         | outcome =>
-          if !proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width then
+          if !profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width then
             some (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)
           else
             match outcome with
@@ -527,7 +527,7 @@ def stepPciDevice {σ : Type}
       let blockedZeroCfg :=
         match act with
         | .device (.updateConfig _ _) => -- §2.5, §5.4.4: zero-size config space forbids all device config updates
-          !proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
+          !profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
         | _ => false -- §4.1: non-config-update actions proceed
       let blockedProfileFeatures :=
         match act with
@@ -535,8 +535,8 @@ def stepPciDevice {σ : Type}
           (offset, width) == pciCommonAccess .deviceStatus &&
           ds.bridged.transport.status == STATUS_INIT_DRIVER &&
           val == STATUS_INIT_FEATURES_OK.toNat &&
-          !(proto.profile.offeredFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
-            proto.profile.acceptedFeaturesValid .pci cfg.offeredFeatures
+          !(profile.offeredFeaturesValid .pci cfg.offeredFeatures cfg.featureDeps cfg.sriovCap &&
+            profile.acceptedFeaturesValid .pci cfg.offeredFeatures
               ds.bridged.transport.driverFeatures cfg.featureDeps cfg.sriovCap)
         | _ => false -- §2.2: non-status writes do not negotiate FEATURES_OK
       if blockedZeroCfg then
@@ -595,13 +595,13 @@ def stepPciDevice {σ : Type}
 
 /-- Execute a multi-step trace of `PciDeviceAction`s starting from `ds`. -/
 def runPciDeviceTrace {σ : Type}
-    (proto : DeviceProtocol σ)
+    (profile : DeviceProfile) (proto : DeviceProtocol σ)
     (cfg : PciDeviceConfig)
     (pol : QueuePolicy)
     (ds : PciDeviceState σ)
     (acts : List PciDeviceAction) : PciDeviceState σ × List PciDeviceStepResult :=
   acts.foldl (fun (cur, acc) act =>
-    let (cur', res) := stepPciDevice proto cfg pol cur act
+    let (cur', res) := stepPciDevice profile proto cfg pol cur act
     (cur', acc ++ [res])) (ds, [])
 
 /-! ## 4. Bridged MMIO Device Runtime (`MmioDeviceState`) -/
@@ -880,9 +880,9 @@ def stepMmioDeviceQueue {σ : Type}
     - Routes `.writeReg` at `offset ≥ 0x100` through `proto.onConfigWrite`, centrally enforcing
       placeholder rejection, `hasConfigSpace`, `ConfigSpaceState.accessValid`,
       `!VIRTIO_STATUS_SUSPEND`, and exact `configSpace.bytes.length` preservation before `.handled`.
-    - Rejects `.deviceUpdateConfig` on 0-byte config spaces (`!proto.profile.hasConfigSpace`
+    - Rejects `.deviceUpdateConfig` on 0-byte config spaces (`!profile.hasConfigSpace`
       or empty `configSpace.deviceConfig`), preventing spurious `ConfigGeneration` bumps & IRQs.
-    - Enforces `proto.profile` feature rules (`definedDeviceFeatures` & `deviceFeatureDeps`)
+    - Enforces `profile` feature rules (`definedDeviceFeatures` & `deviceFeatureDeps`)
       at `FEATURES_OK` (when `cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER`) before delegating
       to Phase 2 `stepMmioBridged`, then applies `proto.queueAllowedAfterFeatures` via
       `applyQueueFeatureMask`.
@@ -890,7 +890,7 @@ def stepMmioDeviceQueue {σ : Type}
       `proto.onQueueReset` on both `completeQueueReset` and stopped-queue MMIO ring/size
       reconfiguration (`isMmioQueueConfigOffset`). -/
 def stepMmioDevice {σ : Type}
-    (proto : DeviceProtocol σ)
+    (profile : DeviceProfile) (proto : DeviceProtocol σ)
     (cfg : MmioDeviceConfig)
     (pol : QueuePolicy)
     (ds : MmioDeviceState σ) : MmioDeviceAction → MmioDeviceState σ × MmioDeviceStepResult
@@ -906,7 +906,7 @@ def stepMmioDevice {σ : Type}
           | outcome =>
             if cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER then
               some (ds, .transportStep (.rejected .placeholderDevice ds.bridged.transport) none)
-            else if !proto.profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid cfgOff width then
+            else if !profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid cfgOff width then
               some (ds, .transportStep (.rejected (.configOutOfBounds offset width) ds.bridged.transport) none)
             else
               match outcome with
@@ -938,7 +938,7 @@ def stepMmioDevice {σ : Type}
       let blockedZeroCfg :=
         match act with
         | .device (.updateConfig _ _) => -- §2.5, §5.4.4: zero-size config space forbids all device config updates
-          !proto.profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
+          !profile.hasConfigSpace || ds.bridged.transport.configSpace.deviceConfig.isEmpty
         | _ => false -- §4.2: non-config-update actions proceed
       let blockedProfileFeatures :=
         match act with
@@ -947,8 +947,8 @@ def stepMmioDevice {σ : Type}
           offset == mmioOffset .status && width == 4 &&
           ds.bridged.transport.status == STATUS_INIT_DRIVER &&
           (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat &&
-          !(proto.profile.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
-            proto.profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
+          !(profile.offeredFeaturesValid .mmio cfg.offeredFeatures cfg.featureDeps false &&
+            profile.acceptedFeaturesValid .mmio cfg.offeredFeatures
               ds.bridged.transport.driverFeatures cfg.featureDeps false)
         | _ => false -- §2.2: non-status writes do not negotiate FEATURES_OK
       if blockedZeroCfg then
@@ -1009,13 +1009,13 @@ def stepMmioDevice {σ : Type}
 
 /-- Execute a multi-step trace of `MmioDeviceAction`s starting from `ds`. -/
 def runMmioDeviceTrace {σ : Type}
-    (proto : DeviceProtocol σ)
+    (profile : DeviceProfile) (proto : DeviceProtocol σ)
     (cfg : MmioDeviceConfig)
     (pol : QueuePolicy)
     (ds : MmioDeviceState σ)
     (acts : List MmioDeviceAction) : MmioDeviceState σ × List MmioDeviceStepResult :=
   acts.foldl (fun (cur, acc) act =>
-    let (cur', res) := stepMmioDevice proto cfg pol cur act
+    let (cur', res) := stepMmioDevice profile proto cfg pol cur act
     (cur', acc ++ [res])) (ds, [])
 
 /-! ## OASIS Chapter 5 Bridged Device Runtime Traceability Bindings -/

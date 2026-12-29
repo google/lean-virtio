@@ -347,7 +347,7 @@ private theorem stepPciWriteCommon_configSpace (cfg : PciDeviceConfig) (st : Pci
         · rfl
     rcases tAct with op | op <;> cases op
     case device.updateConfig offset newBytes =>
-      simp [entropyProtocol, entropyProfile]
+      simp [entropyProfile]
     case driver.writeCommon offset width val =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       split
@@ -701,7 +701,7 @@ private theorem stepMmioWrite_configSpace
         · rfl
     rcases tAct with op | op <;> cases op
     case device.updateConfig offset newBytes =>
-      simp [entropyProtocol, entropyProfile]
+      simp [entropyProfile]
     case driver.writeReg offset width val =>
       have hBrCs : (stepMmioBridged mmioCfg pol ds.bridged (.driver (.writeReg offset width val)) memAvailIdx).1.transport.configSpace =
           ds.bridged.transport.configSpace := by
@@ -994,7 +994,7 @@ private theorem stepMmioWrite_configSpace
 /-! ## 3. Single-Queue (`requestq = 0`) Enforcement (§5.4.2) -/
 
 /-- **§5.4.2 PCI Single-Queue Existence Theorem**:
-    Under `PciDeviceInv (entropyProtocol entCfg) pciCfg ds`, `queues.length = 1` and every
+    Under `PciDeviceInv entropyProfile pciCfg ds`, `queues.length = 1` and every
     regular `qIdx ≥ 1` has `queues[qIdx]? = none`, so whenever `queueSelect ≥ 1` is not an
     active PCI administration virtqueue (§4.1.4.3.1), `readCommon (pciCommonOffset .queueSize) 2` returns `0`
     and `writeCommon (pciCommonOffset .queueSize) 2 val` / `writeCommon (pciCommonOffset .queueEnable) 2 1` reject with
@@ -1003,7 +1003,7 @@ private theorem stepMmioWrite_configSpace
 theorem T_entropy_pci_only_queue_0_exists
     (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyPciState)
-    (hInv : PciDeviceInv (entropyProtocol entCfg) pciCfg ds) :
+    (hInv : PciDeviceInv entropyProfile pciCfg ds) :
     ds.bridged.transport.queues.length = 1 ∧
     (∀ qIdx ≥ 1, ds.bridged.transport.queues[qIdx]? = none) ∧
     (ds.bridged.transport.queueSelect.toNat ≥ 1 →
@@ -1050,14 +1050,14 @@ theorem T_entropy_pci_only_queue_0_exists
       pciCommonAccess, pciCommonRegisterABI, hLookupNone]
 
 /-- **§5.4.2 MMIO Single-Queue Existence Theorem**:
-    Under `MmioDeviceInv (entropyProtocol entCfg) mmioCfg ds`, `queues.length = 1`, `deviceId = 4`,
+    Under `MmioDeviceInv entropyProfile mmioCfg ds`, `queues.length = 1`, `deviceId = 4`,
     and every `qIdx ≥ 1` has `queues[qIdx]? = none`, so `QueueSizeMax` returns `0` and
     `QueueSize` / `QueueReady = 1` reject with `.invalidQueueSelect`. -/
 @[model_check "entropy.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_entropy_mmio_only_queue_0_exists
     (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : EntropyMmioState)
-    (hInv : MmioDeviceInv (entropyProtocol entCfg) mmioCfg ds) :
+    (hInv : MmioDeviceInv entropyProfile mmioCfg ds) :
     ds.bridged.transport.queues.length = 1 ∧
     (∀ qIdx ≥ 1, ds.bridged.transport.queues[qIdx]? = none) ∧
     (ds.bridged.transport.queueSelect.toNat ≥ 1 →
@@ -1635,7 +1635,7 @@ private theorem canStepBridgedQueue_default_to_any
     unfold execDeviceProtocolChain entropyProtocol handleEntropyChain
     simp [hStrict, hZeroRead, hHasRead]
   have hFault := T_pciDevice_fault_propagates_needs_reset_and_halts
-    (entropyProtocol entCfg) pciCfg pol ds ENTROPY_REQUESTQ nextAct hLive
+    entropyProfile (entropyProtocol entCfg) pciCfg pol ds ENTROPY_REQUESTQ nextAct hLive
   have hIrq : (latchPciDeviceFault pciCfg ds.bridged ENTROPY_REQUESTQ).2 =
       pciConfigIrqWillDeliver pciCfg ds.bridged.transport := hFault.2.2.1
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
@@ -1676,7 +1676,7 @@ private theorem canStepBridgedQueue_default_to_any
     unfold execDeviceProtocolChain entropyProtocol handleEntropyChain
     simp [hStrict, hZeroRead, hHasRead]
   have hFault := T_mmioDevice_fault_propagates_needs_reset_and_halts
-    (entropyProtocol entCfg) mmioCfg pol ds ENTROPY_REQUESTQ nextAct hLive
+    entropyProfile (entropyProtocol entCfg) mmioCfg pol ds ENTROPY_REQUESTQ nextAct hLive
   have hIrq : (latchMmioDeviceFault mmioCfg ds.bridged ENTROPY_REQUESTQ).2 = true := hFault.2.2.1
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
   have hStepEq : stepEntropyMmio entCfg mmioCfg pol ds (.queue (.completeSplit ENTROPY_REQUESTQ headIdx)) =
@@ -1716,13 +1716,13 @@ private theorem not_mem_flatRanges_of_not_ram_ent
 /-- `stepEntropyPciExplicitFill` preserves `PciDeviceInv` across every Split/Packed outcome. -/
 @[model_check "entropy.conformance.driver_and_device_clauses", oasis_helper]
 theorem stepEntropyPciExplicitFill_preserves_inv
-    (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
-    {ds : EntropyPciState} (hInv : PciDeviceInv (entropyProtocol entCfg) pciCfg ds)
+    (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
+    {ds : EntropyPciState} (hInv : PciDeviceInv entropyProfile pciCfg ds)
     (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat) :
-    PciDeviceInv (entropyProtocol entCfg) pciCfg
+    PciDeviceInv entropyProfile pciCfg
       (stepEntropyPciExplicitFill pciCfg pol entPol ds reqId payload reportedUsedLen).1 := by
   have hQInv : ∀ (op : BridgedQueueOp) (m : ByteMem) (stD : EntropyState),
-      PciDeviceInv (entropyProtocol entCfg) pciCfg
+      PciDeviceInv entropyProfile pciCfg
         { bridged := (stepPciBridgedQueueOp pciCfg pol ds.bridged ENTROPY_REQUESTQ op).1
           mem := m, devState := stD } := by
     intro op m stD
@@ -1731,7 +1731,7 @@ theorem stepEntropyPciExplicitFill_preserves_inv
       stepPciBridgedQueueOp_preserves_inv pciCfg pol hInv.2.1 ENTROPY_REQUESTQ op,
       stepPciBridgedQueueOp_preserves_inFlight_ram pciCfg pol ds.bridged ENTROPY_REQUESTQ op hInv.2.2.1,
       by simpa [hF.1, hF.2] using hInv.2.2.2⟩
-  have hLatchInv : PciDeviceInv (entropyProtocol entCfg) pciCfg
+  have hLatchInv : PciDeviceInv entropyProfile pciCfg
       { ds with bridged := (latchPciDeviceFault pciCfg ds.bridged ENTROPY_REQUESTQ).1 } := by
     have hL := latchPciDeviceFault_preserves_inv pciCfg ENTROPY_REQUESTQ hInv.2.1 hInv.2.2.1
     have hF := latchPciDeviceFault_features_unchanged pciCfg ds.bridged ENTROPY_REQUESTQ
@@ -1780,13 +1780,13 @@ theorem stepEntropyPciExplicitFill_preserves_inv
 /-- `stepEntropyMmioExplicitFill` preserves `MmioDeviceInv` across every Split/Packed outcome. -/
 @[model_check "entropy.conformance.driver_and_device_clauses", oasis_helper]
 theorem stepEntropyMmioExplicitFill_preserves_inv
-    (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
-    {ds : EntropyMmioState} (hInv : MmioDeviceInv (entropyProtocol entCfg) mmioCfg ds)
+    (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
+    {ds : EntropyMmioState} (hInv : MmioDeviceInv entropyProfile mmioCfg ds)
     (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat) :
-    MmioDeviceInv (entropyProtocol entCfg) mmioCfg
+    MmioDeviceInv entropyProfile mmioCfg
       (stepEntropyMmioExplicitFill mmioCfg pol entPol ds reqId payload reportedUsedLen).1 := by
   have hQInv : ∀ (op : BridgedQueueOp) (m : ByteMem) (stD : EntropyState),
-      MmioDeviceInv (entropyProtocol entCfg) mmioCfg
+      MmioDeviceInv entropyProfile mmioCfg
         { bridged := (stepMmioBridgedQueueOp mmioCfg pol ds.bridged ENTROPY_REQUESTQ op).1
           mem := m, devState := stD } := by
     intro op m stD
@@ -1795,7 +1795,7 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
       stepMmioBridgedQueueOp_preserves_inv mmioCfg pol hInv.2.1 ENTROPY_REQUESTQ op,
       stepMmioBridgedQueueOp_preserves_inFlight_ram mmioCfg pol ds.bridged ENTROPY_REQUESTQ op hInv.2.2.1,
       by simpa [hF.1, hF.2] using hInv.2.2.2⟩
-  have hLatchInv : MmioDeviceInv (entropyProtocol entCfg) mmioCfg
+  have hLatchInv : MmioDeviceInv entropyProfile mmioCfg
       { ds with bridged := (latchMmioDeviceFault mmioCfg ds.bridged ENTROPY_REQUESTQ).1 } := by
     have hL := latchMmioDeviceFault_preserves_inv mmioCfg ENTROPY_REQUESTQ hInv.2.1 hInv.2.2.1
     have hF := latchMmioDeviceFault_features_unchanged mmioCfg ds.bridged ENTROPY_REQUESTQ
@@ -1845,9 +1845,9 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     Under `PciDeviceInv`, `stepEntropyPciExplicitFill` leaves every address outside `pciCfg.ram`
     completely unmodified. -/
 @[oasis_helper] theorem T_entropy_pci_explicitFill_writes_confined_to_ram
-    (entCfg : EntropyConfig) (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
+    (pciCfg : PciDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyPciState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
-    (hInv : PciDeviceInv (entropyProtocol entCfg) pciCfg ds)
+    (hInv : PciDeviceInv entropyProfile pciCfg ds)
     (a : Nat) (hOut : ¬ pciCfg.ram.ContainsAddr a) :
     (stepEntropyPciExplicitFill pciCfg pol entPol ds reqId payload reportedUsedLen).1.mem a = ds.mem a := by
   unfold stepEntropyPciExplicitFill
@@ -1910,9 +1910,9 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
 /-- **MMIO Explicit-Fill Guest-RAM Spatial Confinement (§2.7.5.1, §2.8.15, §5.4.6)**:
     MMIO counterpart to `T_entropy_pci_explicitFill_writes_confined_to_ram`. -/
 @[oasis_helper] theorem T_entropy_mmio_explicitFill_writes_confined_to_ram
-    (entCfg : EntropyConfig) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
+    (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy) (entPol : EntropyPolicy)
     (ds : EntropyMmioState) (reqId : Nat) (payload : List UInt8) (reportedUsedLen : Nat)
-    (hInv : MmioDeviceInv (entropyProtocol entCfg) mmioCfg ds)
+    (hInv : MmioDeviceInv entropyProfile mmioCfg ds)
     (a : Nat) (hOut : ¬ mmioCfg.ram.ContainsAddr a) :
     (stepEntropyMmioExplicitFill mmioCfg pol entPol ds reqId payload reportedUsedLen).1.mem a = ds.mem a := by
   unfold stepEntropyMmioExplicitFill
@@ -1994,7 +1994,8 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     statusHasBit res.1.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
     res.2 = .queueFaulted (.invalidCompletionId reqId) (pciConfigIrqWillDeliver pciCfg ds.bridged.transport) := by
   have hFault := T_pciDevice_fault_propagates_needs_reset_and_halts
-    (entropyProtocol { source := none }) pciCfg pol ds ENTROPY_REQUESTQ (.popSplit 0 0 0 [] []) hLive
+    entropyProfile (entropyProtocol { source := none }) pciCfg pol ds ENTROPY_REQUESTQ
+    (.popSplit 0 0 0 [] []) hLive
   have hIrq : (latchPciDeviceFault pciCfg ds.bridged ENTROPY_REQUESTQ).2 =
       pciConfigIrqWillDeliver pciCfg ds.bridged.transport := hFault.2.2.1
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
@@ -2031,7 +2032,8 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     statusHasBit res.1.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
     res.2 = .queueFaulted (.invalidCompletionId reqId) true := by
   have hFault := T_mmioDevice_fault_propagates_needs_reset_and_halts
-    (entropyProtocol { source := none }) mmioCfg pol ds ENTROPY_REQUESTQ (.popSplit 0 0 0 [] []) hLive
+    entropyProfile (entropyProtocol { source := none }) mmioCfg pol ds ENTROPY_REQUESTQ
+    (.popSplit 0 0 0 [] []) hLive
   have hIrq : (latchMmioDeviceFault mmioCfg ds.bridged ENTROPY_REQUESTQ).2 = true := hFault.2.2.1
   have hCan' := canStepBridgedQueue_default_to_any ds.bridged.transport.suspendTransition hCan
   simp at hCan'
@@ -2356,7 +2358,6 @@ private theorem entropy_refines (cfg : EntropyConfig) (strict : cfg.policy = .oa
 @[model_check "entropy.conformance.driver_and_device_clauses", oasis_helper]
 theorem T_entropy_certified : DeviceCertified entropySpec entropyContract where
   profile_wf := by decide
-  protocol_profile_eq := fun _ => rfl
   configValid_iff := fun cfg => by
     simp [entropySpec, entropyContract]
   transportConfigCompat_iff := fun _ _ _ _ => by
