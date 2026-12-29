@@ -731,8 +731,8 @@ private theorem stepMmioWrite_configSpace
         | readOk _ t' | featuresRejected t' | rejected _ t' =>
           rw [hOut] at hEq; exact hEq
       have hOnCW : ∀ cfgOff,
-          (entropyProtocol entCfg).onConfigWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
-            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState cfgOff width val =
+          (entropyProtocol entCfg).onEvent (.configWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig cfgOff width val) ds.devState =
           .delegateTransport := fun _ => rfl
       dsimp only
       by_cases hC : mmioRegisterLayout.size ≤ offset

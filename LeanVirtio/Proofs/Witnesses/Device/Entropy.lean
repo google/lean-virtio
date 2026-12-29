@@ -413,8 +413,12 @@ set_option maxRecDepth 4096
         definedDeviceFeatures := featureBit 0 ||| featureBit 1,
         deviceFeatureDeps := [(1, 0)], minConfigSpaceSize := 0, hasConfigSpace := false }
     let depProto : DeviceProtocol Unit :=
-      { initState := (), onReset := id, onQueueReset := fun _ => id,
-        handleChain := fun _ _ _ _ _ _ => .complete () [] }
+      { initState := ()
+        onEvent := fun event st =>
+          match event with
+          | .reset | .queueReset _ | .featuresLocked _ => st
+          | .configWrite .. => .delegateTransport
+          | .chain .. => .complete st [] }
     let depPciCfg : PciDeviceConfig :=
       { mkEntropyPciConfig witnessRam 8 0 false 0 false with offeredFeatures := v1 ||| featureBit 0 ||| featureBit 1 }
     let depActs : List PciDeviceAction :=

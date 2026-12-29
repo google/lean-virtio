@@ -257,7 +257,7 @@ def entropyTargetFillLen (cfg : EntropyConfig) (writableCap : Nat) : Nat :=
     | some k => min writableCap k
   min capped (U32_MOD - 1)
 
-/-- Pure logical §5.4 Entropy chain handler implementing `DeviceProtocol.handleChain` (§5.4.2, §5.4.6). -/
+/-- Pure logical §5.4 Entropy chain handler for `DeviceEvent.chain` (§5.4.2, §5.4.6). -/
 def handleEntropyChain
     (cfg : EntropyConfig)
     (st : EntropyState)
@@ -298,9 +298,14 @@ def handleEntropyChain
 /-- Complete §5.4 Entropy `DeviceProtocol` instance (§5.4). -/
 def entropyProtocol (cfg : EntropyConfig) : DeviceProtocol EntropyState :=
   { initState       := initEntropyState
-    onReset         := resetEntropyState
-    onQueueReset    := fun _ st => st -- §2.6.1: per-queue reset wipes in-flight chains in queue state; completed counters stay intact
-    handleChain     := handleEntropyChain cfg
+    onEvent := fun event st =>
+      match event with
+      | .reset => resetEntropyState st
+      | .queueReset _ => st -- §2.6.1: per-queue reset wipes in-flight chains in queue state; completed counters stay intact
+      | .featuresLocked _ => st
+      | .configWrite .. => .delegateTransport
+      | .chain qIdx reqBytes hasReadable hasWritable cap =>
+          handleEntropyChain cfg st qIdx reqBytes hasReadable hasWritable cap
     initConfigBytes := fun _ => [] } -- §5.4.4: Entropy has a 0-byte device-specific configuration space
 
 /-! ## 5b. Unified Chapter 5 `DeviceSpec` & Declarative `DeviceContract` (§5.4) -/

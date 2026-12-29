@@ -871,7 +871,7 @@ def resizeConsoleSinglePort (st : ConsoleState) (cols rows : BitVec 16) : Option
 
 /-! ## 8. Executable §5.3 Console `DeviceProtocol` Implementation -/
 
-/-- Pure logical §5.3 Console chain handler implementing `DeviceProtocol.handleChain`
+/-- Pure logical §5.3 Console chain handler for `DeviceEvent.chain`
     across `receiveq(p)`, `transmitq(p)`, `control receiveq (2)`, and `control transmitq (3)`. -/
 def handleConsoleChain
     (cfg : ConsoleConfig)
@@ -1014,12 +1014,16 @@ def consoleOnConfigWrite
 /-- Complete §5.3 Console `DeviceProtocol` instance (§5.3). -/
 def consoleProtocol (cfg : ConsoleConfig) : DeviceProtocol ConsoleState :=
   { initState               := initConsoleState cfg
-    onReset                 := resetConsoleState cfg
-    onQueueReset            := fun _ st => st -- §2.6.1: per-queue reset wipes queue in-flight chains; port state stays intact
-    onFeaturesLocked        := configureConsoleFeatures cfg
-    handleChain             := handleConsoleChain cfg
+    onEvent := fun event st =>
+      match event with
+      | .reset => resetConsoleState cfg st
+      | .queueReset _ => st -- §2.6.1: per-queue reset wipes queue in-flight chains; port state stays intact
+      | .featuresLocked df => configureConsoleFeatures cfg df st
+      | .configWrite offered df status bytes off width val =>
+          consoleOnConfigWrite offered df status bytes st off width val
+      | .chain qIdx reqBytes hasReadable hasWritable cap =>
+          handleConsoleChain cfg st qIdx reqBytes hasReadable hasWritable cap
     initConfigBytes         := initConsoleConfigBytesPadded cfg
-    onConfigWrite           := consoleOnConfigWrite
     queueAllowedAfterFeatures := fun df qIdx =>
       if cfg.multiport && !hasFeatureBit df VIRTIO_CONSOLE_F_MULTIPORT then
         qIdx < CONSOLE_MIN_QUEUES

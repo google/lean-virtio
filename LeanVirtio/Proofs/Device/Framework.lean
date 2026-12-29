@@ -594,8 +594,8 @@ private example :
     exact ⟨rfl, rfl, rfl⟩
   | true =>
     simp only [hStart, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-    cases hRes : proto.handleChain st qIdx (readByteStream mem readable) (!readable.isEmpty)
-        (!writable.isEmpty) (totalRangeBytes writable) with
+    cases hRes : proto.onEvent (.chain qIdx (readByteStream mem readable) (!readable.isEmpty)
+        (!writable.isEmpty) (totalRangeBytes writable)) st with
     | fault s r => simp [hRes] at h
     | complete s resp =>
       simp only [hRes] at h
@@ -636,8 +636,8 @@ private example :
   have hStart := execDeviceProtocolChain_fault_canStart proto st st' mem mem' qIdx readable writable reason h
   unfold execDeviceProtocolChain at h
   simp only [hStart, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-  cases hRes : proto.handleChain st qIdx (readByteStream mem readable) (!readable.isEmpty)
-      (!writable.isEmpty) (totalRangeBytes writable) with
+  cases hRes : proto.onEvent (.chain qIdx (readByteStream mem readable) (!readable.isEmpty)
+      (!writable.isEmpty) (totalRangeBytes writable)) st with
   | fault s r =>
     simp only [hRes] at h
     cases h
@@ -657,15 +657,15 @@ private example :
     (qIdx : Nat) (readable writable : List GuestRange) (usedLen : Nat)
     (h : execDeviceProtocolChain proto st mem qIdx readable writable = .completed st' mem' usedLen) :
     ∃ respBytes : List UInt8,
-      proto.handleChain st qIdx (readByteStream mem readable) (!readable.isEmpty)
-        (!writable.isEmpty) (totalRangeBytes writable) = .complete st' respBytes ∧
+      proto.onEvent (.chain qIdx (readByteStream mem readable) (!readable.isEmpty)
+        (!writable.isEmpty) (totalRangeBytes writable)) st = .complete st' respBytes ∧
       ConsumerUsedLenSound writable respBytes usedLen ∧
       mem' = writeConsumerStream mem writable respBytes := by
   have hStart := execDeviceProtocolChain_completed_canStart proto st st' mem mem' qIdx readable writable usedLen h
   unfold execDeviceProtocolChain at h
   simp only [hStart, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-  cases hRes : proto.handleChain st qIdx (readByteStream mem readable) (!readable.isEmpty)
-      (!writable.isEmpty) (totalRangeBytes writable) with
+  cases hRes : proto.onEvent (.chain qIdx (readByteStream mem readable) (!readable.isEmpty)
+      (!writable.isEmpty) (totalRangeBytes writable)) st with
   | fault s r =>
     simp only [hRes] at h
     cases h

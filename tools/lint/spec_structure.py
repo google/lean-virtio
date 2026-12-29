@@ -42,8 +42,9 @@ to fail closed on structural specification blind spots:
                                   - S4c: 100% constructor reference coverage in theorems
                                          for multi-constructor `inductive` types declared in
                                          `LeanVirtio/Spec/Device/<Dev>/Protocol.lean`
-                                  - S4d: `DeviceProtocol.handleChain` exposes BOTH
-                                         `hasReadableDesc : Bool` and `hasWritableDesc : Bool`
+                                  - S4d: `DeviceEvent.chain` exposes BOTH
+                                         `hasReadableDesc : Bool` and `hasWritableDesc : Bool`,
+                                         and the executors reference all five events.
                                   - S4e: every concrete device under `LeanVirtio/Spec/Device/<Dev>/`
                                          declares a closed public `DeviceSpec` and every such `DeviceSpec`
                                          has a closed, binder-free, axiom-clean, `native_decide`-free
@@ -381,25 +382,29 @@ def check_device_symmetry(
         return [f"S4: no concrete device modules discovered under `{loc}`"], {}
 
     src_root = _spec_src_root(lean_root)
-    # S4d: DeviceProtocol.handleChain abstraction-boundary symmetry.
-    framework_rel = "LeanVirtio/Spec/Device/Framework.lean" if new_layout else "LeanVirtio/Device/Common.lean"
-    common_path = src_root / framework_rel
-    if not common_path.is_file():
-        errors.append(f"S4d: missing `{framework_rel}`")
-    else:
-        common_txt = _strip_lean_comments(common_path.read_text(encoding="utf-8"))
-        m_proto = re.search(
-            r"(?:class|structure)\s+DeviceProtocol\b.*?(?=\n(?:end|section|structure|def|inductive|theorem)\b|\Z)",
-            common_txt,
-            re.S,
+    decls = export_data.get("declarations", [])
+    by_name = {d["name"]: d for d in decls}
+
+    # S4d: inspect the chain constructor itself, not unrelated fields or comments.
+    chain = by_name.get("LeanVirtio.Device.DeviceEvent.chain", {})
+    flags = {p["name"] for p in chain.get("params", []) if p.get("type") == "Bool"}
+    if chain.get("kind") != "ctor" or not {"hasReadableDesc", "hasWritableDesc"} <= flags:
+        errors.append(
+            "S4d (ProtocolBoundaryAsymmetry): `DeviceEvent.chain` MUST expose both "
+            "`hasReadableDesc : Bool` and `hasWritableDesc : Bool` to distinguish zero-length descriptors"
         )
-        proto_block = m_proto.group(0) if m_proto else common_txt
-        if "hasReadableDesc" not in proto_block or "hasWritableDesc" not in proto_block:
-            errors.append(
-                "S4d (ProtocolBoundaryAsymmetry): `DeviceProtocol.handleChain` in "
-                f"`{framework_rel}` MUST expose both `hasReadableDesc : Bool` and "
-                "`hasWritableDesc : Bool` to prevent directional zero-length descriptor blind spots"
-            )
+
+    # Field liveness sees only onEvent. Check the constructor references at each dispatch site.
+    transport_events = ("reset", "queueReset", "featuresLocked", "configWrite")
+    for executor, events in (
+        ("execDeviceProtocolChain", ("chain",)),
+        ("stepPciDevice", transport_events),
+        ("stepMmioDevice", transport_events),
+    ):
+        deps = by_name.get(f"LeanVirtio.Device.{executor}", {}).get("valueDeps", [])
+        for event in events:
+            if f"LeanVirtio.Device.DeviceEvent.{event}" not in deps:
+                errors.append(f"S4d (MissingDeviceEvent): `{executor}` does not reference `DeviceEvent.{event}`")
 
     # Prepare user-authored theorem/witness dependency index from export.json for S4c.
     # Exclude Lean compiler-synthesized theorems (`.sizeOf_spec`, `.injEq`, `.eq_def`,
@@ -411,8 +416,6 @@ def check_device_symmetry(
         ".ofNat_ctorIdx", ".ctorIdx", ".toCtorIdx",
     )
     _auto_thm_re = re.compile(r"\.(?:_?eq_\d+|match_\d+)$")
-    decls = export_data.get("declarations", [])
-    by_name = {d["name"]: d for d in decls}
     thm_referenced: set[str] = set()
     for d in decls:
         if d.get("kind") != "thm":
