@@ -417,8 +417,8 @@ theorem T_entropy_step_compliant
   have hNNe0 : (entropyTargetFillLen cfg (totalRangeBytes writable) == 0) = false :=
     beq_false_of_ne (by omega)
   have hHandle :
-      (entropyProtocol cfg).handleChain st ENTROPY_REQUESTQ (readByteStream mem readable)
-        (!readable.isEmpty) (!writable.isEmpty) (totalRangeBytes writable) =
+      (entropyProtocol cfg).onEvent (.chain ENTROPY_REQUESTQ (readByteStream mem readable)
+        (!readable.isEmpty) (!writable.isEmpty) (totalRangeBytes writable)) st =
       .complete
         { cursor           := st.cursor + entropyTargetFillLen cfg (totalRangeBytes writable)
           totalBytesServed := st.totalBytesServed + entropyTargetFillLen cfg (totalRangeBytes writable)

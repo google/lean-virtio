@@ -314,35 +314,44 @@ inductive DeviceConfigWriteOutcome (σ : Type) where
   | rejectNotAllowed
   deriving DecidableEq, Repr
 
+/-- Inputs to a Chapter 5 device, independent of the transport and guest addresses. -/
+inductive DeviceEvent where
+  /-- Full device reset (`Status = 0`, §2.4). -/
+  | reset
+  /-- Queue reset completion (`VIRTIO_F_RING_RESET`, §2.6.1). -/
+  | queueReset (qIdx : Nat)
+  /-- Successful `FEATURES_OK` transition (§3.1.1). -/
+  | featuresLocked (driverFeatures : Nat)
+  /-- Driver write to device configuration space (§2.5, §5). -/
+  | configWrite (offeredFeatures driverFeatures : Nat) (status : BitVec 8)
+      (configBytes : List UInt8) (cfgOffset width val : Nat)
+  /-- A logical byte stream, not scatter-gather boundaries (§2.7.4.1). Descriptor
+      presence is independent of byte length in each direction. -/
+  | chain (qIdx : Nat) (reqBytes : List UInt8) (hasReadableDesc hasWritableDesc : Bool)
+      (writableCap : Nat)
+
+/-- Lifecycle events return the new state. Writes and chains also report their outcome. -/
+abbrev DeviceEvent.Result (event : DeviceEvent) (σ : Type) : Type :=
+  match event with
+  -- The result type ignores the payload: every lifecycle event returns only state.
+  | .reset | .queueReset _ | .featuresLocked _ => σ
+  | .configWrite .. => DeviceConfigWriteOutcome σ
+  | .chain .. => DeviceChainResult σ
+
 /-- Reusable Chapter 5 VirtIO device protocol interface parameterized by internal device state `σ`:
     - `initState`: clean initial device state after reset
-    - `onReset`: full device reset hook (`Status = 0`, §2.4)
-    - `onQueueReset`: per-queue reset completion hook (`VIRTIO_F_RING_RESET`, §2.6.1)
-    - `onFeaturesLocked`: feature-commit hook invoked when `FEATURES_OK` succeeds (`driverFeatures` → `σ → σ`, §3.1.1)
+    - `onEvent`: handle one event with the result type determined by its constructor
     - `canStart`: queue-level scheduling gate evaluated before descriptor consumption (default `true`;
       returning `false` defers the queue without popping descriptors or mutating state/memory)
-    - `handleChain`: logical chain handler receiving ONLY
-      `(st, qIdx, reqBytes, hasReadableDesc, hasWritableDesc, writableCap)`
-      — never raw descriptor addresses or scatter-gather segment boundaries (§2.7.4.1)
     - `initConfigBytes`: initial & post-reset device configuration space byte image (§2.4, §2.5)
-    - `onConfigWrite`: device-specific driver write policy for device configuration space (§2.5, §5)
     - `queueAllowedAfterFeatures`: least-privilege post-`FEATURES_OK` queue-availability mask
       (`false` marks slot `qIdx` unavailable with `maxSize := 0, size := 0`, §3.1.1, §5). -/
 structure DeviceProtocol (σ : Type) where
   initState                 : σ
-  onReset                   : σ → σ
-  onQueueReset              : Nat → σ → σ
-  onFeaturesLocked          : Nat → σ → σ := fun _ st => st
+  onEvent                   : (event : DeviceEvent) → (state : σ) → event.Result σ
   canStart                  : σ → Nat → Bool := fun _ _ => true
-  handleChain               : σ → (qIdx : Nat) → (reqBytes : List UInt8) →
-                              (hasReadableDesc : Bool) → (hasWritableDesc : Bool) →
-                              (writableCap : Nat) → DeviceChainResult σ
   initConfigBytes           : (configSpaceSize : Nat) → List UInt8 :=
                               fun sz => List.replicate sz 0
-  onConfigWrite             : (offeredFeatures : Nat) → (driverFeatures : Nat) →
-                              (status : BitVec 8) → (configBytes : List UInt8) → σ →
-                              (cfgOffset width val : Nat) → DeviceConfigWriteOutcome σ :=
-                              fun _ _ _ _ _ _ _ _ => .delegateTransport
   queueAllowedAfterFeatures : (driverFeatures : Nat) → (qIdx : Nat) → Bool :=
                               fun _ _ => true
 
@@ -356,7 +365,7 @@ inductive DeviceExecOutcome (σ : Type) where
 /-- Execute `proto` on an accepted `(readable, writable)` chain on queue `qIdx` over guest byte
     memory `mem`, enforcing:
     0. Queue scheduling gate `proto.canStart st qIdx` (returning `.deferred st mem` without
-       invoking `handleChain` or mutating state/memory when `false`)
+       dispatching `.chain` or mutating state/memory when `false`)
     1. Readable stream extraction via `readByteStream mem readable` (§2.7.4.1)
     2. Checked response bounds (`respBytes.length ≤ totalRangeBytes writable` and `< U32_MOD`)
        prior to writing guest RAM (§2.7.8.2, §2.8.4)
@@ -375,7 +384,9 @@ def execDeviceProtocolChain {σ : Type}
     let hasReadableDesc := !readable.isEmpty
     let hasWritableDesc := !writable.isEmpty
     let writableCap := totalRangeBytes writable
-    match proto.handleChain st qIdx reqBytes hasReadableDesc hasWritableDesc writableCap with
+    let result : DeviceChainResult σ :=
+      proto.onEvent (.chain qIdx reqBytes hasReadableDesc hasWritableDesc writableCap) st
+    match result with
     | .fault st' reason =>
       .faulted st' mem reason
     | .complete st' respBytes =>

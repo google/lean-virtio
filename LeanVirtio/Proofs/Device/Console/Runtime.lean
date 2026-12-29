@@ -2492,15 +2492,15 @@ private theorem ite_bool_imp {α : Type} (b : Bool) (t e : α) (P Q : α → Pro
               match tOut, tAct with
               | .ok _, .driver (.writeCommon offset width val) =>
                 if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then
-                  (consoleProtocol conCfg).onReset ds.devState
+                  (consoleProtocol conCfg).onEvent .reset ds.devState
                 else if (offset, width) == pciCommonAccess .deviceStatus &&
                     ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                     val == STATUS_INIT_FEATURES_OK.toNat then
-                  (consoleProtocol conCfg).onFeaturesLocked b'.transport.driverFeatures ds.devState
+                  (consoleProtocol conCfg).onEvent (.featuresLocked b'.transport.driverFeatures) ds.devState
                 else
                   ds.devState
               | .ok _, .device (.completeQueueReset qIdx) =>
-                (consoleProtocol conCfg).onQueueReset qIdx ds.devState
+                (consoleProtocol conCfg).onEvent (.queueReset qIdx) ds.devState
               | _, _ =>
                 ds.devState
             let (bFinal, tOutFinal) :=
@@ -2663,8 +2663,8 @@ private theorem ite_bool_imp {α : Type} (b : Bool) (t e : α) (P Q : α → Pro
                       simp [pciCommonAccess, pciCommonRegisterABI, hNot0]
                       rfl
                     · exact absurd (hInv.1.2.1.1.2.1 (by rw [hF]; decide)) (by simp [hWas])
-                rw [hStFok.2.2]
-                simp only [pciCommonAccess, hStFok.1, hStFok.2.1, beq_self_eq_true, Bool.and_true, ↓reduceIte]
+                rw [hStFok.2.2, hStFok.2.1]
+                simp only [pciCommonAccess, hStFok.1, beq_self_eq_true, Bool.and_true, ↓reduceIte]
                 exact (T_console_configureFeatures_sound conCfg _ ds.devState).1
               case driver.readCommon _ _ =>
                 exfalso; unfold stepPci stepPciReadCommon at hNowSt; dsimp only at hNowSt
@@ -2797,17 +2797,17 @@ private theorem ite_bool_imp {α : Type} (b : Bool) (t e : α) (P Q : α → Pro
               match tOut, tAct with
               | .ok _, .driver (.writeReg offset width val) =>
                 if offset == mmioOffset .status && width == 4 && val % U32_MOD == 0 then
-                  (consoleProtocol conCfg).onReset ds.devState
+                  (consoleProtocol conCfg).onEvent .reset ds.devState
                 else if offset == mmioOffset .status && width == 4 &&
                     ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                     (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
-                  (consoleProtocol conCfg).onFeaturesLocked b'.transport.driverFeatures ds.devState
+                  (consoleProtocol conCfg).onEvent (.featuresLocked b'.transport.driverFeatures) ds.devState
                 else if isMmioQueueConfigOffset offset && width == 4 then
-                  (consoleProtocol conCfg).onQueueReset ds.bridged.transport.queueSelect.toNat ds.devState
+                  (consoleProtocol conCfg).onEvent (.queueReset ds.bridged.transport.queueSelect.toNat) ds.devState
                 else
                   ds.devState
               | .ok _, .device (.completeQueueReset qIdx) =>
-                (consoleProtocol conCfg).onQueueReset qIdx ds.devState
+                (consoleProtocol conCfg).onEvent (.queueReset qIdx) ds.devState
               | _, _ =>
                 ds.devState
             let (bFinal, tOutFinal) :=
@@ -3357,8 +3357,8 @@ private theorem console_refines (cfg : ConsoleConfig) (strict : cfg.policy = .oa
   cases he : consoleHandle cfg s r with
   | fault t why =>
     rw [he] at hs
-    change (consoleProtocol cfg).handleChain s r.qIdx (readByteStream r.mem r.readable)
-      (!r.readable.isEmpty) (!r.writable.isEmpty) (totalRangeBytes r.writable) = .fault t why at he
+    change (consoleProtocol cfg).onEvent (.chain r.qIdx (readByteStream r.mem r.readable)
+      (!r.readable.isEmpty) (!r.writable.isEmpty) (totalRangeBytes r.writable)) s = .fault t why at he
     simp only [he]
     exact ⟨trivial, hs, rfl⟩
   | complete t bs =>
@@ -3366,8 +3366,8 @@ private theorem console_refines (cfg : ConsoleConfig) (strict : cfg.policy = .oa
     obtain ⟨hv, hr, hb, hn⟩ := hs
     have hw := hb.1.within_writable
     have hu := hb.1.fits_u32
-    change (consoleProtocol cfg).handleChain s r.qIdx (readByteStream r.mem r.readable)
-      (!r.readable.isEmpty) (!r.writable.isEmpty) (totalRangeBytes r.writable) = .complete t bs at he
+    change (consoleProtocol cfg).onEvent (.chain r.qIdx (readByteStream r.mem r.readable)
+      (!r.readable.isEmpty) (!r.writable.isEmpty) (totalRangeBytes r.writable)) s = .complete t bs at he
     simp only [he, Nat.not_lt.mpr hw, Nat.not_le.mpr hu, ↓reduceIte]
     exact ⟨trivial, bs, hb, ⟨hv, hr, hn⟩, ⟨rfl, hw, hu⟩, rfl⟩
 

@@ -147,7 +147,7 @@ def DeviceContract.Allowed {Cfg St : Type} {d : DeviceSpec Cfg St}
 
 /-- Profile-constrained protocol reachability for `d` under `cfg`:
     - `lock` only admits feature bitmasks permitted by `d.profile.lockFeaturesValid` (§2.2, §3.1.1)
-    - `configWrite` tracks state-mutating config-space writes directly through `d.onConfigWrite`
+    - `configWrite` tracks state-mutating config-space writes directly through `.configWrite`
       under the same central guards enforced by the transport runtime (`hasConfigSpace`,
       `accessValid`, `!VIRTIO_STATUS_SUSPEND`)
     - `step` goes through `r.run`, which respects `canStart` internally via `.deferred`. -/
@@ -162,18 +162,18 @@ inductive ProtocolReachable {Cfg St : Type}
       (hHas : d.profile.hasConfigSpace = true)
       (hAcc : cs.accessValid cfgOff width = true)
       (hNotSusp : statusHasBit status VIRTIO_STATUS_SUSPEND = false)
-      (hWrite : (d.protocol cfg).onConfigWrite offered df status cs.deviceConfig s cfgOff width val =
+      (hWrite : (d.protocol cfg).onEvent (.configWrite offered df status cs.deviceConfig cfgOff width val) s =
         .handled s' newBytes?) :
       ProtocolReachable d C cfg s'
   | step {s} (h : ProtocolReachable d C cfg s) (r : ChainRequest) :
       ProtocolReachable d C cfg (outcomeState (r.run (d.protocol cfg) s))
   | reset {s} (h : ProtocolReachable d C cfg s) :
-      ProtocolReachable d C cfg ((d.protocol cfg).onReset s)
+      ProtocolReachable d C cfg ((d.protocol cfg).onEvent .reset s)
   | queueReset {s} (h : ProtocolReachable d C cfg s) (q : Nat) :
-      ProtocolReachable d C cfg ((d.protocol cfg).onQueueReset q s)
+      ProtocolReachable d C cfg ((d.protocol cfg).onEvent (.queueReset q) s)
   | lock {s} (h : ProtocolReachable d C cfg s) (kind : TransportKind) (bits : Nat)
       (hValid : d.profile.lockFeaturesValid kind bits = true) :
-      ProtocolReachable d C cfg ((d.protocol cfg).onFeaturesLocked bits s)
+      ProtocolReachable d C cfg ((d.protocol cfg).onEvent (.featuresLocked bits) s)
 
 /-- Constructive positive reachability witness for operation class `op`:
     a protocol-reachable state `s` and valid/ready non-aliasing request `r` of class `op`

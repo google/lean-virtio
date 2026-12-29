@@ -26,9 +26,9 @@ Proves:
     `initMmioDeviceState_inv`, `stepMmioDevice_preserves_inv`, `T_mmioDevice_trace_preserves_inv`).
 3. Downstream transport-bridged semantic consequences:
    - Full device reset (`Status = 0`) wipes all active queues & in-flight requests, calls
-     `proto.onReset`, and preserves guest `ByteMem` (`T_{pci,mmio}Device_reset_wipes_queues_and_resets_dev`)
+     `proto.onEvent .reset`, and preserves guest `ByteMem` (`T_{pci,mmio}Device_reset_wipes_queues_and_resets_dev`)
    - Per-queue reset (`VIRTIO_F_RING_RESET`) wipes only the target queue's in-flight requests,
-     calls `proto.onQueueReset`, isolates all sibling queues, and preserves guest `ByteMem`
+     calls `.queueReset`, isolates all sibling queues, and preserves guest `ByteMem`
      (`T_{pci,mmio}Device_ring_reset_wipes_inflight_and_isolates_siblings`)
    - Pre-`DRIVER_OK` / non-live gating blocks all queue actions without mutating guest `ByteMem`
      (`T_{pci,mmio}Device_pre_driver_ok_blocked_and_mem_unchanged`)
@@ -2103,8 +2103,8 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
     rcases tAct with op | op <;> cases op
     case driver.writeDeviceConfig offset width val =>
       dsimp only
-      cases proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
-          ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+      cases proto.onEvent (.configWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+          ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig offset width val) ds.devState with
       | delegateTransport =>
         simp only [Bool.false_eq_true, ↓reduceIte]
         exact ⟨hInv.1,
@@ -2489,16 +2489,16 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
               match tOut, MmioAction.driver (.writeReg offset width val) with
               | .ok _, .driver (.writeReg offset width val) =>
                 if offset == mmioOffset .status && width == 4 && val % U32_MOD == 0 then
-                  proto.onReset ds.devState
+                  proto.onEvent .reset ds.devState
                 else if offset == mmioOffset .status && width == 4 &&
                     ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                     (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
-                  proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
+                  proto.onEvent (.featuresLocked b'.transport.driverFeatures) ds.devState
                 else if isMmioQueueConfigOffset offset && width == 4 then
-                  proto.onQueueReset ds.bridged.transport.queueSelect.toNat ds.devState
+                  proto.onEvent (.queueReset ds.bridged.transport.queueSelect.toNat) ds.devState
                 else
                   ds.devState
-              | .ok _, .device (.completeQueueReset qIdx) => proto.onQueueReset qIdx ds.devState
+              | .ok _, .device (.completeQueueReset qIdx) => proto.onEvent (.queueReset qIdx) ds.devState
               | _, _ => ds.devState
             let (bFinal, tOutFinal) :=
               match MmioAction.driver (.writeReg offset width val), tOut with
@@ -2583,9 +2583,9 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
       dsimp only
       by_cases hOff : offset ≥ mmioRegisterLayout.size
       · simp only [hOff, ↓reduceIte]
-        cases proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
-            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState
-            (offset - mmioRegisterLayout.size) width val with
+        cases proto.onEvent (.configWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig
+            (offset - mmioRegisterLayout.size) width val) ds.devState with
         | delegateTransport =>
           exact hFallback
         | handled dev' newBytes? =>
@@ -2661,7 +2661,7 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
 
 /-- **PCI Full Reset Wiping Theorem (§2.4, §4.1.4.3.1)**:
     Writing `0` to PCI `device_status` from ANY state wipes ALL active queues and in-flight
-    requests (`activeQueues = []`, `activeQueueInFlightCount = 0`), invokes `proto.onReset`,
+    requests (`activeQueues = []`, `activeQueueInFlightCount = 0`), invokes `proto.onEvent .reset`,
     sets `status = 0`, and leaves guest `ByteMem` completely unmodified. -/
 @[oasis_helper] theorem T_pciDevice_reset_wipes_queues_and_resets_dev {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
@@ -2671,7 +2671,7 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
     res.1.bridged.transport.status = 0 ∧
     res.1.bridged.activeQueues = [] ∧
     activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
-    res.1.devState = proto.onReset ds.devState ∧
+    res.1.devState = proto.onEvent .reset ds.devState ∧
     res.1.mem = ds.mem := by
   have hT := (T_pci_reset_complete cfg ds.bridged.transport).1
   have hNe : (0 == STATUS_INIT_FEATURES_OK.toNat) = false := by decide
@@ -2682,7 +2682,7 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
 
 /-- **MMIO Full Reset Wiping Theorem (§2.4, §4.2.2.1)**:
     On any non-placeholder MMIO device (`cfg.deviceId ≠ 0`), writing `0` to MMIO `Status` wipes
-    ALL active queues and in-flight requests, invokes `proto.onReset`, sets `status = 0`, and
+    ALL active queues and in-flight requests, invokes `proto.onEvent .reset`, sets `status = 0`, and
     leaves guest `ByteMem` completely unmodified. -/
 @[oasis_helper] theorem T_mmioDevice_reset_wipes_queues_and_resets_dev {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
@@ -2693,7 +2693,7 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
     res.1.bridged.transport.status = 0 ∧
     res.1.bridged.activeQueues = [] ∧
     activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
-    res.1.devState = proto.onReset ds.devState ∧
+    res.1.devState = proto.onEvent .reset ds.devState ∧
     res.1.mem = ds.mem := by
   have hT := (T_mmio_reset_complete cfg ds.bridged.transport hDev).1
   have hNe : (0 == STATUS_INIT_FEATURES_OK.toNat) = false := by decide
@@ -2705,7 +2705,7 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
 
 /-- **PCI Per-Queue Reset Isolation Theorem (`VIRTIO_F_RING_RESET`, §2.6.1, §4.1.4.3.1)**:
     Completing a per-queue reset on a resetting queue `qIdx` erases `qIdx` (wiping all its
-    in-flight requests), calls `proto.onQueueReset qIdx`, leaves every sibling queue `j ≠ qIdx`
+    in-flight requests), calls `proto.onEvent (.queueReset qIdx)`, leaves every sibling queue `j ≠ qIdx`
     completely intact, and leaves guest `ByteMem` unmodified. -/
 @[oasis_helper] theorem T_pciDevice_ring_reset_wipes_inflight_and_isolates_siblings {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
@@ -2719,7 +2719,7 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
     activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
     (∀ j, j ≠ qIdx → lookupActiveQueue res.1.bridged.activeQueues j =
       lookupActiveQueue ds.bridged.activeQueues j) ∧
-    res.1.devState = proto.onQueueReset qIdx ds.devState ∧
+    res.1.devState = proto.onEvent (.queueReset qIdx) ds.devState ∧
     res.1.mem = ds.mem := by
   have hStep : stepPci cfg ds.bridged.transport (.device (.completeQueueReset qIdx)) =
       .ok { ds.bridged.transport with
@@ -2735,7 +2735,7 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
 
 /-- **MMIO Per-Queue Reset Isolation Theorem (`VIRTIO_F_RING_RESET`, §2.6.1, §4.2.2.1)**:
     Completing a per-queue reset on a resetting MMIO queue `qIdx` erases `qIdx` (wiping all its
-    in-flight requests), calls `proto.onQueueReset qIdx`, leaves every sibling queue `j ≠ qIdx`
+    in-flight requests), calls `proto.onEvent (.queueReset qIdx)`, leaves every sibling queue `j ≠ qIdx`
     intact, and leaves guest `ByteMem` unmodified. -/
 @[oasis_helper] theorem T_mmioDevice_ring_reset_wipes_inflight_and_isolates_siblings {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
@@ -2749,7 +2749,7 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
     activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
     (∀ j, j ≠ qIdx → lookupActiveQueue res.1.bridged.activeQueues j =
       lookupActiveQueue ds.bridged.activeQueues j) ∧
-    res.1.devState = proto.onQueueReset qIdx ds.devState ∧
+    res.1.devState = proto.onEvent (.queueReset qIdx) ds.devState ∧
     res.1.mem = ds.mem := by
   have hStep : stepMmio cfg ds.bridged.transport (.device (.completeQueueReset qIdx)) =
       .ok { ds.bridged.transport with
@@ -3293,8 +3293,8 @@ private theorem stepPciDeviceCompletePacked_writes_confined_to_ram {σ : Type}
     rcases tAct with op | op <;> cases op
     case driver.writeDeviceConfig offset width val =>
       dsimp only
-      cases proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
-          ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+      cases proto.onEvent (.configWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+          ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig offset width val) ds.devState with
       | delegateTransport => simp only [Bool.false_eq_true, ↓reduceIte]
       | handled dev' newBytes? =>
         dsimp only
@@ -3478,9 +3478,9 @@ private theorem stepMmioDeviceCompletePacked_writes_confined_to_ram {σ : Type}
       dsimp only
       by_cases hOff : offset ≥ mmioRegisterLayout.size
       · simp only [hOff, ↓reduceIte]
-        cases proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
-            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState
-            (offset - mmioRegisterLayout.size) width val with
+        cases proto.onEvent (.configWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig
+            (offset - mmioRegisterLayout.size) width val) ds.devState with
         | delegateTransport => simp only [Bool.false_eq_true, ↓reduceIte]; split <;> rfl
         | handled dev' newBytes? =>
           dsimp only
@@ -3553,12 +3553,12 @@ private theorem stepMmioDeviceCompletePacked_writes_confined_to_ram {σ : Type}
           (fun req _ => stepMmioDeviceCompletePacked_writes_confined_to_ram profile proto cfg pol _ qIdx req.bufferId h1 a hOut)
           (fun req _ _ _ _ _ => stepMmioDeviceCompletePacked_writes_confined_to_ram profile proto cfg pol _ qIdx req.bufferId h1 a hOut)
 
-/-- **PCI `FEATURES_OK` `onFeaturesLocked` Lifecycle Hook Soundness (§2.2, §3.1.1, §5)**:
+/-- **PCI `FEATURES_OK` `.featuresLocked` Lifecycle Hook Soundness (§2.2, §3.1.1, §5)**:
     Writing `STATUS_INIT_FEATURES_OK` from `STATUS_INIT_DRIVER`:
     1. When both profile and transport accept features, locks `featuresLocked = true`, invokes
-       `proto.onFeaturesLocked ds.bridged.transport.driverFeatures ds.devState`, and preserves `mem`.
+       `proto.onEvent (.featuresLocked ds.bridged.transport.driverFeatures) ds.devState`, and preserves `mem`.
     2. When either profile or transport rejects features, leaves `devState`, `featuresLocked`,
-       and `mem` unmodified (never invoking `proto.onFeaturesLocked`). -/
+       and `mem` unmodified (never invoking `.featuresLocked`). -/
 @[oasis_helper] theorem T_pciDevice_features_ok_onFeaturesLocked {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
     (cfg : PciDeviceConfig) (pol : QueuePolicy)
@@ -3573,7 +3573,7 @@ private theorem stepMmioDeviceCompletePacked_writes_confined_to_ram {σ : Type}
      let res := stepPciDevice profile proto cfg pol ds (.transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)))
      res.1.bridged.transport.featuresLocked = true ∧
      res.1.bridged.transport.status = STATUS_INIT_FEATURES_OK ∧
-     res.1.devState = proto.onFeaturesLocked ds.bridged.transport.driverFeatures ds.devState ∧
+     res.1.devState = proto.onEvent (.featuresLocked ds.bridged.transport.driverFeatures) ds.devState ∧
      res.1.mem = ds.mem) ∧
     (∀ tOut kOut,
       (stepPciDevice profile proto cfg pol ds (.transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)))).2 =
@@ -3604,11 +3604,13 @@ private theorem stepMmioDeviceCompletePacked_writes_confined_to_ram {σ : Type}
     have hNeQ : ((pciCommonOffset .deviceStatus, pciAccessWidth .deviceStatus) ==
         (pciCommonOffset .queueEnable, pciAccessWidth .queueEnable)) = false := by decide
     unfold stepPciDevice stepPciBridged
-    simp only [pciCommonAccess, hSt, hPO, hPA, hStep, hNe0, hNeQ, beq_self_eq_true, Bool.and_true,
+    dsimp only
+    rw [hStep]
+    simp only [pciCommonAccess, hSt, hPO, hPA, hNe0, hNeQ, beq_self_eq_true, Bool.and_true,
       Bool.not_true, Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte]
     split
-    · split <;> exact ⟨rfl, rfl, trivial, trivial⟩
-    · exact ⟨rfl, rfl, trivial, trivial⟩
+    · split <;> exact ⟨rfl, rfl, rfl, trivial⟩
+    · exact ⟨rfl, rfl, rfl, trivial⟩
   · intro tOut kOut hRes hNotOk
     unfold stepPciDevice at hRes ⊢
     dsimp only at hRes ⊢
@@ -3629,8 +3631,8 @@ private theorem stepMmioDeviceCompletePacked_writes_confined_to_ram {σ : Type}
     · simp only [Bool.eq_false_iff.mpr hOk, Bool.not_false, ↓reduceIte]
       exact ⟨trivial, trivial⟩
 
-/-- **MMIO `FEATURES_OK` `onFeaturesLocked` Lifecycle Hook Soundness (§2.2, §3.1.1, §4.2, §5)**:
-    Symmetric MMIO proof that `proto.onFeaturesLocked` runs iff `FEATURES_OK` succeeds. -/
+/-- **MMIO `FEATURES_OK` `.featuresLocked` Lifecycle Hook Soundness (§2.2, §3.1.1, §4.2, §5)**:
+    Symmetric MMIO proof that `.featuresLocked` runs iff `FEATURES_OK` succeeds. -/
 @[oasis_helper] theorem T_mmioDevice_features_ok_onFeaturesLocked {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
     (cfg : MmioDeviceConfig) (pol : QueuePolicy)
@@ -3646,7 +3648,7 @@ private theorem stepMmioDeviceCompletePacked_writes_confined_to_ram {σ : Type}
      let res := stepMmioDevice profile proto cfg pol ds (.transport (.driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat)))
      res.1.bridged.transport.featuresLocked = true ∧
      res.1.bridged.transport.status = STATUS_INIT_FEATURES_OK ∧
-     res.1.devState = proto.onFeaturesLocked ds.bridged.transport.driverFeatures ds.devState ∧
+     res.1.devState = proto.onEvent (.featuresLocked ds.bridged.transport.driverFeatures) ds.devState ∧
      res.1.mem = ds.mem) ∧
     (∀ tOut kOut,
       (stepMmioDevice profile proto cfg pol ds (.transport (.driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat)))).2 =
@@ -3698,7 +3700,9 @@ private theorem stepMmioDeviceCompletePacked_writes_confined_to_ram {σ : Type}
       simp [hNotQ, mmioRegisterABI, hMod, hNe0]
     have hNotCfg : ¬ (mmioRegisterLayout.size ≤ mmioOffset .status) := by decide
     unfold stepMmioDevice
-    simp only [hNotCfg, hPhNe, hSt, hMod, hPO, hPA, hBrEq, hNe0, beq_self_eq_true,
+    dsimp only
+    rw [hBrEq]
+    simp only [hNotCfg, hPhNe, hSt, hMod, hPO, hPA, hNe0, beq_self_eq_true,
       Bool.and_self, Bool.and_true, Bool.not_true, Bool.false_eq_true,
       Bool.and_false, ↓reduceIte]
     split
@@ -4318,8 +4322,8 @@ private theorem stepPciBridged_featuresOk_ok_df
       rcases tAct with op | op <;> cases op
       case driver.writeDeviceConfig offset width val =>
         dsimp only
-        cases hCW : (d.protocol cfg).onConfigWrite pciCfg.offeredFeatures ds.bridged.transport.driverFeatures
-            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+        cases hCW : (d.protocol cfg).onEvent (.configWrite pciCfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig offset width val) ds.devState with
         | delegateTransport =>
           simp only [Bool.false_eq_true, ↓reduceIte]
           cases (stepPciBridged pciCfg pol ds.bridged (.driver (.writeDeviceConfig offset width val)) memAvailIdx).2.1 <;>
@@ -4406,7 +4410,7 @@ private theorem stepPciBridged_featuresOk_ok_df
           | exact ProtocolReachable.queueReset hReach qIdx
           | exact hReach
           | exact stepPciBridged_preserves_features_locked_prop
-              (fun df => C.FeaturesLockedInv cfg df ((d.protocol cfg).onQueueReset qIdx ds.devState))
+              (fun df => C.FeaturesLockedInv cfg df ((d.protocol cfg).onEvent (.queueReset qIdx) ds.devState))
               pciCfg pol ds.bridged (.device (.completeQueueReset qIdx)) memAvailIdx hTInv
               (fun hL => hQR.2 _ (hFLInv hL)) (fun _ _ _ h => by cases h)
           | exact stepPciBridged_preserves_features_locked_prop
@@ -4916,7 +4920,7 @@ private theorem stepMmioBridged_featuresOk_ok_df
           | exact ProtocolReachable.queueReset hReach qIdx
           | exact hReach
           | exact stepMmioBridged_preserves_features_locked_prop
-              (fun df => C.FeaturesLockedInv cfg df ((d.protocol cfg).onQueueReset qIdx ds.devState))
+              (fun df => C.FeaturesLockedInv cfg df ((d.protocol cfg).onEvent (.queueReset qIdx) ds.devState))
               mmioCfg pol ds.bridged (.device (.completeQueueReset qIdx)) memAvailIdx hTInv
               (fun hL => hQR.2 _ (hFLInv hL)) (fun _ _ _ h => by cases h)
           | exact stepMmioBridged_preserves_features_locked_prop
@@ -4927,9 +4931,9 @@ private theorem stepMmioBridged_featuresOk_ok_df
         dsimp only
         by_cases hCfgOff : mmioRegisterLayout.size ≤ offset
         · simp only [hCfgOff, ↓reduceIte]
-          cases hCW : (d.protocol cfg).onConfigWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
-              ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState
-              (offset - mmioRegisterLayout.size) width val with
+          cases hCW : (d.protocol cfg).onEvent (.configWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
+              ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig
+              (offset - mmioRegisterLayout.size) width val) ds.devState with
           | delegateTransport =>
             have hNotStatus : (offset == mmioOffset .status) = false := by
               apply beq_false_of_ne; simp only [mmioRegisterABI] at *; omega
@@ -5102,7 +5106,8 @@ private theorem stepMmioBridged_featuresOk_ok_df
                     | exact hQR.1
                     | exact ProtocolReachable.queueReset hReach ds.bridged.transport.queueSelect.toNat
                     | exact stepMmioBridged_preserves_features_locked_prop
-                        (fun df => C.FeaturesLockedInv cfg df ((d.protocol cfg).onQueueReset ds.bridged.transport.queueSelect.toNat ds.devState))
+                        (fun df => C.FeaturesLockedInv cfg df
+                          ((d.protocol cfg).onEvent (.queueReset ds.bridged.transport.queueSelect.toNat) ds.devState))
                         mmioCfg pol ds.bridged (.driver (.writeReg offset width val)) memAvailIdx hTInv
                         (fun hL => hQR.2 _ (hFLInv hL))
                         (fun o w v hAct _ hO hW hS hM => by
@@ -5520,8 +5525,8 @@ private theorem stepPciDevicePopPacked_popped_queues {σ : Type}
     simp only [stepPciDevice] at hDef
     rcases tAct with op | op <;> cases op
     case driver.writeDeviceConfig offset width val =>
-      cases hCW : proto.onConfigWrite pciCfg.offeredFeatures ds.bridged.transport.driverFeatures
-          ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+      cases hCW : proto.onEvent (.configWrite pciCfg.offeredFeatures ds.bridged.transport.driverFeatures
+          ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig offset width val) ds.devState with
       | delegateTransport =>
         simp [hCW] at hDef
       | handled _ newBytes? =>
@@ -5860,9 +5865,9 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
       dsimp only at hDef
       by_cases hCfgOff : mmioRegisterLayout.size ≤ offset
       · simp only [hCfgOff, ↓reduceIte] at hDef
-        cases hCW : proto.onConfigWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
-            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState
-            (offset - mmioRegisterLayout.size) width val with
+        cases hCW : proto.onEvent (.configWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig
+            (offset - mmioRegisterLayout.size) width val) ds.devState with
         | delegateTransport =>
           simp only [hCW, Bool.false_eq_true, ↓reduceIte] at hDef
           split at hDef <;> cases hDef
@@ -6331,7 +6336,7 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
 
 /-- **Universal PCI Full Reset Soundness (§2.4, §2.5, §4.1.4.3.1)**:
     writing `0` to PCI `device_status` wipes all active queues, restores `initConfigBytes` of
-    exact length `pciCfg.configSpaceSize`, invokes `onReset`, preserves `C.Inv`, and preserves `mem`. -/
+    exact length `pciCfg.configSpaceSize`, invokes `.reset`, preserves `C.Inv`, and preserves `mem`. -/
 @[oasis_helper] theorem T_device_pci_reset_sound {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
@@ -6343,7 +6348,7 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
     activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
     res.1.bridged.transport.configSpace.deviceConfig = (d.protocol cfg).initConfigBytes pciCfg.configSpaceSize ∧
     res.1.bridged.transport.configSpace.deviceConfig.length = pciCfg.configSpaceSize ∧
-    res.1.devState = (d.protocol cfg).onReset ds.devState ∧
+    res.1.devState = (d.protocol cfg).onEvent .reset ds.devState ∧
     C.Inv cfg res.1.devState ∧
     res.1.mem = ds.mem := by
   have hBase := T_pciDevice_reset_wipes_queues_and_resets_dev d.profile (d.protocol cfg) pciCfg pol ds qIdx
@@ -6367,7 +6372,7 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
 
 /-- **Universal MMIO Full Reset Soundness (§2.4, §2.5, §4.2.2.1)**:
     writing `0` to MMIO `Status` wipes all active queues, restores `initConfigBytes` of
-    exact length `mmioCfg.configSpaceSize`, invokes `onReset`, preserves `C.Inv`, and preserves `mem`. -/
+    exact length `mmioCfg.configSpaceSize`, invokes `.reset`, preserves `C.Inv`, and preserves `mem`. -/
 @[oasis_helper] theorem T_device_mmio_reset_sound {Cfg St : Type}
     {d : DeviceSpec Cfg St} {C : DeviceContract d} (hCert : DeviceCertified d C)
     (cfg : Cfg) (mmioCfg : MmioDeviceConfig) (pol : QueuePolicy)
@@ -6379,7 +6384,7 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
     activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
     res.1.bridged.transport.configSpace.deviceConfig = (d.protocol cfg).initConfigBytes mmioCfg.configSpaceSize ∧
     res.1.bridged.transport.configSpace.deviceConfig.length = mmioCfg.configSpaceSize ∧
-    res.1.devState = (d.protocol cfg).onReset ds.devState ∧
+    res.1.devState = (d.protocol cfg).onEvent .reset ds.devState ∧
     C.Inv cfg res.1.devState ∧
     res.1.mem = ds.mem := by
   rcases deviceSpec_mmioConfigValid_parts hCert hInv.1 with ⟨hProf, hCfg, _⟩
@@ -6420,7 +6425,7 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
     activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
     (∀ j, j ≠ qIdx → lookupActiveQueue res.1.bridged.activeQueues j =
       lookupActiveQueue ds.bridged.activeQueues j) ∧
-    res.1.devState = (d.protocol cfg).onQueueReset qIdx ds.devState ∧
+    res.1.devState = (d.protocol cfg).onEvent (.queueReset qIdx) ds.devState ∧
     res.1.mem = ds.mem :=
   T_pciDevice_ring_reset_wipes_inflight_and_isolates_siblings d.profile (d.protocol cfg) pciCfg pol ds qIdx hCanRst hq hRst
 
@@ -6437,7 +6442,7 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
     activeQueueInFlightCount res.1.bridged.activeQueues qIdx = 0 ∧
     (∀ j, j ≠ qIdx → lookupActiveQueue res.1.bridged.activeQueues j =
       lookupActiveQueue ds.bridged.activeQueues j) ∧
-    res.1.devState = (d.protocol cfg).onQueueReset qIdx ds.devState ∧
+    res.1.devState = (d.protocol cfg).onEvent (.queueReset qIdx) ds.devState ∧
     res.1.mem = ds.mem :=
   T_mmioDevice_ring_reset_wipes_inflight_and_isolates_siblings d.profile (d.protocol cfg) mmioCfg pol ds qIdx hCanRst hq hRst
 
@@ -6468,7 +6473,7 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
 /-- **Universal PCI Suspended Config-Write Rejection (§3.4.1, §4.1)**:
     while `VIRTIO_STATUS_SUSPEND` is set, EVERY driver write to PCI device-specific configuration
     space is rejected and leaves `ds` (`bridged`, `mem`, and `devState`) completely unchanged,
-    regardless of how `proto.onConfigWrite` is implemented. -/
+    regardless of how `.configWrite` is implemented. -/
 @[oasis_helper] theorem T_device_pci_config_write_suspended_rejected {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
     (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
@@ -6481,8 +6486,8 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
     unfold canWriteConfigSpace; simp [hSusp]
   dsimp only
   unfold stepPciDevice
-  cases hCW : proto.onConfigWrite pciCfg.offeredFeatures ds.bridged.transport.driverFeatures
-      ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+  cases hCW : proto.onEvent (.configWrite pciCfg.offeredFeatures ds.bridged.transport.driverFeatures
+      ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig offset width val) ds.devState with
   | delegateTransport =>
     simp [hCW, stepPciBridged, stepPci, hCant]
   | handled _ newBytes? =>
@@ -6517,9 +6522,9 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
   dsimp only
   unfold stepMmioDevice
   simp only [hCfgOff, ↓reduceIte]
-  cases hCW : proto.onConfigWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
-      ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState
-      (offset - mmioRegisterLayout.size) width val with
+  cases hCW : proto.onEvent (.configWrite mmioCfg.offeredFeatures ds.bridged.transport.driverFeatures
+      ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig
+      (offset - mmioRegisterLayout.size) width val) ds.devState with
   | delegateTransport =>
     have hNotStatus : (offset == mmioOffset .status) = false := by
       apply beq_false_of_ne; simp only [mmioRegisterABI] at *; omega
@@ -6579,7 +6584,7 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
 
 /-- **Universal PCI `FEATURES_OK` Lock & Least-Privilege Queue Narrowing (§2.2, §3.1.1, §4.1, §5)**:
     upon successful `FEATURES_OK` from unlocked `STATUS_INIT_DRIVER`, features lock,
-    `C.FeaturesLockedInv` is established on `onFeaturesLocked`, and every queue slot `i` has
+    `C.FeaturesLockedInv` is established on `.featuresLocked`, and every queue slot `i` has
     `maxSize = 0` when `queueAllowedAfterFeatures driverFeatures i = false` while allowed slots
     retain their exact pre-lock configuration. -/
 @[oasis_helper] theorem T_device_pci_features_ok_locks_and_narrows {Cfg St : Type}
@@ -6596,7 +6601,7 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
     let res := stepPciDevice d.profile (d.protocol cfg) pciCfg pol ds (.transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_FEATURES_OK.toNat)))
     res.1.bridged.transport.featuresLocked = true ∧
     res.1.bridged.transport.status = STATUS_INIT_FEATURES_OK ∧
-    res.1.devState = (d.protocol cfg).onFeaturesLocked ds.bridged.transport.driverFeatures ds.devState ∧
+    res.1.devState = (d.protocol cfg).onEvent (.featuresLocked ds.bridged.transport.driverFeatures) ds.devState ∧
     C.FeaturesLockedInv cfg ds.bridged.transport.driverFeatures res.1.devState ∧
     res.1.bridged.transport.queues =
       applyQueueFeatureMask ((d.protocol cfg).queueAllowedAfterFeatures ds.bridged.transport.driverFeatures)
@@ -6648,7 +6653,7 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
     let res := stepMmioDevice d.profile (d.protocol cfg) mmioCfg pol ds (.transport (.driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_FEATURES_OK.toNat)))
     res.1.bridged.transport.featuresLocked = true ∧
     res.1.bridged.transport.status = STATUS_INIT_FEATURES_OK ∧
-    res.1.devState = (d.protocol cfg).onFeaturesLocked ds.bridged.transport.driverFeatures ds.devState ∧
+    res.1.devState = (d.protocol cfg).onEvent (.featuresLocked ds.bridged.transport.driverFeatures) ds.devState ∧
     C.FeaturesLockedInv cfg ds.bridged.transport.driverFeatures res.1.devState ∧
     res.1.bridged.transport.queues =
       applyQueueFeatureMask ((d.protocol cfg).queueAllowedAfterFeatures ds.bridged.transport.driverFeatures)

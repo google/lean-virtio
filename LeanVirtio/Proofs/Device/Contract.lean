@@ -94,18 +94,18 @@ structure DeviceCertified {Cfg St : Type}
   init_inv                  : ∀ cfg, C.ConfigValid cfg → C.Inv cfg (d.protocol cfg).initState
   /-- Full device reset (`Status = 0`, §2.4) preserves `C.Inv` and is idempotent. -/
   reset_sound               : ∀ cfg s, C.ConfigValid cfg → C.Inv cfg s →
-      C.Inv cfg ((d.protocol cfg).onReset s) ∧
-      (d.protocol cfg).onReset ((d.protocol cfg).onReset s) = (d.protocol cfg).onReset s
+      C.Inv cfg ((d.protocol cfg).onEvent .reset s) ∧
+      (d.protocol cfg).onEvent .reset ((d.protocol cfg).onEvent .reset s) = (d.protocol cfg).onEvent .reset s
   /-- Per-queue reset (`VIRTIO_F_RING_RESET`, §2.6.1) preserves `C.Inv` and `C.FeaturesLockedInv`. -/
   queueReset_preserves      : ∀ cfg q s, C.ConfigValid cfg → C.Inv cfg s →
-      C.Inv cfg ((d.protocol cfg).onQueueReset q s) ∧
+      C.Inv cfg ((d.protocol cfg).onEvent (.queueReset q) s) ∧
       (∀ df, C.FeaturesLockedInv cfg df s →
-        C.FeaturesLockedInv cfg df ((d.protocol cfg).onQueueReset q s))
+        C.FeaturesLockedInv cfg df ((d.protocol cfg).onEvent (.queueReset q) s))
   /-- Profile-valid `FEATURES_OK` lock (§3.1.1) preserves `C.Inv` and establishes `C.FeaturesLockedInv`. -/
   lock_sound                : ∀ cfg kind df s, C.ConfigValid cfg → C.Inv cfg s →
       d.profile.lockFeaturesValid kind df = true →
-      C.Inv cfg ((d.protocol cfg).onFeaturesLocked df s) ∧
-      C.FeaturesLockedInv cfg df ((d.protocol cfg).onFeaturesLocked df s)
+      C.Inv cfg ((d.protocol cfg).onEvent (.featuresLocked df) s) ∧
+      C.FeaturesLockedInv cfg df ((d.protocol cfg).onEvent (.featuresLocked df) s)
   /-- Auxiliary host-side state transitions preserve `C.Inv` and `C.FeaturesLockedInv`. -/
   host_preserves            : ∀ cfg s t, C.ConfigValid cfg → C.Inv cfg s → C.HostStep cfg s t →
       C.Inv cfg t ∧ (∀ df, C.FeaturesLockedInv cfg df s → C.FeaturesLockedInv cfg df t)
@@ -120,7 +120,7 @@ structure DeviceCertified {Cfg St : Type}
       C.ConfigValid cfg → C.Inv cfg s →
       d.profile.hasConfigSpace = true → cs.accessValid cfgOff width = true →
       statusHasBit status VIRTIO_STATUS_SUSPEND = false →
-      (d.protocol cfg).onConfigWrite offered df status cs.deviceConfig s cfgOff width val = .handled s' newBytes? →
+      (d.protocol cfg).onEvent (.configWrite offered df status cs.deviceConfig cfgOff width val) s = .handled s' newBytes? →
       C.Inv cfg s' ∧
       (C.FeaturesLockedInv cfg df s → C.FeaturesLockedInv cfg df s') ∧
       (∀ bs, newBytes? = some bs → bs.length = cs.deviceConfig.length)
@@ -211,7 +211,7 @@ variable {Cfg St : Type} {d : DeviceSpec Cfg St} {C : DeviceContract d}
   | lock _ kind bits hValid ih => exact (hCert.lock_sound cfg kind bits _ hCfg ih hValid).1
 
 /-- Whenever `¬ C.MayStart cfg s r.qIdx`, chain execution returns `.deferred s r.mem` without
-    invoking `handleChain` or mutating state or guest memory. -/
+    dispatching `.chain` or mutating state or guest memory. -/
 @[oasis_helper] theorem DeviceCertified.deferred_noop (hCert : DeviceCertified d C) {cfg : Cfg} (hCfg : C.ConfigValid cfg)
     (s : St) (r : ChainRequest) (hNotStart : ¬ C.MayStart cfg s r.qIdx) :
     r.run (d.protocol cfg) s = .deferred s r.mem := by

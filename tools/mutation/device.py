@@ -867,14 +867,14 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         "conjunct_drop",
         "§2.4",
         "Bridged",
-        "Skip `proto.onReset` hook on `device_status = 0` in `stepPciDevice`",
+        "Skip `proto.onEvent .reset` hook on `device_status = 0` in `stepPciDevice`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
                 "            if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then\n"
-                "              proto.onReset ds.devState",
+                "              proto.onEvent .reset ds.devState",
                 "            if false then\n"
-                "              proto.onReset ds.devState",
+                "              proto.onEvent .reset ds.devState",
             ),
         ),
     ),
@@ -961,14 +961,14 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
         "conjunct_drop",
         "§2.4",
         "Bridged",
-        "Skip `proto.onReset` hook on `Status = 0` in `stepMmioDevice`",
+        "Skip `proto.onEvent .reset` hook on `Status = 0` in `stepMmioDevice`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
                 "            if offset == mmioOffset .status && width == 4 && val % U32_MOD == 0 then\n"
-                "              proto.onReset ds.devState",
+                "              proto.onEvent .reset ds.devState",
                 "            if false then\n"
-                "              proto.onReset ds.devState",
+                "              proto.onEvent .reset ds.devState",
             ),
         ),
     ),
@@ -2469,14 +2469,14 @@ ORACLE_SCENARIO_MUTANTS: Tuple[DeviceMutant, ...] = (
         "oracle_scenario",
         "§2.4",
         "Bridged",
-        "Executable oracle relaxation: skip `proto.onReset` on PCI `device_status = 0`",
+        "Executable oracle relaxation: skip `proto.onEvent .reset` on PCI `device_status = 0`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
                 "            if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then\n"
-                "              proto.onReset ds.devState",
+                "              proto.onEvent .reset ds.devState",
                 "            if false then\n"
-                "              proto.onReset ds.devState",
+                "              proto.onEvent .reset ds.devState",
             ),
         ),
         executable_oracle=True,
@@ -2487,14 +2487,14 @@ ORACLE_SCENARIO_MUTANTS: Tuple[DeviceMutant, ...] = (
         "oracle_scenario",
         "§2.4",
         "Bridged",
-        "Executable oracle relaxation: skip `proto.onReset` on MMIO `Status = 0`",
+        "Executable oracle relaxation: skip `proto.onEvent .reset` on MMIO `Status = 0`",
         (
             SpecEdit(
                 "LeanVirtio/Spec/Device/Runtime.lean",
                 "            if offset == mmioOffset .status && width == 4 && val % U32_MOD == 0 then\n"
-                "              proto.onReset ds.devState",
+                "              proto.onEvent .reset ds.devState",
                 "            if false then\n"
-                "              proto.onReset ds.devState",
+                "              proto.onEvent .reset ds.devState",
             ),
         ),
         executable_oracle=True,

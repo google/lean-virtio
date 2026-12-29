@@ -23,7 +23,7 @@ virtqueue runtimes with guest physical byte memory (`ByteMem`) and any Chapter 5
 - Transport actions delegate to `stepPciBridged` / `stepMmioBridged`, enforcing `DeviceProfile`
   feature rules (`definedDeviceFeatures`, `deviceFeatureDeps`) at `FEATURES_OK`, rejecting
   `deviceUpdateConfig` on 0-byte config spaces (`!profile.hasConfigSpace`), triggering
-  `proto.onReset` on full device reset (`Status = 0`, §2.4), and triggering `proto.onQueueReset`
+  `proto.onEvent .reset` on full device reset (`Status = 0`, §2.4), and triggering `.queueReset`
   on per-queue reset completion (`VIRTIO_F_RING_RESET`, §2.6.1) or MMIO queue reconfiguration
   while preserving sibling queues.
 - Supports both granular two-phase queue execution (`popSplit`/`completeSplit`/`checkSplitNotify`
@@ -473,7 +473,7 @@ def stepPciDeviceQueue {σ : Type}
 
 /-- Execute one unified `PciDeviceAction` on `ds : PciDeviceState σ`
     (§2.2, §2.4, §2.5, §2.6.1, §3.1.1, §3.4.1, §4.1, §5):
-    - Routes `.writeDeviceConfig` through `proto.onConfigWrite`, centrally enforcing
+    - Routes `.writeDeviceConfig` through `.configWrite`, centrally enforcing
       `hasConfigSpace`, `ConfigSpaceState.accessValid`, `!VIRTIO_STATUS_SUSPEND`, and exact
       `configSpace.bytes.length` preservation before accepting `.handled`.
     - Rejects `.deviceUpdateConfig` on 0-byte config spaces (`!profile.hasConfigSpace`
@@ -481,8 +481,8 @@ def stepPciDeviceQueue {σ : Type}
     - Enforces `profile` feature rules (`definedDeviceFeatures` & `deviceFeatureDeps`)
       at `FEATURES_OK` before delegating to Phase 2 `stepPciBridged`, then applies
       `proto.queueAllowedAfterFeatures` via `applyQueueFeatureMask`.
-    - Invokes `proto.onReset` and restores `proto.initConfigBytes` on `device_status = 0`, and
-      invokes `proto.onQueueReset` on `completeQueueReset`. -/
+    - Invokes `proto.onEvent .reset` and restores `proto.initConfigBytes` on `device_status = 0`, and
+      invokes `.queueReset` on `completeQueueReset`. -/
 def stepPciDevice {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
     (cfg : PciDeviceConfig)
@@ -492,8 +492,8 @@ def stepPciDevice {σ : Type}
     let handledCfgWrite? : Option (PciDeviceState σ × PciDeviceStepResult) :=
       match act with
       | .driver (.writeDeviceConfig offset width val) =>
-        match proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
-            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState offset width val with
+        match proto.onEvent (.configWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+            ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig offset width val) ds.devState with
         | .delegateTransport => none
         | outcome =>
           if !profile.hasConfigSpace || !ds.bridged.transport.configSpace.accessValid offset width then
@@ -552,15 +552,15 @@ def stepPciDevice {σ : Type}
           match tOut, act with
           | .ok _, .driver (.writeCommon offset width val) => -- §2.4, §3.1.1: status = 0 resets device; FEATURES_OK commits negotiated features
             if (offset, width) == pciCommonAccess .deviceStatus && val == 0 then
-              proto.onReset ds.devState
+              proto.onEvent .reset ds.devState
             else if (offset, width) == pciCommonAccess .deviceStatus &&
                 ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                 val == STATUS_INIT_FEATURES_OK.toNat then
-              proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
+              proto.onEvent (.featuresLocked b'.transport.driverFeatures) ds.devState
             else
               ds.devState
           | .ok _, .device (.completeQueueReset qIdx) => -- §2.6.1: per-queue reset invokes device hook, ignoring transport snapshot
-            proto.onQueueReset qIdx ds.devState
+            proto.onEvent (.queueReset qIdx) ds.devState
           | _, _ => -- §4.1: non-reset transport steps preserve device protocol state
             ds.devState
         let (bFinal, tOutFinal) :=
@@ -877,7 +877,7 @@ def stepMmioDeviceQueue {σ : Type}
 
 /-- Execute one unified `MmioDeviceAction` on `ds : MmioDeviceState σ`
     (§2.2, §2.4, §2.5, §2.6.1, §3.1.1, §3.4.1, §4.2, §5):
-    - Routes `.writeReg` at `offset ≥ 0x100` through `proto.onConfigWrite`, centrally enforcing
+    - Routes `.writeReg` at `offset ≥ 0x100` through `.configWrite`, centrally enforcing
       placeholder rejection, `hasConfigSpace`, `ConfigSpaceState.accessValid`,
       `!VIRTIO_STATUS_SUSPEND`, and exact `configSpace.bytes.length` preservation before `.handled`.
     - Rejects `.deviceUpdateConfig` on 0-byte config spaces (`!profile.hasConfigSpace`
@@ -886,8 +886,8 @@ def stepMmioDeviceQueue {σ : Type}
       at `FEATURES_OK` (when `cfg.deviceId != MMIO_DEVICE_ID_PLACEHOLDER`) before delegating
       to Phase 2 `stepMmioBridged`, then applies `proto.queueAllowedAfterFeatures` via
       `applyQueueFeatureMask`.
-    - Invokes `proto.onReset` and restores `proto.initConfigBytes` on `Status = 0`, and invokes
-      `proto.onQueueReset` on both `completeQueueReset` and stopped-queue MMIO ring/size
+    - Invokes `proto.onEvent .reset` and restores `proto.initConfigBytes` on `Status = 0`, and invokes
+      `.queueReset` on both `completeQueueReset` and stopped-queue MMIO ring/size
       reconfiguration (`isMmioQueueConfigOffset`). -/
 def stepMmioDevice {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
@@ -900,8 +900,8 @@ def stepMmioDevice {σ : Type}
       | .driver (.writeReg offset width val) =>
         if offset ≥ mmioRegisterLayout.size then
           let cfgOff := offset - mmioRegisterLayout.size
-          match proto.onConfigWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
-              ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig ds.devState cfgOff width val with
+          match proto.onEvent (.configWrite cfg.offeredFeatures ds.bridged.transport.driverFeatures
+              ds.bridged.transport.status ds.bridged.transport.configSpace.deviceConfig cfgOff width val) ds.devState with
           | .delegateTransport => none
           | outcome =>
             if cfg.deviceId == MMIO_DEVICE_ID_PLACEHOLDER then
@@ -964,17 +964,17 @@ def stepMmioDevice {σ : Type}
           match tOut, act with
           | .ok _, .driver (.writeReg offset width val) => -- §2.4, §3.1.1, §4.2.2.2: status = 0 resets device; FEATURES_OK commits negotiated features; paused-queue reconfig resets queue state
             if offset == mmioOffset .status && width == 4 && val % U32_MOD == 0 then
-              proto.onReset ds.devState
+              proto.onEvent .reset ds.devState
             else if offset == mmioOffset .status && width == 4 &&
                 ds.bridged.transport.status == STATUS_INIT_DRIVER &&
                 (val % U32_MOD) == STATUS_INIT_FEATURES_OK.toNat then
-              proto.onFeaturesLocked b'.transport.driverFeatures ds.devState
+              proto.onEvent (.featuresLocked b'.transport.driverFeatures) ds.devState
             else if isMmioQueueConfigOffset offset && width == 4 then
-              proto.onQueueReset ds.bridged.transport.queueSelect.toNat ds.devState
+              proto.onEvent (.queueReset ds.bridged.transport.queueSelect.toNat) ds.devState
             else
               ds.devState
           | .ok _, .device (.completeQueueReset qIdx) => -- §2.6.1: per-queue reset invokes device hook, ignoring transport snapshot
-            proto.onQueueReset qIdx ds.devState
+            proto.onEvent (.queueReset qIdx) ds.devState
           | _, _ => -- §4.2: non-reset transport steps preserve device protocol state
             ds.devState
         let (bFinal, tOutFinal) :=

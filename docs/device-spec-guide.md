@@ -98,20 +98,29 @@ duplicated PCI or MMIO proof boilerplate:
 
 ---
 
-## 2. Shared Runtime & Optional Device Hooks
+## 2. Shared Runtime and Device Events
 
 The shared PCI/MMIO runtime in
 [`Spec/Device/Runtime.lean`](../LeanVirtio/Spec/Device/Runtime.lean) owns the
 transport state machine, virtqueue bridging, fault latching, and reset
-bookkeeping. Concrete devices supply only their transport-independent protocol
-logic and thin runtime delegations, overriding optional hooks in
-[`Framework.lean`](../LeanVirtio/Spec/Device/Framework.lean) only when needed:
+bookkeeping. Implement `DeviceProtocol.onEvent` by matching on the event in
+[`Framework.lean`](../LeanVirtio/Spec/Device/Framework.lean). The constructor
+determines the result type:
+
+- `.reset`, `.queueReset` and `.featuresLocked` return the next device state.
+- `.configWrite` returns `DeviceConfigWriteOutcome`. Return `.delegateTransport`
+  for standard writes. The runtime checks bounds, alignment, suspension and
+  config length for device-handled writes.
+- `.chain` returns `DeviceChainResult`. The readable and writable descriptor
+  flags distinguish absent descriptors from zero-length ones. The runtime owns
+  guest memory access and validates the response length before writing.
+
+The following hooks are optional:
 
 | Optional Hook | Default Behavior | Override When Your Device Needs… |
 | :--- | :--- | :--- |
 | **Scheduling deferral** | Always ready | Queue-level deferral or backpressure without popping descriptors or mutating state/RAM. |
 | **Config-space image** | Zero-filled bytes | Structured §2.5 config bytes initialized on startup/reset, or an empty 0-byte config space. |
-| **Config-space writes** | Delegate to transport | Read-only fields, custom write validation, or write-triggered side effects (the shared runtime still enforces bounds, alignment, `!SUSPEND`, and length invariants automatically). |
 | **Post-`FEATURES_OK` queue mask** | Keep all queues | Disabling optional queues when a feature bit is not negotiated (§3.1.1). |
 
 ---

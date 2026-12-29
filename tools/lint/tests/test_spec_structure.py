@@ -168,16 +168,12 @@ class TestSpecStructuralAudit(unittest.TestCase):
         )
         self.assertEqual(errs_rel, [])
 
-    def test_s4_detects_missing_mutants_ctors_and_handlechain_asymmetry(self) -> None:
+    def test_s4_detects_missing_mutants_ctors_and_chain_asymmetry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             dev_dir = root / "LeanVirtio" / "Device"
             proofs_dir = dev_dir / "Proofs"
             proofs_dir.mkdir(parents=True)
-            (dev_dir / "Common.lean").write_text(
-                "class DeviceProtocol where\n  handleChain : Bool -> Nat -> Unit\n",
-                encoding="utf-8",
-            )
             (dev_dir / "Dummy.lean").write_text("module\n", encoding="utf-8")
             (dev_dir / "DummyBridged.lean").write_text("module\n", encoding="utf-8")
             (proofs_dir / "Dummy.lean").write_text("module\n", encoding="utf-8")
@@ -450,6 +446,37 @@ class TestSpecStructuralAudit(unittest.TestCase):
         self.assertEqual(meta_ok["temporal_flow_sentences_checked"], 1)
         self.assertEqual(meta_ok["temporal_flow_sentences_covered"], 1)
 
+    @staticmethod
+    def _device_events() -> list[dict]:
+        chain = {
+            "name": "LeanVirtio.Device.DeviceEvent.chain",
+            "kind": "ctor",
+            "params": [{"name": name, "type": "Bool"} for name in ("hasReadableDesc", "hasWritableDesc")],
+        }
+        transport_deps = [
+            f"LeanVirtio.Device.DeviceEvent.{event}" for event in ("reset", "queueReset", "featuresLocked", "configWrite")
+        ]
+        return [
+            chain,
+            {"name": "LeanVirtio.Device.execDeviceProtocolChain", "valueDeps": [chain["name"]]},
+            {"name": "LeanVirtio.Device.stepPciDevice", "valueDeps": transport_deps},
+            {"name": "LeanVirtio.Device.stepMmioDevice", "valueDeps": transport_deps},
+        ]
+
+    def test_s4d_checks_chain_flags_and_each_transport_separately(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            widget = root / "LeanVirtio" / "Spec" / "Device" / "Widget"
+            widget.mkdir(parents=True)
+            (widget / "Protocol.lean").touch()
+            events = self._device_events()
+            chain, _, _, mmio = events
+            chain["params"][0]["type"] = "Nat"
+            mmio["valueDeps"] = mmio["valueDeps"][1:]
+            errs, _ = audit.check_device_symmetry(root, {"declarations": events}, mutants=[])
+            self.assertTrue(any("ProtocolBoundaryAsymmetry" in e for e in errs), errs)
+            self.assertTrue(any("stepMmioDevice" in e and "DeviceEvent.reset" in e for e in errs), errs)
+
     def test_s4e_enforces_kernel_exact_device_certified(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -459,11 +486,6 @@ class TestSpecStructuralAudit(unittest.TestCase):
             spec_dir.mkdir(parents=True)
             proof_dir.mkdir(parents=True)
             wit_dir.mkdir(parents=True)
-            (root / "LeanVirtio" / "Spec" / "Device" / "Framework.lean").write_text(
-                "structure DeviceProtocol where\n"
-                "  handleChain : (hasReadableDesc hasWritableDesc : Bool) -> Unit\n",
-                encoding="utf-8",
-            )
             (spec_dir / "Protocol.lean").write_text("module\n", encoding="utf-8")
             (spec_dir / "Runtime.lean").write_text("module\n", encoding="utf-8")
             (proof_dir / "Protocol.lean").write_text("module\n", encoding="utf-8")
@@ -514,8 +536,11 @@ class TestSpecStructuralAudit(unittest.TestCase):
                 "valueDeps": [],
             }
 
+            export = {"declarations": [spec_decl, valid_cert, *self._device_events()]}
+
+
             # 1. Valid DeviceSpec + valid closed DeviceCertified passes cleanly.
-            errs, meta = audit.check_device_symmetry(root, {"declarations": [spec_decl, valid_cert]}, mutants=mutants)
+            errs, meta = audit.check_device_symmetry(root, export, mutants=mutants)
             self.assertEqual(errs, [])
             self.assertEqual(meta["devices"]["Widget"]["device_specs_certified"], ["LeanVirtio.Device.widgetSpec"])
 

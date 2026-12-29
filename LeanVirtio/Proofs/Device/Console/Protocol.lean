@@ -758,8 +758,8 @@ theorem consoleDeviceControlEmitCheck_iff
   have hChunkLt : (port.rxPending.take (min (totalRangeBytes writable) (U32_MOD - 1))).length < U32_MOD := by
     rw [List.length_take]; unfold U32_MOD; omega
   have hHandle :
-      (consoleProtocol cfg).handleChain st (consoleReceiveqIdx p) (readByteStream mem readable)
-        (!readable.isEmpty) (!writable.isEmpty) (totalRangeBytes writable) =
+      (consoleProtocol cfg).onEvent (.chain (consoleReceiveqIdx p) (readByteStream mem readable)
+        (!readable.isEmpty) (!writable.isEmpty) (totalRangeBytes writable)) st =
       .complete
         { st with
           ports          := updateConsolePort st.ports { port with rxPending := port.rxPending.drop (min (totalRangeBytes writable) (U32_MOD - 1)) }
