@@ -91,10 +91,12 @@ set_option maxRecDepth 4096
 #guard
   let cfg : EntropyConfig := { source := some UInt8.ofNat }
   let proto := entropyProtocol cfg
-  match proto.handleChain proto.initState 0 [] false true 2 with
+  let readTwo := proto.onEvent (.chain 0 [] false true 2)
+  match readTwo proto.initState with
   | .fault .. => false
   | .complete st _ =>
-    proto.handleChain (proto.onReset (proto.onReset st)) 0 [] false true 2 ==
+    let reset := proto.onEvent .reset
+    readTwo (reset (reset st)) ==
       .complete { cursor := 4, totalBytesServed := 2, requestsServed := 1 } [2, 3]
 
 #guard handleEntropyChain { source := none } initEntropyState 0 [] false true 8 ==
