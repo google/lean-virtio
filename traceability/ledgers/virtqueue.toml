@@ -1089,7 +1089,7 @@ sentence_ids = [
   "split-ring.tex:dev-the-virtqueue-used-ring#f0441534",
   "virtio-queue.h:virtio-queue-h#d1b965e3",
 ]
-summary = "`ValidUsedElem` bounds `elem.len <= bytesWritten <= writableCap` (permitting over-write `MAY` `#f0441534`) against supplied `bytesWritten`, while `mkUsedElem` and `ConsumerUsedLenSound` / `consumerUsedLenCheck` (`mkUsedElem_sound_ValidUsedElem`, `T_consumer_used_len_sound`, `T_consumer_used_len_sound_multi_inflight`, `T_consumer_used_len_overreport_faults_split`, `T_consumer_used_len_underreport_truncates`) enforce exact `elem.len = payload.length`. `execDeviceConsumer` / `stepSplitConsumerWorker` model `writeConsumerStream` and `completeUsed` sequentially (`T_split_worker_progress_and_roundtrip`), while `stepSplitWorkerTrace` checks only `uLen < U32_MOD`."
+summary = "`ValidUsedElem` bounds `elem.len <= bytesWritten <= writableCap` (permitting over-write `MAY` `#f0441534`) against supplied `bytesWritten`, while `mkUsedElem` and `ConsumerUsedLenSound` / `consumerUsedLenCheck` (`mkUsedElem_sound_ValidUsedElem`, `T_consumer_used_len_sound`, `T_consumer_used_len_sound_multi_inflight`, `T_consumer_used_len_overreport_faults_split`, `T_consumer_used_len_underreport_truncates`) enforce exact `elem.len = payload.length`. `stepSplitConsumerWorker` executes a single store sequence with the same final effects as `execDeviceConsumer` and `stepSplitDevice`, while `stepSplitWorkerTrace` checks only `uLen < U32_MOD`."
 positive_witnesses = ["LeanVirtio.nonvacuity_T4_valid_used", "LeanVirtio.pos_ValidUsedElem_strict_slack", "LeanVirtio.pos_consumer_exact_used_len_roundtrip", "LeanVirtio.pos_split_consumer_worker_closed_loop_and_overbudget_no_leak"]
 negative_witnesses = ["LeanVirtio.neg_split_used_len_exceeds_written_or_capacity", "LeanVirtio.witness_completeUsed_u32_overflow_rejected", "LeanVirtio.neg_consumer_used_len_under_and_over_report", "LeanVirtio.neg_consumer_used_len_exceeds_writable_rejected", "LeanVirtio.neg_consumer_used_len_u32_overflow_rejected", "LeanVirtio.neg_split_worker_trace_violations_rejected"]
 
@@ -1116,11 +1116,19 @@ id = "split.used.payload_written_prior_to_idx"
 title = "Split Device Writes `>= len` Prefix Bytes Prior to Updating `used.idx`"
 actor = "device"
 modality = "must"
-disposition = "gap"
+disposition = "formalized"
 sentence_ids = [
   "split-ring.tex:dev-the-virtqueue-used-ring#a3bc16a0",
 ]
-rationale = "`stepSplitQueue` and `stepSplitDevice` accept an exogenous `bytesWritten` count with no `ByteMem`, and `SplitUsedCommitEvent` omits payload writes. `stepSplitConsumerWorker` updates disjoint `mem` and `ring` fields without emitting a combined store-order trace showing `>= len` prefix bytes written before `used.idx`."
+summary = "For each single-request completion in `stepSplitConsumerWorker`, `completeSplitConsumerWithStores` records the payload and used-ring stores as they execute. `SplitPayloadWrittenPriorToIdx` requires a write to every address in the reported writable prefix before the first index store, permitting additional writes. This is program order, not a weak-memory visibility guarantee or a claim about count-only queue transitions."
+positive_witnesses = ["LeanVirtio.pos_split_payload_worker", "LeanVirtio.pos_split_payload_before_idx"]
+negative_witnesses = ["LeanVirtio.neg_split_payload_late", "LeanVirtio.neg_split_payload_hole"]
+
+[[requirements.alignments]]
+sentence_id = "split-ring.tex:dev-the-virtqueue-used-ring#a3bc16a0"
+oasis_span = "beginning at the first device-writable buffer"
+lean_target = "LeanVirtio.SplitPayloadWrittenPriorToIdx"
+polarity = "direct"
 
 [[requirements]]
 id = "split.used.drv_ignore_beyond_len"
@@ -2149,6 +2157,7 @@ related_requirements = [
   "split.layout.alignment_and_contiguity",
   "split.avail.monotonic_idx",
   "split.used.len_prior_to_idx",
+  "split.used.payload_written_prior_to_idx",
   "split.used.len_and_write_bounds",
   "split.used.drv_ignore_beyond_len",
   "split.desc.no_write_desc_table",

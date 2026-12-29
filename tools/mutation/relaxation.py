@@ -749,8 +749,8 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Consumer/Contracts.lean",
-                "      let mem' := writeConsumerStream mem writable out.respBytes",
-                "      let _ := writable\n      let mem' := mem",
+                "  else response.finish (writeConsumerStream mem writable response.payload)",
+                "  else response.finish mem",
             ),
         ),
     ),
@@ -762,8 +762,8 @@ MUTANTS: Tuple[SpecMutant, ...] = (
         (
             SpecEdit(
                 "LeanVirtio/Spec/Virtqueue/Consumer/Contracts.lean",
-                "  if readCap > c.maxAllocBudget then\n    .rejectedOverBudget st mem 0 0",
-                "  if readCap > c.maxAllocBudget then\n    .rejectedOverBudget st mem 0 c.maxAllocBudget",
+                "  if readCap > c.maxAllocBudget then\n    ⟨st, [], 0, true⟩",
+                "  if readCap > c.maxAllocBudget then\n    ⟨st, [], c.maxAllocBudget, true⟩",
             ),
         ),
     ),

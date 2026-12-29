@@ -160,11 +160,8 @@ def runConsumerMemTrace (m : ByteMem) : List ConsumerMemOp → ByteMem × List (
 /-! ## 2. Exact `used.len` Soundness Contract (§2.7.8.2, §2.8.4) -/
 
 /-- Declarative consumer completion contract (§2.7.8.2, §2.8.4):
-    When a device consumer writes `payload` sequentially into `writable` descriptors and
-    publishes `reportedUsedLen` to the Used Ring (or Packed used descriptor `len`),
-    `reportedUsedLen` MUST match the exact byte count `payload.length` written to writable
-    guest RAM (forbidding both silent under-reporting and over-reporting), bounded by
-    `totalRangeBytes writable` and strictly below `U32_MOD` (`2^32`). -/
+    The reference consumer reports its exact response length. Split §2.7.8.2 also permits
+    reporting a shorter written prefix (see `SplitPayloadWrittenPriorToIdx`). -/
 @[oasis "split.used.len_and_write_bounds" definition]
 structure ConsumerUsedLenSound (writable : List GuestRange)
     (payload : List UInt8) (reportedUsedLen : Nat) : Prop where
@@ -228,6 +225,37 @@ def ConsumerExecOutcome.isRejected {σ : Type} : ConsumerExecOutcome σ → Bool
   | .completed .. => false
   | .rejectedOverBudget .. => true
 
+/-- A bounded response before any stores. A rejected request returns no payload. -/
+structure ConsumerResponse (σ : Type) where
+  nextState : σ
+  payload : List UInt8
+  allocBytes : Nat
+  rejected : Bool
+
+def prepareConsumerResponse {σ : Type}
+    (c : DeviceConsumer σ) (st : σ) (mem : ByteMem)
+    (readable writable : List GuestRange) : ConsumerResponse σ :=
+  let readCap := totalRangeBytes readable
+  let writeCap := totalRangeBytes writable
+  if readCap > c.maxAllocBudget then
+    ⟨st, [], 0, true⟩
+  else
+    let reqBytes := readByteStream mem readable
+    let out := c.handle st reqBytes writeCap
+    let totalAlloc := max readCap out.requestedAlloc
+    if totalAlloc > c.maxAllocBudget || out.respBytes.length > writeCap ||
+        out.respBytes.length ≥ U32_MOD then
+      ⟨st, [], min totalAlloc c.maxAllocBudget, true⟩
+    else
+      ⟨out.nextState, out.respBytes, totalAlloc, false⟩
+
+def ConsumerResponse.finish {σ : Type} (response : ConsumerResponse σ) (mem : ByteMem) :
+    ConsumerExecOutcome σ :=
+  if response.rejected then
+    .rejectedOverBudget response.nextState mem 0 response.allocBytes
+  else
+    .completed response.nextState mem response.payload.length response.allocBytes
+
 /-- Execute a `DeviceConsumer` on an accepted chain `(readable, writable)` over guest memory `mem`:
     1. Checks `totalRangeBytes readable ≤ c.maxAllocBudget` prior to materializing a host buffer,
        rejecting immediately with `allocBytes = 0` to prevent unbounded guest-triggered host allocations.
@@ -241,20 +269,95 @@ def ConsumerExecOutcome.isRejected {σ : Type} : ConsumerExecOutcome σ → Bool
 def execDeviceConsumer {σ : Type}
     (c : DeviceConsumer σ) (st : σ) (mem : ByteMem)
     (readable writable : List GuestRange) : ConsumerExecOutcome σ :=
-  let readCap := totalRangeBytes readable
-  let writeCap := totalRangeBytes writable
-  if readCap > c.maxAllocBudget then
-    .rejectedOverBudget st mem 0 0
-  else
-    let reqBytes := readByteStream mem readable
-    let out := c.handle st reqBytes writeCap
-    let totalAlloc := max readCap out.requestedAlloc
-    if totalAlloc > c.maxAllocBudget || out.respBytes.length > writeCap ||
-        out.respBytes.length ≥ U32_MOD then
-      .rejectedOverBudget st mem 0 (min totalAlloc c.maxAllocBudget)
-    else
-      let mem' := writeConsumerStream mem writable out.respBytes
-      .completed out.nextState mem' out.respBytes.length totalAlloc
+  let response := prepareConsumerResponse c st mem readable writable
+  if response.rejected then response.finish mem
+  else response.finish (writeConsumerStream mem writable response.payload)
+
+/-! ## Split payload publication (§2.7.8.2) -/
+
+/-- Stores for a single request, in execution order. -/
+inductive SplitConsumerStore where
+  | payload (addr : Nat) (value : UInt8)
+  | used (event : SplitUsedCommitEvent)
+  deriving DecidableEq, Repr
+
+def SplitConsumerStore.apply (state : ByteMem × SplitSharedRing) (store : SplitConsumerStore) :
+    ByteMem × SplitSharedRing :=
+  let (mem, ring) := state
+  match store with
+  | .payload addr value => (writeByte mem addr value, ring)
+  | .used event => (mem, applySplitUsedCommitEvent ring event)
+
+/-- Addresses written before the first `used.idx` store, or `none` if never published. -/
+def splitWritesBeforeIdx (stores : List SplitConsumerStore) : Option (List Nat) :=
+  match stores with
+  | [] => none
+  | .used (.writeUsedIdx _) :: _ => some []
+  | .used _ :: rest => splitWritesBeforeIdx rest
+  | .payload addr _ :: rest => (splitWritesBeforeIdx rest).map (addr :: ·)
+
+/-- §2.7.8.2 requires coverage of the reported prefix, not a particular order among
+    payload stores. A store covers every prefix position that refers to its address.
+    Extra writes are permitted. -/
+@[oasis "split.used.payload_written_prior_to_idx" definition]
+def SplitPayloadWrittenPriorToIdx (writable : List GuestRange) (elem : UsedElem)
+    (stores : List SplitConsumerStore) : Prop :=
+  match splitWritesBeforeIdx stores with
+  | none => False
+  | some written =>
+    elem.len.toNat ≤ totalRangeBytes writable ∧
+    let required := (flatRanges writable).take elem.len.toNat
+    ∀ addr ∈ required, addr ∈ written
+
+@[oasis "split.used.payload_written_prior_to_idx" decision]
+def splitPayloadWrittenPriorToIdxCheck (writable : List GuestRange) (elem : UsedElem)
+    (stores : List SplitConsumerStore) : Bool :=
+  match splitWritesBeforeIdx stores with
+  | none => false
+  | some written =>
+    let required := (flatRanges writable).take elem.len.toNat
+    decide (elem.len.toNat ≤ totalRangeBytes writable) &&
+      required.all written.contains
+
+/-- Record each store as it is applied to guest memory or the shared ring. -/
+def runSplitConsumerStores (state : ByteMem × SplitSharedRing) (stores : List SplitConsumerStore)
+    (revLog : List SplitConsumerStore := []) : (ByteMem × SplitSharedRing) × List SplitConsumerStore :=
+  match stores with
+  | [] => (state, revLog.reverse)
+  | store :: rest => runSplitConsumerStores (store.apply state) rest (store :: revLog)
+
+structure SplitConsumerCompletion (σ : Type) where
+  result : ConsumerExecOutcome σ
+  ring : SplitSharedRing
+  dev : SplitDevState
+  outcome : SplitStepOutcome
+  stores : List SplitConsumerStore
+
+/-- Execute a single popped request. The response supplies both the data and the length.
+    On failure there is no ring commit and the worker discards the tentative memory. -/
+def completeSplitConsumerWithStores {σ : Type} (pol : QueuePolicy) (ram : RamLayout)
+    (c : DeviceConsumer σ) (st : σ) (mem : ByteMem) (ring : SplitSharedRing)
+    (dev : SplitDevState) (req : SplitInFlightReq) : SplitConsumerCompletion σ :=
+  let response := prepareConsumerResponse c st mem req.readable req.writable
+  let (dev', out) := stepSplitQueue pol ram dev (.completeUsed req.headIdx response.payload.length)
+  let writes := if response.rejected then [] else
+    List.zipWith SplitConsumerStore.payload (flatRanges req.writable) response.payload
+  let commits := match out with
+    | .completed elem _ =>
+      let slot := if dev.cfg.size == 0 then 0 else dev.nextUsed.toNat % dev.cfg.size
+      emitSplitUsedCommit slot elem dev'.nextUsed
+    | _ => []
+  let ((mem', ring'), stores) :=
+    runSplitConsumerStores (mem, ring) (writes ++ commits.map SplitConsumerStore.used)
+  ⟨response.finish mem', ring', dev', out, stores⟩
+
+/-- Execute the payload and ring stores together, including zero-length completions on rejection. -/
+def completeSplitConsumer {σ : Type} (pol : QueuePolicy) (ram : RamLayout)
+    (c : DeviceConsumer σ) (st : σ) (mem : ByteMem) (ring : SplitSharedRing)
+    (dev : SplitDevState) (req : SplitInFlightReq) :
+    ConsumerExecOutcome σ × SplitSharedRing × SplitDevState × SplitStepOutcome :=
+  let turn := completeSplitConsumerWithStores pol ram c st mem ring dev req
+  (turn.result, turn.ring, turn.dev, turn.outcome)
 
 /-! ## 4. Adversarial Resilience: Bounded Resources, Zero Leaks, & 16-Bit Wrap Liveness (§2.7.5, §2.7.6.1, §2.8.15) -/
 
@@ -300,9 +403,8 @@ structure SplitConsumerWorkerSafe {σ : Type}
     - Pops at most one request via `stepSplitDevice pol ram w.ring w.dev .popAvail`.
     - On empty queue, halted queue, or malformed chain/ring fault, sets `lastAlloc = 0` and
       returns a classified `SplitConsumerStepOutcome` without terminating the worker.
-    - On `.popped req`, runs `execDeviceConsumer` and deterministically completes `req` back to
-      the Used Ring via `.completeUsed req.headIdx usedLen` (even when `execDeviceConsumer`
-      rejects an oversized request with `usedLen = 0`), then checks `.checkUsedNotify`. -/
+    - On `.popped req`, executes `completeSplitConsumer` (including a zero-length completion
+      on rejection), then checks `.checkUsedNotify`. -/
 @[oasis "split.used.len_and_write_bounds" decision]
 def stepSplitConsumerWorker {σ : Type}
     (pol : QueuePolicy) (ram : RamLayout) (c : DeviceConsumer σ)
@@ -321,11 +423,10 @@ def stepSplitConsumerWorker {σ : Type}
     | .faultTriggered reason =>
       ({ w with ring := ring1, dev := dev1, lastAlloc := 0 }, .faultLatched reason)
     | .popped req =>
-      let execOut := execDeviceConsumer c w.devModelState w.mem req.readable req.writable
-      let (st', mem', usedLen, allocBytes) := execOut.tuple
+      let (execOut, ring2, dev2, compOut) :=
+        completeSplitConsumer pol ram c w.devModelState w.mem ring1 dev1 req
+      let (st', mem', _, allocBytes) := execOut.tuple
       let rejected := execOut.isRejected
-      let (ring2, dev2, compOut) :=
-        stepSplitDevice pol ram ring1 dev1 (.completeUsed req.headIdx usedLen)
       match compOut with
       | .completed elem _ =>
         let (ring3, dev3, notifOut) := stepSplitDevice pol ram ring2 dev2 .checkUsedNotify
