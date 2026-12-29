@@ -2897,7 +2897,7 @@ theorem T_pci_msix_config_no_vector_suppresses_irq
 /-- **Concrete Witness for PCI Notification Queue Index Resolution & IRQ Delivery Helpers (§2.9, §4.1.5.2–4)**:
     Exercises `resolvePciNotifyQueueIdx` (standard vqId, `VIRTIO_F_NOTIF_CONFIG_DATA` token lookup,
     and out-of-range rejection) and `pciQueueIrqWillDeliver` / `pciConfigIrqWillDeliver`. -/
-private theorem bridged_pci_notify_and_irq_helpers_spec :
+@[oasis_helper] theorem bridged_pci_notify_and_irq_helpers_spec :
     let q0 : QueueSlotConfig := { maxSize := 16, size := 16, notifConfigData := 0x11, msixVector := 2 }
     let q1 : QueueSlotConfig := { maxSize := 16, size := 16, notifConfigData := 0x42, msixVector := VIRTIO_MSI_NO_VECTOR }
     let qAdm : QueueSlotConfig := { maxSize := 64, size := 16, notifConfigData := 0x77, msixVector := 3 }
@@ -2983,7 +2983,7 @@ set_option maxRecDepth 4096 in
     MSI-X Used IRQ + `VIRTIO_F_RING_RESET` sibling isolation + `Status = 0` full wipe):
     exercises `initPciBridgedState`, `stepPciBridged`, `stepPciBridgedQueueOp`,
     `stepPciBridgedAction`, `PciBridgedOutcome.state`, and `runPciBridgedTrace`. -/
-private theorem pos_bridged_pci_split_end_to_end_and_ring_reset :
+@[oasis_helper] theorem pos_bridged_pci_split_end_to_end_and_ring_reset :
     let desc0 : SplitDesc := { addr := 0x100020000, len := 64, flags := 0, next := 0 }
     let kickWord := encodeDriverNotify32 { vqId := 0, nextOff := 1, nextWrap := false }
     let acts : List PciBridgedAction :=
@@ -3042,7 +3042,7 @@ set_option maxRecDepth 4096 in
 /-- Pure positive witness 2 (PCI Packed non-power-of-two `size = 7` + INT#x Used IRQ):
     exercises `initActiveQueueRuntime` Packed branch, `.notifyQueue` wrap-safe kick,
     `popAvail`/`completeUsed`/`checkUsedNotify`, and INT#x `PCI_ISR_QUEUE` assertion. -/
-private theorem pos_bridged_pci_packed_end_to_end :
+@[oasis_helper] theorem pos_bridged_pci_packed_end_to_end :
     let pDesc0 : PackedDesc := { addr := 0x100030000#64, len := 32#32, id := 4#16, flags := VIRTQ_DESC_F_AVAIL }
     let acts : List PciBridgedAction :=
       [ .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat))
@@ -3076,7 +3076,7 @@ set_option maxRecDepth 4096 in
     `QueueReady = 1` resume with exact advanced cursor + `VIRTIO_F_RING_RESET` sibling isolation):
     exercises `initMmioBridgedState`, `stepMmioBridged`, `stepMmioBridgedQueueOp`,
     `stepMmioBridgedAction`, `MmioBridgedOutcome.state`, and `runMmioBridgedTrace`. -/
-private theorem pos_bridged_mmio_packed_stop_resume_and_ring_reset :
+@[oasis_helper] theorem pos_bridged_mmio_packed_stop_resume_and_ring_reset :
     let pDesc0 : PackedDesc := { addr := 0x100030000#64, len := 32#32, id := 4#16, flags := VIRTQ_DESC_F_AVAIL }
     let acts : List MmioBridgedAction :=
       [ .transport (.driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat))
@@ -3141,7 +3141,7 @@ set_option maxRecDepth 4096 in
     6. Packed fault (`invalidNotificationPayload`) on PCI & MMIO latches `DEVICE_NEEDS_RESET` +
        config IRQ and halts subsequent ops with `.blockedNotOperational`
     7. Unmapped MSI-X `VIRTIO_MSI_NO_VECTOR` suppresses queue IRQ delivery (`usedIrqDelivered = false`). -/
-private theorem neg_bridged_single_violations_pci_and_mmio :
+@[oasis_helper] theorem neg_bridged_single_violations_pci_and_mmio :
     let pciPreActs : List PciBridgedAction :=
       [ .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat))
       , .transport (.driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat))
@@ -3450,7 +3450,7 @@ set_option maxRecDepth 4096 in
     (`completeUsed` + `checkUsedNotify` delivering used IRQ) while in `STATUS_SUSPENDING`,
     satisfies `bridgedSuspendDrainReady`, completes suspend to `STATUS_SUSPENDED`, preserves
     active queue state across suspend/resume, and resumes cleanly (`STATUS_INIT_DRIVER_OK`). -/
-private theorem pos_bridged_suspend_drain_and_resume :
+@[oasis_helper] theorem pos_bridged_suspend_drain_and_resume :
     let feats := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_SUSPEND
     let cfg : PciDeviceConfig :=
       { bridgePciCfgIntx with offeredFeatures := feats }
@@ -3501,7 +3501,7 @@ set_option maxRecDepth 4096 in
     2. During `STATUS_SUSPENDING`, non-drain ops (`kick`) are blocked with `.blockedNotOperational`.
     3. While `STATUS_SUSPENDED`, BOTH non-drain (`kick`) AND drain (`completeUsed`, `checkUsedNotify`)
        queue ops are blocked with `.blockedNotOperational`. -/
-private theorem neg_bridged_suspend_blocks_ops_and_undrained_queue :
+@[oasis_helper] theorem neg_bridged_suspend_blocks_ops_and_undrained_queue :
     let feats := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_SUSPEND
     let pcfg : PciDeviceConfig :=
       { bridgePciCfgIntx with offeredFeatures := feats }

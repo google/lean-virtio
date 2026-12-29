@@ -209,7 +209,7 @@ private theorem psc_sub_scStep {G : Graph} (hwf : G.WellFormed) {a b : Event}
 
 /-- Every sequentially consistent execution is RC11-consistent
     (Lahav et al., PLDI 2017, Section 3). -/
-@[oasis_helper] theorem SCConsistent.toConsistent {G : Graph} (h : SCConsistent G) : Consistent G := by
+theorem SCConsistent.toConsistent {G : Graph} (h : SCConsistent G) : Consistent G := by
   rcases h with ⟨hwf, hatom, hacyc⟩
   refine
     { wf := hwf
@@ -236,7 +236,7 @@ def nodupEventsBool : List Event → Bool
   | [] => true
   | e :: es => !es.contains e && nodupEventsBool es
 
-@[oasis_helper] theorem nodupEventsBool_iff (es : List Event) :
+theorem nodupEventsBool_iff (es : List Event) :
     nodupEventsBool es = true ↔ es.Nodup := by
   induction es with
   | nil => simp [nodupEventsBool]
@@ -248,7 +248,7 @@ def nodupEventsBool : List Event → Bool
 def edgesInEvents (V : List Event) (edges : List (Event × Event)) : Bool :=
   edges.all fun p => V.contains p.1 && V.contains p.2
 
-@[oasis_helper] theorem edgesInEvents_iff (V : List Event) (edges : List (Event × Event)) :
+theorem edgesInEvents_iff (V : List Event) (edges : List (Event × Event)) :
     edgesInEvents V edges = true ↔ ∀ x y, relOfPairs edges x y → x ∈ V ∧ y ∈ V := by
   simp only [edgesInEvents, relOfPairs, List.all_eq_true, List.contains_eq_mem,
     Bool.and_eq_true, decide_eq_true_eq]
@@ -331,7 +331,7 @@ private theorem isWrite_and_mode_na_iff (l : Label) :
     cases m <;> simp [Label.isWrite, Label.mode]
   | fence _ => simp [Label.isWrite]
 
-@[oasis_helper] theorem checkWellFormed_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
+theorem checkWellFormed_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -469,7 +469,7 @@ private theorem isWrite_and_mode_na_iff (l : Label) :
       · exact Or.inr (wf.rmwPoImm r w h)
       · exact Or.inl h
 
-@[oasis_helper] theorem checkAtomicity_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
+theorem checkAtomicity_iff {G : Graph} {rfB moB rmwB : Event → Event → Bool}
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -497,7 +497,7 @@ private theorem isWrite_and_mode_na_iff (l : Label) :
       exact h a b hrmw c hac hcb
     · exact Or.inl hrmw
 
-@[oasis_helper] theorem checkConsistentNoNTA_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
+theorem checkConsistentNoNTA_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -564,7 +564,7 @@ private theorem isWrite_and_mode_na_iff (l : Label) :
     · intro hc
       exact ⟨⟨hc.coherence, hc.atomicity⟩, hc.sc⟩
 
-@[oasis_helper] theorem checkConsistent_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
+theorem checkConsistent_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -587,7 +587,7 @@ private theorem isWrite_and_mode_na_iff (l : Label) :
   · intro hc
     exact ⟨hc.toConsistentNoNTA, hc.noThinAir⟩
 
-@[oasis_helper] theorem checkSCConsistent_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
+theorem checkSCConsistent_iff (G : Graph) (rfB moB rmwB : Event → Event → Bool)
     (hrfSupp : ∀ x y, G.rf x y → x ∈ G.events ∧ y ∈ G.events)
     (hmoSupp : ∀ x y, G.mo x y → x ∈ G.events ∧ y ∈ G.events)
     (hrmwSupp : ∀ x y, G.rmw x y → x ∈ G.events ∧ y ∈ G.events)
@@ -644,7 +644,7 @@ def checkListsSCConsistent (events : List Event)
     (fun a b => moEdges.contains (a, b))
     (fun a b => rmwEdges.contains (a, b))
 
-@[oasis_helper] theorem checkListsConsistentNoNTA_iff (events : List Event)
+theorem checkListsConsistentNoNTA_iff (events : List Event)
     (rfEdges moEdges rmwEdges : List (Event × Event)) :
     checkListsConsistentNoNTA events rfEdges moEdges rmwEdges = true ↔
     ConsistentNoNTA (Graph.ofLists events rfEdges moEdges rmwEdges) := by
@@ -674,7 +674,7 @@ def checkListsSCConsistent (events : List Event)
       hrfS hmoS hrmwS
       (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl)).mpr hc
 
-@[oasis_helper] theorem checkListsConsistent_iff (events : List Event)
+theorem checkListsConsistent_iff (events : List Event)
     (rfEdges moEdges rmwEdges : List (Event × Event)) :
     checkListsConsistent events rfEdges moEdges rmwEdges = true ↔
     Consistent (Graph.ofLists events rfEdges moEdges rmwEdges) := by
@@ -704,7 +704,7 @@ def checkListsSCConsistent (events : List Event)
       hrfS hmoS hrmwS
       (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl) (fun _ _ => Iff.rfl)).mpr hc
 
-@[oasis_helper] theorem checkListsSCConsistent_iff (events : List Event)
+theorem checkListsSCConsistent_iff (events : List Event)
     (rfEdges moEdges rmwEdges : List (Event × Event)) :
     checkListsSCConsistent events rfEdges moEdges rmwEdges = true ↔
     SCConsistent (Graph.ofLists events rfEdges moEdges rmwEdges) := by

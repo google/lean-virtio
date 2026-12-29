@@ -164,7 +164,7 @@ Create matching proof and witness modules and import them in [`LeanVirtio/Proofs
 
 1. **Public theorems:** State each normative obligation separately as described in [AGENTS.md](../AGENTS.md#public-theorems).
 2. **Private proofs:** Establish executable-to-declarative equivalences, config codec roundtrips, handler invariants and factory soundness. Prove a single closed, axiom-clean `DeviceCertified` theorem for every public `DeviceSpec` (no `Prop` hypotheses, no `sorry`, no custom axioms, no `native_decide`).
-3. **Constructive witnesses:** Add private positive and negative examples covering every data-inductive constructor and newly added transition function.
+3. **Constructive witnesses:** Add positive and negative witnesses (private examples by default, or public `@[oasis_helper]` theorems when callers need a name) covering every data-inductive constructor and newly added transition function.
 
 ### Step 4 — Wire Oracle, Reference Simulator, Mutations & Viewer
 

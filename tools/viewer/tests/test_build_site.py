@@ -809,8 +809,50 @@ class TestViewerBuild(unittest.TestCase):
         for m in re.finditer(r'<details class="role-fold role-(?:witness|ambiguity)"[^>]*>.*?</details>', text, re.S):
             self.assertNotIn('class="shape-badge', m.group(0))
 
-        # 6. Polarity badges omitted & zero coarse formal cards.
+        # 5b. Refinement pills/folds stay present with exact unique counts even when shared with obligations.
         reqs_section = text.split('id="view-reqs"', 1)[1].split('id="view-flows"', 1)[0]
+        all_ids = set(re.findall(r'\bid="([^"]+)"', text))
+        for pill_href in re.findall(r'<a class="ev-pill[^"]*" href="#([^"]+)"', text):
+            self.assertIn(pill_href, all_ids, f"dangling ev-pill href: #{pill_href}")
+        saw_transmit_lower_byte = False
+        for r in self.trace["requirements"]:
+            if r["disposition"] not in build_site.FORMAL_DISPOSITIONS:
+                continue
+            ref_names = list(dict.fromkeys(d["name"] for d in (r.get("roles") or {}).get("refinement", [])))
+            if not ref_names:
+                continue
+            aid = build_site._anchor_id(r["id"])
+            card_m = re.search(rf'<article class="req-card" id="{re.escape(aid)}".*?</article>', reqs_section, re.S)
+            self.assertIsNotNone(card_m, r["id"])
+            card = card_m.group(0)
+            decls = re.findall(r'<div class="decl-box" data-decl="([^"]+)"', card)
+            self.assertEqual(len(decls), len(set(decls)), f"duplicate decl-box on {r['id']}")
+            assur_m = re.search(r'<div class="assurance"[^>]*>(.*?)</div>', card, re.S)
+            self.assertIsNotNone(assur_m, r["id"])
+            pill_m = re.search(
+                rf'<a class="ev-pill (?:iff|non-iff|ref)" href="#{re.escape(aid)}-role-refinement"[^>]*>(.*?)</a>',
+                assur_m.group(1),
+            )
+            self.assertIsNotNone(pill_m, r["id"])
+            pill_cnt = re.search(r'<span class="count">(\d+)</span>', pill_m.group(1))
+            if pill_cnt:
+                self.assertEqual(int(pill_cnt.group(1)), len(ref_names), r["id"])
+            fold_m = re.search(
+                rf'<details class="role-fold role-refinement" id="{re.escape(aid)}-role-refinement">'
+                rf'<summary>Refinement &amp; equivalence theorems <span class="count">(\d+)</span></summary>',
+                card,
+            )
+            self.assertIsNotNone(fold_m, r["id"])
+            self.assertEqual(int(fold_m.group(1)), len(ref_names), r["id"])
+            if r["id"] == "console.emerg.transmit_lower_byte":
+                saw_transmit_lower_byte = True
+                self.assertIn(f'href="#{aid}-role-obligation"', assur_m.group(1))
+                self.assertIn('→ soundness <span class="count">2</span>', assur_m.group(1))
+                self.assertIn(f'id="{aid}-role-obligation"', card)
+                self.assertEqual(card.count('class="wit-xref-role">(shown in Obligation)<'), 2)
+        self.assertTrue(saw_transmit_lower_byte)
+
+        # 6. Polarity badges omitted & zero coarse formal cards.
         self.assertEqual(reqs_section.count('class="pol-badge'), 0)
         self.assertNotIn("¬ negated", text)
         self.assertNotIn("¬ violation", text)

@@ -44,15 +44,15 @@ namespace LeanVirtio
 
 /-! ## 1. Raw 16-Byte LE Descriptor Encoding & Decoding Witnesses (§2.7.5, §2.8.15) -/
 
-/- Witness: 16-byte LE round-trip encoding and decoding of a Split descriptor (§2.7.5). -/
-private example :
+/-- Witness: 16-byte LE round-trip encoding and decoding of a Split descriptor (§2.7.5). -/
+@[oasis_helper] theorem witness_split_desc_le_roundtrip :
     let d : SplitDesc := { addr := 0x1000_0000, len := 512, flags := VIRTQ_DESC_F_NEXT ||| VIRTQ_DESC_F_WRITE, next := 7 }
     (encodeSplitDescLE d).length = 16 ∧
     decodeSplitDescLE (encodeSplitDescLE d) = some d := by
   decide
 
-/- Witness: 16-byte LE round-trip encoding and decoding of a Packed descriptor (§2.8.15). -/
-private example :
+/-- Witness: 16-byte LE round-trip encoding and decoding of a Packed descriptor (§2.8.15). -/
+@[oasis_helper] theorem witness_packed_desc_le_roundtrip :
     let d : PackedDesc := { addr := 0x2000_0000#64, len := 4096#32, id := 42#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_WRITE }
     (encodePackedDescLE d).length = 16 ∧
     decodePackedDescLE (encodePackedDescLE d) = some d := by
@@ -72,8 +72,8 @@ def samplePackedIndirectCfg : VqConfig :=
     terminal `VIRTQ_DESC_F_INDIRECT` pointer descriptor referencing a 2-entry indirect table
     (1 readable + 1 writable), demonstrating that `VIRTQ_DESC_F_WRITE` on the indirect pointer
     descriptor is ignored. -/
-@[oasis "split.indirect.device_table_handling" witness]
-private theorem witness_split_direct_plus_indirect_accepts :
+@[oasis "split.indirect.device_table_handling" witness, oasis_helper]
+theorem witness_split_direct_plus_indirect_accepts :
     let directDescs : List (Nat × SplitDesc) := [
       (0, { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 1 }),
       (1, { addr := 0x50000, len := 32, flags := VIRTQ_DESC_F_INDIRECT ||| VIRTQ_DESC_F_WRITE, next := 0 })
@@ -95,8 +95,8 @@ private theorem witness_split_direct_plus_indirect_accepts :
 /-- Witness (§2.7.5.3.1): Nested `VIRTQ_DESC_F_INDIRECT` inside an indirect table is rejected
     with `.nestedIndirectForbidden`, and `VIRTQ_DESC_F_INDIRECT ||| VIRTQ_DESC_F_NEXT` on a direct
     descriptor is rejected with `.indirectWithNext`. -/
-@[oasis "split.indirect.driver_table_rules" witness]
-private theorem witness_split_indirect_violations_rejected :
+@[oasis "split.indirect.driver_table_rules" witness, oasis_helper]
+theorem witness_split_indirect_violations_rejected :
     let directBoth : List (Nat × SplitDesc) := [
       (0, { addr := 0x50000, len := 16, flags := VIRTQ_DESC_F_INDIRECT ||| VIRTQ_DESC_F_NEXT, next := 1 })
     ]
@@ -117,8 +117,8 @@ private theorem witness_split_indirect_violations_rejected :
 /-- Witness (§2.8.7, §2.8.19): Packed 1-level `VIRTIO_F_INDIRECT_DESC` chain accepts a 2-entry
     sequential indirect table (1 readable + 1 writable) and rejects an indirect entry that sets
     `VIRTQ_DESC_F_NEXT` (`flags & ~VIRTQ_DESC_F_WRITE != 0`). -/
-@[oasis "packed.indirect.table_and_chaining_rules" witness]
-private theorem witness_packed_indirect_accepts_and_rejects_bad_flags :
+@[oasis "packed.indirect.table_and_chaining_rules" witness, oasis_helper]
+theorem witness_packed_indirect_accepts_and_rejects_bad_flags :
     let directPtr : List (Nat × PackedDesc) := [
       (0, { addr := 0x50000#64, len := 32#32, id := 99#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_INDIRECT })
     ]
@@ -154,7 +154,7 @@ private theorem witness_packed_indirect_accepts_and_rejects_bad_flags :
     3. Out-of-order completion of request #1 (`head = 1`, `len = 64`)
     4. Completion of request #0 (`head = 0`, `len = 32`)
     5. Notification check (`EVENT_IDX` fires because `nextUsed` crossed `usedEvent = 1`). -/
-private example :
+@[oasis_helper] theorem witness_split_multistep_out_of_order_trace :
     let d0 : List (Nat × SplitDesc) := [
       (0, { addr := 0x10000, len := 128, flags := VIRTQ_DESC_F_WRITE, next := 0 })
     ]
@@ -186,7 +186,7 @@ private example :
       transitions to `needsReset = true`, and subsequent actions return `.haltedNeedsReset`
       without mutating state.
     - When `checkAvailIdxBounds = false`, the jump is tolerated without setting `needsReset`. -/
-private example :
+@[oasis_helper] theorem witness_split_needsReset_halt_and_policy_dichotomy :
     let d0 : List (Nat × SplitDesc) := [
       (0, { addr := 0x10000, len := 64, flags := VIRTQ_DESC_F_WRITE, next := 0 })
     ]
@@ -219,7 +219,7 @@ private example :
     A descriptor chain whose writable buffer overlaps `sampleSplitCfg.splitUsedArea` (`0x4000`)
     is rejected with `.bufferAliasesRing` under `QueuePolicy.oasisStrict` (`needsReset = true`),
     preventing a guest-supplied writable slice from overwriting the Used Ring. -/
-private theorem witness_amb07_buffer_ring_aliasing_rejected :
+@[oasis_helper] theorem witness_amb07_buffer_ring_aliasing_rejected :
     let aliasingDescs : List (Nat × SplitDesc) := [
       (0, { addr := 0x4000, len := 64, flags := VIRTQ_DESC_F_WRITE, next := 0 })
     ]
@@ -237,7 +237,7 @@ private theorem witness_amb07_buffer_ring_aliasing_rejected :
     so that `usedCursor == lastCheckedUsed` (`{ index := 0, wrapCounter := true }`),
     `packedStatefulShouldNotify` fires `true` when the driver re-arms `RING_EVENT_FLAGS_DESC`,
     whereas stateless `packedShouldSendNotify` returns `false` because `totalAdvance == 0`! -/
-private example :
+@[oasis_helper] theorem witness_packed_multilap_disable_to_desc_no_lost_notify :
     let stLap : PackedDevState := {
       (initPackedDevState samplePackedCfg) with
       usedCursor          := { index := 0, wrapCounter := true }
@@ -255,8 +255,8 @@ private example :
     a 2-descriptor Split chain is accepted (`splitDeviceChainLimitCheck = true`), whereas a
     3-descriptor chain is rejected (`splitDeviceChainLimitCheck = false`, faulting with
     `.chainLimitExceeded 3 2` in `stepSplitQueue`). -/
-@[oasis "split.framing.device_chain_limit" witness]
-private theorem witness_split_device_chain_limit :
+@[oasis "split.framing.device_chain_limit" witness, oasis_helper]
+theorem witness_split_device_chain_limit :
     let polLim : QueuePolicy := { QueuePolicy.oasisStrict with maxChainDescriptors := some 2 }
     let descs3 : List (Nat × SplitDesc) := [
       (0, { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 1 }),
@@ -274,8 +274,8 @@ private theorem witness_split_device_chain_limit :
     (`cfg.features.inOrder = true`) on a 4-entry Split table, wraparound `next` offsets `3 -> 0 -> 1`
     (`next = 0` at `x = queue_size - 1 = 3` and `next = x + 1` otherwise) are accepted, whereas
     a non-sequential jump `0 -> 2` is rejected. -/
-@[oasis "split.desc.in_order_next_offsets" witness]
-private theorem witness_split_in_order_next_offsets :
+@[oasis "split.desc.in_order_next_offsets" witness, oasis_helper]
+theorem witness_split_in_order_next_offsets :
     let cfgInOrder : VqConfig := { sampleSplitCfg with size := 4, features := { inOrder := true } }
     let validWrapChain : List (Nat × SplitDesc) := [
       (3, { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 0 }),
@@ -294,8 +294,8 @@ private theorem witness_split_in_order_next_offsets :
     3-entry Split indirect table with sequential `next = 1` (1st descriptor) and `next = 2`
     (2nd descriptor) is accepted, whereas non-sequential `next = 2` on the 1st descriptor is
     rejected both by `splitIndirectDriverRulesCheck` and `chainSpecWithIndirect`. -/
-@[oasis "split.indirect.driver_table_rules" witness]
-private theorem witness_split_indirect_in_order_sequential_and_rejection :
+@[oasis "split.indirect.driver_table_rules" witness, oasis_helper]
+theorem witness_split_indirect_in_order_sequential_and_rejection :
     let cfgInOrder : VqConfig :=
       { sampleSplitIndirectCfg with features := { eventIdx := true, indirectDesc := true, inOrder := true } }
     let ptr : SplitDesc := { addr := 0x50000, len := 48, flags := VIRTQ_DESC_F_INDIRECT, next := 0 }
@@ -320,8 +320,8 @@ private theorem witness_split_indirect_in_order_sequential_and_rejection :
 /-- Witness (§2.7.5.3.2 `split.indirect.device_table_handling`): Toggling `VIRTQ_DESC_F_WRITE` on
     a terminal indirect pointer descriptor after zero or more chained direct descriptors yields the
     identical `ValidatedChain`. -/
-@[oasis "split.indirect.device_table_handling" witness]
-private theorem witness_split_indirect_pointer_write_flag_ignored :
+@[oasis "split.indirect.device_table_handling" witness, oasis_helper]
+theorem witness_split_indirect_pointer_write_flag_ignored :
     let directPtrWrite : List (Nat × SplitDesc) := [
       (0, { addr := 0x10000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 1 }),
       (1, { addr := 0x18000, len := 16, flags := VIRTQ_DESC_F_NEXT, next := 2 }),
@@ -345,8 +345,8 @@ private theorem witness_split_indirect_pointer_write_flag_ignored :
     `65535 -> 1` is accepted, whereas decrementing `avail.idx` (`10 -> 9` with `inFlightCount = 4`
     or `inFlightCount = 0`, `0 -> 65535`, or an out-of-range `size = 65536 > MAX_QUEUE_SIZE`) is
     rejected. -/
-@[oasis "split.avail.monotonic_idx" witness]
-private theorem witness_split_avail_monotonic_idx :
+@[oasis "split.avail.monotonic_idx" witness, oasis_helper]
+theorem witness_split_avail_monotonic_idx :
     splitAvailMonotonicOk 256 4 65535 1 = true ∧
     splitAvailMonotonicOk 256 4 10 9 = false ∧
     splitAvailMonotonicOk 256 0 10 9 = false ∧
@@ -358,8 +358,8 @@ private theorem witness_split_avail_monotonic_idx :
     updating `used.idx` (`emitSplitUsedCommit`) passes `splitUsedLenPriorToIdxCheck`, whereas both
     updating `used.idx` prior to writing `len` and overwriting `len` with `0 ≠ elem.len` before
     `writeUsedIdx` are rejected. -/
-@[oasis "split.used.len_prior_to_idx" witness]
-private theorem witness_split_used_len_prior_to_idx :
+@[oasis "split.used.len_prior_to_idx" witness, oasis_helper]
+theorem witness_split_used_len_prior_to_idx :
     let elem : UsedElem := { id := 7, len := 128 }
     splitUsedLenPriorToIdxCheck 3 elem 4 (emitSplitUsedCommit 3 elem 4) = true ∧
     splitUsedLenPriorToIdxCheck 3 elem 4
@@ -371,8 +371,8 @@ private theorem witness_split_used_len_prior_to_idx :
 /-- Witness (§2.7.8.3 `split.used.drv_ignore_beyond_len`): Driver post-completion slicing takes at
     most `elem.len` bytes, ignores arbitrary trailing garbage beyond `elem.len`, and rejects slices
     that read beyond `elem.len`. -/
-@[oasis "split.used.drv_ignore_beyond_len" witness]
-private theorem witness_split_drv_ignore_beyond_len :
+@[oasis "split.used.drv_ignore_beyond_len" witness, oasis_helper]
+theorem witness_split_drv_ignore_beyond_len :
     let elem : UsedElem := { id := 0, len := 3 }
     splitDrvUsedSliceCheck elem [10, 20, 30, 99, 88] [10, 20, 30] = true ∧
     splitDrvConsumeUsedBytes elem [10, 20, 30, 99, 88] =
@@ -383,8 +383,8 @@ private theorem witness_split_drv_ignore_beyond_len :
 /-- Witness (§2.7.10.2 `split.notify.dev_handle_spurious`): Spurious driver notifications
     (`.kick availIdx` with `availIdx == st.nextAvail`) leave `SplitDevState` intact with outcome
     `.spuriousKick`. -/
-@[oasis "split.notify.dev_handle_spurious" witness]
-private theorem witness_split_dev_spurious_kick :
+@[oasis "split.notify.dev_handle_spurious" witness, oasis_helper]
+theorem witness_split_dev_spurious_kick :
     let st0 := initSplitDevState sampleSplitCfg
     splitDevKickStepCheck QueuePolicy.oasisStrict sampleGuestRam256MiB st0 0 st0 .spuriousKick = true ∧
     runSplitQueueTrace QueuePolicy.oasisStrict sampleGuestRam256MiB st0 [.kick 0, .kick 0] =
@@ -394,8 +394,8 @@ private theorem witness_split_dev_spurious_kick :
 /-- Witness (§2.8.1, §2.8.13 `packed.init.wrap_counter_and_zero_ring`): A Packed Virtqueue
     initialized with `drvWrap = true`, `devWrap = true`, and `size` zero-initialized descriptors is
     accepted, whereas `drvWrap = false` or any non-zero descriptor field is rejected. -/
-@[oasis "packed.init.wrap_counter_and_zero_ring" witness]
-private theorem witness_packed_init_wrap_and_zero_ring :
+@[oasis "packed.init.wrap_counter_and_zero_ring" witness, oasis_helper]
+theorem witness_packed_init_wrap_and_zero_ring :
     let cfg4 : VqConfig := { samplePackedCfg with size := 4 }
     let zeroRing := List.replicate 4 zeroPackedDesc
     let dirtyRing := [{ zeroPackedDesc with flags := VIRTQ_DESC_F_AVAIL }] ++
@@ -408,8 +408,8 @@ private theorem witness_packed_init_wrap_and_zero_ring :
 /-- Witness (§2.8.6 `packed.chaining.used_next_ignored`): Setting or clearing the reserved
     `VIRTQ_DESC_F_NEXT` bit on a used Packed descriptor yields the exact same driver consumption
     result `some (17, 64)`. -/
-@[oasis "packed.chaining.used_next_ignored" witness]
-private theorem witness_packed_used_next_flag_ignored :
+@[oasis "packed.chaining.used_next_ignored" witness, oasis_helper]
+theorem witness_packed_used_next_flag_ignored :
     let baseFlags : BitVec 16 := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_USED ||| VIRTQ_DESC_F_WRITE
     let usedClean : PackedDesc := { addr := 0x20000#64, len := 64#32, id := 17#16, flags := baseFlags }
     let usedWithNext : PackedDesc :=
@@ -423,8 +423,8 @@ private theorem witness_packed_used_next_flag_ignored :
     `maxChainDescriptors = some 2`, direct lists and indirect chains of length `2` are accepted,
     whereas length `3` exceeds the device limit (`packedSgDeviceListLimitCheck = false`), including
     when a 3-descriptor Packed chain contains a `len = 0` descriptor in `stepPackedQueue`. -/
-@[oasis "packed.sg.device_list_limit" witness]
-private theorem witness_packed_sg_device_list_limit :
+@[oasis "packed.sg.device_list_limit" witness, oasis_helper]
+theorem witness_packed_sg_device_list_limit :
     let polLim : QueuePolicy := { QueuePolicy.oasisStrict with maxChainDescriptors := some 2 }
     let zeroLenDescs3 : List (Nat × PackedDesc) := [
       (0, { addr := 0x10000#64, len := 16#32, id := 1#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }),
@@ -442,8 +442,8 @@ private theorem witness_packed_sg_device_list_limit :
 /-- Witness (§2.8.19 `packed.indirect.table_and_chaining_rules`): Placing `VIRTQ_DESC_F_INDIRECT`
     in a `VIRTQ_DESC_F_NEXT`-linked scatter-gather list is rejected by both
     `packedIndirectAndChainingRulesCheck` and `packedChainSpecWithIndirect` (`.indirectInChainedList`). -/
-@[oasis "packed.indirect.table_and_chaining_rules" witness]
-private theorem witness_packed_indirect_in_chained_list_rejected :
+@[oasis "packed.indirect.table_and_chaining_rules" witness, oasis_helper]
+theorem witness_packed_indirect_in_chained_list_rejected :
     let d0 : PackedDesc :=
       { addr := 0x10000#64, len := 16#32, id := 1#16, flags := VIRTQ_DESC_F_AVAIL ||| VIRTQ_DESC_F_NEXT }
     let d1Ind : PackedDesc :=
@@ -460,8 +460,8 @@ private theorem witness_packed_indirect_in_chained_list_rejected :
 /-- `.completeUsed` with `bytesWritten = U32_MOD` (`2^32`, even when `writableCap ≥ 2^32`)
     is rejected with `QueueFaultReason.writeLengthOverflow32` on both Split and Packed Virtqueues,
     preventing silent 32-bit `len = 0` wraparound truncation. -/
-@[oasis "split.used.len_and_write_bounds" witness]
-private theorem witness_completeUsed_u32_overflow_rejected :
+@[oasis "split.used.len_and_write_bounds" witness, oasis_helper]
+theorem witness_completeUsed_u32_overflow_rejected :
     let stSplit : SplitDevState := {
       initSplitDevState sampleSplitCfg with
       inFlight := [{
@@ -486,8 +486,8 @@ private theorem witness_completeUsed_u32_overflow_rejected :
     descriptor (`step = 0`) referencing a full `4`-entry (`64`-byte) indirect table is accepted
     (`stepsVisited = 4`), whereas direct descriptors violating `VIRTIO_F_IN_ORDER` (`0 -> 2`)
     when `cfg.features.inOrder = true` are rejected. -/
-@[oasis "split.indirect.device_table_handling" witness]
-private theorem witness_split_full_indirect_table_and_direct_inorder_violation :
+@[oasis "split.indirect.device_table_handling" witness, oasis_helper]
+theorem witness_split_full_indirect_table_and_direct_inorder_violation :
     let cfg4 : VqConfig := { sampleSplitIndirectCfg with size := 4 }
     let cfg4InOrd : VqConfig := { cfg4 with features := { cfg4.features with inOrder := true } }
     let ptr4 : SplitDesc := { addr := 0x50000, len := 64, flags := VIRTQ_DESC_F_INDIRECT, next := 0 }
@@ -510,10 +510,10 @@ private theorem witness_split_full_indirect_table_and_direct_inorder_violation :
       .error (.directInOrderViolation 0 0 2) :=
   ⟨by decide, rfl⟩
 
-/- Witness (`AMB-07`): Under `QueuePolicy.oasisStrict`, an indirect descriptor table whose
+/-- Witness (`AMB-07`): Under `QueuePolicy.oasisStrict`, an indirect descriptor table whose
     memory range overlaps the Split Used Ring (`.bufferAliasesRing`) or overlaps a writable payload
     buffer in the same chain (`.bufferSelfAliasing`) is strictly rejected by `stepSplitQueue`. -/
-private example :
+@[oasis_helper] theorem witness_indirect_table_aliasing_rejected :
     let ptrAliasesUsed : SplitDesc :=
       { addr := BitVec.ofNat 64 sampleSplitIndirectCfg.usedRingAddr, len := 16, flags := VIRTQ_DESC_F_INDIRECT, next := 0 }
     let indClean : List (Nat × SplitDesc) := [

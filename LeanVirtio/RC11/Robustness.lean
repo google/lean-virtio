@@ -49,7 +49,7 @@ namespace LeanVirtio.Memory.RC11
 
 section WellFormedProps
 
-@[oasis_helper] theorem sameLoc_iff_loc {a b : Event} :
+theorem sameLoc_iff_loc {a b : Event} :
     a.sameLoc b = true ↔ ∃ l, a.lab.loc? = some l ∧ b.lab.loc? = some l := by
   simp only [Event.sameLoc, Label.sameLoc]
   cases ha : a.lab.loc? <;> cases hb : b.lab.loc?
@@ -60,38 +60,38 @@ section WellFormedProps
     simp only [beq_iff_eq, Option.some.injEq]
     exact ⟨fun h => ⟨la, rfl, h.symm⟩, fun ⟨_, h1, h2⟩ => h1.trans h2.symm⟩
 
-@[oasis_helper] theorem sameLoc_symm {a b : Event} (h : a.sameLoc b = true) : b.sameLoc a = true := by
+theorem sameLoc_symm {a b : Event} (h : a.sameLoc b = true) : b.sameLoc a = true := by
   rcases sameLoc_iff_loc.mp h with ⟨l, ha, hb⟩
   exact sameLoc_iff_loc.mpr ⟨l, hb, ha⟩
 
-@[oasis_helper] theorem sameLoc_trans {a b c : Event}
+theorem sameLoc_trans {a b c : Event}
     (hab : a.sameLoc b = true) (hbc : b.sameLoc c = true) : a.sameLoc c = true := by
   rcases sameLoc_iff_loc.mp hab with ⟨l1, ha, hb1⟩
   rcases sameLoc_iff_loc.mp hbc with ⟨l2, hb2, hc⟩
   have heq : l1 = l2 := Option.some.inj (hb1.symm.trans hb2)
   exact sameLoc_iff_loc.mpr ⟨l1, ha, heq ▸ hc⟩
 
-@[oasis_helper] theorem po_irrefl {G : Graph} (a : Event) : ¬ G.po a a :=
+theorem po_irrefl {G : Graph} (a : Event) : ¬ G.po a a :=
   fun h => Nat.lt_irrefl a.idx h.2.2.2
 
-@[oasis_helper] theorem po_trans {G : Graph} {a b c : Event} (hab : G.po a b) (hbc : G.po b c) : G.po a c :=
+theorem po_trans {G : Graph} {a b c : Event} (hab : G.po a b) (hbc : G.po b c) : G.po a c :=
   ⟨hab.1, hbc.2.1, hab.2.2.1.trans hbc.2.2.1, Nat.lt_trans hab.2.2.2 hbc.2.2.2⟩
 
-@[oasis_helper] theorem poLoc_trans {G : Graph} {a b c : Event}
+theorem poLoc_trans {G : Graph} {a b c : Event}
     (hab : G.poLoc a b) (hbc : G.poLoc b c) : G.poLoc a c :=
   ⟨po_trans hab.1 hbc.1, sameLoc_trans hab.2 hbc.2⟩
 
-@[oasis_helper] theorem poNeLoc_of_poNeLoc_poLoc {G : Graph} {a b c : Event}
+theorem poNeLoc_of_poNeLoc_poLoc {G : Graph} {a b c : Event}
     (hab : G.poNeLoc a b) (hbc : G.poLoc b c) : G.poNeLoc a c := by
   refine ⟨po_trans hab.1 hbc.1, Bool.eq_false_iff.mpr fun hSame => ?_⟩
   exact Bool.false_ne_true (hab.2.symm.trans (sameLoc_trans hSame (sameLoc_symm hbc.2)))
 
-@[oasis_helper] theorem poNeLoc_of_poLoc_poNeLoc {G : Graph} {a b c : Event}
+theorem poNeLoc_of_poLoc_poNeLoc {G : Graph} {a b c : Event}
     (hab : G.poLoc a b) (hbc : G.poNeLoc b c) : G.poNeLoc a c := by
   refine ⟨po_trans hab.1 hbc.1, Bool.eq_false_iff.mpr fun hSame => ?_⟩
   exact Bool.false_ne_true (hbc.2.symm.trans (sameLoc_trans (sameLoc_symm hab.2) hSame))
 
-@[oasis_helper] theorem po_or_po_of_sameTid_ne {G : Graph} (hwf : G.WellFormed)
+theorem po_or_po_of_sameTid_ne {G : Graph} (hwf : G.WellFormed)
     {a b : Event} (ha : a ∈ G.events) (hb : b ∈ G.events)
     (htid : a.tid = b.tid) (hne : a ≠ b) : G.po a b ∨ G.po b a := by
   rcases Nat.lt_trichotomy a.idx b.idx with hlt | heq | hgt
@@ -99,40 +99,40 @@ section WellFormedProps
   · exact absurd (hwf.tidIdxUnique a ha b hb htid heq) hne
   · exact Or.inr ⟨hb, ha, htid.symm, hgt⟩
 
-@[oasis_helper] theorem Label.not_isRead_and_isWrite (l : Label) :
+theorem Label.not_isRead_and_isWrite (l : Label) :
     ¬ (l.isRead = true ∧ l.isWrite = true) := by
   cases l <;> simp [Label.isRead, Label.isWrite]
 
-@[oasis_helper] theorem Label.not_isWrite_and_isFence (l : Label) :
+theorem Label.not_isWrite_and_isFence (l : Label) :
     ¬ (l.isWrite = true ∧ l.isFence = true) := by
   cases l <;> simp [Label.isWrite, Label.isFence]
 
-@[oasis_helper] theorem Label.not_isRead_and_isFence (l : Label) :
+theorem Label.not_isRead_and_isFence (l : Label) :
     ¬ (l.isRead = true ∧ l.isFence = true) := by
   cases l <;> simp [Label.isRead, Label.isFence]
 
-@[oasis_helper] theorem Mode.isRel_of_isSc {m : Mode} (h : m.isSc = true) : m.isRel = true := by
+theorem Mode.isRel_of_isSc {m : Mode} (h : m.isSc = true) : m.isRel = true := by
   cases m <;> simp_all [Mode.isSc, Mode.isRel, Mode.le]
 
-@[oasis_helper] theorem Mode.isAcq_of_isSc {m : Mode} (h : m.isSc = true) : m.isAcq = true := by
+theorem Mode.isAcq_of_isSc {m : Mode} (h : m.isSc = true) : m.isAcq = true := by
   cases m <;> simp_all [Mode.isSc, Mode.isAcq, Mode.le]
 
 /-- True iff mode `m` carries both acquire and release semantics (`acqRel` or `sc`). -/
 def Mode.isAcqRel (m : Mode) : Bool :=
   m.isAcq && m.isRel
 
-@[oasis_helper] theorem Mode.isAcqRel_of_isSc {m : Mode} (h : m.isSc = true) : m.isAcqRel = true := by
+theorem Mode.isAcqRel_of_isSc {m : Mode} (h : m.isSc = true) : m.isAcqRel = true := by
   simp [Mode.isAcqRel, Mode.isAcq_of_isSc h, Mode.isRel_of_isSc h]
 
-@[oasis_helper] theorem Mode.isAcq_of_isAcqRel {m : Mode} (h : m.isAcqRel = true) : m.isAcq = true := by
+theorem Mode.isAcq_of_isAcqRel {m : Mode} (h : m.isAcqRel = true) : m.isAcq = true := by
   simp only [Mode.isAcqRel, Bool.and_eq_true] at h
   exact h.1
 
-@[oasis_helper] theorem Mode.isRel_of_isAcqRel {m : Mode} (h : m.isAcqRel = true) : m.isRel = true := by
+theorem Mode.isRel_of_isAcqRel {m : Mode} (h : m.isAcqRel = true) : m.isRel = true := by
   simp only [Mode.isAcqRel, Bool.and_eq_true] at h
   exact h.2
 
-@[oasis_helper] theorem rf_not_to_init {G : Graph} (hwf : G.WellFormed) {w r : Event}
+theorem rf_not_to_init {G : Graph} (hwf : G.WellFormed) {w r : Event}
     (hrf : G.rf w r) : r.tid ≠ initTid := by
   intro hinit
   have hrEv := (hwf.rfEvents w r hrf).2
@@ -140,7 +140,7 @@ def Mode.isAcqRel (m : Mode) : Bool :=
   rcases hwf.initOnlyNaWrites r hrEv hinit with ⟨l, v, hlab⟩
   simp [hlab, Label.isRead] at hRead
 
-@[oasis_helper] theorem mo_not_to_init {G : Graph} (hwf : G.WellFormed) {w₁ w₂ : Event}
+theorem mo_not_to_init {G : Graph} (hwf : G.WellFormed) {w₁ w₂ : Event}
     (hmo : G.mo w₁ w₂) : w₂.tid ≠ initTid := by
   intro h2
   have hEv := hwf.moEvents w₁ w₂ hmo
@@ -152,12 +152,12 @@ def Mode.isAcqRel (m : Mode) : Bool :=
   · have hback := hwf.moInitFirst w₂ hEv.2 w₁ hEv.1 h2 h1 hTy.1 (sameLoc_symm hTy.2.2)
     exact hwf.moIrrefl w₁ (hwf.moTrans w₁ w₂ w₁ hmo hback)
 
-@[oasis_helper] theorem fr_not_to_init {G : Graph} (hwf : G.WellFormed) {r w : Event}
+theorem fr_not_to_init {G : Graph} (hwf : G.WellFormed) {r w : Event}
     (hfr : G.fr r w) : w.tid ≠ initTid :=
   let ⟨_, _, hmo⟩ := hfr
   mo_not_to_init hwf hmo
 
-@[oasis_helper] theorem eco_not_to_init {G : Graph} (hwf : G.WellFormed) {a b : Event}
+theorem eco_not_to_init {G : Graph} (hwf : G.WellFormed) {a b : Event}
     (heco : G.eco a b) : b.tid ≠ initTid := by
   induction heco with
   | single h =>
@@ -171,14 +171,14 @@ def Mode.isAcqRel (m : Mode) : Bool :=
     · exact mo_not_to_init hwf hmo
     · exact fr_not_to_init hwf hfr
 
-@[oasis_helper] theorem fr_types {G : Graph} (hwf : G.WellFormed) {r w : Event} (hfr : G.fr r w) :
+theorem fr_types {G : Graph} (hwf : G.WellFormed) {r w : Event} (hfr : G.fr r w) :
     r.lab.isRead = true ∧ w.lab.isWrite = true ∧ r.sameLoc w = true := by
   rcases hfr with ⟨w0, hrf, hmo⟩
   have hRf := hwf.rfTypes w0 r hrf
   have hMo := hwf.moTypes w0 w hmo
   exact ⟨hRf.2.1, hMo.2.1, sameLoc_trans (sameLoc_symm hRf.2.2.1) hMo.2.2⟩
 
-@[oasis_helper] theorem eco_normal_form {G : Graph} (hwf : G.WellFormed) {a b : Event} (h : G.eco a b) :
+theorem eco_normal_form {G : Graph} (hwf : G.WellFormed) {a b : Event} (h : G.eco a b) :
     G.mo a b ∨ G.fr a b ∨ G.rf a b ∨ (G.mo ⨾ G.rf) a b ∨ (G.fr ⨾ G.rf) a b := by
   induction h with
   | single hstep =>
@@ -218,10 +218,10 @@ def Mode.isAcqRel (m : Mode) : Bool :=
         rcases hFr with ⟨w1, hrf1, hmo1⟩
         exact Or.inr (Or.inl ⟨w1, hrf1, hwf.moTrans w1 w c hmo1 (heq ▸ hmo0)⟩)
 
-@[oasis_helper] theorem eco_trans {G : Graph} {a b c : Event} (hab : G.eco a b) (hbc : G.eco b c) : G.eco a c :=
+theorem eco_trans {G : Graph} {a b c : Event} (hab : G.eco a b) (hbc : G.eco b c) : G.eco a c :=
   Rel.transGen_trans hab hbc
 
-@[oasis_helper] theorem eco_irrefl {G : Graph} (hwf : G.WellFormed) (a : Event) : ¬ G.eco a a := by
+theorem eco_irrefl {G : Graph} (hwf : G.WellFormed) (a : Event) : ¬ G.eco a a := by
   intro heco
   rcases eco_normal_form hwf heco with hMo | hFr | hRf | ⟨w, hMo, hRf⟩ | ⟨w, hFr, hRf⟩
   · exact hwf.moIrrefl a hMo
@@ -237,7 +237,7 @@ def Mode.isAcqRel (m : Mode) : Bool :=
     rw [heq] at hmo0
     exact hwf.moIrrefl w hmo0
 
-@[oasis_helper] theorem eco_sameLoc {G : Graph} (hwf : G.WellFormed) {a b : Event} (h : G.eco a b) :
+theorem eco_sameLoc {G : Graph} (hwf : G.WellFormed) {a b : Event} (h : G.eco a b) :
     a.sameLoc b = true := by
   induction h with
   | single hstep =>
@@ -251,7 +251,7 @@ def Mode.isAcqRel (m : Mode) : Bool :=
     · exact sameLoc_trans ih (hwf.moTypes _ _ hmo).2.2
     · exact sameLoc_trans ih (fr_types hwf hfr).2.2
 
-@[oasis_helper] theorem eco_events {G : Graph} (hwf : G.WellFormed) {a b : Event} (h : G.eco a b) :
+theorem eco_events {G : Graph} (hwf : G.WellFormed) {a b : Event} (h : G.eco a b) :
     a ∈ G.events ∧ b ∈ G.events :=
   Graph.eco_supp hwf.rfEvents hwf.moEvents h
 
@@ -433,7 +433,7 @@ private theorem poLoc_eco_trans_anchor {G : Graph} (hc : ConsistentNoNTA G)
 /-- Coherence (`Irreflexive (hb ⨾ eco^?)`) implies acyclicity of per-location program
     order and extended coherence order (`po|_loc ∪ eco`)
     (Lahav et al., PLDI 2017, Section 3). -/
-@[oasis_helper] theorem coherence_acyclic_poLoc_union_eco {G : Graph} (hc : ConsistentNoNTA G) :
+theorem coherence_acyclic_poLoc_union_eco {G : Graph} (hc : ConsistentNoNTA G) :
     Rel.Acyclic (G.poLoc ∪ᵣ G.eco) := by
   intro a hcyc
   have haFirst : ∀ {x y}, Relation.TransGen (G.poLoc ∪ᵣ G.eco) x y →
@@ -471,7 +471,7 @@ private theorem singleThreadRankLt_irrefl (a : Event) : ¬ singleThreadRankLt a 
   · exact hN h0
   · exact Nat.lt_irrefl a.idx hI
 
-@[oasis_helper] theorem scConsistent_of_acyclic_po_union_eco {G : Graph} (hc : ConsistentNoNTA G)
+theorem scConsistent_of_acyclic_po_union_eco {G : Graph} (hc : ConsistentNoNTA G)
     (hAcyc : Rel.Acyclic (G.po ∪ᵣ G.eco)) : SCConsistent G :=
   ⟨hc.wf, hc.atomicity, Rel.acyclic_mono (fun _ _ hab => by
     rcases hab with ((hpo | hrf) | hmo) | hfr
@@ -482,7 +482,7 @@ private theorem singleThreadRankLt_irrefl (a : Event) : ¬ singleThreadRankLt a 
 
 /-- Any execution graph with at most one non-init thread `t1` is SC-consistent under
     `ConsistentNoNTA`. -/
-@[oasis_helper] theorem one_thread_robust {G : Graph} (t1 : Nat)
+theorem one_thread_robust {G : Graph} (t1 : Nat)
     (hOne : ∀ e ∈ G.events, e.tid = initTid ∨ e.tid = t1)
     (hc : ConsistentNoNTA G) : SCConsistent G := by
   refine scConsistent_of_acyclic_po_union_eco hc ?_
@@ -852,7 +852,7 @@ private theorem two_thread_pairCycle_reduce {G : Graph} (hc : ConsistentNoNTA G)
     `t1, t2` satisfying `ConsistentNoNTA`, any cycle in `po ∪ eco` contains a minimal
     4-event alternating cross-location cycle `u₁ —poNeLoc—> v₁ —eco—> u₂ —poNeLoc—> v₂ —eco—> u₁`
     with `u₁, v₁` on `t1` and `u₂, v₂` on `t2`. -/
-@[oasis_helper] theorem two_thread_critical_cycle {G : Graph} (hc : ConsistentNoNTA G)
+theorem two_thread_critical_cycle {G : Graph} (hc : ConsistentNoNTA G)
     {t1 t2 : Nat} (hTwo : TwoThreadGraph G t1 t2)
     (hNotAcyc : ¬ Rel.Acyclic (G.po ∪ᵣ G.eco)) :
     ∃ u₁ v₁ u₂ v₂ : Event,
@@ -1096,7 +1096,7 @@ private theorem sw_of_fence_sameThreadRF {G : Graph} (hwf : G.WellFormed)
     `ConsistentNoNTA`, if every critical pair across the two threads matching `SB`, `2+2W`,
     `R`, `MP`, `S`, or `LB` carries its required fences, then `G` is sequentially consistent
     (`SCConsistent G`). -/
-@[oasis_helper] theorem two_thread_robust_of_critical_pairs {G : Graph} (t1 t2 : Nat)
+theorem two_thread_robust_of_critical_pairs {G : Graph} (t1 t2 : Nat)
     (hTwo : TwoThreadGraph G t1 t2)
     (hCrit : CriticalPairsFenced G t1 t2)
     (hc : ConsistentNoNTA G) : SCConsistent G := by
@@ -1225,7 +1225,7 @@ def TracePairsSeparated (pA pB : Label → Bool) (pFence : Mode → Bool)
     ∃ (k : Nat) (hk : k < tr.length),
       i < k ∧ k < j ∧ ∃ m, tr[k] = .fence m ∧ pFence m = true
 
-@[oasis_helper] theorem TraceNeLocSeparated.of_tracePairsSeparated {pA pB : Label → Bool}
+theorem TraceNeLocSeparated.of_tracePairsSeparated {pA pB : Label → Bool}
     {pFence : Mode → Bool} {tr : List Label}
     (h : TracePairsSeparated pA pB pFence tr) :
     TraceNeLocSeparated pA pB pFence tr :=
@@ -1249,7 +1249,7 @@ def checkTraceNeLocSeparated (pA pB : Label → Bool) (pFence : Mode → Bool)
         | _, _ => true
       else true
 
-@[oasis_helper] theorem traceNeLocSeparated_iff_check {pA pB : Label → Bool} {pFence : Mode → Bool}
+theorem traceNeLocSeparated_iff_check {pA pB : Label → Bool} {pFence : Mode → Bool}
     {tr : List Label} :
     TraceNeLocSeparated pA pB pFence tr ↔
       checkTraceNeLocSeparated pA pB pFence tr = true := by
@@ -1337,7 +1337,7 @@ private theorem idx_le_of_pairwise_lt {es : List Event}
     es[i].idx ≤ es[j].idx :=
   (List.pairwise_iff_getElem.mp hp) i j hi hj hij
 
-@[oasis_helper] theorem fenceBetween_of_traceNeLocSeparated {G : Graph} (hwf : G.WellFormed) {tid : Nat}
+theorem fenceBetween_of_traceNeLocSeparated {G : Graph} (hwf : G.WellFormed) {tid : Nat}
     {pA pB : Label → Bool} {pFence : Mode → Bool}
     (hSep : TraceNeLocSeparated pA pB pFence (G.thread tid))
     {a b : Event} (haTid : a.tid = tid) (hbTid : b.tid = tid)
@@ -1444,7 +1444,7 @@ instance instDecidableAtomicThreadTraceFenced (tr : List Label) :
 
 /-- Two-thread RC11 robustness over `G.thread` traces when non-init memory accesses are atomic
     and each thread enforces `AtomicThreadTraceFenced`. -/
-@[oasis_helper] theorem two_thread_robust_of_atomic_trace_fences {G : Graph} (t1 t2 : Nat)
+theorem two_thread_robust_of_atomic_trace_fences {G : Graph} (t1 t2 : Nat)
     (hTwo : TwoThreadGraph G t1 t2)
     (hAtomic : ∀ e ∈ G.events, e.tid ≠ initTid → e.lab.isFence = false → e.lab.isAtomic = true)
     (hT1 : AtomicThreadTraceFenced (G.thread t1))
@@ -1554,7 +1554,7 @@ instance instDecidableSingleWriterTraceFenced (isChan : Nat → Bool) (tr : List
 /-- Two-thread RC11 robustness when every `isChan` location is atomic (`AllAtomicAt`) and
     single-writer (`SingleWriterLoc`), relaxing `W→W(chan)` from `F_sc` to `F_rel` even when
     other (non-channel) locations carry non-atomic accesses. -/
-@[oasis_helper] theorem two_thread_robust_of_single_writer_trace_fences {G : Graph} (t1 t2 : Nat)
+theorem two_thread_robust_of_single_writer_trace_fences {G : Graph} (t1 t2 : Nat)
     (isChan : Nat → Bool)
     (hTwo : TwoThreadGraph G t1 t2)
     (hChanSpec : ∀ l, isChan l = true → AllAtomicAt G l ∧ SingleWriterLoc G t1 t2 l)
@@ -1751,11 +1751,11 @@ abbrev exSbScWitness : Graph :=
     [(exInitX, exSbScW1), (exInitY, exSbScW2)]
     []
 
-@[oasis_helper] theorem exSbScWitness_consistentNoNTA : ConsistentNoNTA exSbScWitness := by
+theorem exSbScWitness_consistentNoNTA : ConsistentNoNTA exSbScWitness := by
   decide
 
 /-- Every `ConsistentNoNTA` execution matching `SB+sc-fences` is `SCConsistent`. -/
-@[oasis_helper] theorem exSbSc_robust {G : Graph} (hEv : G.events = exSbScEvents)
+theorem exSbSc_robust {G : Graph} (hEv : G.events = exSbScEvents)
     (hc : ConsistentNoNTA G) : SCConsistent G := by
   have hTwoEv : ∀ e ∈ exSbScEvents, e.tid = initTid ∨ e.tid = 1 ∨ e.tid = 2 := by decide
   have hAtEv : ∀ e ∈ exSbScEvents,
@@ -1769,7 +1769,7 @@ abbrev exSbScWitness : Graph :=
     rw [Graph.thread, Graph.threadEvents, hEv]; decide
   exact two_thread_robust_of_atomic_trace_fences 1 2 hTwo hAt hT1 hT2 hc
 
-@[oasis_helper] theorem exSbScWitness_sc : SCConsistent exSbScWitness :=
+theorem exSbScWitness_sc : SCConsistent exSbScWitness :=
   exSbSc_robust rfl exSbScWitness_consistentNoNTA
 
 def exMpIsChan : Nat → Bool
@@ -1792,13 +1792,13 @@ abbrev exMpNaWitness : Graph :=
     [(exInitX, exMpWx), (exInitY, exMpWy)]
     []
 
-@[oasis_helper] theorem exMpNaWitness_consistentNoNTA : ConsistentNoNTA exMpNaWitness := by
+theorem exMpNaWitness_consistentNoNTA : ConsistentNoNTA exMpNaWitness := by
   decide
 
 /-- Every `ConsistentNoNTA` execution matching `MP+rel/acq-fences` with a non-atomic payload
     location (`1`) and a single-writer relaxed flag (`0`) is `SCConsistent`, using only `F_rel`
     on the producer and `F_acq` on the consumer. -/
-@[oasis_helper] theorem exMpNa_robust {G : Graph} (hEv : G.events = exMpNaEvents)
+theorem exMpNa_robust {G : Graph} (hEv : G.events = exMpNaEvents)
     (hc : ConsistentNoNTA G) : SCConsistent G := by
   have hTwoEv : ∀ e ∈ exMpNaEvents, e.tid = initTid ∨ e.tid = 1 ∨ e.tid = 2 := by decide
   have hAt0Ev : ∀ e ∈ exMpNaEvents,
@@ -1818,7 +1818,7 @@ abbrev exMpNaWitness : Graph :=
     rw [Graph.thread, Graph.threadEvents, hEv]; decide
   exact two_thread_robust_of_single_writer_trace_fences 1 2 exMpIsChan hTwo hChan hT1 hT2 hc
 
-@[oasis_helper] theorem exMpNaWitness_sc : SCConsistent exMpNaWitness :=
+theorem exMpNaWitness_sc : SCConsistent exMpNaWitness :=
   exMpNa_robust rfl exMpNaWitness_consistentNoNTA
 
 end Examples

@@ -21,9 +21,9 @@ Validates:
                       in traceability/ledgers/ with zero orphan IDs or unmapped tags.
   R3 (Roles)        : Every `formalized` / `implied` requirement has `definition`,
                       `refinement`, and `witness` declarations; every `interpretation`
-                      requirement has an `interpretation` declaration. Each public theorem
-                      is an explicit helper or has one obligation binding and references
-                      its model in the statement.
+                      requirement has an `interpretation` declaration. Outside RC11, each
+                      authored public theorem is an explicit helper or has one obligation
+                      binding and references its model in the statement.
   R4 (Conditions)   : Every feature-gated requirement reaches the corresponding
                       `@[oasis_condition]` projection in its kernel dependency graph.
   R5 (Hygiene)      : Every exported Lean declaration uses only standard Lean axioms
@@ -2231,11 +2231,13 @@ def _verify_all_impl(
             continue
         if d.get("isInternal") or d.get("isPrivate"):
             continue
+        mod = str(d.get("module", ""))
+        is_rc11 = mod == "LeanVirtio.RC11" or mod.startswith("LeanVirtio.RC11.")
         bindings = obligations.get(d["name"], [])
         if d.get("isHelper") is True:
             if bindings:
                 errors.append(f"R3 (Roles): helper `{d['name']}` cannot claim obligations {bindings}")
-        elif len(bindings) != 1:
+        elif len(bindings) > 1 or (not bindings and not is_rc11):
             errors.append(f"R3 (Roles): public theorem `{d['name']}` needs exactly one obligation or @[oasis_helper], got {bindings}")
     for t in oasis_tags:
         role = t.get("role")
@@ -2250,8 +2252,10 @@ def _verify_all_impl(
             elif role == "obligation" and (by_name[dname].get("isPrivate") or by_name[dname].get("isInternal")
                                            or by_name[dname].get("isProjection")):
                 errors.append(f"R3 (Roles): obligation `{dname}` of `{rid}` must be public")
-            elif role == "witness" and not by_name[dname].get("isPrivate"):
-                errors.append(f"R3 (Roles): witness `{dname}` of `{rid}` must be private")
+            elif role == "witness" and obligations.get(dname):
+                errors.append(
+                    f"R3 (Roles): witness `{dname}` of `{rid}` cannot also claim obligations {obligations[dname]}"
+                )
             elif role in {"definition", "decision"} and dkind in {"thm", "axiom"}:
                 errors.append(
                     f"R3 (Roles): `@[oasis \"{rid}\" {role}]` on `{dname}` cannot target a `{dkind}`"
@@ -2261,10 +2265,12 @@ def _verify_all_impl(
                     f"R3 (Roles): `@[oasis \"{rid}\" {role}]` on `{dname}` cannot target an `axiom`"
                 )
 
-    # A second row for the same sentence can describe a checker or an invariant.
-    # Do not duplicate its theorem, or claim the behavior of an explicit gap.
+    # A second row for the same sentence, actor, and modality can describe a
+    # checker or an invariant. Do not duplicate its theorem, or claim the
+    # behavior of an explicit gap for that same actor and modality.
     claimed_or_deferred = {
-        sid for rid, row in reqs_by_id.items()
+        (sid, row.get("actor"), row.get("modality"))
+        for rid, row in reqs_by_id.items()
         if tags_by_req.get(rid, {}).get("obligation") or row.get("disposition") == "gap"
         for sid in row.get("sentence_ids", [])
     }
@@ -2274,8 +2280,12 @@ def _verify_all_impl(
         if (disp in {"formalized", "implied"} and not role_map.get("obligation")
                 and r.get("modality") in NORMATIVE_WITNESS_MODALITIES | RECOMMENDED_WITNESS_MODALITIES):
             # Chapter 7 conformance lists refer back to the individual device clauses.
-            unclaimed = [sid for sid in r.get("sentence_ids", []) if sid not in claimed_or_deferred
-                         and not sid.partition(":")[0].endswith("-conformance.tex")]
+            actor, modality = r.get("actor"), r.get("modality")
+            unclaimed = [
+                sid for sid in r.get("sentence_ids", [])
+                if (sid, actor, modality) not in claimed_or_deferred
+                and not sid.partition(":")[0].endswith("-conformance.tex")
+            ]
             if unclaimed:
                 errors.append(f"R3 (Roles): `{rid}` lacks a public obligation for {unclaimed}")
 
@@ -2419,8 +2429,10 @@ def _verify_all_impl(
                         f"R3 (Witnesses): `{rid}` `{field_name}` `{wname}` requires `kind == 'thm'`, got `{wd.get('kind')}`"
                     )
                     continue
-                if field_name != "write_confinement_theorems" and not wd.get("isPrivate"):
-                    errors.append(f"R3 (Witnesses): `{rid}` `{field_name}` `{wname}` must be private")
+                if field_name != "write_confinement_theorems" and obligations.get(wname):
+                    errors.append(
+                        f"R3 (Witnesses): `{rid}` `{field_name}` `{wname}` cannot also claim obligations {obligations[wname]}"
+                    )
                 w_reach = _reachable_closure(list(wd.get("typeDeps", ())), by_name)
                 allowed_targets = (
                     direct_targets | WRITE_FRAME_PRIMITIVES | {"LeanVirtio.GuestRange.disjoint"}

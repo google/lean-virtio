@@ -30,8 +30,10 @@ and reflection tooling** (`LeanVirtio/Oracle/`, `LeanVirtio/Tools/`).
 2. **Trusted Spec Surface (`Spec/` vs. `Proofs/`)**:
    `LeanVirtio/Spec/` holds executable (`Bool`/`Except`) and declarative (`Prop`/`inductive`)
    specifications. Some checks have local equivalence proofs next to their definitions.
-   `LeanVirtio/Proofs/` groups proofs by specification area. Public theorems each state one
-   normative obligation. Supporting invariants and concrete witnesses are private.
+   `LeanVirtio/Proofs/` groups proofs by specification area. Each authored public
+   theorem states one normative obligation or is marked `@[oasis_helper]`;
+   supporting invariants are private or `@[oasis_helper]`, and concrete
+   witnesses may be private or public (`@[oasis_helper]`).
 3. **Per-Device Symmetry & Mandatory Certification ([Rule S4](../tools/lint/README.md#rules-s1s5), [Device Guide](device-spec-guide.md))**:
    Every concrete device `<Dev>` under `LeanVirtio/Spec/Device/<Dev>/` provides:
    - `LeanVirtio/Spec/Device/<Dev>/Protocol.lean` (including a public `DeviceSpec` + `DeviceContract`) and `Runtime.lean`

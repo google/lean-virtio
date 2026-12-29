@@ -171,6 +171,10 @@ import LeanVirtio
 #check LeanVirtio.Memory.RC11.sameLoc_iff_loc
 #check LeanVirtio.DriverStar.publish_chain_complete
 #check LeanVirtio.split_reference_device_safe
+#check LeanVirtio.neg_split_drv_missing_sc_lost_irq
+#check LeanVirtio.neg_packed_drv_missing_sc_lost_irq
+#check LeanVirtio.neg_split_dev_missing_sc_lost_irq
+#check LeanVirtio.neg_packed_dev_missing_sc_lost_irq
 """
         env = os.environ.copy()
         env["PATH"] = f"{Path.home() / '.elan' / 'bin'}:{env.get('PATH', '')}"
@@ -270,20 +274,36 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
                     "role": "refinement",
                 }
             )
-            witness = next(t for t in exp_mut["oasisTags"] if t["role"] == "witness")
+            by_name = {d["name"]: d for d in exp_mut["declarations"]}
+            priv_witness = next(
+                t for t in exp_mut["oasisTags"]
+                if t["role"] == "witness" and by_name[t["decl"]].get("isPrivate")
+            )
+            pub_witnesses = [
+                t for t in exp_mut["oasisTags"]
+                if t["role"] == "witness" and not by_name[t["decl"]].get("isPrivate")
+            ]
+            pub_witness = pub_witnesses[0]
+            pub_witness_unmarked = next(t for t in pub_witnesses if t["decl"] != pub_witness["decl"])
             claims = [t for t in exp_mut["oasisTags"] if t["role"] == "obligation"]
             entropy = next(t for t in claims if t["reqId"] == "entropy.op.no_readable_buffers")
-            obligation, both, unmarked = [t for t in claims if t != entropy][:3]
-            by_name = {d["name"]: d for d in exp_mut["declarations"]}
+            obligation, both, unmarked, norm_witness = [t for t in claims if t != entropy][:4]
             by_name[both["decl"]]["isHelper"] = True
+            by_name[pub_witness_unmarked["decl"]]["isHelper"] = False
             exp_mut["oasisTags"].remove(unmarked)
             # A public helper may provide refinement evidence, but cannot cover the sentence.
             entropy["role"] = "refinement"
             by_name[entropy["decl"]]["isHelper"] = True
             exp_mut["oasisTags"].extend([
-                dict(witness, role="obligation"),
+                dict(priv_witness, role="obligation"),
                 dict(obligation, role="witness"),
-                dict(obligation, reqId=witness["reqId"]),
+                dict(obligation, reqId=priv_witness["reqId"]),
+                dict(norm_witness, role="witness"),
+                {
+                    "decl": "LeanVirtio.nonvacuity_T2_splitWF",
+                    "reqId": "split.layout.alignment_and_contiguity",
+                    "role": "obligation",
+                },
             ])
             mut_exp = tdir / "export_bad_role.json"
             mut_exp.write_text(json.dumps(exp_mut), encoding="utf-8")
@@ -295,13 +315,61 @@ theorem transitiveNativeCaller : (1 + 1 == 2) = true := badNativeDecideThm
                 export_path=mut_exp,
             )
             self.assertTrue(any("R3 (Roles)" in e and "MAX_QUEUE_SIZE" in e for e in errs))
-            self.assertTrue(any(witness["decl"] in e and "must be public" in e for e in errs))
-            self.assertTrue(any(obligation["decl"] in e and "must be private" in e for e in errs))
+            self.assertTrue(any(priv_witness["decl"] in e and "must be public" in e for e in errs))
+            self.assertTrue(any(priv_witness["decl"] in e and "cannot also claim obligations" in e for e in errs))
+            self.assertFalse(any(pub_witness["decl"] in e and "R3 (Roles)" in e for e in errs))
+            self.assertTrue(any(pub_witness_unmarked["decl"] in e and "exactly one obligation" in e for e in errs))
+            self.assertTrue(any(norm_witness["decl"] in e and "cannot also claim obligations" in e for e in errs))
+            self.assertTrue(any(obligation["decl"] in e and "cannot also claim obligations" in e for e in errs))
             self.assertTrue(any(obligation["decl"] in e and "exactly one obligation" in e for e in errs))
             self.assertTrue(any(both["decl"] in e and "cannot claim obligations" in e for e in errs))
             self.assertTrue(any(unmarked["decl"] in e and "exactly one obligation" in e for e in errs))
             self.assertFalse(any(entropy["decl"] in e and "R3 (Roles)" in e for e in errs))
             self.assertTrue(any("entropy.op.no_readable_buffers" in e and "lacks a public obligation" in e for e in errs))
+            self.assertTrue(
+                any(
+                    "R3 (Witnesses)" in e
+                    and "LeanVirtio.nonvacuity_T2_splitWF" in e
+                    and "cannot also claim obligations" in e
+                    for e in errs
+                )
+            )
+
+    def test_rc11_decoupled_and_r3_exempt_by_module_only(self) -> None:
+        for rc11_file in sorted((LEAN_VIRTIO_DIR / "LeanVirtio" / "RC11").glob("*.lean")):
+            src = rc11_file.read_text(encoding="utf-8")
+            self.assertNotIn("LeanVirtio.Trace.Attr", src, rc11_file.name)
+            self.assertNotIn("oasis_helper", src, rc11_file.name)
+
+        exp_mut = json.loads(self.export_path.read_text(encoding="utf-8"))
+        base = {"kind": "thm", "lineStart": 1, "isProjection": False, "isInternal": False, "isPrivate": False, "isHelper": False, "typeDeps": [], "valueDeps": [], "axioms": [], "hasSorry": False}
+        exp_mut["declarations"].extend([
+            {**base, "name": "LeanVirtio.Probe.rc11ModThm", "userName": "LeanVirtio.Probe.rc11ModThm", "module": "LeanVirtio.RC11.Probe"},
+            {**base, "name": "LeanVirtio.Probe.rc11TwoOblsThm", "userName": "LeanVirtio.Probe.rc11TwoOblsThm", "module": "LeanVirtio.RC11.Probe"},
+            {**base, "name": "LeanVirtio.Probe.rc11HelperOblThm", "userName": "LeanVirtio.Probe.rc11HelperOblThm", "module": "LeanVirtio.RC11.Probe", "isHelper": True},
+            {**base, "name": "LeanVirtio.Memory.RC11.fakeNameThm", "userName": "LeanVirtio.Memory.RC11.fakeNameThm", "module": "LeanVirtio.Proofs.Probe"},
+            {**base, "name": "LeanVirtio.Probe.rc11PrefixThm", "userName": "LeanVirtio.Probe.rc11PrefixThm", "module": "LeanVirtio.RC11Fake"},
+        ])
+        exp_mut["oasisTags"].extend([
+            {"decl": "LeanVirtio.Probe.rc11TwoOblsThm", "reqId": "split.layout.max_queue_size", "role": "obligation"},
+            {"decl": "LeanVirtio.Probe.rc11TwoOblsThm", "reqId": "split.layout.alignment_and_contiguity", "role": "obligation"},
+            {"decl": "LeanVirtio.Probe.rc11HelperOblThm", "reqId": "split.layout.max_queue_size", "role": "obligation"},
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            mut_exp = Path(tmp) / "export_rc11_r3.json"
+            mut_exp.write_text(json.dumps(exp_mut), encoding="utf-8")
+            errs, _ = check_trace.verify_all(
+                lean_root=LEAN_VIRTIO_DIR,
+                oasis_dir=self.oasis_dir,
+                sentences_path=self.sentences_path,
+                requirements_path=self.requirements_path,
+                export_path=mut_exp,
+            )
+            self.assertFalse(any("LeanVirtio.Probe.rc11ModThm" in e for e in errs), errs)
+            self.assertTrue(any("LeanVirtio.Probe.rc11TwoOblsThm" in e and "exactly one obligation" in e for e in errs), errs)
+            self.assertTrue(any("LeanVirtio.Probe.rc11HelperOblThm" in e and "cannot claim obligations" in e for e in errs), errs)
+            self.assertTrue(any("LeanVirtio.Memory.RC11.fakeNameThm" in e and "exactly one obligation" in e for e in errs), errs)
+            self.assertTrue(any("LeanVirtio.Probe.rc11PrefixThm" in e and "exactly one obligation" in e for e in errs), errs)
 
     def test_bitvec_literals_do_not_leak_internal_tofin(self) -> None:
         exp = json.loads(self.export_path.read_text(encoding="utf-8"))
@@ -1378,6 +1446,12 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
                 [f"LeanVirtio.Device.ConsoleMultiportDriver.{predicate}"],
             )
             self.assertFalse(req["roles"].get("obligation"))
+        dev_ready = reqs["console.multiport.driver_device_ready"]
+        self.assertEqual(
+            (dev_ready["actor"], dev_ready["modality"], dev_ready["disposition"]),
+            ("invariant", "descriptive", "formalized"),
+        )
+        self.assertFalse(dev_ready["roles"].get("obligation"))
         self.assertFalse(any(
             a.get("oasis_span") == "SHOULD ignore this data"
             for a in reqs["split.used.drv_ignore_beyond_len"]["alignment"]
@@ -1385,6 +1459,34 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
         irq_sid = reqs["mmio.irq.used_bit_each_active_queue"]["sentences"][0]["id"]
         status_sids = [s["id"] for s in reqs["mmio.irq.status_ack_and_reset_clear"]["sentences"]]
         self.assertNotIn(irq_sid, status_sids)
+
+    def test_r3_gap_masking_requires_exact_actor_and_modality(self) -> None:
+        """A `gap` on another actor or modality must not mask a missing obligation."""
+        target_rid = "console.multiport.driver_sends_device_ready"
+        peer_rid = "console.multiport.driver_sends_device_ready_exec"
+        sid = "device-types/console/description.tex:drv-multiport-device-operation#a73ab2d9"
+        expected_err = f"R3 (Roles): `{target_rid}` lacks a public obligation for ['{sid}']"
+        base_console = (self.requirements_path / "device_console.toml").read_text(encoding="utf-8")
+        head, sep, tail = base_console.partition(f'id = "{peer_rid}"\n')
+        self.assertTrue(sep)
+        for field, old, new in (("actor", "driver", "device"), ("modality", "must", "must_not")):
+            old_line = f'{field} = "{old}"\n'
+            self.assertIn(old_line, tail)
+            mut_console = head + sep + tail.replace(old_line, f'{field} = "{new}"\n', 1)
+            with tempfile.TemporaryDirectory() as tmp:
+                mut_req_dir = _copy_requirements_dir(
+                    self.requirements_path,
+                    Path(tmp) / "requirements",
+                    extra_files={"device_console.toml": mut_console},
+                )
+                errs, _ = check_trace.verify_all(
+                    lean_root=LEAN_VIRTIO_DIR,
+                    oasis_dir=self.oasis_dir,
+                    sentences_path=self.sentences_path,
+                    requirements_path=mut_req_dir,
+                    export_path=self.export_path,
+                )
+                self.assertIn(expected_err, errs)
 
 
 if __name__ == "__main__":

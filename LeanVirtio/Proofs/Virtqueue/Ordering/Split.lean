@@ -193,8 +193,8 @@ abbrev posSplitAvailGraph : Graph :=
     [(iDescPay, drv0), (iAvailIdx, drv2), (iAvailEv, dev0)]
     []
 
-@[oasis "split.ordering.memory_barriers" witness]
-private theorem pos_split_avail_ordering_conforming :
+@[oasis "split.ordering.memory_barriers" witness, oasis_helper]
+theorem pos_split_avail_ordering_conforming :
     ConsistentNoNTA posSplitAvailGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (posSplitAvailGraph.thread 1) ∧
     SplitDeviceOrderingSpec sampleSplitLocs (posSplitAvailGraph.thread 2) := by
@@ -218,8 +218,8 @@ abbrev posSplitUsedGraph : Graph :=
     [(iUsedPay, dev0), (iUsedIdx, dev2), (iUsedEv, drv0)]
     []
 
-@[oasis "split.ordering.memory_barriers" witness]
-private theorem pos_split_used_ordering_conforming :
+@[oasis "split.ordering.memory_barriers" witness, oasis_helper]
+theorem pos_split_used_ordering_conforming :
     ConsistentNoNTA posSplitUsedGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (posSplitUsedGraph.thread 1) ∧
     SplitDeviceOrderingSpec sampleSplitLocs (posSplitUsedGraph.thread 2) := by
@@ -241,8 +241,8 @@ abbrev negSplitDrvMissingRelGraph : Graph :=
     [(iDescPay, drv0), (iAvailIdx, drv1)]
     []
 
-@[oasis "split.ordering.memory_barriers" witness]
-private theorem neg_split_drv_missing_rel_stale_avail_ring :
+@[oasis "split.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_split_drv_missing_rel_stale_avail_ring :
     ConsistentNoNTA negSplitDrvMissingRelGraph ∧
     SplitDeviceOrderingSpec sampleSplitLocs (negSplitDrvMissingRelGraph.thread 2) ∧
     SplitStaleAvailRing sampleSplitLocs 1 2 negSplitDrvMissingRelGraph ∧
@@ -264,8 +264,8 @@ abbrev negSplitDrvMissingScGraph : Graph :=
     [(iAvailIdx, drv0), (iAvailEv, dev0)]
     []
 
-@[oasis "split.ordering.memory_barriers" witness]
-private theorem neg_split_drv_missing_sc_lost_kick :
+@[oasis "split.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_split_drv_missing_sc_lost_kick :
     ConsistentNoNTA negSplitDrvMissingScGraph ∧
     SplitDeviceOrderingSpec sampleSplitLocs (negSplitDrvMissingScGraph.thread 2) ∧
     SplitLostKick sampleSplitLocs 1 2 negSplitDrvMissingScGraph ∧
@@ -287,8 +287,8 @@ abbrev negSplitDrvMissingAcqGraph : Graph :=
     [(iUsedPay, dev0), (iUsedIdx, dev2)]
     []
 
-@[oasis "split.ordering.memory_barriers" witness]
-private theorem neg_split_drv_missing_acq_stale_used_ring :
+@[oasis "split.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_split_drv_missing_acq_stale_used_ring :
     ConsistentNoNTA negSplitDrvMissingAcqGraph ∧
     SplitDeviceOrderingSpec sampleSplitLocs (negSplitDrvMissingAcqGraph.thread 2) ∧
     SplitStaleUsedRing sampleSplitLocs 1 2 negSplitDrvMissingAcqGraph ∧
@@ -310,8 +310,8 @@ abbrev negSplitDrvMissingScIrqGraph : Graph :=
     [(iUsedIdx, dev0), (iUsedEv, drv0)]
     []
 
-@[oasis "split.ordering.memory_barriers" witness]
-private theorem neg_split_drv_missing_sc_lost_irq :
+@[oasis "split.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_split_drv_missing_sc_lost_irq :
     ConsistentNoNTA negSplitDrvMissingScIrqGraph ∧
     SplitDeviceOrderingSpec sampleSplitLocs (negSplitDrvMissingScIrqGraph.thread 2) ∧
     SplitLostInterrupt sampleSplitLocs 1 2 negSplitDrvMissingScIrqGraph ∧
@@ -333,8 +333,8 @@ abbrev negSplitDevMissingAcqGraph : Graph :=
     [(iDescPay, drv0), (iAvailIdx, drv2)]
     []
 
-@[oasis "split.ordering.memory_barriers" witness]
-private theorem neg_split_dev_missing_acq_stale_avail_ring :
+@[oasis "split.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_split_dev_missing_acq_stale_avail_ring :
     ConsistentNoNTA negSplitDevMissingAcqGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (negSplitDevMissingAcqGraph.thread 1) ∧
     SplitStaleAvailRing sampleSplitLocs 1 2 negSplitDevMissingAcqGraph ∧
@@ -356,8 +356,8 @@ abbrev negSplitDevMissingRelGraph : Graph :=
     [(iUsedPay, dev0), (iUsedIdx, dev1)]
     []
 
-@[oasis "split.ordering.memory_barriers" witness]
-private theorem neg_split_dev_missing_rel_stale_used_ring :
+@[oasis "split.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_split_dev_missing_rel_stale_used_ring :
     ConsistentNoNTA negSplitDevMissingRelGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (negSplitDevMissingRelGraph.thread 1) ∧
     SplitStaleUsedRing sampleSplitLocs 1 2 negSplitDevMissingRelGraph ∧
@@ -379,8 +379,8 @@ abbrev negSplitDevMissingScIrqGraph : Graph :=
     [(iUsedIdx, dev0), (iUsedEv, drv0)]
     []
 
-@[oasis "split.ordering.memory_barriers" witness]
-private theorem neg_split_dev_missing_sc_lost_irq :
+@[oasis "split.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_split_dev_missing_sc_lost_irq :
     ConsistentNoNTA negSplitDevMissingScIrqGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (negSplitDevMissingScIrqGraph.thread 1) ∧
     SplitLostInterrupt sampleSplitLocs 1 2 negSplitDevMissingScIrqGraph ∧
@@ -404,8 +404,8 @@ abbrev negSplitDevScBeforeSupprGraph : Graph :=
     [(iAvailIdx, drv0), (iAvailEv, dev1)]
     []
 
-@[oasis "split.ordering.memory_barriers" witness]
-private theorem neg_split_dev_sc_before_suppression_lost_kick :
+@[oasis "split.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_split_dev_sc_before_suppression_lost_kick :
     ConsistentNoNTA negSplitDevScBeforeSupprGraph ∧
     SplitDriverOrderingSpec sampleSplitLocs (negSplitDevScBeforeSupprGraph.thread 1) ∧
     SplitLostKick sampleSplitLocs 1 2 negSplitDevScBeforeSupprGraph ∧

@@ -963,16 +963,16 @@ theorem stepWorkerTrace_broken_absorbing
 
 /-- Negative Witness (§2.7.5.1, §2.8.15): writing into a read-only descriptor is rejected. -/
 @[oasis "split.desc.no_write_readable" witness,
-  oasis "packed.desc.no_write_readable" witness]
-private theorem neg_consumer_write_into_readonly_rejected :
+  oasis "packed.desc.no_write_readable" witness, oasis_helper]
+theorem neg_consumer_write_into_readonly_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 8⟩]
     consumerMemOpCheck readable writable (.writeRange ⟨0x10000, 4⟩ [1, 2, 3, 4]) = false := by
   decide
 
 /-- Negative Witness (§2.7.5.1): writing past declared `[addr, addr + len)` writable bounds is rejected. -/
-@[oasis "split.desc.no_write_readable" witness]
-private theorem neg_consumer_write_past_declared_len_rejected :
+@[oasis "split.desc.no_write_readable" witness, oasis_helper]
+theorem neg_consumer_write_past_declared_len_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 4⟩]
     consumerMemOpCheck readable writable (.writeRange ⟨0x20000, 8⟩ [1, 2, 3, 4, 5, 6, 7, 8]) = false := by
@@ -981,8 +981,8 @@ private theorem neg_consumer_write_past_declared_len_rejected :
 /-- Negative Witness (§2.7.5.1, §2.8.15): `writeRange` with `payload.length ≠ r.len` is rejected
     for both short (`2 < 4`) and overlong (`5 > 4`) payloads. -/
 @[oasis "split.desc.no_write_readable" witness,
-  oasis "packed.desc.no_write_readable" witness]
-private theorem neg_consumer_write_payload_len_mismatch_rejected :
+  oasis "packed.desc.no_write_readable" witness, oasis_helper]
+theorem neg_consumer_write_payload_len_mismatch_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 8⟩]
     consumerMemOpCheck readable writable (.writeRange ⟨0x20000, 4⟩ [1, 2]) = false ∧
@@ -991,8 +991,8 @@ private theorem neg_consumer_write_payload_len_mismatch_rejected :
 
 /-- Negative Witness (§2.7.5.1, §2.8.15): page-discarding past declared writable bounds is rejected. -/
 @[oasis "split.desc.no_write_readable" witness,
-  oasis "packed.desc.no_write_readable" witness]
-private theorem neg_consumer_discard_past_declared_len_rejected :
+  oasis "packed.desc.no_write_readable" witness, oasis_helper]
+theorem neg_consumer_discard_past_declared_len_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 4⟩]
     consumerMemOpCheck readable writable (.discardRange ⟨0x20000, 8⟩) = false := by
@@ -1000,8 +1000,8 @@ private theorem neg_consumer_discard_past_declared_len_rejected :
 
 /-- Negative Witness (§2.7.5.1, §2.8.15): reading from a write-only descriptor is rejected. -/
 @[oasis "split.desc.no_write_readable" witness,
-  oasis "packed.desc.no_write_readable" witness]
-private theorem neg_consumer_read_from_writeonly_rejected :
+  oasis "packed.desc.no_write_readable" witness, oasis_helper]
+theorem neg_consumer_read_from_writeonly_rejected :
     let readable : List GuestRange := [⟨0x10000, 8⟩]
     let writable : List GuestRange := [⟨0x20000, 8⟩]
     consumerMemOpCheck readable writable (.readRange ⟨0x20000, 4⟩) = false := by
@@ -1009,15 +1009,15 @@ private theorem neg_consumer_read_from_writeonly_rejected :
 
 /-- Negative Witness (§2.7.8.2): exact-match `reportedUsedLen = payloadLen = 9` exceeding an 8-byte
     writable descriptor capacity is rejected (`within_writable` single violation). -/
-@[oasis "split.used.len_and_write_bounds" witness]
-private theorem neg_consumer_used_len_exceeds_writable_rejected :
+@[oasis "split.used.len_and_write_bounds" witness, oasis_helper]
+theorem neg_consumer_used_len_exceeds_writable_rejected :
     consumerUsedLenCheck [⟨0x20000, 8⟩] 9 9 = false := by
   decide
 
 /-- Negative Witness (§2.7.8.2): exact-match `reportedUsedLen = payloadLen = 2^32` (`U32_MOD`)
     within a `2^32 + 16`-byte writable capacity is rejected (`fits_u32` single violation). -/
-@[oasis "split.used.len_and_write_bounds" witness]
-private theorem neg_consumer_used_len_u32_overflow_rejected :
+@[oasis "split.used.len_and_write_bounds" witness, oasis_helper]
+theorem neg_consumer_used_len_u32_overflow_rejected :
     consumerUsedLenCheck [⟨0x20000, U32_MOD + 16⟩] U32_MOD U32_MOD = false := by
   decide
 
@@ -1027,8 +1027,8 @@ private theorem neg_consumer_used_len_u32_overflow_rejected :
     unknown completion ID, and `batch [.rejFault]`, while holding out-of-order completions buffered
     when `inOrder = true`. -/
 @[oasis "split.used.len_and_write_bounds" witness,
-  oasis "split.avail.monotonic_idx" witness]
-private theorem neg_split_worker_trace_violations_rejected :
+  oasis "split.avail.monotonic_idx" witness, oasis_helper]
+theorem neg_split_worker_trace_violations_rejected :
     let anyAccepted : Bool :=
       let stJump := initSplitWorkerSimState 10 0
       let (stJumpPend, outJumpPend) := stepSplitWorkerTrace 4 false stJump .pending
@@ -1059,8 +1059,8 @@ private theorem neg_split_worker_trace_violations_rejected :
     `NOTIFY_DATA`, duplicate `bufferId` (both in `inFlight` and buffered in `readyInOrder`),
     slot-capacity overflow, 32-bit `used.len` overflow (`uLen ≥ U32_MOD`), and `UNPOP` while
     `readyInOrder` holds buffered `IN_ORDER` completions. -/
-@[oasis "packed.ring.processing_and_completion_order" witness]
-private theorem neg_packed_worker_trace_violations_rejected :
+@[oasis "packed.ring.processing_and_completion_order" witness, oasis_helper]
+theorem neg_packed_worker_trace_violations_rejected :
     let anyAccepted : Bool :=
       let st0 := initPackedWorkerSimState 0 0 true
       let (stOobNotify, outOobNotify) := stepPackedWorkerTrace 4 false st0 (.notifyData 4#16)
@@ -1093,8 +1093,8 @@ private theorem neg_packed_worker_trace_violations_rejected :
        with `usedLen = 0`, `rejectedByConsumer = true`, `inFlight = []`, and `needsReset = false`,
        allowing Request 3 (`1 → 2`) to succeed immediately afterward. -/
 @[oasis "split.used.len_and_write_bounds" witness,
-  oasis "split.avail.monotonic_idx" witness]
-private theorem pos_split_consumer_worker_closed_loop_and_overbudget_no_leak :
+  oasis "split.avail.monotonic_idx" witness, oasis_helper]
+theorem pos_split_consumer_worker_closed_loop_and_overbudget_no_leak :
     let ram : RamLayout := { ranges := [⟨0x0, 0x100000⟩] }
     let cfg : VqConfig := {
       size := 4, descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000,
@@ -1151,8 +1151,8 @@ private theorem pos_split_consumer_worker_closed_loop_and_overbudget_no_leak :
     Driver execution across ring wraparound (`size = 4`, starting at `index = 3, wrap = true`,
     wrapping to `index = 1, wrap = false` on a 2-descriptor chain) plus `stepPackedWorkerTrace`
     `POP` → `UNPOP` → `POP` cursor rewind. -/
-@[oasis "packed.ring.processing_and_completion_order" witness]
-private theorem pos_packed_consumer_worker_closed_loop_wrap_flip :
+@[oasis "packed.ring.processing_and_completion_order" witness, oasis_helper]
+theorem pos_packed_consumer_worker_closed_loop_wrap_flip :
     let ram : RamLayout := { ranges := [⟨0x0, 0x100000⟩] }
     let cfg : VqConfig := {
       size := 4, descAddr := 0x1000, driverAreaAddr := 0x2000, deviceAreaAddr := 0x3000,

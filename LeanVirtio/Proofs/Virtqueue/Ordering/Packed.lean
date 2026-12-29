@@ -170,8 +170,8 @@ abbrev posPackedAvailGraph : Graph :=
     [(piDescPay, drv0), (piDescFlags, drv2), (piDevSuppr, dev0)]
     []
 
-@[oasis "packed.ordering.memory_barriers" witness]
-private theorem pos_packed_avail_ordering_conforming :
+@[oasis "packed.ordering.memory_barriers" witness, oasis_helper]
+theorem pos_packed_avail_ordering_conforming :
     ConsistentNoNTA posPackedAvailGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (posPackedAvailGraph.thread 1) ∧
     PackedDeviceOrderingSpec samplePackedLocs (posPackedAvailGraph.thread 2) := by
@@ -195,8 +195,8 @@ abbrev posPackedUsedGraph : Graph :=
     [(piUsedPay, dev0), (piDescFlags, dev2), (piDrvSuppr, drv0)]
     []
 
-@[oasis "packed.ordering.memory_barriers" witness]
-private theorem pos_packed_used_ordering_conforming :
+@[oasis "packed.ordering.memory_barriers" witness, oasis_helper]
+theorem pos_packed_used_ordering_conforming :
     ConsistentNoNTA posPackedUsedGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (posPackedUsedGraph.thread 1) ∧
     PackedDeviceOrderingSpec samplePackedLocs (posPackedUsedGraph.thread 2) := by
@@ -218,8 +218,8 @@ abbrev negPackedDrvMissingRelGraph : Graph :=
     [(piDescPay, drv0), (piDescFlags, drv1)]
     []
 
-@[oasis "packed.ordering.memory_barriers" witness]
-private theorem neg_packed_drv_missing_rel_stale_avail_ring :
+@[oasis "packed.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_packed_drv_missing_rel_stale_avail_ring :
     ConsistentNoNTA negPackedDrvMissingRelGraph ∧
     PackedDeviceOrderingSpec samplePackedLocs (negPackedDrvMissingRelGraph.thread 2) ∧
     PackedStaleAvailRing samplePackedLocs 1 2 negPackedDrvMissingRelGraph ∧
@@ -241,8 +241,8 @@ abbrev negPackedDrvMissingScGraph : Graph :=
     [(piDescFlags, drv0), (piDevSuppr, dev0)]
     []
 
-@[oasis "packed.ordering.memory_barriers" witness]
-private theorem neg_packed_drv_missing_sc_lost_kick :
+@[oasis "packed.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_packed_drv_missing_sc_lost_kick :
     ConsistentNoNTA negPackedDrvMissingScGraph ∧
     PackedDeviceOrderingSpec samplePackedLocs (negPackedDrvMissingScGraph.thread 2) ∧
     PackedLostKick samplePackedLocs 1 2 negPackedDrvMissingScGraph ∧
@@ -264,8 +264,8 @@ abbrev negPackedDrvMissingAcqGraph : Graph :=
     [(piUsedPay, dev0), (piDescFlags, dev2)]
     []
 
-@[oasis "packed.ordering.memory_barriers" witness]
-private theorem neg_packed_drv_missing_acq_stale_used_ring :
+@[oasis "packed.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_packed_drv_missing_acq_stale_used_ring :
     ConsistentNoNTA negPackedDrvMissingAcqGraph ∧
     PackedDeviceOrderingSpec samplePackedLocs (negPackedDrvMissingAcqGraph.thread 2) ∧
     PackedStaleUsedRing samplePackedLocs 1 2 negPackedDrvMissingAcqGraph ∧
@@ -287,8 +287,8 @@ abbrev negPackedDrvMissingScIrqGraph : Graph :=
     [(piDescFlags, dev0), (piDrvSuppr, drv0)]
     []
 
-@[oasis "packed.ordering.memory_barriers" witness]
-private theorem neg_packed_drv_missing_sc_lost_irq :
+@[oasis "packed.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_packed_drv_missing_sc_lost_irq :
     ConsistentNoNTA negPackedDrvMissingScIrqGraph ∧
     PackedDeviceOrderingSpec samplePackedLocs (negPackedDrvMissingScIrqGraph.thread 2) ∧
     PackedLostInterrupt samplePackedLocs 1 2 negPackedDrvMissingScIrqGraph ∧
@@ -310,8 +310,8 @@ abbrev negPackedDevMissingAcqGraph : Graph :=
     [(piDescPay, drv0), (piDescFlags, drv2)]
     []
 
-@[oasis "packed.ordering.memory_barriers" witness]
-private theorem neg_packed_dev_missing_acq_stale_avail_ring :
+@[oasis "packed.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_packed_dev_missing_acq_stale_avail_ring :
     ConsistentNoNTA negPackedDevMissingAcqGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (negPackedDevMissingAcqGraph.thread 1) ∧
     PackedStaleAvailRing samplePackedLocs 1 2 negPackedDevMissingAcqGraph ∧
@@ -333,8 +333,8 @@ abbrev negPackedDevMissingRelGraph : Graph :=
     [(piUsedPay, dev0), (piDescFlags, dev1)]
     []
 
-@[oasis "packed.ordering.memory_barriers" witness]
-private theorem neg_packed_dev_missing_rel_stale_used_ring :
+@[oasis "packed.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_packed_dev_missing_rel_stale_used_ring :
     ConsistentNoNTA negPackedDevMissingRelGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (negPackedDevMissingRelGraph.thread 1) ∧
     PackedStaleUsedRing samplePackedLocs 1 2 negPackedDevMissingRelGraph ∧
@@ -357,8 +357,8 @@ abbrev negPackedDevMissingScIrqGraph : Graph :=
     [(piDescFlags, dev0), (piDrvSuppr, drv0)]
     []
 
-@[oasis "packed.ordering.memory_barriers" witness]
-private theorem neg_packed_dev_missing_sc_lost_irq :
+@[oasis "packed.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_packed_dev_missing_sc_lost_irq :
     ConsistentNoNTA negPackedDevMissingScIrqGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (negPackedDevMissingScIrqGraph.thread 1) ∧
     PackedLostInterrupt samplePackedLocs 1 2 negPackedDevMissingScIrqGraph ∧
@@ -382,8 +382,8 @@ abbrev negPackedDevScBeforeSupprGraph : Graph :=
     [(piDescFlags, drv0), (piDevSuppr, dev1)]
     []
 
-@[oasis "packed.ordering.memory_barriers" witness]
-private theorem neg_packed_dev_sc_before_suppression_lost_kick :
+@[oasis "packed.ordering.memory_barriers" witness, oasis_helper]
+theorem neg_packed_dev_sc_before_suppression_lost_kick :
     ConsistentNoNTA negPackedDevScBeforeSupprGraph ∧
     PackedDriverOrderingSpec samplePackedLocs (negPackedDevScBeforeSupprGraph.thread 1) ∧
     PackedLostKick samplePackedLocs 1 2 negPackedDevScBeforeSupprGraph ∧

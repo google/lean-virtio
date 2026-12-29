@@ -1,8 +1,5 @@
 module
 
-public import LeanVirtio.Trace.Attr
-public meta import LeanVirtio.Trace.Attr
-
 @[expose] public section
 
 /-
@@ -237,30 +234,30 @@ def Irreflexive {α : Type} (r : Rel α) : Prop :=
 def Acyclic {α : Type} (r : Rel α) : Prop :=
   Irreflexive (Relation.TransGen r)
 
-@[oasis_helper] theorem transGen_mono {α : Type} {r₁ r₂ : Rel α} (h : ∀ a b, r₁ a b → r₂ a b)
+theorem transGen_mono {α : Type} {r₁ r₂ : Rel α} (h : ∀ a b, r₁ a b → r₂ a b)
     {a b : α} (ht : Relation.TransGen r₁ a b) : Relation.TransGen r₂ a b := by
   induction ht with
   | single hab => exact .single (h _ _ hab)
   | tail _ hbc ih => exact .tail ih (h _ _ hbc)
 
-@[oasis_helper] theorem transGen_trans {α : Type} {r : Rel α} {a b c : α}
+theorem transGen_trans {α : Type} {r : Rel α} {a b c : α}
     (hab : Relation.TransGen r a b) (hbc : Relation.TransGen r b c) :
     Relation.TransGen r a c := by
   induction hbc with
   | single h => exact .tail hab h
   | tail _ hcd ih => exact .tail ih hcd
 
-@[oasis_helper] theorem transGen_idem {α : Type} {r : Rel α} {a b : α}
+theorem transGen_idem {α : Type} {r : Rel α} {a b : α}
     (ht : Relation.TransGen (Relation.TransGen r) a b) : Relation.TransGen r a b := by
   induction ht with
   | single h => exact h
   | tail _ hbc ih => exact transGen_trans ih hbc
 
-@[oasis_helper] theorem acyclic_mono {α : Type} {r₁ r₂ : Rel α} (h : ∀ a b, r₁ a b → r₂ a b)
+theorem acyclic_mono {α : Type} {r₁ r₂ : Rel α} (h : ∀ a b, r₁ a b → r₂ a b)
     (ha : Acyclic r₂) : Acyclic r₁ :=
   fun a hcycle => ha a (transGen_mono h hcycle)
 
-@[oasis_helper] theorem irrefl_of_acyclic {α : Type} {r : Rel α} (ha : Acyclic r) : Irreflexive r :=
+theorem irrefl_of_acyclic {α : Type} {r : Rel α} (ha : Acyclic r) : Irreflexive r :=
   fun a haa => ha a (.single haa)
 
 end Rel
@@ -618,7 +615,7 @@ private theorem transReachBool_complete {V : List Event} {R : Rel Event} {step :
   rw [List.contains_eq_mem, decide_eq_true_eq, reachFix_eq_iterFn, hsplit, iterFn_add]
   exact iterFn_closeStep_monotone (hpV b (by rw [← hlast_idx]; exact List.getElem_mem _)) hin_m _
 
-@[oasis_helper] theorem transReachBool_iff {V : List Event} {R : Rel Event} {step : Event → Event → Bool}
+theorem transReachBool_iff {V : List Event} {R : Rel Event} {step : Event → Event → Bool}
     (hsupp : ∀ x y, R x y → x ∈ V ∧ y ∈ V)
     (hiff : ∀ x y, step x y = true ↔ R x y)
     (a b : Event) :
@@ -633,7 +630,7 @@ private theorem transGen_mem_supp {V : List Event} {R : Rel Event}
   | single h => exact hsupp _ _ h
   | tail _ hbc ih => exact ⟨ih.1, (hsupp _ _ hbc).2⟩
 
-@[oasis_helper] theorem acyclicBool_iff {V : List Event} {R : Rel Event} {step : Event → Event → Bool}
+theorem acyclicBool_iff {V : List Event} {R : Rel Event} {step : Event → Event → Bool}
     (hsupp : ∀ x y, R x y → x ∈ V ∧ y ∈ V)
     (hiff : ∀ x y, step x y = true ↔ R x y) :
     acyclicBool V step = true ↔ Rel.Acyclic R := by
@@ -660,7 +657,7 @@ def tableLookup (tbl : List (Event × List Event)) (a b : Event) : Bool :=
   | some (_, targets) => targets.contains b
   | none => false
 
-@[oasis_helper] theorem tableLookup_reachTable_iff {V : List Event} {R : Rel Event} {step : Event → Event → Bool}
+theorem tableLookup_reachTable_iff {V : List Event} {R : Rel Event} {step : Event → Event → Bool}
     (hsupp : ∀ x y, R x y → x ∈ V ∧ y ∈ V)
     (hiff : ∀ x y, step x y = true ↔ R x y)
     (a b : Event) :
@@ -685,7 +682,7 @@ def tableLookup (tbl : List (Event × List Event)) (a b : Event) : Bool :=
     subst hp
     exact transReachBool_iff hsupp hiff x b
 
-@[oasis_helper] theorem tableLookup_relTable_iff {V : List Event} {R : Rel Event} {r : Event → Event → Bool}
+theorem tableLookup_relTable_iff {V : List Event} {R : Rel Event} {r : Event → Event → Bool}
     (hsupp : ∀ x y, R x y → x ∈ V ∧ y ∈ V)
     (hiff : ∀ x y, r x y = true ↔ R x y)
     (a b : Event) :

@@ -76,6 +76,12 @@ is proved against the modeled MUST and SHOULD obligations. Actual driver read
 paths are not verified, including whether they use partial or discarded values
 before validation.
 
+**Console multiport driver implementation gaps (§5.3.6.2.2):** The model states
+`DEVICE_READY` initialization and `PORT_OPEN(1)` response requirements and
+checks synthetic examples, but no driver implementation is proved to satisfy
+them. Both implementation rows remain explicit gaps alongside the entropy driver
+gap; the companion device-side handler row is descriptive rather than normative.
+
 Use `LeanVirtio` as the namespace prefix. A single counterexample can refute a
 machine judgment. A passing recording only describes the observations it contains.
 

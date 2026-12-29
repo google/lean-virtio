@@ -1711,8 +1711,8 @@ theorem T_pci_enabled_queue_max_size_bounded
 
 /-- **PCI Single-Queue Reset (`VIRTIO_F_RING_RESET`, §2.6.1, §4.1.4.3.1)**:
     Without `VIRTIO_F_RING_RESET` negotiated and locked, writing `queue_reset` is rejected. -/
-@[model_check "pci.common.queue_reset"]
-private theorem T_pci_queue_reset_requires_feature
+@[model_check "pci.common.queue_reset", oasis_helper]
+theorem T_pci_queue_reset_requires_feature
     (cfg : PciDeviceConfig) (st : PciState) (val : Nat)
     (hNoFeat : st.negotiated VIRTIO_F_RING_RESET = false) :
     stepPci cfg st (.driver (.writeCommonField .queueReset val)) =
@@ -2807,7 +2807,7 @@ theorem resolvePciNotifyTargetQueue_shared_doorbell_zero_multiplier
 
 /-- Independent consequence theorems on `PciNotifyCapOk`, `PciQueueEnableOk`, `PciCommonWriteValid`,
     and MSI-X vs. INT#x interrupt isolation (§4.1.4.3, §4.1.4.4.1, §4.1.5.3–4). -/
-private theorem T_pci_declarative_consequences
+@[oasis_helper] theorem T_pci_declarative_consequences
     (cfg : PciDeviceConfig) (st : PciState) :
     (¬ PciNotifyCapOk false 0 4096 1 [0]) ∧
     (¬ PciNotifyCapOk true 0 4096 2 [0]) ∧

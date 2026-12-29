@@ -67,7 +67,7 @@ namespace LeanVirtio.Transport
 set_option maxRecDepth 4096 in
 /-- Positive witness: PCI Split queue full lifecycle above 4 GiB (high/low 32-bit split writes),
     MSI-X delivery, `DEVICE_NEEDS_RESET` config IRQ, and clean reset recovery. -/
-private theorem pos_pci_split_full_lifecycle_and_reset_recovery :
+@[oasis_helper] theorem pos_pci_split_full_lifecycle_and_reset_recovery :
     let acts : List PciAction :=
       [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
       , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
@@ -105,7 +105,7 @@ private theorem pos_pci_split_full_lifecycle_and_reset_recovery :
 set_option maxRecDepth 4096 in
 /-- Positive witness: PCI Packed queue with non-power-of-two size `300`, `VIRTIO_F_RING_RESET`
     single-queue reset, reconfiguration to size `100`, and re-enable. -/
-private theorem pos_pci_packed_non_pow2_and_ring_reset :
+@[oasis_helper] theorem pos_pci_packed_non_pow2_and_ring_reset :
     let acts : List PciAction :=
       [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
       , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
@@ -140,7 +140,7 @@ private theorem pos_pci_packed_non_pow2_and_ring_reset :
 
 set_option maxRecDepth 4096 in
 /-- Positive witness: MMIO Split queue full lifecycle above 4 GiB + `InterruptACK` + full reset. -/
-private theorem pos_mmio_split_full_lifecycle_and_reset :
+@[oasis_helper] theorem pos_mmio_split_full_lifecycle_and_reset :
     let acts : List MmioAction :=
       [ .driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat)
       , .driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat)
@@ -171,7 +171,7 @@ private theorem pos_mmio_split_full_lifecycle_and_reset :
 
 /-- Negative witness 1: Partial 32-bit split write (missing `descHi = 1`, leaving `0x1000`
     outside `witnessRam`) is rejected on `queue_enable = 1`. -/
-private theorem neg_pci_partial_split_write_rejected_on_enable :
+@[oasis_helper] theorem neg_pci_partial_split_write_rejected_on_enable :
     let setup : List PciAction :=
       [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
       , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
@@ -192,7 +192,7 @@ private theorem neg_pci_partial_split_write_rejected_on_enable :
 
 /-- Negative witness 2: MMIO 32-bit truncation attacks (`QueueSize = 0x10010`, `Status = 0x100`)
     are strictly rejected instead of silently truncating to `16` or `0`. -/
-private theorem neg_mmio_32bit_truncation_attacks_rejected :
+@[oasis_helper] theorem neg_mmio_32bit_truncation_attacks_rejected :
     let setup : List MmioAction :=
       [ .driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat)
       , .driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat)
@@ -209,7 +209,7 @@ private theorem neg_mmio_32bit_truncation_attacks_rejected :
 
 /-- Negative witness 3: Post-enable resize, address mutation, and PCI `queue_enable = 0`
     are all rejected on an enabled queue. -/
-private theorem neg_pci_active_queue_mutation_and_disable_rejected :
+@[oasis_helper] theorem neg_pci_active_queue_mutation_and_disable_rejected :
     let setup : List PciAction :=
       [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
       , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
@@ -236,7 +236,7 @@ private theorem neg_pci_active_queue_mutation_and_disable_rejected :
 
 /-- Negative witness 4: Feature writes after `FEATURES_OK`, status bit-clearing, and
     negotiating PCI-only `VIRTIO_F_SR_IOV` on MMIO are all rejected. -/
-private theorem neg_lifecycle_feature_lock_and_mmio_sriov_rejected :
+@[oasis_helper] theorem neg_lifecycle_feature_lock_and_mmio_sriov_rejected :
     let setup : List MmioAction :=
       [ .driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_ACK.toNat)
       , .driver (.writeReg (mmioOffset .status) 4 STATUS_INIT_DRIVER.toNat)
@@ -255,7 +255,7 @@ private theorem neg_lifecycle_feature_lock_and_mmio_sriov_rejected :
 
 /-- Negative witness 5: Non-power-of-two `queue_size` rejected for Split, and
     driver notification before `DRIVER_OK` rejected on both PCI and MMIO. -/
-private theorem neg_split_non_pow2_and_early_notify_rejected :
+@[oasis_helper] theorem neg_split_non_pow2_and_early_notify_rejected :
     let setup : List PciAction :=
       [ .driver (.writeCommonField .deviceStatus STATUS_INIT_ACK.toNat)
       , .driver (.writeCommonField .deviceStatus STATUS_INIT_DRIVER.toNat)
@@ -289,7 +289,7 @@ private theorem neg_split_non_pow2_and_early_notify_rejected :
 
 /-- Positive witness: `runLifecycleTrace` full handshake + reset AND all 12 §6 reserved feature
     bits exercised in BOTH `true` and `false` polarities (§2.1–§2.4, §6). -/
-private theorem pos_lifecycle_runTrace_and_all_12_features_both_polarities :
+@[oasis_helper] theorem pos_lifecycle_runTrace_and_all_12_features_both_polarities :
     let cfg : LifecycleConfig :=
       { kind := .pci, offeredFeatures := witnessAll12ReservedFeatures, sriovCap := true }
     let acts : List LifecycleAction :=
@@ -340,7 +340,7 @@ private theorem pos_lifecycle_runTrace_and_all_12_features_both_polarities :
 /-- Positive witness: PCI `VIRTIO_F_ADMIN_VQ` (`0x3C`/`0x3E`), `notifyOffMultiplier == 0` shared
     BAR doorbell disambiguation (both with and without `NOTIF_CONFIG_DATA`), `pciNotifyCapWF`,
     and all 4 `(NOTIFICATION_DATA, NOTIF_CONFIG_DATA)` Split/Packed notification decodes. -/
-private theorem pos_pci_admin_vq_shared_doorbell_and_notify_combos :
+@[oasis_helper] theorem pos_pci_admin_vq_shared_doorbell_and_notify_combos :
     let feats :=
       featureBit VIRTIO_F_VERSION_1 |||
       featureBit VIRTIO_F_ADMIN_VQ |||
@@ -403,7 +403,7 @@ private theorem pos_pci_admin_vq_shared_doorbell_and_notify_combos :
 
 /-- Positive witness: MMIO discovery probe, `SHM*` 64-bit base/len + `0xFFFFFFFF` sentinel,
     selector-before-access (`DeviceFeaturesSel`/`DriverFeaturesSel`), and selective W1C `InterruptACK`. -/
-private theorem pos_mmio_probe_shm_selector_and_selective_w1c :
+@[oasis_helper] theorem pos_mmio_probe_shm_selector_and_selective_w1c :
     let shmBase : BitVec 64 := 0x200001000
     let shmLen : BitVec 64 := 0x100004000
     let cfg : MmioDeviceConfig :=
@@ -442,7 +442,7 @@ private theorem pos_mmio_probe_shm_selector_and_selective_w1c :
 
 /-- Positive witness: `readConfigU64Snapshot` retries across a torn mid-read generation bump
     and recovers the exact post-mutation 64-bit value on both PCI and MMIO (§2.5.1). -/
-private theorem pos_config_u64_snapshot_retry_recovery :
+@[oasis_helper] theorem pos_config_u64_snapshot_retry_recovery :
     readConfigU64Snapshot .pci witnessTornConfigTrace 0 2 0 = some (0x33333333 + 0x44444444 * U32_MOD, 4, 7) ∧
     readConfigU64Snapshot .mmio witnessTornConfigTrace 0 2 0 = some (0x33333333 + 0x44444444 * U32_MOD, 4, 7) := by
   decide
@@ -500,7 +500,7 @@ private theorem twoStepTrace_mono {kind : TransportKind} (snapOld snapNew : Conf
 /-- Positive witness: `readConfigSnapshotLoopRun` satisfies `StrictConformance` on both PCI and
     MMIO, retries after a torn attempt to accept the clean snapshot, and stops with `none` on an
     exhausted bounded trace instead of accepting mismatched data (§2.5.1). -/
-private theorem pos_config_reader_retry_and_bounded_stop :
+@[oasis_helper] theorem pos_config_reader_retry_and_bounded_stop :
     ConfigReader.StrictConformance .pci ConfigReader.readConfigSnapshotLoopRun ∧
     ConfigReader.StrictConformance .mmio ConfigReader.readConfigSnapshotLoopRun ∧
     (ConfigReader.runReader (@witnessTornConfigTrace .pci) 0 0
@@ -515,7 +515,7 @@ private theorem pos_config_reader_retry_and_bounded_stop :
 
 /-- Positive mandatory-only witness: `extraGenCheckReader` satisfies `MustConformance`
     over all admissible histories and retries to return `some` on `witnessTornConfigTrace`. -/
-private theorem pos_extra_gen_reader_mandatory (kind : TransportKind) :
+@[oasis_helper] theorem pos_extra_gen_reader_mandatory (kind : TransportKind) :
     ConfigReader.MustConformance kind extraGenCheckReader ∧
     (ConfigReader.runReader (@witnessTornConfigTrace .pci) 0 0
       (extraGenCheckReader [(0, 4), (4, 4)] 2)).2 =
@@ -524,7 +524,7 @@ private theorem pos_extra_gen_reader_mandatory (kind : TransportKind) :
 
 /-- Negative recommendation witness: `extraGenCheckReader` fails `ShouldConformance` because
     it reads generation twice before data reads instead of following the §2.5.1 bracket sequence. -/
-private theorem neg_extra_gen_reader_not_recommended (kind : TransportKind) :
+@[oasis_helper] theorem neg_extra_gen_reader_not_recommended (kind : TransportKind) :
     ¬ ConfigReader.ShouldConformance kind extraGenCheckReader := by
   intro hRec
   have hBr := hRec (@witnessTornConfigTrace kind) [(0, 4), (4, 4)] 1 0
@@ -556,7 +556,7 @@ private theorem neg_extra_gen_reader_not_recommended (kind : TransportKind) :
 
 /-- Negative witness: an unchecked reader that takes separate reads without checking generation
     fails both `MustConformance` and `ShouldConformance` on a torn monotonic history. -/
-private theorem neg_unchecked_reader_fails_mandatory (kind : TransportKind) :
+@[oasis_helper] theorem neg_unchecked_reader_fails_mandatory (kind : TransportKind) :
     ¬ ConfigReader.MustConformance kind uncheckedConfigReader ∧
     ¬ ConfigReader.ShouldConformance kind uncheckedConfigReader := by
   let snapOld : ConfigSpaceState kind :=
@@ -587,7 +587,7 @@ private theorem neg_unchecked_reader_fails_mandatory (kind : TransportKind) :
 
 /-- Negative witness: a reader emitting §2.5.1 brackets that ignores a generation mismatch fails
     both `MustConformance` and `ShouldConformance`. -/
-private theorem neg_bad_bracket_reader_fails_both (kind : TransportKind) :
+@[oasis_helper] theorem neg_bad_bracket_reader_fails_both (kind : TransportKind) :
     ¬ ConfigReader.MustConformance kind badBracketConfigReader ∧
     ¬ ConfigReader.ShouldConformance kind badBracketConfigReader := by
   let snapOld : ConfigSpaceState kind :=
@@ -648,7 +648,7 @@ private theorem neg_bad_bracket_reader_fails_both (kind : TransportKind) :
 
 /-- Negative witness: double-reading data without `config_generation` is defeated by an ABA
     monotonic history (`ticks`: 0 → 1 → 2 → 3) and thus fails `MustConformance`. -/
-private theorem neg_double_data_reader_fails_mandatory (kind : TransportKind) :
+@[oasis_helper] theorem neg_double_data_reader_fails_mandatory (kind : TransportKind) :
     ¬ ConfigReader.MustConformance kind doubleDataConfigReader := by
   let ticks : StepIdx → Nat := fun t => if t ≤ 1 then 0 else t - 1
   have hMono : MonotonicConfigTrace (@abaConfigTrace kind) ticks := by
@@ -672,7 +672,7 @@ private theorem neg_double_data_reader_fails_mandatory (kind : TransportKind) :
 /-- Negative witness 6: PCI device with `sriovCap = false` rejects `VIRTIO_F_SR_IOV`, and
     single-violation feature checks reject missing `VIRTIO_F_VERSION_1`, unoffered bits, and
     unsatisfied feature dependencies (§2.2, §6). -/
-private theorem neg_pci_no_sriov_cap_and_feature_violations :
+@[oasis_helper] theorem neg_pci_no_sriov_cap_and_feature_violations :
     let withSriov := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_SR_IOV
     let cfgNoSriov : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := withSriov, sriovCap := false }
@@ -695,7 +695,7 @@ private theorem neg_pci_no_sriov_cap_and_feature_violations :
 
 /-- Negative witness 7: `VIRTIO_F_ADMIN_VQ` overlapping/overflowing bounds, unnegotiated reads,
     read-only register writes, and shared-doorbell OOB / ambiguous `notifConfigData` (§4.1.4.3, §4.1.5.2). -/
-private theorem neg_pci_admin_vq_and_shared_doorbell_rejected :
+@[oasis_helper] theorem neg_pci_admin_vq_and_shared_doorbell_rejected :
     let cfg : PciDeviceConfig :=
       { witnessPciCfg with notifyCapOffset := 0x100, notifyCapLength := 16, notifyOffMultiplier := 0 }
     let st0 := initPciState cfg
@@ -717,7 +717,7 @@ private theorem neg_pci_admin_vq_and_shared_doorbell_rejected :
 
 /-- Negative witness 8: MMIO `DeviceID == 0` placeholder device aborts initialization, permitting
     only `{0x000, 0x004, 0x008}` reads and rejecting all other reads and all writes (§4.2.3.1). -/
-private theorem neg_mmio_placeholder_device_id_zero_aborts :
+@[oasis_helper] theorem neg_mmio_placeholder_device_id_zero_aborts :
     let phCfg : MmioDeviceConfig := { witnessMmioCfg with deviceId := 0 }
     let st := initMmioState phCfg
     mmioProbeDevice MMIO_MAGIC_VALUE_CONST MMIO_VERSION_MODERN 0 = .placeholderAbortNoError ∧
@@ -733,7 +733,7 @@ private theorem neg_mmio_placeholder_device_id_zero_aborts :
 
 /-- Negative witness 9: MMIO selector-before-access omission, `SHM*` direction violations,
     torn single-pass `config_generation` snapshot rejection, and MMIO `NOTIF_CONFIG_DATA` ban. -/
-private theorem neg_mmio_selector_shm_torn_config_and_notify_rejected :
+@[oasis_helper] theorem neg_mmio_selector_shm_torn_config_and_notify_rejected :
     let st0 := initMmioState witnessMmioCfg
     mmioDriverAccessCheck witnessMmioCfg st0 false (mmioOffset .deviceFeatures) 4 = false ∧
     mmioDriverAccessCheck witnessMmioCfg st0 true (mmioOffset .driverFeatures) 4 = false ∧
@@ -760,7 +760,7 @@ set_option maxRecDepth 4096 in
     deferred config-change notification delivery on resume across Lifecycle, PCI (INT#x), and MMIO
     (both during `STATUS_SUSPENDED` AND during `STATUS_SUSPENDING`), used-buffer drain signaling
     during `STATUS_SUSPENDING`, plus `VIRTIO_F_SUSPEND` (bit 43) in `true` polarity on PCI & MMIO. -/
-private theorem pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq :
+@[oasis_helper] theorem pos_suspend_lifecycle_pci_mmio_and_deferred_cfg_irq :
     let feats := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_SUSPEND
     let lcfg : LifecycleConfig := { kind := .pci, offeredFeatures := feats }
     let lActs : List LifecycleAction :=
@@ -881,7 +881,7 @@ set_option maxRecDepth 4096 in
 /-- Negative witness (VIRTIO 1.4 §3.4.1 / §3.4.2): Rejects setting `SUSPEND` when
     `VIRTIO_F_SUSPEND` is unnegotiated or before `DRIVER_OK` is set, and witnesses
     `VIRTIO_F_SUSPEND` `false` polarity. -/
-private theorem neg_suspend_unnegotiated_and_preinit_rejected :
+@[oasis_helper] theorem neg_suspend_unnegotiated_and_preinit_rejected :
     let feats := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_SUSPEND
     let onlyV1 := featureBit VIRTIO_F_VERSION_1
     let lcfg : LifecycleConfig := { kind := .pci, offeredFeatures := feats }
@@ -907,7 +907,7 @@ set_option maxRecDepth 4096 in
 /-- Negative witness (VIRTIO 1.4 §3.4.1 / §3.4.2): While suspended (`STATUS_SUSPENDED`),
     driver config-space writes, driver queue notifications, and device used-buffer notifications
     are rejected, and asynchronous device config changes suppress immediate IRQ delivery. -/
-private theorem neg_suspend_driver_and_device_quiescence :
+@[oasis_helper] theorem neg_suspend_driver_and_device_quiescence :
     let feats := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_SUSPEND
     let pcfg : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := feats, msixEnabled := false, msixTableSize := 0 }
@@ -936,7 +936,7 @@ set_option maxRecDepth 4096 in
     `.deviceCompleteResume` when no corresponding transition is pending (`.suspendTransitionNotPending`),
     and verifies suspend/resume failure latches `DEVICE_NEEDS_RESET` while clearing
     `deferredConfigChange`. -/
-private theorem neg_suspend_completion_not_pending_and_failure_needs_reset :
+@[oasis_helper] theorem neg_suspend_completion_not_pending_and_failure_needs_reset :
     let feats := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_SUSPEND
     let lcfg : LifecycleConfig := { kind := .pci, offeredFeatures := feats }
     let pcfg : PciDeviceConfig :=
@@ -979,7 +979,7 @@ set_option maxRecDepth 4096 in
 /-- Negative witness (VIRTIO 1.4 §3.4.1/§3.4.2): While `SUSPEND` is set, non-status control/selector,
     MSI-X vector, `queue_reset = 1`, and `.completeQueueReset` operations are rejected on both PCI
     and MMIO. -/
-private theorem neg_suspend_blocks_selectors_msix_and_queue_reset :
+@[oasis_helper] theorem neg_suspend_blocks_selectors_msix_and_queue_reset :
     let feats := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_SUSPEND ||| featureBit VIRTIO_F_RING_RESET
     let pcfg : PciDeviceConfig :=
       { witnessPciCfg with offeredFeatures := feats, msixEnabled := false, msixTableSize := 0 }
