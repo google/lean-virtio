@@ -460,11 +460,13 @@ def Observed (s : State) (i : Nat) : Prop :=
 
 /-- Refine the descriptor writes of a queue operation into field and flag stores.
     Require a real handoff at every published slot. The resulting ring must agree with
-    the queue transition, including untouched slots. -/
+    the queue transition, including untouched slots. The optional check sees the
+    shared ring immediately before each flag store. -/
 @[oasis "packed.desc.dev_no_change_after_used" decision,
   oasis "packed.desc.drv_no_change_after_avail" decision,
   oasis "packed.desc.drv_observe_used_before_reuse" decision]
-def commit (s : State) (writer : Writer) (slots : List Nat) (target : PackedCoupledWorld) :
+def commit (s : State) (writer : Writer) (slots : List Nat) (target : PackedCoupledWorld)
+    (beforeFlags : (slot : Nat) → (staged : State) → Bool := fun _ _ => true) :
     Option State := do
   match slots with
   | [] =>
@@ -473,9 +475,10 @@ def commit (s : State) (writer : Writer) (slots : List Nat) (target : PackedCoup
   | i :: rest =>
     let d ← target.ring.descRing[i]?
     let staged ← write s writer i (.fields d.addr d.len d.id)
+    guard (beforeFlags i staged)
     let published ← write staged writer i (.flags d.flags)
     guard (s.phases[i]? != published.phases[i]?)
-    commit published writer rest target
+    commit published writer rest target beforeFlags
 
 /-- Mark skipped slots as returned without inventing a flag store. For a multi-buffer
     request, each written head has its own USED transition (§2.8.9). -/
@@ -488,12 +491,33 @@ def finish (s : State) (heads : List Nat) (target : PackedCoupledWorld) : Option
   guard (skipped.all fun i => published.phases[i]? == some .available)
   return { published with phases := skipped.foldl (fun ps i => ps.set i .skipped) published.phases }
 
+/-- §2.8.17: at the head flag store, every continuation must already be available
+    for its own lap of the ring. The order among continuations is unrestricted. -/
+@[oasis "packed.sg.drv_head_avail_last" definition]
+def TailsAvailable (drv : PackedDriverState) (count : Nat) (staged : State) : Prop :=
+  ∀ offset, 0 < offset → offset < count →
+    let pos := drv.availCursor.advance drv.cfg.size offset
+    ∃ d, staged.world.ring.descRing[pos.index]? = some d ∧ d.isAvailable pos.wrapCounter = true
+
+/-- Check the continuation flags for the entire direct chain. -/
+@[oasis "packed.sg.drv_head_avail_last" decision]
+def tailsAvailable (drv : PackedDriverState) (count : Nat) (staged : State) : Bool :=
+  (List.range count).all fun offset =>
+    let pos := drv.availCursor.advance drv.cfg.size offset
+    offset == 0 || (staged.world.ring.descRing[pos.index]?).any (·.isAvailable pos.wrapCounter)
+
+/-- Check the continuation flags only when the driver is about to publish the head. -/
+def atHead (head : Nat) (check : (staged : State) → Bool) (slot : Nat) (staged : State) : Bool :=
+  slot != head || check staged
+
 /-- Execute the coupled queue at descriptor-store granularity. Only a successful poll
     can return slots to the driver. A failed poll leaves the state unchanged. -/
 @[oasis "packed.desc.dev_no_change_after_used" decision,
   oasis "packed.desc.drv_no_change_after_avail" decision,
-  oasis "packed.desc.drv_observe_used_before_reuse" decision]
-def step (pol : QueuePolicy) (ram : RamLayout) (s : State) (act : PackedCoupledAction) :
+  oasis "packed.desc.drv_observe_used_before_reuse" decision,
+  oasis "packed.sg.drv_head_avail_last" decision]
+def step (pol : QueuePolicy) (ram : RamLayout) (s : State) (act : PackedCoupledAction)
+    (beforeHeadPublish : (count : Nat) → (staged : State) → Bool := fun _ _ => true) :
     Option State := do
   let w := s.world
   match act with
@@ -505,6 +529,7 @@ def step (pol : QueuePolicy) (ram : RamLayout) (s : State) (act : PackedCoupledA
     | .drvPublished _ count =>
       let slots := packedChainSlots w.drv.cfg.size w.drv.availCursor.index count
       commit s .driver (slots.rotateLeft 1) target
+        (atHead w.drv.availCursor.index (beforeHeadPublish count))
     | .devStep (.completed _ _ usedAt) => finish s [usedAt.index] target
     | _ =>
       guard (w.ring.descRing == target.ring.descRing)

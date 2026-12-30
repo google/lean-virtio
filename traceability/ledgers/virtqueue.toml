@@ -1960,11 +1960,18 @@ id = "packed.sg.drv_head_avail_last"
 title = "Packed Driver Makes First Descriptor Available After Subsequent Descriptors"
 actor = "driver"
 modality = "must_not"
-disposition = "gap"
+disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:drv-scatter-gather-support#a1db0a53",
 ]
-rationale = "`PackedOwnership.step` stages tail slots before the head but checks ownership per slot, not cross-slot visibility. `PackedLocs` tracks one `descFlags` location rather than head versus tail descriptors."
+summary = "`driver_head_available_last` proves that checking the ring immediately before the head flag store always succeeds for direct chains in the coupled driver. Each continuation must have AVAIL matching its own wrap counter and USED opposite. This covers driver store order, not visibility under weak memory. An indirect table occupies a single ring slot."
+positive_witnesses = ["LeanVirtio.PackedOwnership.Examples.pos_head_last_wrap"]
+negative_witnesses = ["LeanVirtio.PackedOwnership.Examples.neg_head_first"]
+
+[[requirements.alignments]]
+sentence_id = "packed-ring.tex:drv-scatter-gather-support#a1db0a53"
+oasis_span = "before all subsequent descriptors comprising the list are made available"
+lean_target = "LeanVirtio.PackedOwnership.tailsAvailable"
 
 [[requirements]]
 id = "packed.sg.use_in_chained_order"
@@ -3422,6 +3429,7 @@ related_requirements = [
   "packed.desc.ownership_transitions",
   "packed.sg.ring_space_before_publish",
   "packed.sg.mid_chain_unavailability",
+  "packed.sg.drv_head_avail_last",
 ]
 related_flows = [
   "bridge.flow.active_queue_lifecycle_and_faults",
@@ -3953,6 +3961,7 @@ declarations = [
   "LeanVirtio.writeIndexedEntries",
   "LeanVirtio.packedDrvBuildDirectListAux",
   "LeanVirtio.packedDrvWriteTailThenHead",
+  "LeanVirtio.PackedOwnership.tailsAvailable",
   "LeanVirtio.packedDrvBuildIndirectEntries",
   "LeanVirtio.packedDrvPublishIndirect",
   "LeanVirtio.packedChainSpecWithIndirect",
@@ -3963,6 +3972,7 @@ declarations = [
 ]
 theorems = [
   "LeanVirtio.Strong.packedDrvDirectChain_accepted",
+  "LeanVirtio.PackedOwnership.driver_head_available_last",
   "LeanVirtio.Strong.packedDrvIndirectChain_accepted",
   "LeanVirtio.Strong.packedDrvPublishIndirect_complete",
   "LeanVirtio.Strong.packedChainSpecWithIndirect_ok_some_iff",
@@ -3981,6 +3991,7 @@ related_requirements = [
   "packed.sg.max_list_len_queue_size",
   "packed.sg.writable_after_readable",
   "packed.sg.mid_chain_unavailability",
+  "packed.sg.drv_head_avail_last",
   "packed.sg.use_in_chained_order",
   "packed.indirect.negotiated",
   "packed.indirect.table_and_chaining_rules",
@@ -4044,10 +4055,9 @@ perspective = "driver-step"
 [[flows.alignments]]
 sentence_id = "packed-ring.tex:next-flag-descriptor-chaining#802e62f2"
 oasis_span = "makes the first descriptor in the list available after the rest of the list has been written out"
-lean_target = "LeanVirtio.packedDrvWriteTailThenHead"
+lean_target = "LeanVirtio.PackedOwnership.tailsAvailable"
 perspective = "driver-step"
-status = "abstracted"
-note = "Functional tail-first construction returns the final `descRing` in one step (`packedDrvWriteTailThenHead_eq_writeIndexedEntries` equates it to head-first writes on distinct slots), with no observable intermediate visibility (`packed.sg.drv_head_avail_last`)."
+order_witness = "LeanVirtio.PackedOwnership.Examples.neg_head_first"
 
 [[flows.alignments]]
 sentence_id = "packed-ring.tex:indirect-flag-scatter-gather-support#eda483c4"
@@ -4254,12 +4264,14 @@ declarations = [
   "LeanVirtio.PackedDriverState",
   "LeanVirtio.packedDrvBuildDirectListAux",
   "LeanVirtio.packedDrvWriteTailThenHead",
+  "LeanVirtio.PackedOwnership.tailsAvailable",
   "LeanVirtio.packedDrvPublishDirect",
   "LeanVirtio.packedDrvStatefulShouldNotify",
   "LeanVirtio.packedDrvCheckAvailNotify",
 ]
 theorems = [
   "LeanVirtio.Strong.packedDrvDirectChain_accepted",
+  "LeanVirtio.PackedOwnership.driver_head_available_last",
   "LeanVirtio.Strong.packedDrvPublishDirect_complete",
   "LeanVirtio.Strong.packedDrvPublishDirect_space_before_publish",
   "LeanVirtio.Strong.packedDrvWriteTailThenHead_eq_writeIndexedEntries",
@@ -4277,6 +4289,7 @@ related_requirements = [
   "packed.sg.writable_after_readable",
   "packed.sg.ring_space_before_publish",
   "packed.sg.mid_chain_unavailability",
+  "packed.sg.drv_head_avail_last",
   "packed.ordering.memory_barriers",
 ]
 related_flows = [
@@ -4360,11 +4373,9 @@ perspective = "driver-step"
 [[flows.alignments]]
 sentence_id = "packed-ring.tex:placing-available-buffers-into-the-descriptor-ring#cb53ddcd"
 oasis_span = "defers updating the descriptor flags for the first descriptor"
-lean_target = "LeanVirtio.packedDrvWriteTailThenHead"
-in_decl = "LeanVirtio.packedDrvPublishDirect"
+lean_target = "LeanVirtio.PackedOwnership.tailsAvailable"
 perspective = "driver-step"
-status = "abstracted"
-note = "Functional tail-first construction returns the final `descRing` in one step (`packedDrvWriteTailThenHead_eq_writeIndexedEntries` equates it to head-first writes on distinct slots), with no observable intermediate visibility (`packed.sg.drv_head_avail_last`)."
+order_witness = "LeanVirtio.PackedOwnership.Examples.neg_head_first"
 
 [[flows.alignments]]
 sentence_id = "packed-ring.tex:sending-available-buffer-notifications#838bf697"

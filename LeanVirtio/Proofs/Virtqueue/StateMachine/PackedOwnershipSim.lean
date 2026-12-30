@@ -862,7 +862,8 @@ theorem step_drvConsumeUsed_simulates {pol : QueuePolicy} {ram : RamLayout}
     are separate operations, not actions of `stepPackedCoupled`. -/
 @[model_check "packed.desc.dev_no_change_after_used",
   model_check "packed.desc.drv_no_change_after_avail",
-  model_check "packed.desc.drv_observe_used_before_reuse", oasis_helper]
+  model_check "packed.desc.drv_observe_used_before_reuse",
+  model_check "packed.sg.drv_head_avail_last", oasis_helper]
 theorem step_simulates (pol : QueuePolicy) (ram : RamLayout) (s : State)
     (act : PackedCoupledAction) (h : Coupled pol ram s) :
     ∃ t, step pol ram s act = some t ∧

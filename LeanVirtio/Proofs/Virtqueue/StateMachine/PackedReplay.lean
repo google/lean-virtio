@@ -26,6 +26,11 @@ public section
 
 namespace LeanVirtio.PackedOwnership
 
+@[simp, oasis_helper]
+theorem atHead_true (head : Nat) : atHead head (fun _ => true) = fun _ _ => true := by
+  funext slot staged
+  simp [atHead]
+
 /-- Updating slots via `foldl` with `List.set` preserves the list length. -/
 @[oasis_helper]
 theorem foldl_set_length {α : Type} (slots : List Nat) (ps : List α) (v : α) :
