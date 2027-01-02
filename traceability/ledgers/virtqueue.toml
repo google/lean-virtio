@@ -1169,11 +1169,19 @@ id = "split.notify.drv_used_ring_flags_init"
 title = "Split Driver Zero-Initializes `used.flags` When Allocating the Used Ring"
 actor = "driver"
 modality = "must"
-disposition = "gap"
+disposition = "formalized"
 sentence_ids = [
   "split-ring.tex:drv-available-buffer-notification-suppression#8a340b11",
 ]
-rationale = "Neither `splitWF`, `QueueSlotConfig.canEnable`, nor `DriverStep` models used-ring allocation or checks `used.flags` in guest memory. `DriverWorld.init_inv` leaves `mem` at `cfg.usedRingAddr` unconstrained; only the reference initializer `initSplitSharedRing` sets `usedFlags := 0` (`initSplitSharedRing_usedFlags_valid`)."
+summary = "`DriverWorld.init` writes both bytes of `used.flags` at `cfg.usedRingAddr`. `DriverWorld.init_usedFlags` proves the field reads as zero at allocation, regardless of prior memory or `VIRTIO_F_EVENT_IDX`."
+positive_witnesses = ["LeanVirtio.pos_split_used_flags_init"]
+negative_witnesses = ["LeanVirtio.neg_split_used_flags_incomplete_init"]
+
+[[requirements.alignments]]
+sentence_id = "split-ring.tex:drv-available-buffer-notification-suppression#8a340b11"
+oasis_span = "initialize flags in the used ring to 0"
+lean_target = "LeanVirtio.DriverWorld.init"
+polarity = "direct"
 
 [[requirements]]
 id = "split.notify.drv_avail_no_event_idx"

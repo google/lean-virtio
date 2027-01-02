@@ -3899,14 +3899,30 @@ private theorem mod16Sub_succ_left (a b : BitVec 16)
   simp at *
   omega
 
+/-- §2.7.10.1: The driver initializes the used ring's flags to zero at allocation. -/
+@[oasis "split.notify.drv_used_ring_flags_init" obligation,
+  oasis "split.notify.drv_used_ring_flags_init" refinement]
+theorem DriverWorld.init_usedFlags (mem : GuestByteMem) (cfg : VqConfig) :
+    readU16At (DriverWorld.init mem cfg).mem cfg.usedRingAddr = 0 :=
+  readU16At_writeSpan_eq mem cfg.usedRingAddr 0
+
 @[oasis_helper] theorem DriverWorld.init_inv {mem : GuestByteMem} {ram : RamLayout}
     {cfg : VqConfig}
     (hWf : cfg.splitWF ram = true) (hDisj : AreasDisjoint cfg)
     (hAvIdx : readU16At mem (availIdxAddr cfg) = 0)
     (hAvFlags : readU16At mem (availFlagsAddr cfg) = 0)
     (hUsedEv : readU16At mem (usedEventAddr cfg) = 0) :
-    (DriverWorld.init mem cfg).Inv ram cfg :=
-  { cfg_eq := rfl
+    (DriverWorld.init mem cfg).Inv ram cfg := by
+  have hFlags : cfg.splitUsedArea.containsRange ⟨cfg.usedRingAddr, 2⟩ := by
+    refine Or.inr ⟨Nat.le_refl _, ?_⟩
+    change cfg.usedRingAddr + 2 ≤ cfg.usedRingAddr + (6 + 8 * cfg.size)
+    omega
+  have hAvail {addr : Nat} (h : cfg.splitAvailArea.containsRange ⟨addr, 2⟩) :
+      readU16At (DriverWorld.init mem cfg).mem addr = readU16At mem addr :=
+    readU16At_writeSpan_disjoint mem cfg.usedRingAddr addr (encodeLE16 0)
+      (disjoint_of_containsRange (GuestRange.disjoint_symm hDisj.2.2) hFlags h)
+  exact {
+    cfg_eq := rfl
     wf := hWf
     disjoint := hDisj
     cap := Nat.zero_le _
@@ -3931,9 +3947,9 @@ private theorem mod16Sub_succ_left (a b : BitVec 16)
       simp [DriverWorld.init, initSplitSharedRing, initSplitDriverState]
     usedSlots_ok := fun _ hj => by simp [DriverWorld.init] at hj
     unpopped_len := by simp [DriverWorld.init, initSplitDriverState]
-    availIdx_eq := by simpa [DriverWorld.init, initSplitDriverState] using hAvIdx
-    availFlags_eq := by simpa [DriverWorld.init, initSplitSharedRing] using hAvFlags
-    usedEvent_eq := by simpa [DriverWorld.init, initSplitSharedRing] using hUsedEv
+    availIdx_eq := (hAvail (availIdx_within cfg)).trans hAvIdx
+    availFlags_eq := (hAvail (availFlags_within cfg)).trans hAvFlags
+    usedEvent_eq := (hAvail (usedEvent_within cfg)).trans hUsedEv
     slots_ok := fun _ hj => by simp [DriverWorld.init] at hj
     chains_trace := fun _ h => by simp [DriverWorld.allActive, DriverWorld.init] at h
     chains_oasis := fun _ h => by simp [DriverWorld.allActive, DriverWorld.init] at h }

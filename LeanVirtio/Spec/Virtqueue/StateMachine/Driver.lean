@@ -888,11 +888,13 @@ structure DriverWorld where
 def DriverWorld.allActive (w : DriverWorld) : List ActiveChain :=
   w.unpopped ++ w.inFlight ++ w.completed
 
-/-- Clean initial `DriverWorld` for a freshly activated split queue with `nextAvail = 0`,
-    initialized via `initSplitSharedRing` and `initSplitDriverState`. -/
+/-- Allocate the split used ring before activation. The driver zeroes `used.flags` in
+    guest memory here (§2.7.10.1); subsequent updates belong to the device. -/
+@[oasis "split.notify.drv_used_ring_flags_init" definition]
 def DriverWorld.init (mem : GuestByteMem) (cfg : VqConfig) : DriverWorld :=
-  { mem          := mem
-    ring         := initSplitSharedRing cfg
+  let ring := initSplitSharedRing cfg
+  { mem          := writeSpan mem cfg.usedRingAddr (encodeLE16 ring.usedFlags)
+    ring         := ring
     drv          := initSplitDriverState cfg
     unpopped     := []
     inFlight     := []
