@@ -251,15 +251,23 @@ inductive PciDeviceStepResult where
   | queueStep (qOut : DeviceQueueOutcome)
   deriving DecidableEq, Repr
 
-/-- Pop one Split descriptor chain on PCI queue `qIdx` (§2.7, §4.1). -/
+/-- Pop one Split descriptor chain on regular PCI queue `qIdx` (§2.7, §4.1);
+    non-regular (e.g., admin) queues are rejected at the device layer without consuming descriptors. -/
 def stepPciDevicePopSplit {σ : Type}
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
     (qIdx : Nat) (availIdx availHead : BitVec 16)
     (directDescs indDescs : List (Nat × SplitDesc)) :
     PciDeviceState σ × DeviceQueueOutcome :=
-  let (b', out) := stepPciBridgedQueueOp cfg pol ds.bridged qIdx
-    (.split (.popAvail availIdx availHead directDescs indDescs))
-  ({ ds with bridged := b' }, classifyPopBridgeOutcome out)
+  match ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    if !isDeviceLive ds.bridged.transport.status then
+      (ds, .blockedNotOperational)
+    else
+      (ds, .invalidQueueOrMode)
+  | some _ => -- §2.7, §4.1: regular slot validated and stepped by stepPciBridgedQueueOp
+    let (b', out) := stepPciBridgedQueueOp cfg pol ds.bridged qIdx
+      (.split (.popAvail availIdx availHead directDescs indDescs))
+    ({ ds with bridged := b' }, classifyPopBridgeOutcome out)
 
 /-- Complete an in-flight Split request `headIdx` on PCI queue `qIdx` via `proto` (§2.7, §4.1, §5). -/
 def stepPciDeviceCompleteSplit {σ : Type}
@@ -332,14 +340,22 @@ def stepPciDeviceCheckSplitNotify {σ : Type}
     (.split (.checkUsedNotify availFlags usedEvent))
   ({ ds with bridged := b' }, classifyNotifyBridgeOutcome out)
 
-/-- Pop one Packed descriptor chain on PCI queue `qIdx` (§2.8, §4.1). -/
+/-- Pop one Packed descriptor chain on regular PCI queue `qIdx` (§2.8, §4.1);
+    non-regular (e.g., admin) queues are rejected at the device layer without consuming descriptors. -/
 def stepPciDevicePopPacked {σ : Type}
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
     (qIdx : Nat) (directDescs indDescs : List (Nat × PackedDesc)) :
     PciDeviceState σ × DeviceQueueOutcome :=
-  let (b', out) := stepPciBridgedQueueOp cfg pol ds.bridged qIdx
-    (.packed (.popAvail directDescs indDescs))
-  ({ ds with bridged := b' }, classifyPopBridgeOutcome out)
+  match ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    if !isDeviceLive ds.bridged.transport.status then
+      (ds, .blockedNotOperational)
+    else
+      (ds, .invalidQueueOrMode)
+  | some _ => -- §2.8, §4.1: regular slot validated and stepped by stepPciBridgedQueueOp
+    let (b', out) := stepPciBridgedQueueOp cfg pol ds.bridged qIdx
+      (.packed (.popAvail directDescs indDescs))
+    ({ ds with bridged := b' }, classifyPopBridgeOutcome out)
 
 /-- Complete an in-flight Packed request `bufferId` on PCI queue `qIdx` via `proto` (§2.8, §4.1, §5). -/
 def stepPciDeviceCompletePacked {σ : Type}

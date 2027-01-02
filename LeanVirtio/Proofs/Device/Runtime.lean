@@ -1824,12 +1824,16 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
     {ds : PciDeviceState σ} (hInv : PciDeviceInv profile cfg ds)
     (qIdx : Nat) (availIdx availHead : BitVec 16) (directDescs indDescs : List (Nat × SplitDesc)) :
     PciDeviceInv profile cfg (stepPciDevicePopSplit cfg pol ds qIdx availIdx availHead directDescs indDescs).1 := by
-  have hF := stepPciBridgedQueueOp_features_unchanged cfg pol ds.bridged qIdx
-    (.split (.popAvail availIdx availHead directDescs indDescs))
-  exact ⟨hInv.1,
-    stepPciBridgedQueueOp_preserves_inv cfg pol hInv.2.1 qIdx _,
-    stepPciBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
-    by simpa [stepPciDevicePopSplit, hF.1, hF.2] using hInv.2.2.2⟩
+  unfold stepPciDevicePopSplit
+  cases ds.bridged.transport.queues[qIdx]? with
+  | none => dsimp only; split <;> exact hInv
+  | some _ =>
+    have hF := stepPciBridgedQueueOp_features_unchanged cfg pol ds.bridged qIdx
+      (.split (.popAvail availIdx availHead directDescs indDescs))
+    exact ⟨hInv.1,
+      stepPciBridgedQueueOp_preserves_inv cfg pol hInv.2.1 qIdx _,
+      stepPciBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
+      by simpa [hF.1, hF.2] using hInv.2.2.2⟩
 
 @[oasis_helper] theorem stepPciDeviceCompleteSplit_preserves_inv {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
@@ -1904,12 +1908,16 @@ private theorem isMmioQueueReadyForPop_of_not_live {σ : Type}
     {ds : PciDeviceState σ} (hInv : PciDeviceInv profile cfg ds)
     (qIdx : Nat) (directDescs indDescs : List (Nat × PackedDesc)) :
     PciDeviceInv profile cfg (stepPciDevicePopPacked cfg pol ds qIdx directDescs indDescs).1 := by
-  have hF := stepPciBridgedQueueOp_features_unchanged cfg pol ds.bridged qIdx
-    (.packed (.popAvail directDescs indDescs))
-  exact ⟨hInv.1,
-    stepPciBridgedQueueOp_preserves_inv cfg pol hInv.2.1 qIdx _,
-    stepPciBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
-    by simpa [stepPciDevicePopPacked, hF.1, hF.2] using hInv.2.2.2⟩
+  unfold stepPciDevicePopPacked
+  cases ds.bridged.transport.queues[qIdx]? with
+  | none => dsimp only; split <;> exact hInv
+  | some _ =>
+    have hF := stepPciBridgedQueueOp_features_unchanged cfg pol ds.bridged qIdx
+      (.packed (.popAvail directDescs indDescs))
+    exact ⟨hInv.1,
+      stepPciBridgedQueueOp_preserves_inv cfg pol hInv.2.1 qIdx _,
+      stepPciBridgedQueueOp_preserves_inFlight_ram cfg pol ds.bridged qIdx _ hInv.2.2.1,
+      by simpa [hF.1, hF.2] using hInv.2.2.2⟩
 
 @[oasis_helper] theorem stepPciDeviceCompletePacked_preserves_inv {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
@@ -2803,11 +2811,12 @@ private theorem stepMmioBridgedQueueOp_not_live
     res.2 = .queueStep .blockedNotOperational := by
   cases qAct with
   | popSplit qIdx aIdx aHead dDescs iDescs =>
-    simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
-      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive,
-      stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
+    simp only [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
+      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    cases ds.bridged.transport.queues[qIdx]? <;>
+      simp [hNotLive, stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.split (.popAvail aIdx aHead dDescs iDescs)) hNotLive hNoDrain rfl,
-      classifyPopBridgeOutcome]
+        classifyPopBridgeOutcome]
   | completeSplit qIdx headIdx =>
     simp only [stepPciDevice, stepPciDeviceQueue, stepPciDeviceCompleteSplit]
     cases ds.bridged.transport.queues[qIdx]? with
@@ -2819,17 +2828,19 @@ private theorem stepMmioBridgedQueueOp_not_live
         (.split (.checkUsedNotify aFlags uEv)) hNotLive hNoDrain rfl,
       classifyNotifyBridgeOutcome]
   | serveSplit qIdx aIdx aHead dDescs iDescs aFlags uEv =>
-    simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
-      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive,
-      stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
+    simp only [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
+      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    cases ds.bridged.transport.queues[qIdx]? <;>
+      simp [hNotLive, stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.split (.popAvail aIdx aHead dDescs iDescs)) hNotLive hNoDrain rfl,
-      classifyPopBridgeOutcome]
+        classifyPopBridgeOutcome]
   | popPacked qIdx dDescs iDescs =>
-    simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
-      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive,
-      stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
+    simp only [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
+      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    cases ds.bridged.transport.queues[qIdx]? <;>
+      simp [hNotLive, stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.packed (.popAvail dDescs iDescs)) hNotLive hNoDrain rfl,
-      classifyPopBridgeOutcome]
+        classifyPopBridgeOutcome]
   | completePacked qIdx bufId =>
     simp only [stepPciDevice, stepPciDeviceQueue, stepPciDeviceCompletePacked]
     cases ds.bridged.transport.queues[qIdx]? with
@@ -2841,11 +2852,12 @@ private theorem stepMmioBridgedQueueOp_not_live
         (.packed (.checkUsedNotify mode evOff)) hNotLive hNoDrain rfl,
       classifyNotifyBridgeOutcome]
   | servePacked qIdx dDescs iDescs mode evOff =>
-    simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
-      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive,
-      stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
+    simp only [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
+      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    cases ds.bridged.transport.queues[qIdx]? <;>
+      simp [hNotLive, stepPciBridgedQueueOp_not_live cfg pol ds.bridged qIdx
         (.packed (.popAvail dDescs iDescs)) hNotLive hNoDrain rfl,
-      classifyPopBridgeOutcome]
+        classifyPopBridgeOutcome]
 
 /-- **MMIO Pre-`DRIVER_OK` / Non-Live Gating Theorem (§2.1.2, §3.4)**:
     Whenever `isDeviceLive = false` and `isDeviceSuspendingDrain = false`, EVERY `DeviceQueueAction`
@@ -3324,7 +3336,10 @@ private theorem stepPciDeviceCompletePacked_writes_confined_to_ram {σ : Type}
     all_goals simp only [Bool.false_eq_true, ↓reduceIte]
   | queue qAct =>
     cases qAct with
-    | popSplit _ _ _ _ _ => simp only [stepPciDevice, stepPciDeviceQueue]; split <;> rfl
+    | popSplit qIdx _ _ _ _ =>
+      simp only [stepPciDevice, stepPciDeviceQueue]; split
+      · rfl
+      · unfold stepPciDevicePopSplit; cases ds.bridged.transport.queues[qIdx]? <;> dsimp only <;> try split <;> rfl
     | completeSplit qIdx headIdx =>
       exact stepPciDeviceCompleteSplit_writes_confined_to_ram profile proto cfg pol ds qIdx headIdx hInv a hOut
     | checkSplitNotify _ _ _ => rfl
@@ -3333,15 +3348,20 @@ private theorem stepPciDeviceCompletePacked_writes_confined_to_ram {σ : Type}
       split
       · rfl
       · have h1 := stepPciDevicePopSplit_preserves_inv profile cfg pol hInv qIdx aIdx aHead dDescs iDescs
+        have hMem1 : (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs).1.mem a = ds.mem a := by
+          unfold stepPciDevicePopSplit; cases ds.bridged.transport.queues[qIdx]? <;> dsimp only <;> try split <;> rfl
         exact serveSplit_step_prop (P := fun s => s.mem a = ds.mem a)
           (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs)
           (fun req => stepPciDeviceCompleteSplit proto cfg pol
             (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dDescs iDescs).1 qIdx req.headIdx)
           (fun s => stepPciDeviceCheckSplitNotify cfg pol s qIdx aFlags uEv)
-          rfl
-          (fun req _ => stepPciDeviceCompleteSplit_writes_confined_to_ram profile proto cfg pol _ qIdx req.headIdx h1 a hOut)
-          (fun req _ _ _ _ => stepPciDeviceCompleteSplit_writes_confined_to_ram profile proto cfg pol _ qIdx req.headIdx h1 a hOut)
-    | popPacked _ _ _ => simp only [stepPciDevice, stepPciDeviceQueue]; split <;> rfl
+          hMem1
+          (fun req _ => (stepPciDeviceCompleteSplit_writes_confined_to_ram profile proto cfg pol _ qIdx req.headIdx h1 a hOut).trans hMem1)
+          (fun req _ _ _ _ => (stepPciDeviceCompleteSplit_writes_confined_to_ram profile proto cfg pol _ qIdx req.headIdx h1 a hOut).trans hMem1)
+    | popPacked qIdx _ _ =>
+      simp only [stepPciDevice, stepPciDeviceQueue]; split
+      · rfl
+      · unfold stepPciDevicePopPacked; cases ds.bridged.transport.queues[qIdx]? <;> dsimp only <;> try split <;> rfl
     | completePacked qIdx bufId =>
       exact stepPciDeviceCompletePacked_writes_confined_to_ram profile proto cfg pol ds qIdx bufId hInv a hOut
     | checkPackedNotify _ _ _ => rfl
@@ -3350,14 +3370,16 @@ private theorem stepPciDeviceCompletePacked_writes_confined_to_ram {σ : Type}
       split
       · rfl
       · have h1 := stepPciDevicePopPacked_preserves_inv profile cfg pol hInv qIdx dDescs iDescs
+        have hMem1 : (stepPciDevicePopPacked cfg pol ds qIdx dDescs iDescs).1.mem a = ds.mem a := by
+          unfold stepPciDevicePopPacked; cases ds.bridged.transport.queues[qIdx]? <;> dsimp only <;> try split <;> rfl
         exact servePacked_step_prop (P := fun s => s.mem a = ds.mem a)
           (stepPciDevicePopPacked cfg pol ds qIdx dDescs iDescs)
           (fun req => stepPciDeviceCompletePacked proto cfg pol
             (stepPciDevicePopPacked cfg pol ds qIdx dDescs iDescs).1 qIdx req.bufferId)
           (fun s => stepPciDeviceCheckPackedNotify cfg pol s qIdx mode evOff)
-          rfl
-          (fun req _ => stepPciDeviceCompletePacked_writes_confined_to_ram profile proto cfg pol _ qIdx req.bufferId h1 a hOut)
-          (fun req _ _ _ _ _ => stepPciDeviceCompletePacked_writes_confined_to_ram profile proto cfg pol _ qIdx req.bufferId h1 a hOut)
+          hMem1
+          (fun req _ => (stepPciDeviceCompletePacked_writes_confined_to_ram profile proto cfg pol _ qIdx req.bufferId h1 a hOut).trans hMem1)
+          (fun req _ _ _ _ _ => (stepPciDeviceCompletePacked_writes_confined_to_ram profile proto cfg pol _ qIdx req.bufferId h1 a hOut).trans hMem1)
 
 private theorem stepMmioDeviceCompleteSplit_writes_confined_to_ram {σ : Type}
     (profile : DeviceProfile) (proto : DeviceProtocol σ)
@@ -3778,25 +3800,29 @@ private theorem stepMmioDeviceCompletePacked_writes_confined_to_ram {σ : Type}
       simp [canStepBridgedQueue, hNotLive, hNR, hND]
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro qIdx aIdx aHead dDescs iDescs
-    simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
-      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive,
-      hBlockOp qIdx (.split (.popAvail aIdx aHead dDescs iDescs)) rfl rfl,
-      classifyPopBridgeOutcome]
+    simp only [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
+      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    cases ds.bridged.transport.queues[qIdx]? <;>
+      simp [hNotLive, hBlockOp qIdx (.split (.popAvail aIdx aHead dDescs iDescs)) rfl rfl,
+        classifyPopBridgeOutcome]
   · intro qIdx aIdx aHead dDescs iDescs aFlags uEv
-    simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
-      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive,
-      hBlockOp qIdx (.split (.popAvail aIdx aHead dDescs iDescs)) rfl rfl,
-      classifyPopBridgeOutcome]
+    simp only [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopSplit,
+      isPciQueueReadyForPop_of_not_live ds qIdx false hNotLive, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    cases ds.bridged.transport.queues[qIdx]? <;>
+      simp [hNotLive, hBlockOp qIdx (.split (.popAvail aIdx aHead dDescs iDescs)) rfl rfl,
+        classifyPopBridgeOutcome]
   · intro qIdx dDescs iDescs
-    simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
-      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive,
-      hBlockOp qIdx (.packed (.popAvail dDescs iDescs)) rfl rfl,
-      classifyPopBridgeOutcome]
+    simp only [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
+      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    cases ds.bridged.transport.queues[qIdx]? <;>
+      simp [hNotLive, hBlockOp qIdx (.packed (.popAvail dDescs iDescs)) rfl rfl,
+        classifyPopBridgeOutcome]
   · intro qIdx dDescs iDescs mode evOff
-    simp [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
-      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive,
-      hBlockOp qIdx (.packed (.popAvail dDescs iDescs)) rfl rfl,
-      classifyPopBridgeOutcome]
+    simp only [stepPciDevice, stepPciDeviceQueue, stepPciDevicePopPacked,
+      isPciQueueReadyForPop_of_not_live ds qIdx true hNotLive, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    cases ds.bridged.transport.queues[qIdx]? <;>
+      simp [hNotLive, hBlockOp qIdx (.packed (.popAvail dDescs iDescs)) rfl rfl,
+        classifyPopBridgeOutcome]
   · intro qIdx nextAct
     have hNrSet : statusHasBit (latchPciDeviceFault cfg ds.bridged qIdx).1.transport.status
         VIRTIO_STATUS_DEVICE_NEEDS_RESET = true := by
@@ -4186,10 +4212,16 @@ private theorem stepPciDeviceQueue_preserves_certified_inv {Cfg St : Type}
       ∀ qIdx aIdx aHead dD iD,
       DevicePciInv C cfg pciCfg (stepPciDevicePopSplit pciCfg pol s qIdx aIdx aHead dD iD).1 := by
     intro s hs qIdx aIdx aHead dD iD
-    have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.split (.popAvail aIdx aHead dD iD))
-    exact ⟨hs.1, stepPciDevicePopSplit_preserves_inv d.profile pciCfg pol hs.2.1 qIdx aIdx aHead dD iD,
-      hs.2.2.1, hs.2.2.2.1, fun hL => by
-        simp only [stepPciDevicePopSplit] at hL ⊢
+    unfold stepPciDevicePopSplit
+    cases hQs : s.bridged.transport.queues[qIdx]? with
+    | none => dsimp only; split <;> exact hs
+    | some _ =>
+      have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.split (.popAvail aIdx aHead dD iD))
+      have hDI := stepPciDevicePopSplit_preserves_inv d.profile pciCfg pol hs.2.1 qIdx aIdx aHead dD iD
+      have hDI' : PciDeviceInv d.profile pciCfg
+          { s with bridged := (stepPciBridgedQueueOp pciCfg pol s.bridged qIdx (.split (.popAvail aIdx aHead dD iD))).1 } := by
+        simpa [stepPciDevicePopSplit, hQs] using hDI
+      exact ⟨hs.1, hDI', hs.2.2.1, hs.2.2.2.1, fun hL => by
         rw [hEq.2]; exact hs.2.2.2.2 (by simpa [hEq.1] using hL)⟩
   have hNotS : ∀ {s : PciDeviceState St}, DevicePciInv C cfg pciCfg s →
       ∀ qIdx aF uE,
@@ -4204,10 +4236,16 @@ private theorem stepPciDeviceQueue_preserves_certified_inv {Cfg St : Type}
       ∀ qIdx dD iD,
       DevicePciInv C cfg pciCfg (stepPciDevicePopPacked pciCfg pol s qIdx dD iD).1 := by
     intro s hs qIdx dD iD
-    have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.packed (.popAvail dD iD))
-    exact ⟨hs.1, stepPciDevicePopPacked_preserves_inv d.profile pciCfg pol hs.2.1 qIdx dD iD,
-      hs.2.2.1, hs.2.2.2.1, fun hL => by
-        simp only [stepPciDevicePopPacked] at hL ⊢
+    unfold stepPciDevicePopPacked
+    cases hQs : s.bridged.transport.queues[qIdx]? with
+    | none => dsimp only; split <;> exact hs
+    | some _ =>
+      have hEq := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.packed (.popAvail dD iD))
+      have hDI := stepPciDevicePopPacked_preserves_inv d.profile pciCfg pol hs.2.1 qIdx dD iD
+      have hDI' : PciDeviceInv d.profile pciCfg
+          { s with bridged := (stepPciBridgedQueueOp pciCfg pol s.bridged qIdx (.packed (.popAvail dD iD))).1 } := by
+        simpa [stepPciDevicePopPacked, hQs] using hDI
+      exact ⟨hs.1, hDI', hs.2.2.1, hs.2.2.2.1, fun hL => by
         rw [hEq.2]; exact hs.2.2.2.2 (by simpa [hEq.1] using hL)⟩
   have hNotP : ∀ {s : PciDeviceState St}, DevicePciInv C cfg pciCfg s →
       ∀ qIdx m eO,
@@ -5369,8 +5407,8 @@ private theorem stepPciDevicePopSplit_popped_ready {σ : Type}
   cases hQs : ds.bridged.transport.queues[qIdx]? with
   | none => simp [hQs] at hQ
   | some q =>
-    unfold stepPciDevicePopSplit stepPciBridgedQueueOp at hPop
-    simp only [lookupPciQueue?_of_queues cfg _ hQs] at hPop
+    unfold stepPciDevicePopSplit at hPop
+    simp only [hQs, stepPciBridgedQueueOp, lookupPciQueue?_of_queues cfg _ hQs] at hPop
     unfold isPciQueueReadyForPop
     simp only [hQs, Bool.false_eq_true, ↓reduceIte]
     cases hCan : canStepBridgedQueue ds.bridged.transport.status q (.split (.popAvail aIdx aHead dD iD)) ds.bridged.transport.suspendTransition with
@@ -5405,8 +5443,8 @@ private theorem stepPciDevicePopPacked_popped_ready {σ : Type}
   cases hQs : ds.bridged.transport.queues[qIdx]? with
   | none => simp [hQs] at hQ
   | some q =>
-    unfold stepPciDevicePopPacked stepPciBridgedQueueOp at hPop
-    simp only [lookupPciQueue?_of_queues cfg _ hQs] at hPop
+    unfold stepPciDevicePopPacked at hPop
+    simp only [hQs, stepPciBridgedQueueOp, lookupPciQueue?_of_queues cfg _ hQs] at hPop
     unfold isPciQueueReadyForPop
     simp only [hQs, ↓reduceIte]
     cases hCan : canStepBridgedQueue ds.bridged.transport.status q (.packed (.popAvail dD iD)) ds.bridged.transport.suspendTransition with
@@ -5431,83 +5469,23 @@ private theorem stepPciDevicePopPacked_popped_ready {σ : Type}
               unfold stepPackedQueue; simp [hNr]
             simp [hHalt, classifyPopBridgeOutcome] at hPop
 
-private theorem stepPciDevicePopSplit_popped_queues {σ : Type}
+private theorem stepPciDevicePopSplit_ne_deferred {σ : Type}
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
-    (qIdx : Nat) (aIdx aHead : BitVec 16) (dD iD : List (Nat × SplitDesc))
-    (req : SplitInFlightReq)
-    (hPop : (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dD iD).2 = .poppedSplit req) :
-    (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dD iD).1.bridged.transport.queues =
-      ds.bridged.transport.queues := by
-  unfold stepPciDevicePopSplit stepPciBridgedQueueOp at hPop ⊢
-  cases hL : lookupPciQueue? cfg ds.bridged.transport qIdx with
-  | none =>
-    simp only [hL] at hPop; repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
-  | some q =>
-    simp only [hL] at hPop ⊢
-    cases hCan : canStepBridgedQueue ds.bridged.transport.status q (.split (.popAvail aIdx aHead dD iD)) ds.bridged.transport.suspendTransition with
-    | false =>
-      simp only [hCan, Bool.not_false, ↓reduceIte] at hPop
-      repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
-    | true =>
-      simp only [hCan, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hPop ⊢
-      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
-      | none => simp [hAq, classifyPopBridgeOutcome] at hPop
-      | some aq =>
-        simp only [hAq] at hPop ⊢
-        cases aq with
-        | packed _ => simp [classifyPopBridgeOutcome] at hPop
-        | split st =>
-          dsimp only at hPop ⊢
-          rcases hStep : stepSplitQueue pol cfg.ram st (.popAvail aIdx aHead dD iD) with ⟨st', out⟩
-          simp only [hStep] at hPop ⊢
-          cases out with
-          | popped _ =>
-            simp only [stepPci]
-            split
-            · split
-              · unfold deliverPciConfigIrq; repeat (first | rfl | split)
-              · rfl
-            · rfl
-          | _ => simp [classifyPopBridgeOutcome] at hPop
+    (qIdx : Nat) (aIdx aHead : BitVec 16) (dD iD : List (Nat × SplitDesc)) :
+    (stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dD iD).2 ≠ .deferred := by
+  unfold stepPciDevicePopSplit
+  cases ds.bridged.transport.queues[qIdx]? with
+  | none => dsimp only; split <;> intro h <;> cases h
+  | some _ => exact classifyPopBridgeOutcome_ne_deferred _
 
-private theorem stepPciDevicePopPacked_popped_queues {σ : Type}
+private theorem stepPciDevicePopPacked_ne_deferred {σ : Type}
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
-    (qIdx : Nat) (dD iD : List (Nat × PackedDesc))
-    (req : PackedInFlightReq)
-    (hPop : (stepPciDevicePopPacked cfg pol ds qIdx dD iD).2 = .poppedPacked req) :
-    (stepPciDevicePopPacked cfg pol ds qIdx dD iD).1.bridged.transport.queues =
-      ds.bridged.transport.queues := by
-  unfold stepPciDevicePopPacked stepPciBridgedQueueOp at hPop ⊢
-  cases hL : lookupPciQueue? cfg ds.bridged.transport qIdx with
-  | none =>
-    simp only [hL] at hPop; repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
-  | some q =>
-    simp only [hL] at hPop ⊢
-    cases hCan : canStepBridgedQueue ds.bridged.transport.status q (.packed (.popAvail dD iD)) ds.bridged.transport.suspendTransition with
-    | false =>
-      simp only [hCan, Bool.not_false, ↓reduceIte] at hPop
-      repeat (first | split at hPop | simp [classifyPopBridgeOutcome] at hPop)
-    | true =>
-      simp only [hCan, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hPop ⊢
-      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
-      | none => simp [hAq, classifyPopBridgeOutcome] at hPop
-      | some aq =>
-        simp only [hAq] at hPop ⊢
-        cases aq with
-        | split _ => simp [classifyPopBridgeOutcome] at hPop
-        | packed st =>
-          dsimp only at hPop ⊢
-          rcases hStep : stepPackedQueue pol cfg.ram st (.popAvail dD iD) with ⟨st', out⟩
-          simp only [hStep] at hPop ⊢
-          cases out with
-          | popped _ =>
-            simp only [stepPci]
-            split
-            · split
-              · unfold deliverPciConfigIrq; repeat (first | rfl | split)
-              · rfl
-            · rfl
-          | _ => simp [classifyPopBridgeOutcome] at hPop
+    (qIdx : Nat) (dD iD : List (Nat × PackedDesc)) :
+    (stepPciDevicePopPacked cfg pol ds qIdx dD iD).2 ≠ .deferred := by
+  unfold stepPciDevicePopPacked
+  cases ds.bridged.transport.queues[qIdx]? with
+  | none => dsimp only; split <;> intro h <;> cases h
+  | some _ => exact classifyPopBridgeOutcome_ne_deferred _
 
 /-- **Universal PCI Deferral No-Op Theorem (§2.7, §2.8, §4.1, §5)**:
     whenever any PCI step yields `.queueStep .deferred`, the entire `PciDeviceState`
@@ -5566,7 +5544,7 @@ private theorem stepPciDevicePopPacked_popped_queues {σ : Type}
       simp only [stepPciDeviceQueue] at hDef ⊢
       split at hDef
       · rename_i h; simp [h]
-      · exact absurd (PciDeviceStepResult.queueStep.inj hDef) (classifyPopBridgeOutcome_ne_deferred _)
+      · exact absurd (PciDeviceStepResult.queueStep.inj hDef) (stepPciDevicePopSplit_ne_deferred _ _ _ _ _ _ _ _)
     | completeSplit qIdx headIdx =>
       exact (stepPciDeviceCompleteSplit_deferred_eq proto pciCfg pol ds qIdx headIdx
         (PciDeviceStepResult.queueStep.inj hDef)).1
@@ -5595,32 +5573,31 @@ private theorem stepPciDevicePopPacked_popped_queues {σ : Type}
             have hDs1Eq : ds1 = (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD).1 := by
               rw [hPop]
             rw [hDs1Eq] at hCanFalse
-            simp only [stepPciDevicePopSplit] at hCanFalse
             have hPop2 : (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD).2 = .poppedSplit req := by
               rw [hPop]
-            have hTr := stepPciDevicePopSplit_popped_queues pciCfg pol ds qIdx aIdx aHead dD iD req hPop2
             have hQSome : ds.bridged.transport.queues[qIdx]?.isSome = true := by
               cases hQs : ds.bridged.transport.queues[qIdx]? with
               | some _ => rfl
-              | none =>
-                rw [hDs1Eq] at hComp2
-                unfold stepPciDeviceCompleteSplit at hComp2
-                rw [hTr, hQs] at hComp2
-                dsimp only at hComp2
-                split at hComp2 <;> cases hComp2
+              | none => simp [stepPciDevicePopSplit, hQs] at hPop2; split at hPop2 <;> cases hPop2
+            have hDevEq : (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD).1.devState = ds.devState := by
+              unfold stepPciDevicePopSplit
+              cases hQs : ds.bridged.transport.queues[qIdx]? with
+              | none => simp [hQs] at hQSome
+              | some _ => rfl
+            rw [hDevEq] at hCanFalse
             have hReady := stepPciDevicePopSplit_popped_ready pciCfg pol ds qIdx aIdx aHead dD iD req hQSome hPop2
             exact False.elim (hNotDef (by simp [hReady, hCanFalse]))
           | _ => cases hDef
         | deferred =>
           have hPop2 : (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD).2 = .deferred := by
             rw [hPop]
-          exact False.elim (classifyPopBridgeOutcome_ne_deferred _ hPop2)
+          exact False.elim (stepPciDevicePopSplit_ne_deferred _ _ _ _ _ _ _ _ hPop2)
         | _ => cases hDef
     | popPacked qIdx dD iD =>
       simp only [stepPciDeviceQueue] at hDef ⊢
       split at hDef
       · rename_i h; simp [h]
-      · exact absurd (PciDeviceStepResult.queueStep.inj hDef) (classifyPopBridgeOutcome_ne_deferred _)
+      · exact absurd (PciDeviceStepResult.queueStep.inj hDef) (stepPciDevicePopPacked_ne_deferred _ _ _ _ _ _)
     | completePacked qIdx bufferId =>
       exact (stepPciDeviceCompletePacked_deferred_eq proto pciCfg pol ds qIdx bufferId
         (PciDeviceStepResult.queueStep.inj hDef)).1
@@ -5649,26 +5626,25 @@ private theorem stepPciDevicePopPacked_popped_queues {σ : Type}
             have hDs1Eq : ds1 = (stepPciDevicePopPacked pciCfg pol ds qIdx dD iD).1 := by
               rw [hPop]
             rw [hDs1Eq] at hCanFalse
-            simp only [stepPciDevicePopPacked] at hCanFalse
             have hPop2 : (stepPciDevicePopPacked pciCfg pol ds qIdx dD iD).2 = .poppedPacked req := by
               rw [hPop]
-            have hTr := stepPciDevicePopPacked_popped_queues pciCfg pol ds qIdx dD iD req hPop2
             have hQSome : ds.bridged.transport.queues[qIdx]?.isSome = true := by
               cases hQs : ds.bridged.transport.queues[qIdx]? with
               | some _ => rfl
-              | none =>
-                rw [hDs1Eq] at hComp2
-                unfold stepPciDeviceCompletePacked at hComp2
-                rw [hTr, hQs] at hComp2
-                dsimp only at hComp2
-                split at hComp2 <;> cases hComp2
+              | none => simp [stepPciDevicePopPacked, hQs] at hPop2; split at hPop2 <;> cases hPop2
+            have hDevEq : (stepPciDevicePopPacked pciCfg pol ds qIdx dD iD).1.devState = ds.devState := by
+              unfold stepPciDevicePopPacked
+              cases hQs : ds.bridged.transport.queues[qIdx]? with
+              | none => simp [hQs] at hQSome
+              | some _ => rfl
+            rw [hDevEq] at hCanFalse
             have hReady := stepPciDevicePopPacked_popped_ready pciCfg pol ds qIdx dD iD req hQSome hPop2
             exact False.elim (hNotDef (by simp [hReady, hCanFalse]))
           | _ => cases hDef
         | deferred =>
           have hPop2 : (stepPciDevicePopPacked pciCfg pol ds qIdx dD iD).2 = .deferred := by
             rw [hPop]
-          exact False.elim (classifyPopBridgeOutcome_ne_deferred _ hPop2)
+          exact False.elim (stepPciDevicePopPacked_ne_deferred _ _ _ _ _ _ hPop2)
         | _ => cases hDef
 
 private theorem stepMmioDeviceCompleteSplit_deferred_eq {σ : Type}
@@ -6715,5 +6691,270 @@ private theorem stepMmioDevicePopPacked_popped_ready {σ : Type}
     · rename_i hEq; dsimp only; rw [hPres.1]; exact (beq_iff_eq.mp hEq).symm
     · rfl
   exact ⟨hBase.1, hBase.2.1, hBase.2.2.1, by rw [hBase.2.2.1]; exact hFL, hQueues, hBase.2.2.2⟩
+
+/-! ## PCI Admin Queue Admission & `canStart = false` Non-Consumption (§2.7, §2.8, §4.1.4.3) -/
+
+private theorem stepPciDevicePopSplit_not_ready_no_consume {σ : Type}
+    (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
+    (qIdx : Nat) (aIdx aHead : BitVec 16) (dD iD : List (Nat × SplitDesc))
+    (hNotReady : isPciQueueReadyForPop ds qIdx false = false) :
+    let res := stepPciDevicePopSplit cfg pol ds qIdx aIdx aHead dD iD
+    (∀ j, lookupActiveQueue res.1.bridged.activeQueues j = lookupActiveQueue ds.bridged.activeQueues j) ∧
+    res.1.mem = ds.mem ∧ res.1.devState = ds.devState ∧
+    (∀ req, res.2 ≠ .poppedSplit req) ∧
+    (∀ elem usedLen irq, res.2 ≠ .servedSplit elem usedLen irq) := by
+  unfold stepPciDevicePopSplit
+  cases hQs : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    dsimp only
+    split <;> exact ⟨fun _ => rfl, rfl, rfl, (fun _ h => nomatch h), (fun _ _ _ h => nomatch h)⟩
+  | some q =>
+    unfold isPciQueueReadyForPop at hNotReady
+    simp only [hQs, Bool.false_eq_true, ↓reduceIte] at hNotReady
+    unfold stepPciBridgedQueueOp
+    simp only [lookupPciQueue?_of_queues cfg _ hQs]
+    cases hCan : canStepBridgedQueue ds.bridged.transport.status q
+        (.split (.popAvail aIdx aHead dD iD)) ds.bridged.transport.suspendTransition with
+    | false =>
+      simp only [Bool.not_false, ↓reduceIte]
+      cases hS : (isDeviceLive ds.bridged.transport.status ||
+          isDeviceSuspendingDrain ds.bridged.transport.status ds.bridged.transport.suspendTransition &&
+            (BridgedQueueOp.split (SplitQueueAction.popAvail aIdx aHead dD iD)).isSuspendDrainOp) <;>
+        simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte, classifyPopBridgeOutcome] <;>
+        exact ⟨fun _ => rfl, trivial, trivial, (fun _ h => nomatch h), (fun _ _ _ h => nomatch h)⟩
+    | true =>
+      have hCan0 : canStepBridgedQueue ds.bridged.transport.status q
+          (.split (.popAvail 0 0 [] [])) ds.bridged.transport.suspendTransition = true := by
+        simpa [canStepBridgedQueue, BridgedQueueOp.isRawReset, BridgedQueueOp.isSuspendDrainOp] using hCan
+      simp only [hCan0, Bool.true_and] at hNotReady
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => exact ⟨fun _ => rfl, trivial, trivial, (fun _ h => nomatch h), (fun _ _ _ h => nomatch h)⟩
+      | some aq =>
+        cases aq with
+        | packed _ => exact ⟨fun _ => rfl, trivial, trivial, (fun _ h => nomatch h), (fun _ _ _ h => nomatch h)⟩
+        | split st =>
+          simp only [hAq, Bool.not_false, Bool.true_and, Bool.not_eq_false'] at hNotReady
+          have hHalt : stepSplitQueue pol cfg.ram st (.popAvail aIdx aHead dD iD) = (st, .haltedNeedsReset) := by
+            unfold stepSplitQueue; simp [hNotReady]
+          simp only [hHalt, classifyPopBridgeOutcome]
+          refine ⟨fun j => ?_, trivial, trivial, (fun _ h => nomatch h), (fun _ _ _ h => nomatch h)⟩
+          by_cases hj : j = qIdx
+          · subst hj; rw [lookupActiveQueue_upsert_eq, hAq]
+          · rw [lookupActiveQueue_upsert_ne _ _ _ _ hj]
+
+private theorem stepPciDevicePopPacked_not_ready_no_consume {σ : Type}
+    (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
+    (qIdx : Nat) (dD iD : List (Nat × PackedDesc))
+    (hNotReady : isPciQueueReadyForPop ds qIdx true = false) :
+    let res := stepPciDevicePopPacked cfg pol ds qIdx dD iD
+    (∀ j, lookupActiveQueue res.1.bridged.activeQueues j = lookupActiveQueue ds.bridged.activeQueues j) ∧
+    res.1.mem = ds.mem ∧ res.1.devState = ds.devState ∧
+    (∀ req, res.2 ≠ .poppedPacked req) ∧
+    (∀ bid usedLen usedIdx irq, res.2 ≠ .servedPacked bid usedLen usedIdx irq) := by
+  unfold stepPciDevicePopPacked
+  cases hQs : ds.bridged.transport.queues[qIdx]? with
+  | none =>
+    dsimp only
+    split <;> exact ⟨fun _ => rfl, rfl, rfl, (fun _ h => nomatch h), (fun _ _ _ _ h => nomatch h)⟩
+  | some q =>
+    unfold isPciQueueReadyForPop at hNotReady
+    simp only [hQs, ↓reduceIte] at hNotReady
+    unfold stepPciBridgedQueueOp
+    simp only [lookupPciQueue?_of_queues cfg _ hQs]
+    cases hCan : canStepBridgedQueue ds.bridged.transport.status q
+        (.packed (.popAvail dD iD)) ds.bridged.transport.suspendTransition with
+    | false =>
+      simp only [Bool.not_false, ↓reduceIte]
+      cases hS : (isDeviceLive ds.bridged.transport.status ||
+          isDeviceSuspendingDrain ds.bridged.transport.status ds.bridged.transport.suspendTransition &&
+            (BridgedQueueOp.packed (PackedQueueAction.popAvail dD iD)).isSuspendDrainOp) <;>
+        simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte, classifyPopBridgeOutcome] <;>
+        exact ⟨fun _ => rfl, trivial, trivial, (fun _ h => nomatch h), (fun _ _ _ _ h => nomatch h)⟩
+    | true =>
+      have hCan0 : canStepBridgedQueue ds.bridged.transport.status q
+          (.packed (.popAvail [] [])) ds.bridged.transport.suspendTransition = true := by
+        simpa [canStepBridgedQueue, BridgedQueueOp.isRawReset, BridgedQueueOp.isSuspendDrainOp] using hCan
+      simp only [hCan0, Bool.true_and] at hNotReady
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      cases hAq : lookupActiveQueue ds.bridged.activeQueues qIdx with
+      | none => exact ⟨fun _ => rfl, trivial, trivial, (fun _ h => nomatch h), (fun _ _ _ _ h => nomatch h)⟩
+      | some aq =>
+        cases aq with
+        | split _ => exact ⟨fun _ => rfl, trivial, trivial, (fun _ h => nomatch h), (fun _ _ _ _ h => nomatch h)⟩
+        | packed st =>
+          simp only [hAq, Bool.not_eq_false'] at hNotReady
+          have hHalt : stepPackedQueue pol cfg.ram st (.popAvail dD iD) = (st, .haltedNeedsReset) := by
+            unfold stepPackedQueue; simp [hNotReady]
+          simp only [hHalt, classifyPopBridgeOutcome]
+          refine ⟨fun j => ?_, trivial, trivial, (fun _ h => nomatch h), (fun _ _ _ _ h => nomatch h)⟩
+          by_cases hj : j = qIdx
+          · subst hj; rw [lookupActiveQueue_upsert_eq, hAq]
+          · rw [lookupActiveQueue_upsert_ne _ _ _ _ hj]
+
+/-- **PCI Scheduling Gate Non-Consumption (§2.7, §2.8, §4.1)**:
+    Whenever `proto.canStart ds.devState qIdx = false`, actual PCI `popSplit`, `serveSplit`,
+    `popPacked`, and `servePacked` steps never consume a descriptor (preserving all active queue
+    runtimes, guest memory, and device state) and never report a popped or served request —
+    including on live, enabled PCI administration virtqueues. -/
+@[oasis_helper] theorem T_device_pci_canStart_false_no_consume {σ : Type}
+    (profile : DeviceProfile) (proto : DeviceProtocol σ)
+    (pciCfg : PciDeviceConfig) (pol : QueuePolicy)
+    (ds : PciDeviceState σ) (qIdx : Nat)
+    (hCan : proto.canStart ds.devState qIdx = false) :
+    (∀ aIdx aHead dD iD,
+      let res := stepPciDevice profile proto pciCfg pol ds (.queue (.popSplit qIdx aIdx aHead dD iD))
+      (∀ j, lookupActiveQueue res.1.bridged.activeQueues j = lookupActiveQueue ds.bridged.activeQueues j) ∧
+      res.1.mem = ds.mem ∧ res.1.devState = ds.devState ∧
+      (∀ req, res.2 ≠ .queueStep (.poppedSplit req))) ∧
+    (∀ aIdx aHead dD iD aF uE,
+      let res := stepPciDevice profile proto pciCfg pol ds (.queue (.serveSplit qIdx aIdx aHead dD iD aF uE))
+      (∀ j, lookupActiveQueue res.1.bridged.activeQueues j = lookupActiveQueue ds.bridged.activeQueues j) ∧
+      res.1.mem = ds.mem ∧ res.1.devState = ds.devState ∧
+      (∀ req, res.2 ≠ .queueStep (.poppedSplit req)) ∧
+      (∀ elem usedLen irq, res.2 ≠ .queueStep (.servedSplit elem usedLen irq))) ∧
+    (∀ dD iD,
+      let res := stepPciDevice profile proto pciCfg pol ds (.queue (.popPacked qIdx dD iD))
+      (∀ j, lookupActiveQueue res.1.bridged.activeQueues j = lookupActiveQueue ds.bridged.activeQueues j) ∧
+      res.1.mem = ds.mem ∧ res.1.devState = ds.devState ∧
+      (∀ req, res.2 ≠ .queueStep (.poppedPacked req))) ∧
+    (∀ dD iD mode evOff,
+      let res := stepPciDevice profile proto pciCfg pol ds (.queue (.servePacked qIdx dD iD mode evOff))
+      (∀ j, lookupActiveQueue res.1.bridged.activeQueues j = lookupActiveQueue ds.bridged.activeQueues j) ∧
+      res.1.mem = ds.mem ∧ res.1.devState = ds.devState ∧
+      (∀ req, res.2 ≠ .queueStep (.poppedPacked req)) ∧
+      (∀ bid usedLen usedIdx irq, res.2 ≠ .queueStep (.servedPacked bid usedLen usedIdx irq))) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro aIdx aHead dD iD
+    simp only [stepPciDevice, stepPciDeviceQueue, hCan, Bool.not_false, Bool.and_true]
+    cases hR : isPciQueueReadyForPop ds qIdx false with
+    | true => simp
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have h := stepPciDevicePopSplit_not_ready_no_consume pciCfg pol ds qIdx aIdx aHead dD iD hR
+      exact ⟨h.1, h.2.1, h.2.2.1, fun req hEq => h.2.2.2.1 req (PciDeviceStepResult.queueStep.inj hEq)⟩
+  · intro aIdx aHead dD iD aF uE
+    simp only [stepPciDevice, stepPciDeviceQueue, hCan, Bool.not_false, Bool.and_true]
+    cases hR : isPciQueueReadyForPop ds qIdx false with
+    | true => simp
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have h := stepPciDevicePopSplit_not_ready_no_consume pciCfg pol ds qIdx aIdx aHead dD iD hR
+      rcases hPop : stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dD iD with ⟨ds1, popOut⟩
+      simp only [hPop] at h ⊢
+      cases popOut with
+      | poppedSplit req => exact absurd rfl (h.2.2.2.1 req)
+      | servedSplit elem usedLen irq => exact absurd rfl (h.2.2.2.2 elem usedLen irq)
+      | _ =>
+        dsimp only
+        exact ⟨h.1, h.2.1, h.2.2.1, (fun _ hEq => nomatch hEq), (fun _ _ _ hEq => nomatch hEq)⟩
+  · intro dD iD
+    simp only [stepPciDevice, stepPciDeviceQueue, hCan, Bool.not_false, Bool.and_true]
+    cases hR : isPciQueueReadyForPop ds qIdx true with
+    | true => simp
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have h := stepPciDevicePopPacked_not_ready_no_consume pciCfg pol ds qIdx dD iD hR
+      exact ⟨h.1, h.2.1, h.2.2.1, fun req hEq => h.2.2.2.1 req (PciDeviceStepResult.queueStep.inj hEq)⟩
+  · intro dD iD mode evOff
+    simp only [stepPciDevice, stepPciDeviceQueue, hCan, Bool.not_false, Bool.and_true]
+    cases hR : isPciQueueReadyForPop ds qIdx true with
+    | true => simp
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have h := stepPciDevicePopPacked_not_ready_no_consume pciCfg pol ds qIdx dD iD hR
+      rcases hPop : stepPciDevicePopPacked pciCfg pol ds qIdx dD iD with ⟨ds1, popOut⟩
+      simp only [hPop] at h ⊢
+      cases popOut with
+      | poppedPacked req => exact absurd rfl (h.2.2.2.1 req)
+      | servedPacked bid usedLen usedIdx irq => exact absurd rfl (h.2.2.2.2 bid usedLen usedIdx irq)
+      | _ =>
+        dsimp only
+        exact ⟨h.1, h.2.1, h.2.2.1, (fun _ hEq => nomatch hEq), (fun _ _ _ _ hEq => nomatch hEq)⟩
+
+/-- Focused regression on live PCI administration virtqueues (Split and Packed):
+    raw `stepPciBridgedQueueOp` pops admin queue `1`, while `stepPciDevice` rejects `pop`, `serve`,
+    and `complete` with `.invalidQueueOrMode` and consumes no descriptor (whether `canStart` is
+    `false` or `true`), and preserves `.blockedNotOperational` (non-live admin queue),
+    `.blockedQueueDisabled` (live disabled regular queue `0`), and `.deferred` (live enabled
+    regular queue `0` with `canStart = false`). -/
+private theorem witness_pci_admin_queue_rejected_without_consume :
+    let profile : DeviceProfile :=
+      { deviceId := 3, minQueues := 1, hasConfigSpace := false, minConfigSpaceSize := 0 }
+    let mkProto (allowQ : Nat → Bool) : DeviceProtocol Nat :=
+      { initState := 0
+        onEvent := fun ev s =>
+          match ev with
+          | .reset => 0
+          | .queueReset _ | .featuresLocked _ => s
+          | .configWrite .. => .delegateTransport
+          | .chain .. => .complete s []
+        canStart := fun _ q => allowQ q }
+    let protoDeferAdmin := mkProto (fun q => q == 0)
+    let protoAllowAll := mkProto (fun _ => true)
+    let protoDeferAll := mkProto (fun _ => false)
+    let baseFeats := featureBit VIRTIO_F_VERSION_1 ||| featureBit VIRTIO_F_ADMIN_VQ
+    let pciCfg : PciDeviceConfig :=
+      { offeredFeatures := baseFeats ||| featureBit VIRTIO_F_RING_PACKED
+        queueMaxSizes := [8]
+        ram := { ranges := [{ addr := 0x1000, len := 0x1000 }] }
+        adminQueueIndex := 1#16
+        adminQueueNum := 1#16
+        adminQueueMaxSize := 8 }
+    let mkLiveAdmin := fun (feats : Nat) =>
+      let s0 := initPciDeviceState protoDeferAdmin pciCfg
+      let aq : QueueSlotConfig :=
+        { maxSize := 8, size := 8, descLo := 0x1000#32, driverLo := 0x1100#32,
+          deviceLo := 0x1200#32, enabled := true }
+      let t := { s0.bridged.transport with
+        status := STATUS_INIT_DRIVER_OK
+        driverFeatures := feats
+        featuresLocked := true
+        adminQueues := [aq] }
+      let b := { transport := t, activeQueues := [(1, initActiveQueueRuntime aq feats)] }
+      { s0 with bridged := b }
+    let sSplit := mkLiveAdmin baseFeats
+    let sPacked := mkLiveAdmin (baseFeats ||| featureBit VIRTIO_F_RING_PACKED)
+    let sNonLive := { sSplit with bridged := { sSplit.bridged with
+      transport := { sSplit.bridged.transport with status := STATUS_INIT_FEATURES_OK } } }
+    let sDisabledReg := { sSplit with bridged := { sSplit.bridged with
+      transport := { sSplit.bridged.transport with
+        queues := [{ maxSize := 8, size := 8, enabled := false }] } } }
+    let sReadyReg := { sSplit with bridged := { sSplit.bridged with
+      transport := { sSplit.bridged.transport with
+        queues := [{ maxSize := 8, size := 8, enabled := true }] }
+      activeQueues := [(0, initActiveQueueRuntime { maxSize := 8, size := 8, enabled := true } baseFeats)] } }
+    let sDescs : List (Nat × SplitDesc) := [(0, { addr := 0x1800#64, len := 4#32, flags := 0#16, next := 0#16 })]
+    let pDescs : List (Nat × PackedDesc) := [(0, { addr := 0x1800#64, len := 4#32, id := 0#16, flags := VIRTQ_DESC_F_AVAIL })]
+    let popS := DeviceQueueAction.popSplit 1 1#16 0#16 sDescs []
+    let srvS := DeviceQueueAction.serveSplit 1 1#16 0#16 sDescs [] 0#16 0#16
+    let cmpS := DeviceQueueAction.completeSplit 1 0#16
+    let popP := DeviceQueueAction.popPacked 1 pDescs []
+    let srvP := DeviceQueueAction.servePacked 1 pDescs [] .Disable { index := 0, wrapCounter := false }
+    let cmpP := DeviceQueueAction.completePacked 1 0
+    let unchangedOut (s : PciDeviceState Nat) (res : PciDeviceState Nat × PciDeviceStepResult)
+        (expected : DeviceQueueOutcome) : Bool :=
+      (res.1.bridged == s.bridged) && (res.1.devState == s.devState) &&
+      (res.2 == .queueStep expected)
+    let rawPopS := (stepPciBridgedQueueOp pciCfg QueuePolicy.oasisStrict sSplit.bridged 1
+      (.split (.popAvail 1#16 0#16 sDescs []))).2
+    let rawPopP := (stepPciBridgedQueueOp pciCfg QueuePolicy.oasisStrict sPacked.bridged 1
+      (.packed (.popAvail pDescs []))).2
+    (match rawPopS with | .splitStep (.popped _) _ _ _ => true | _ => false) = true ∧
+    (match rawPopP with | .packedStep (.popped _) _ _ _ => true | _ => false) = true ∧
+    unchangedOut sSplit (stepPciDevice profile protoDeferAdmin pciCfg QueuePolicy.oasisStrict sSplit (.queue popS)) .invalidQueueOrMode = true ∧
+    unchangedOut sSplit (stepPciDevice profile protoDeferAdmin pciCfg QueuePolicy.oasisStrict sSplit (.queue srvS)) .invalidQueueOrMode = true ∧
+    unchangedOut sSplit (stepPciDevice profile protoDeferAdmin pciCfg QueuePolicy.oasisStrict sSplit (.queue cmpS)) .invalidQueueOrMode = true ∧
+    unchangedOut sSplit (stepPciDevice profile protoAllowAll pciCfg QueuePolicy.oasisStrict sSplit (.queue popS)) .invalidQueueOrMode = true ∧
+    unchangedOut sPacked (stepPciDevice profile protoDeferAdmin pciCfg QueuePolicy.oasisStrict sPacked (.queue popP)) .invalidQueueOrMode = true ∧
+    unchangedOut sPacked (stepPciDevice profile protoDeferAdmin pciCfg QueuePolicy.oasisStrict sPacked (.queue srvP)) .invalidQueueOrMode = true ∧
+    unchangedOut sPacked (stepPciDevice profile protoDeferAdmin pciCfg QueuePolicy.oasisStrict sPacked (.queue cmpP)) .invalidQueueOrMode = true ∧
+    unchangedOut sPacked (stepPciDevice profile protoAllowAll pciCfg QueuePolicy.oasisStrict sPacked (.queue popP)) .invalidQueueOrMode = true ∧
+    activeQueueInFlightCount (stepPciDevice profile protoDeferAdmin pciCfg QueuePolicy.oasisStrict sSplit (.queue popS)).1.bridged.activeQueues 1 = 0 ∧
+    activeQueueInFlightCount (stepPciDevice profile protoDeferAdmin pciCfg QueuePolicy.oasisStrict sPacked (.queue popP)).1.bridged.activeQueues 1 = 0 ∧
+    unchangedOut sNonLive (stepPciDevice profile protoDeferAdmin pciCfg QueuePolicy.oasisStrict sNonLive (.queue popS)) .blockedNotOperational = true ∧
+    unchangedOut sDisabledReg (stepPciDevice profile protoDeferAll pciCfg QueuePolicy.oasisStrict sDisabledReg (.queue (.popSplit 0 1#16 0#16 sDescs []))) .blockedQueueDisabled = true ∧
+    unchangedOut sReadyReg (stepPciDevice profile protoDeferAll pciCfg QueuePolicy.oasisStrict sReadyReg (.queue (.popSplit 0 1#16 0#16 sDescs []))) .deferred = true := by
+  decide
 
 end LeanVirtio.Device

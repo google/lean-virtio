@@ -527,14 +527,21 @@ private theorem stepPciWriteCommon_configSpace (cfg : PciDeviceConfig) (st : Pci
                       dsimp only; split <;> exact stepPciBridgedQueueOp_configSpace pciCfg pol s.bridged qIdx _
     cases qAct with
     | popSplit qIdx _ _ _ _ =>
-      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-      exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
+      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+        stepPciDevicePopSplit]
+      cases ds.bridged.transport.queues[qIdx]? with
+      | none => dsimp only; split <;> rfl
+      | some _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | completeSplit qIdx headIdx => exact hCompSplit ds qIdx headIdx
     | checkSplitNotify qIdx _ _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | serveSplit qIdx aIdx aHead dDescs iDescs aFlags uEv =>
       simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       have h1 : (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dDescs iDescs).1.bridged.transport.configSpace =
-          ds.bridged.transport.configSpace := stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
+          ds.bridged.transport.configSpace := by
+        unfold stepPciDevicePopSplit
+        cases ds.bridged.transport.queues[qIdx]? with
+        | none => dsimp only; split <;> rfl
+        | some _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
       exact serveSplit_step_prop (P := fun s => s.bridged.transport.configSpace = ds.bridged.transport.configSpace)
         (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dDescs iDescs)
         (fun req => stepPciDeviceCompleteSplit (entropyProtocol entCfg) pciCfg pol
@@ -545,14 +552,21 @@ private theorem stepPciWriteCommon_configSpace (cfg : PciDeviceConfig) (st : Pci
         (fun req _ _ _ _ =>
           (stepPciBridgedQueueOp_configSpace pciCfg pol _ qIdx _).trans ((hCompSplit _ qIdx req.headIdx).trans h1))
     | popPacked qIdx _ _ =>
-      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-      exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
+      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+        stepPciDevicePopPacked]
+      cases ds.bridged.transport.queues[qIdx]? with
+      | none => dsimp only; split <;> rfl
+      | some _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | completePacked qIdx bufId => exact hCompPacked ds qIdx bufId
     | checkPackedNotify qIdx _ _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | servePacked qIdx dDescs iDescs mode evOff =>
       simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       have h1 : (stepPciDevicePopPacked pciCfg pol ds qIdx dDescs iDescs).1.bridged.transport.configSpace =
-          ds.bridged.transport.configSpace := stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
+          ds.bridged.transport.configSpace := by
+        unfold stepPciDevicePopPacked
+        cases ds.bridged.transport.queues[qIdx]? with
+        | none => dsimp only; split <;> rfl
+        | some _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
       exact servePacked_step_prop (P := fun s => s.bridged.transport.configSpace = ds.bridged.transport.configSpace)
         (stepPciDevicePopPacked pciCfg pol ds qIdx dDescs iDescs)
         (fun req => stepPciDeviceCompletePacked (entropyProtocol entCfg) pciCfg pol
