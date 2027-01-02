@@ -1476,6 +1476,12 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
             a.get("oasis_span") == "SHOULD ignore this data"
             for a in reqs["split.used.drv_ignore_beyond_len"]["alignment"]
         ))
+        flags = reqs["split.notify.drv_used_ring_flags_init"]
+        self.assertEqual((flags["actor"], flags["modality"], flags["disposition"]), ("driver", "must", "formalized"))
+        self.assertEqual([d["name"] for d in flags["roles"]["definition"]], ["LeanVirtio.DriverWorld.init"])
+        self.assertEqual(
+            [d["name"] for d in flags["roles"]["obligation"]], ["LeanVirtio.DriverWorld.init_usedFlags"]
+        )
         irq_sid = reqs["mmio.irq.used_bit_each_active_queue"]["sentences"][0]["id"]
         status_sids = [s["id"] for s in reqs["mmio.irq.status_ack_and_reset_clear"]["sentences"]]
         self.assertNotIn(irq_sid, status_sids)

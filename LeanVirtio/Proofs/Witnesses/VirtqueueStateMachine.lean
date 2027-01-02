@@ -26,6 +26,7 @@ module
 
 public import LeanVirtio.Spec.Virtqueue.StateMachine.Queue
 import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
+public import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
 import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
 meta import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
 public import LeanVirtio.Proofs.Witnesses.Virtqueue
@@ -534,6 +535,32 @@ theorem witness_split_full_indirect_table_and_direct_inorder_violation :
       .faultTriggered .bufferSelfAliasing := by
   decide
 
+/-! ## Split used-ring allocation (§2.7.10.1) -/
+
+/-- Both `used.flags` bytes start dirty; the rest of the queue is zeroed. -/
+def sampleDirtyUsedFlags : GuestByteMem :=
+  writeSpan (fun _ => 0) sampleSplitCfg.usedRingAddr [0xff, 0xff]
+
+@[oasis "split.notify.drv_used_ring_flags_init" witness, oasis_helper]
+theorem pos_split_used_flags_init :
+    let w := DriverWorld.init sampleDirtyUsedFlags sampleSplitCfg
+    readU16At w.mem sampleSplitCfg.usedRingAddr = 0 := by
+  decide +kernel
+
+/-- Neither skipping the store nor clearing only the low byte initializes the field. -/
+@[oasis "split.notify.drv_used_ring_flags_init" witness, oasis_helper]
+theorem neg_split_used_flags_incomplete_init :
+    let addr := sampleSplitCfg.usedRingAddr
+    let flags := readU16At (DriverWorld.init sampleDirtyUsedFlags sampleSplitCfg).mem addr
+    readU16At sampleDirtyUsedFlags addr ≠ flags ∧
+    readU16At (writeSpan sampleDirtyUsedFlags addr [0]) addr ≠ flags := by
+  decide +kernel
+
+#guard readU16At sampleDirtyUsedFlags 0x4000 == 0xffff
+#guard readU16At (writeSpan sampleDirtyUsedFlags 0x4000 [0]) 0x4000 == 0xff00
+#guard readU16At (DriverWorld.init sampleDirtyUsedFlags { sampleSplitCfg with features := {} }).mem
+  0x4000 == 0
+
 /-! ## Split available-buffer notification checks (§2.7.10.1) -/
 
 -- Infer the post-state from the constructor instead of reconstructing its updates.
@@ -553,7 +580,8 @@ private def publishOne (eventIdx : Bool) : DriverWorld :=
     (by intro h; cases h) (by intro _ h; cases h)
     (by
       dsimp only [ready, staged, afterStep, w, kickWorld, DriverWorld.init, initSplitDriverState,
-        availSlotAddr, VqConfig.availRingAddr, VqConfig.descTableAddr]
+        initSplitSharedRing, availSlotAddr, VqConfig.availRingAddr, VqConfig.descTableAddr,
+        VqConfig.usedRingAddr]
       decide +kernel)
     { head_eq := rfl
       inBounds := by change ∀ p ∈ [(0, d)], p.1 < 4; simp
@@ -562,7 +590,8 @@ private def publishOne (eventIdx : Bool) : DriverWorld :=
         cases k with
         | zero =>
           dsimp only [ready, staged, afterStep, w, kickWorld, DriverWorld.init, initSplitDriverState,
-            availSlotAddr, VqConfig.availRingAddr, VqConfig.descTableAddr, List.getElem_cons_zero]
+            initSplitSharedRing, availSlotAddr, VqConfig.availRingAddr, VqConfig.descTableAddr,
+            VqConfig.usedRingAddr, List.getElem_cons_zero]
           decide +kernel
         | succ k => simp at h
       linked := by simp
