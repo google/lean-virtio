@@ -561,6 +561,96 @@ def completeMulti (s : State) (written : List Nat) : Option State := do
   let ring := { w.ring with descRing := writeIndexedEntries w.ring.descRing writes }
   finish s (writes.map Prod.fst) { w with ring, dev, completedSlots := w.completedSlots + span }
 
+namespace Completion
+
+/-- §2.8.12: a device finishes processing a buffer, starts its used descriptor
+    with a field store, then publishes USED. All three actions name the buffer ID. -/
+inductive Action where
+  | complete (id written : Nat)
+  | start (id : Nat)
+  | publish (id : Nat)
+  deriving DecidableEq, Repr
+
+/-- A used head reserved at the device's used cursor, not the request's original slot. -/
+structure Head where
+  slot : Nat
+  desc : PackedDesc
+  deriving DecidableEq, Repr
+
+def Head.id (head : Head) : Nat := head.desc.id.toNat
+
+/-- Individual completions between coupled queue actions. Driver access resumes
+    after the burst drains. In a well-formed run from an empty burst,
+    `awaitingFirstStore` and `awaitingUsedPublish` are disjoint: the first store
+    moves a completion from one list to the other. -/
+structure Burst where
+  /-- Queue state updated by the individual descriptor stores. -/
+  storeState : State
+  /-- Queue state as if all accepted completions had already been published. -/
+  completionState : State
+  /-- Completed requests waiting for their first descriptor store, in completion order. -/
+  awaitingFirstStore : List Head := []
+  /-- Descriptors whose fields have been written but whose USED flag has not been published. -/
+  awaitingUsedPublish : List Head := []
+  deriving DecidableEq, Repr
+
+/-- Use the queue's in-flight lookup, IN_ORDER check, length check and cursor advance.
+    A rejected completion leaves the coupled queue idle and reserves no descriptor. -/
+def reserve (pol : QueuePolicy) (ram : RamLayout) (s : State) (id written : Nat) :
+    Option (State × Head) := do
+  let t ← PackedOwnership.step pol ram s (.devCompleteById id written)
+  guard (s.world.completedSlots < t.world.completedSlots)
+  let slot := s.world.dev.usedCursor.index
+  let desc ← t.world.ring.descRing[slot]?
+  return (t, ⟨slot, desc⟩)
+
+/-- Start only the oldest completed write. After the first store, any descriptor whose
+    write has started can publish its flags, independently of the other writes. -/
+def step (pol : QueuePolicy) (ram : RamLayout) (b : Burst) (act : Action) : Option Burst := do
+  match act with
+  | .complete id written =>
+    let (completionState, head) ← reserve pol ram b.completionState id written
+    guard (head.id = id)
+    return { b with completionState, awaitingFirstStore := b.awaitingFirstStore ++ [head] }
+  | .start id =>
+    let head :: rest := b.awaitingFirstStore | none
+    guard (head.id = id)
+    let d := head.desc
+    let storeState ← write b.storeState .device head.slot (.fields d.addr d.len d.id)
+    return { b with
+      storeState
+      awaitingFirstStore := rest
+      awaitingUsedPublish := head :: b.awaitingUsedPublish }
+  | .publish id =>
+    let head ← b.awaitingUsedPublish.find? (fun h => h.id == id)
+    let storeState ← write b.storeState .device head.slot (.flags head.desc.flags)
+    return { b with storeState, awaitingUsedPublish := b.awaitingUsedPublish.erase head }
+
+@[oasis "packed.ring.write_start_in_completion_order" decision]
+def run (pol : QueuePolicy) (ram : RamLayout) (b : Burst) (actions : List Action) : Option Burst :=
+  actions.foldlM (step pol ram) b
+
+/-- Resume with the reference queue's cursor and skipped-slot accounting only when
+    all stores have finished and the ring in `storeState` matches `completionState`'s ring. -/
+def drain (b : Burst) : Option State := do
+  guard (b.awaitingFirstStore.isEmpty && b.awaitingUsedPublish.isEmpty)
+  guard (b.storeState.world.ring.descRing == b.completionState.world.ring.descRing)
+  return b.completionState
+
+def completions (actions : List Action) : List Nat :=
+  actions.filterMap fun | .complete id _ => some id | _ => none
+
+def starts (actions : List Action) : List Nat :=
+  actions.filterMap fun | .start id => some id | _ => none
+
+/-- §2.8.12: any finite execution can end with completions awaiting their first
+    store. Neither submission order nor the order of subsequent stores is constrained. -/
+@[oasis "packed.ring.write_start_in_completion_order" definition]
+def StartsInCompletionOrder (actions : List Action) : Prop :=
+  starts actions <+: completions actions
+
+end Completion
+
 end PackedOwnership
 
 end LeanVirtio

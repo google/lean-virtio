@@ -1657,9 +1657,8 @@ modality = "must"
 disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:dev-packed-virtqueues#3d094395",
-  "packed-ring.tex:dev-packed-virtqueues#ac8ca502",
 ]
-summary = "`stepPackedDevice_popAvail_preserves_order` proves `stepPackedDevice` pops `ireq.slotCount > 0` slots starting at `availCursor`, advances `availCursor` by `ireq.slotCount`, and appends `ireq` to `inFlight`. `stepPackedDevice` commits each used descriptor atomically without split write-start/finish events, so post-start write reordering (`MAY`) is not modeled as a separate sub-step; `stepPackedQueue_ooo_completion_preserves_inflight_slots`, `T_packed_consumer_used_len_sound`, `T_packed_consumer_used_len_sound_multi_inflight`, `stepPackedWorkerTrace`, and `stepPackedConsumerWorker` (`T_packed_consumer_adversarial_bounded_and_live`, `T_packed_worker_progress_and_wrap_flip`) prove atomic out-of-order `.completeUsed` slot release, exact used-length round-tripping, `unpop` cursor rewind, `NOTIFY_DATA` wrap reachability, bounded host allocation, zero in-flight descriptor leaks, and halted-queue memory preservation."
+summary = "`stepPackedDevice_popAvail_preserves_order` proves `stepPackedDevice` pops `ireq.slotCount > 0` slots starting at `availCursor`, advances `availCursor` by `ireq.slotCount`, and appends `ireq` to `inFlight`. `stepPackedQueue_ooo_completion_preserves_inflight_slots`, `T_packed_consumer_used_len_sound`, `T_packed_consumer_used_len_sound_multi_inflight`, `stepPackedWorkerTrace`, and `stepPackedConsumerWorker` (`T_packed_consumer_adversarial_bounded_and_live`, `T_packed_worker_progress_and_wrap_flip`) prove atomic out-of-order `.completeUsed` slot release, exact used-length round-tripping, `unpop` cursor rewind, `NOTIFY_DATA` wrap reachability, bounded host allocation, zero in-flight descriptor leaks, and halted-queue memory preservation."
 positive_witnesses = ["LeanVirtio.pos_packed_consumer_worker_closed_loop_wrap_flip"]
 negative_witnesses = ["LeanVirtio.neg_packed_worker_trace_violations_rejected"]
 
@@ -1674,11 +1673,20 @@ id = "packed.ring.write_start_in_completion_order"
 title = "Packed Device Starts Writing Used Descriptors in Completion Order"
 actor = "device"
 modality = "must"
-disposition = "gap"
+disposition = "formalized"
 sentence_ids = [
   "packed-ring.tex:dev-packed-virtqueues#0eacbb6d",
+  "packed-ring.tex:dev-packed-virtqueues#ac8ca502",
 ]
-rationale = "Device transitions commit used descriptors atomically in `.completeUsed`; execution does not emit separate request-completion and descriptor-write-start events to verify their order."
+summary = "For a burst of individual completions, `PackedOwnership.Completion.run` reserves used heads through the coupled queue. First field stores follow request completion order, not necessarily submission order. The device may publish USED in either order after both writes start. This checks the fine-grained execution, not store order inferred from atomic queue snapshots."
+positive_witnesses = ["LeanVirtio.PackedOwnership.Examples.pos_reordered_publication"]
+negative_witnesses = ["LeanVirtio.PackedOwnership.Examples.neg_reordered_start"]
+
+[[requirements.alignments]]
+sentence_id = "packed-ring.tex:dev-packed-virtqueues#0eacbb6d"
+oasis_span = "start writing device descriptors into the ring in the order in which they complete"
+lean_target = "LeanVirtio.PackedOwnership.Completion.write_start_in_completion_order"
+polarity = "direct"
 
 [[requirements]]
 id = "packed.desc.no_write_readable"
