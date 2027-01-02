@@ -20,19 +20,13 @@ limitations under the License.
 module
 
 public import LeanVirtio.Proofs.Virtqueue.Split.Chain
-import all LeanVirtio.Proofs.Virtqueue.Split.Chain
 public import LeanVirtio.Proofs.Virtqueue.Split.Layout
-import all LeanVirtio.Proofs.Virtqueue.Split.Layout
 public import LeanVirtio.Proofs.Virtqueue.Split.Indirect
-import all LeanVirtio.Proofs.Virtqueue.Split.Indirect
 public import LeanVirtio.Proofs.Virtqueue.Split.Notification
-import all LeanVirtio.Proofs.Virtqueue.Split.Notification
 public import LeanVirtio.Proofs.Virtqueue.Split.NotificationConformance
-import all LeanVirtio.Proofs.Virtqueue.Split.NotificationConformance
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Packed
+import LeanVirtio.Spec.Basic
+import LeanVirtio.Spec.Features
+import LeanVirtio.Spec.Virtqueue.Common
+import LeanVirtio.Spec.Virtqueue.Split
+import LeanVirtio.Spec.Virtqueue.Packed

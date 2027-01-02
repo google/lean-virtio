@@ -24,11 +24,9 @@ for OASIS VIRTIO 1.4 Packed Virtqueues (§2.8).
 module
 
 public import LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Common
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
+import LeanVirtio.Spec.Basic
+import LeanVirtio.Spec.Features
 
 @[expose] public section
 

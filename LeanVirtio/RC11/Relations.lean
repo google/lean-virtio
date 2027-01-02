@@ -26,7 +26,6 @@ together with support lemmas and decidable Boolean evaluators for finite graphs.
 module
 
 public import LeanVirtio.RC11.Basic
-import all LeanVirtio.RC11.Basic
 
 @[expose] public section
 

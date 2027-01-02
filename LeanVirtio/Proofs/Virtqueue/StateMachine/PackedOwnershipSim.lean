@@ -22,24 +22,10 @@ non-descriptor transitions for `PackedOwnership.step` over `stepPackedCoupled`.
 module
 
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipCoupling
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipCoupling
-public import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedReplay
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.PackedReplay
-public import LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
-public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
+import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedReplay
 import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipPublish
 import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipComplete
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import LeanVirtio.Spec.Basic
-import LeanVirtio.Spec.Features
-import LeanVirtio.Spec.Virtqueue.Common
-import LeanVirtio.Spec.Virtqueue.Packed
-import LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-import LeanVirtio.Spec.Virtqueue.StateMachine.Device
+meta import LeanVirtio.Trace.Attr
 
 public section
 

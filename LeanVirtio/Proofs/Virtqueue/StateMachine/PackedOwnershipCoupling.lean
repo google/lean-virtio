@@ -21,18 +21,7 @@ Relate the packed queue's cursors and pending requests to per-slot ownership (§
 module
 
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.Packed
-public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import LeanVirtio.Spec.Basic
-import LeanVirtio.Spec.Features
-import LeanVirtio.Spec.Virtqueue.Common
-import LeanVirtio.Spec.Virtqueue.Packed
-import LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-import LeanVirtio.Spec.Virtqueue.StateMachine.Device
+meta import LeanVirtio.Trace.Attr
 
 public section
 
@@ -61,12 +50,12 @@ structure State.PhasesOk (s : State) {pol : QueuePolicy} {ram : RamLayout}
     (∀ q, s.world.consumedSlots ≤ q → q < s.world.publishedSlots → i ≠ q % s.world.dev.cfg.size) →
     s.phases[i]? = some .driver
 
-private abbrev State.completedPhasesOkAux (s : State) (cur : Nat)
+abbrev State.completedPhasesOkAux (s : State) (cur : Nat)
     (entries : List Strong.PackedCompletedEntry) : Prop :=
   entries.foldr s.checkCompletedEntry (fun i => i = s.world.completedSlots) cur
 
 /-- Keep the completed prefix when its phases are unchanged, then check any new entries. -/
-private theorem completedPhasesOk_append {s t : State} {cur : Nat}
+@[oasis_helper] theorem completedPhasesOk_append {s t : State} {cur : Nat}
     {cs extra : List Strong.PackedCompletedEntry}
     (hok : s.completedPhasesOkAux cur cs) (hsize : t.world.dev.cfg.size = s.world.dev.cfg.size)
     (hpos : ∀ c ∈ cs, 0 < c.req.slotCount)
@@ -94,7 +83,7 @@ private theorem completedPhasesOk_append {s t : State} {cur : Nat}
     · intro q hlo hhi
       exact heq q (by omega) (by rw [hspan]; omega)
 
-private theorem completedPhasesOk_congr {s t : State} {cur : Nat}
+@[oasis_helper] theorem completedPhasesOk_congr {s t : State} {cur : Nat}
     {cs : List Strong.PackedCompletedEntry}
     (hok : s.completedPhasesOkAux cur cs) (hsize : t.world.dev.cfg.size = s.world.dev.cfg.size)
     (hend : t.world.completedSlots = s.world.completedSlots)
@@ -300,7 +289,7 @@ theorem witness_mem_unpopped {pol : QueuePolicy} {ram : RamLayout}
     e.req ∈ w.drv.activeReqs :=
   (wit.active_mem e.req).mpr (List.mem_append_right _ (List.mem_map.mpr ⟨e, he, rfl⟩))
 
-private theorem State.PhasesOk.transfer {pol : QueuePolicy} {ram : RamLayout}
+@[oasis_helper] theorem State.PhasesOk.transfer {pol : QueuePolicy} {ram : RamLayout}
     {s t : State} {wit : Strong.PackedCoupledWitness pol ram s.world}
     (h : s.PhasesOk wit) (hsize : t.world.dev.cfg.size = s.world.dev.cfg.size)
     (hc : t.world.consumedSlots = s.world.consumedSlots)
@@ -321,7 +310,7 @@ private theorem State.PhasesOk.transfer {pol : QueuePolicy} {ram : RamLayout}
 
 /-- Coupled invariant relating `PackedOwnership.State` to `Strong.PackedCoupledInv`,
     per-slot ownership phases, and FIFO active request order under `VIRTIO_F_IN_ORDER`. -/
-def Coupled (pol : QueuePolicy) (ram : RamLayout) (s : State) : Prop :=
+@[expose] def Coupled (pol : QueuePolicy) (ram : RamLayout) (s : State) : Prop :=
   Strong.PackedCoupledInv pol ram s.world ∧
   ∃ wit : Strong.PackedCoupledWitness pol ram s.world,
     s.PhasesOk wit ∧

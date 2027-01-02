@@ -31,10 +31,8 @@ limitations under the License.
 module
 
 public import LeanVirtio.Spec.Virtqueue.Ordering.Packed
-import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
+import LeanVirtio.Spec.Virtqueue.Ordering.Contract
 
 @[expose] public section
 

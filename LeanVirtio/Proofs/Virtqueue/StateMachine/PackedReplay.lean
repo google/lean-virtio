@@ -17,9 +17,7 @@ limitations under the License.
 module
 
 public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 import LeanVirtio.Spec.Virtqueue.Packed
 
 public section

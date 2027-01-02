@@ -42,7 +42,6 @@ module
 public import LeanVirtio.Spec.Device.Entropy.Protocol
 public import LeanVirtio.Proofs.Device.Framework
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 
 public section
 

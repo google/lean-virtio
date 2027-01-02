@@ -26,36 +26,19 @@ module
 
 public import LeanVirtio.Trace.Attr
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 public import LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Basic
 public import LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Features
 public import LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Common
 public import LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Split
 public import LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.Packed
 public import LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
-import all LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
 public import LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
 public import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
 public import LeanVirtio.Spec.Virtqueue.StateMachine.Device
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Device
 public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
 public import LeanVirtio.Spec.Virtqueue.StateMachine.SplitNotify
-import all LeanVirtio.Spec.Virtqueue.StateMachine.SplitNotify
 public import LeanVirtio.Spec.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Spec.Virtqueue.Consumer.Contracts
 public import LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
-import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
 public import LeanVirtio.Spec.Virtqueue.Ordering.Contract
-import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
 public import LeanVirtio.Spec.Virtqueue.Ordering.Split
-import all LeanVirtio.Spec.Virtqueue.Ordering.Split
 public import LeanVirtio.Spec.Virtqueue.Ordering.Packed
-import all LeanVirtio.Spec.Virtqueue.Ordering.Packed

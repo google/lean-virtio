@@ -40,9 +40,7 @@ Formalizes:
 module
 
 public import LeanVirtio.Spec.Virtqueue.Ordering.Contract
-import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 
 @[expose] public section
 

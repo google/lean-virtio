@@ -20,43 +20,30 @@ limitations under the License.
 module
 
 public import LeanVirtio.Proofs.Basic
-import all LeanVirtio.Proofs.Basic
 public import LeanVirtio.Ambiguities.Virtqueue
 public import LeanVirtio.Proofs.Witnesses.Virtqueue
 public import LeanVirtio.Proofs.Witnesses.VirtqueueStateMachine
 public import LeanVirtio.Proofs.Witnesses.VirtqueueNegative
-import all LeanVirtio.Ambiguities.Virtqueue
-import all LeanVirtio.Proofs.Witnesses.Virtqueue
-import all LeanVirtio.Proofs.Witnesses.VirtqueueStateMachine
-import all LeanVirtio.Proofs.Witnesses.VirtqueueNegative
 public import LeanVirtio.Proofs.Virtqueue.Split
-import all LeanVirtio.Proofs.Virtqueue.Split
 public import LeanVirtio.Proofs.Virtqueue.Packed
-import all LeanVirtio.Proofs.Virtqueue.Packed
 public import LeanVirtio.Proofs.Virtqueue.Consumer
-import all LeanVirtio.Proofs.Virtqueue.Consumer
 public import LeanVirtio.Proofs.Virtqueue.StateMachine
-import all LeanVirtio.Proofs.Virtqueue.StateMachine
 public import LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
 public import LeanVirtio.Proofs.Virtqueue.Consumer.ContractsAdequacy
-import all LeanVirtio.Proofs.Virtqueue.Consumer.ContractsAdequacy
 public import LeanVirtio.Proofs.Virtqueue.Ordering
-import all LeanVirtio.Proofs.Virtqueue.Ordering
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Device
-import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-import all LeanVirtio.Spec.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
-import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
-import all LeanVirtio.Spec.Virtqueue.Ordering.Split
-import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
+import LeanVirtio.Spec.Basic
+import LeanVirtio.Spec.Features
+import LeanVirtio.Spec.Virtqueue.Common
+import LeanVirtio.Spec.Virtqueue.Split
+import LeanVirtio.Spec.Virtqueue.Packed
+import LeanVirtio.Spec.Virtqueue.StateMachine.Queue
+import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
+import LeanVirtio.Spec.Virtqueue.StateMachine.Device
+import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
+import LeanVirtio.Spec.Virtqueue.Consumer.Contracts
+import LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
+import LeanVirtio.Spec.Virtqueue.Ordering.Contract
+import LeanVirtio.Spec.Virtqueue.Ordering.Split
+import LeanVirtio.Spec.Virtqueue.Ordering.Packed
+import LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice

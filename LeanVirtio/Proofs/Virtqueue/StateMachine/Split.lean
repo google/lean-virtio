@@ -41,24 +41,10 @@ Driver & Device State Machines (§2.7, §2.7.12–§2.7.14):
 module
 
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
-import all LeanVirtio.Proofs.Virtqueue.Split.Indirect
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Device
-import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-import all LeanVirtio.Spec.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
-import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
-import all LeanVirtio.Spec.Virtqueue.Ordering.Split
-import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
+public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
+import LeanVirtio.Proofs.Virtqueue.Split.Indirect
+import LeanVirtio.Proofs.Virtqueue.Split.Layout
+meta import LeanVirtio.Trace.Attr
 
 public section
 
@@ -3705,31 +3691,6 @@ open LeanVirtio.Strong
 
 /-! ## 8. Byte-Coupled Concurrent Split Driver Invariant & Completeness Theorems (§2.7) -/
 
-@[oasis_helper] theorem readBytesAt_writeSpan_eq (mem : GuestByteMem) (base : Nat)
-    (vals : List UInt8) :
-    readBytesAt (writeSpan mem base vals) base vals.length = vals := by
-  apply List.ext_getElem
-  · simp [readBytesAt]
-  · intro i hi1 hi2
-    simp only [readBytesAt, List.length_map, List.length_range] at hi1
-    simp only [readBytesAt, List.getElem_map, List.getElem_range, writeSpan]
-    have hIn : base ≤ base + i ∧ base + i < base + vals.length := by omega
-    simp [hIn]
-
-@[oasis_helper] theorem readBytesAt_writeSpan_disjoint (mem : GuestByteMem)
-    (base addr len : Nat) (vals : List UInt8)
-    (hDisj : GuestRange.disjoint ⟨base, vals.length⟩ ⟨addr, len⟩) :
-    readBytesAt (writeSpan mem base vals) addr len =
-      readBytesAt mem addr len := by
-  apply List.ext_getElem
-  · simp [readBytesAt]
-  · intro i hi1 hi2
-    simp only [readBytesAt, List.length_map, List.length_range] at hi1
-    simp only [readBytesAt, List.getElem_map, List.getElem_range, writeSpan]
-    have hOut : ¬ (base ≤ addr + i ∧ addr + i < base + vals.length) := by
-      rcases hDisj with h0 | h0 | hL | hR <;> dsimp only at * <;> omega
-    simp [hOut]
-
 @[oasis_helper] theorem readU16At_writeSpan_eq (mem : GuestByteMem) (base : Nat) (v : BitVec 16) :
     readU16At (writeSpan mem base (encodeLE16 v)) base = v := by
   have h := readBytesAt_writeSpan_eq mem base (encodeLE16 v)
@@ -3771,21 +3732,6 @@ open LeanVirtio.Strong
   rw [hLen] at hRead
   rw [hRead]
   exact decodeSplitDescLE_encodeSplitDescLE d
-
-@[oasis_helper] theorem disjoint_of_containsRange {super1 super2 sub1 sub2 : GuestRange}
-    (hDisj : super1.disjoint super2)
-    (h1 : super1.containsRange sub1)
-    (h2 : super2.containsRange sub2) :
-    sub1.disjoint sub2 := by
-  rcases h1 with h1z | ⟨h1l, h1r⟩
-  · exact Or.inl h1z
-  · rcases h2 with h2z | ⟨h2l, h2r⟩
-    · exact Or.inr (Or.inl h2z)
-    · rcases hDisj with hs1z | hs2z | hs12 | hs21
-      · left; omega
-      · right; left; omega
-      · right; right; left; omega
-      · right; right; right; omega
 
 -- Independently pin the wire addresses for arbitrary queue sizes and slot indices.
 private theorem splitRingABI (cfg : VqConfig) :

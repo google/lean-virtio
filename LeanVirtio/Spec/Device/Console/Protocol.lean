@@ -51,7 +51,6 @@ module
 public import LeanVirtio.Spec.Device.Framework
 public import LeanVirtio.Spec.Device.Contract
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 
 @[expose] public section
 

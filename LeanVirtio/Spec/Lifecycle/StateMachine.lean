@@ -29,7 +29,6 @@ public import LeanVirtio.Spec.Basic
 public import LeanVirtio.Spec.Features
 public import LeanVirtio.Spec.Lifecycle.Status
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 
 @[expose] public section
 

@@ -31,6 +31,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      LAKE_CACHE_DIR: ${{ runner.temp }}/lake-cache
+      LAKE_ARTIFACT_CACHE: "1"
+      LAKE_RESTORE_ARTIFACTS: "1"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,13 +48,14 @@ jobs:
           path: ~/.elan
           key: ${{ runner.os }}-elan-${{ hashFiles('lean-toolchain') }}
 
-      - name: Cache Lake build artifacts
+      - name: Cache Lake artifact cache
+        id: lake-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .lake/build
-          key: ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'LeanVirtio.lean', 'LeanVirtio/**/*.lean') }}
+          path: ${{ runner.temp }}/lake-cache
+          key: ${{ runner.os }}-lake-cache-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}-${{ hashFiles('LeanVirtio.lean', 'LeanVirtio/**/*.lean') }}
           restore-keys: |
-            ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}-
+            ${{ runner.os }}-lake-cache-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}-
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -75,7 +80,7 @@ jobs:
 
       - name: Build specification, theorems, oracle, and tooling
         run: |
-          lake build
+          lake build -o "${RUNNER_TEMP}/lake-outputs.jsonl"
 
       - name: Check generated wire offsets
         run: lake env lean --run LeanVirtio/Tools/WireOffsets.lean --check
@@ -97,3 +102,11 @@ jobs:
       - name: Spec viewer build
         run: |
           python3 -B tools/viewer/build_site.py
+
+      - name: Prune Lake artifact cache before saving
+        if: steps.lake-cache.outputs.cache-hit != 'true'
+        run: |
+          lake cache stage "${RUNNER_TEMP}/lake-outputs.jsonl" "${RUNNER_TEMP}/lake-staged"
+          lake cache clean
+          lake cache unstage "${RUNNER_TEMP}/lake-staged"
+          rm -rf "${RUNNER_TEMP}/lake-staged" "${RUNNER_TEMP}/lake-outputs.jsonl"

@@ -37,13 +37,10 @@ Proves:
 module
 
 public import LeanVirtio.Spec.Device.Framework
-public import LeanVirtio.Proofs.Lifecycle
-public import LeanVirtio.Proofs.Transport.Pci
-import all LeanVirtio.Proofs.Transport.Pci
-public import LeanVirtio.Proofs.Transport.Mmio
+public import LeanVirtio.Proofs.Transport.Pci.Inv
 public import LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
+import LeanVirtio.Proofs.Lifecycle
+meta import LeanVirtio.Trace.Attr
 
 public section
 

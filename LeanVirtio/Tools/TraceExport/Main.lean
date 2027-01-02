@@ -30,11 +30,8 @@ public import Lean
 meta import Lean
 public import LeanVirtio.Trace.Attr
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 public import LeanVirtio.Tools.TraceExport.Core
-import all LeanVirtio.Tools.TraceExport.Core
 public import LeanVirtio.Tools.TraceExport.Enrich
-import all LeanVirtio.Tools.TraceExport.Enrich
 
 public section
 

@@ -36,11 +36,29 @@ information on using pull requests.
 
 - `lakefile.toml` enforces `autoImplicit = false` and `warningAsError = true`.
 - Files under `LeanVirtio/` use Lean 4's `module` system (`module`, `public import`,
-  and `public section` where definitions are part of the public API).
+  and `public section` where definitions are part of the public API). Avoid
+  `import all` so private proof-body edits do not invalidate downstream modules;
+  promote shared proof helpers to `@[oasis_helper]` instead.
 - See [`docs/layout.md`](docs/layout.md) for the `Spec/` ↔ `Proofs/` mirroring rule,
   [`docs/device-spec-guide.md`](docs/device-spec-guide.md) when adding a new Chapter 5 device,
   and [`tools/viewer/DESIGN.md`](tools/viewer/DESIGN.md) §7 before adding sentence-to-clause
   alignments, walkthroughs, glossary terms, or test vectors.
+
+### Local build cache (Lake 5.0)
+
+When switching branches or working across multiple git worktrees, you can enable
+Lake 5.0's content-addressed artifact cache (stored under `~/.cache/lake` via
+hard links, with no extra disk usage on the same filesystem):
+
+```bash
+export LAKE_ARTIFACT_CACHE=1
+export LAKE_RESTORE_ARTIFACTS=1
+lake build
+```
+
+Set `LAKE_RESTORE_ARTIFACTS=1` alongside `LAKE_ARTIFACT_CACHE=1` so `.lake/build/bin/lean_virtio_oracle`
+and compiled `.olean` artifacts are materialized in `.lake/build/` for scripts
+that invoke them directly. Run `lake cache clean` to clear `~/.cache/lake`.
 
 ### Verification before submitting
 

@@ -20,14 +20,11 @@ limitations under the License.
 module
 
 public import LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.Packed
 public import LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
-import all LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
+import LeanVirtio.Spec.Basic
+import LeanVirtio.Spec.Features
+import LeanVirtio.Spec.Virtqueue.Common
 
 @[expose] public section
 

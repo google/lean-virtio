@@ -20,11 +20,8 @@ limitations under the License.
 module
 
 public import LeanVirtio.Proofs.Virtqueue.Ordering.Split
-import all LeanVirtio.Proofs.Virtqueue.Ordering.Split
 public import LeanVirtio.Proofs.Virtqueue.Ordering.Packed
-import all LeanVirtio.Proofs.Virtqueue.Ordering.Packed
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
-import all LeanVirtio.Spec.Virtqueue.Ordering.Split
-import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
+import LeanVirtio.Spec.Virtqueue.Ordering.Contract
+import LeanVirtio.Spec.Virtqueue.Ordering.Split
+import LeanVirtio.Spec.Virtqueue.Ordering.Packed

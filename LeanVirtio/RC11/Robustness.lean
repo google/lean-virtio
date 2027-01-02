@@ -39,7 +39,6 @@ reduction):
 module
 
 public import LeanVirtio.RC11.Consistency
-import all LeanVirtio.RC11.Consistency
 
 @[expose] public section
 

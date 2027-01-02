@@ -24,7 +24,6 @@ module
 
 public import LeanVirtio.Trace.Attr
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 
 @[expose] public section
 

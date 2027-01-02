@@ -20,18 +20,11 @@ limitations under the License.
 module
 
 public import LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-public import LeanVirtio.Proofs.Virtqueue.Split
-import all LeanVirtio.Proofs.Virtqueue.Split
-public import LeanVirtio.Proofs.Virtqueue.Packed
-import all LeanVirtio.Proofs.Virtqueue.Packed
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Packed
+public import LeanVirtio.Proofs.Virtqueue.StateMachine.Helpers
+import LeanVirtio.Proofs.Virtqueue.Split.Indirect
+import LeanVirtio.Proofs.Virtqueue.Packed.Index
+import LeanVirtio.Proofs.Virtqueue.Packed.Indirect
+meta import LeanVirtio.Trace.Attr
 
 public section
 
@@ -50,16 +43,8 @@ open LeanVirtio
 /-! ## `DEVICE_NEEDS_RESET` Totalization & Absorbing Halt Theorems -/
 
 @[simp, oasis_helper]
-theorem applySplitFault_cfg (st : SplitDevState) (reason : QueueFaultReason) :
-    (applySplitFault st reason).cfg = st.cfg := rfl
-
-@[simp, oasis_helper]
 theorem applySplitFault_inFlight (st : SplitDevState) (reason : QueueFaultReason) :
     (applySplitFault st reason).inFlight = st.inFlight := rfl
-
-@[simp, oasis_helper]
-theorem applyPackedFault_cfg (st : PackedDevState) (reason : QueueFaultReason) :
-    (applyPackedFault st reason).cfg = st.cfg := rfl
 
 @[simp, oasis_helper]
 theorem applyPackedFault_inFlight (st : PackedDevState) (reason : QueueFaultReason) :
@@ -1570,7 +1555,7 @@ theorem stepPackedQueue_iff_rel (pol : QueuePolicy) (ram : RamLayout)
 
 /-- Predicate asserting that a popped Split request's buffers are disjoint from all Split Virtqueue
     rings and free of writable self-aliasing (`AMB-07`). -/
-def SplitReqNonInterfering (cfg : VqConfig) (req : SplitInFlightReq) : Prop :=
+@[expose] def SplitReqNonInterfering (cfg : VqConfig) (req : SplitInFlightReq) : Prop :=
   (∀ r ∈ req.readable ++ req.writable,
     GuestRange.disjoint r cfg.splitDescArea ∧
     GuestRange.disjoint r cfg.splitAvailArea ∧
@@ -1580,7 +1565,7 @@ def SplitReqNonInterfering (cfg : VqConfig) (req : SplitInFlightReq) : Prop :=
 
 /-- Predicate asserting that a popped Packed request's buffers are disjoint from all Packed Virtqueue
     rings and free of writable self-aliasing (`AMB-07`). -/
-def PackedReqNonInterfering (cfg : VqConfig) (req : PackedInFlightReq) : Prop :=
+@[expose] def PackedReqNonInterfering (cfg : VqConfig) (req : PackedInFlightReq) : Prop :=
   (∀ r ∈ req.readable ++ req.writable,
     GuestRange.disjoint r cfg.packedDescArea ∧
     GuestRange.disjoint r cfg.packedDriverArea ∧
@@ -2240,33 +2225,6 @@ theorem splitUsedLenPriorToIdxCheck_iff (slot : Nat) (elem : UsedElem) (newIdx :
       · rfl
       · cases h3
 
-/-- Executing the canonical 3-store sequence `emitSplitUsedCommit slot elem newIdx` via
-    `applySplitUsedCommit` yields the exact post-commit ring `{ ring with usedRing := ring.usedRing.set slot elem, usedIdx := newIdx }`. -/
-@[simp, oasis_helper] theorem applySplitUsedCommit_emitSplitUsedCommit_eq
-    (ring : SplitSharedRing) (slot : Nat) (elem : UsedElem) (newIdx : BitVec 16) :
-    applySplitUsedCommit ring (emitSplitUsedCommit slot elem newIdx) =
-      { ring with usedRing := ring.usedRing.set slot elem, usedIdx := newIdx } := by
-  unfold applySplitUsedCommit emitSplitUsedCommit
-  simp only [List.foldl_cons, List.foldl_nil, applySplitUsedCommitEvent]
-  cases hGet : ring.usedRing[slot]? with
-  | none =>
-    have hGe : ring.usedRing.length ≤ slot := List.getElem?_eq_none_iff.mp hGet
-    simp [hGet, List.set_eq_of_length_le hGe]
-  | some e =>
-    have hLt : slot < ring.usedRing.length := by
-      by_cases h : slot < ring.usedRing.length
-      · exact h
-      · rw [List.getElem?_eq_none (Nat.le_of_not_lt h)] at hGet; cases hGet
-    have hGet2 : (ring.usedRing.set slot { e with id := elem.id })[slot]? = some { e with id := elem.id } := by
-      simp [List.getElem?_set_self hLt]
-    simp only [hGet2]
-    have hSet2 : (ring.usedRing.set slot { e with id := elem.id }).set slot { id := elem.id, len := elem.len } =
-        ring.usedRing.set slot elem := by
-      cases elem with
-      | mk eid elen =>
-        simp [List.set_set]
-    simp [hSet2]
-
 /-- §2.7.8.3 (`split.used.drv_ignore_beyond_len`): Bidirectional `iff` equivalence between
     executable `splitDrvUsedSliceCheck` and declarative `SplitDrvUsedSliceValid`. -/
 @[model_check "split.used.drv_ignore_beyond_len", oasis_helper]
@@ -2408,29 +2366,6 @@ theorem packedQueueInitCheck_iff (cfg : VqConfig) (drvWrap devWrap : Bool)
   intro d hd
   rw [hzero d hd]
   decide
-
-@[oasis_helper] theorem packedDrvIgnoreUsedNextFlag_preserves_status (d : PackedDesc) (usedWrap : Bool) :
-    let sanitized : PackedDesc := { d with flags := packedDrvIgnoreUsedNextFlag d }
-    sanitized.isWrite = d.isWrite ∧
-    sanitized.availBit = d.availBit ∧
-    sanitized.usedBit = d.usedBit ∧
-    packedDescIsUsed sanitized usedWrap = packedDescIsUsed d usedWrap := by
-  intro sanitized
-  have hw : sanitized.isWrite = d.isWrite := by
-    dsimp only [PackedDesc.isWrite, sanitized, packedDrvIgnoreUsedNextFlag,
-      VIRTQ_DESC_F_NEXT, VIRTQ_DESC_F_WRITE]
-    rw [BitVec.and_assoc]; congr 2
-  have ha : sanitized.availBit = d.availBit := by
-    dsimp only [PackedDesc.availBit, sanitized, packedDrvIgnoreUsedNextFlag,
-      VIRTQ_DESC_F_NEXT, VIRTQ_DESC_F_AVAIL]
-    rw [BitVec.and_assoc]; congr 2
-  have hu : sanitized.usedBit = d.usedBit := by
-    dsimp only [PackedDesc.usedBit, sanitized, packedDrvIgnoreUsedNextFlag,
-      VIRTQ_DESC_F_NEXT, VIRTQ_DESC_F_USED]
-    rw [BitVec.and_assoc]; congr 2
-  refine ⟨hw, ha, hu, ?_⟩
-  unfold packedDescIsUsed
-  rw [ha, hu]
 
 /-- §2.8.6 (`packed.chaining.used_next_ignored`): Bidirectional `iff` equivalence between
     executable `packedDrvUsedNextIgnoredCheck` and declarative `PackedDrvUsedNextIgnoredSpec`,
