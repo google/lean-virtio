@@ -718,17 +718,55 @@ theorem T_console_bridged_config_valid_rejects_bad_ports
       simp only [consoleNumQueues, ↓reduceIte]; omega
     have hNe : decide (pciCfg.queueMaxSizes.length = consoleNumQueues true conCfg.maxNrPorts) = false :=
       decide_eq_false (by omega)
-    simp [consolePciConfigValid, hMp, hNe]
+    simp [consolePciConfigValid, consoleSpec, hMp, hNe]
   · intro hMp hLt
     have hGe : 4 ≤ consoleNumQueues true conCfg.maxNrPorts := by
       simp only [consoleNumQueues, ↓reduceIte]; omega
     have hNe : decide (mmioCfg.queueMaxSizes.length = consoleNumQueues true conCfg.maxNrPorts) = false :=
       decide_eq_false (by omega)
-    simp [consoleMmioConfigValid, hMp, hNe]
+    simp [consoleMmioConfigValid, consoleSpec, hMp, hNe]
   · intro hSp hOff
-    simp [consolePciConfigValid, hSp, hOff]
+    simp [consolePciConfigValid, consoleSpec, hSp, hOff]
   · intro hSp hOff
-    simp [consoleMmioConfigValid, hSp, hOff]
+    simp [consoleMmioConfigValid, consoleSpec, hSp, hOff]
+
+/-- Standalone PCI/MMIO validators and bundled `consoleSpec`/`consoleContract` reject any
+    configuration containing a zero-sized required queue (including control or extra-port queues). -/
+@[model_check "console.ports.one_or_more_and_queues", oasis_helper]
+theorem T_console_config_valid_rejects_zero_queue_size
+    (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) (mmioCfg : MmioDeviceConfig) :
+    (0 ∈ pciCfg.queueMaxSizes →
+      consoleSpec.transportConfigCompat conCfg pciCfg.offeredFeatures pciCfg.queueMaxSizes pciCfg.configSpaceSize = false ∧
+      consolePciConfigValid conCfg pciCfg = false ∧
+      consoleSpec.pciConfigValid conCfg pciCfg = false ∧
+      ¬ consoleContract.TransportConfigCompat conCfg pciCfg.offeredFeatures pciCfg.queueMaxSizes pciCfg.configSpaceSize) ∧
+    (0 ∈ mmioCfg.queueMaxSizes →
+      consoleSpec.transportConfigCompat conCfg mmioCfg.offeredFeatures mmioCfg.queueMaxSizes mmioCfg.configSpaceSize = false ∧
+      consoleMmioConfigValid conCfg mmioCfg = false ∧
+      consoleSpec.mmioConfigValid conCfg mmioCfg = false ∧
+      ¬ consoleContract.TransportConfigCompat conCfg mmioCfg.offeredFeatures mmioCfg.queueMaxSizes mmioCfg.configSpaceSize) := by
+  have hBad : ∀ (offered : Nat) (qMaxSizes : List Nat) (cfgSz : Nat), 0 ∈ qMaxSizes →
+      consoleSpec.transportConfigCompat conCfg offered qMaxSizes cfgSz = false ∧
+      ¬ consoleContract.TransportConfigCompat conCfg offered qMaxSizes cfgSz := by
+    intro offered qMaxSizes cfgSz hZero
+    refine ⟨?_, ?_⟩
+    · have hAllF : qMaxSizes.all (fun sz => decide (0 < sz)) = false := by
+        cases hAll : qMaxSizes.all (fun sz => decide (0 < sz)) with
+        | false => rfl
+        | true =>
+          have hPos := List.all_eq_true.mp hAll 0 hZero
+          simp at hPos
+      simp [consoleSpec, hAllF]
+    · intro hCompat
+      have hPos := hCompat.2.2 0 hZero
+      omega
+  constructor
+  · intro hZero
+    have ⟨hExec, hDecl⟩ := hBad pciCfg.offeredFeatures pciCfg.queueMaxSizes pciCfg.configSpaceSize hZero
+    exact ⟨hExec, by simp [consolePciConfigValid, hExec], by simp [DeviceSpec.pciConfigValid, hExec], hDecl⟩
+  · intro hZero
+    have ⟨hExec, hDecl⟩ := hBad mmioCfg.offeredFeatures mmioCfg.queueMaxSizes mmioCfg.configSpaceSize hZero
+    exact ⟨hExec, by simp [consoleMmioConfigValid, hExec], by simp [DeviceSpec.mmioConfigValid, hExec], hDecl⟩
 
 private theorem enqueueConsoleRxBytes?_preserves_portLifecycleInv
     {st st' : ConsoleState} {portId : Nat} {bs : List UInt8}
@@ -3696,7 +3734,7 @@ theorem T_console_certified : DeviceCertified consoleSpec consoleContract where
       Bool.and_eq_true, beq_iff_eq]
   transportConfigCompat_iff := by
     intro cfg off qm sz
-    simp [consoleSpec, consoleContract, Bool.and_eq_true, beq_iff_eq]
+    simp [consoleSpec, consoleContract, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, and_assoc]
   serviceable_valid := fun _ h => h
   init_inv := fun cfg _ => initConsoleState_portLifecycleInv cfg
   reset_sound := fun cfg _ _ _ => ⟨initConsoleState_portLifecycleInv cfg, rfl⟩
@@ -3860,12 +3898,12 @@ private theorem consoleMmio_emergWrite_step
 private theorem pciCfgValid_of_consolePciConfigValid {conCfg : ConsoleConfig} {pciCfg : PciDeviceConfig}
     (h : consolePciConfigValid conCfg pciCfg = true) :
     consoleProfile.pciConfigValid pciCfg = true := by
-  unfold consolePciConfigValid at h; simp only [Bool.and_eq_true] at h; exact h.1.1.2
+  unfold consolePciConfigValid at h; simp only [Bool.and_eq_true] at h; exact h.1.2
 
 private theorem mmioCfgValid_of_consoleMmioConfigValid {conCfg : ConsoleConfig} {mmioCfg : MmioDeviceConfig}
     (h : consoleMmioConfigValid conCfg mmioCfg = true) :
     consoleProfile.mmioConfigValid mmioCfg = true := by
-  unfold consoleMmioConfigValid at h; simp only [Bool.and_eq_true] at h; exact h.1.1.2
+  unfold consoleMmioConfigValid at h; simp only [Bool.and_eq_true] at h; exact h.1.2
 
 /-- **§5.3.5.1 Reference PCI Console `emerg_wr` Mandatory Conformance**. -/
 @[oasis "console.emerg.allow_unconfigured_write" refinement]

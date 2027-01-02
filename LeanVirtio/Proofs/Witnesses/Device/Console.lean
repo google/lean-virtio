@@ -917,11 +917,68 @@ open ConsoleMultiportDriver
 
 /-! ## OASIS §5.3 Witness Traceability Bindings -/
 
+/-- **Negative Queue-Size Witness (§5.3.2, §5.3.5)**:
+    Standalone PCI/MMIO validators, bundled `consoleSpec`, and declarative `consoleContract`
+    all reject nonuniform queue-size vectors with unavailable (`0`) control, extra-port, or
+    single-port queues. -/
+@[oasis_helper] theorem neg_console_zero_required_queue_sizes_rejected :
+    let conSp : ConsoleConfig := {}
+    let conMp1 : ConsoleConfig := { multiport := true, maxNrPorts := 1 }
+    let conMp2 : ConsoleConfig := { multiport := true, maxNrPorts := 2 }
+    let bad (cfg : ConsoleConfig) (qs : List Nat) : Prop :=
+      let pciCfg := { mkConsolePciConfig witnessRam 8 cfg.multiport cfg.maxNrPorts 0 false 0 false with queueMaxSizes := qs }
+      let mmioCfg := { mkConsoleMmioConfig witnessRam 8 cfg.multiport cfg.maxNrPorts 0 0 with queueMaxSizes := qs }
+      consoleSpec.transportConfigCompat cfg pciCfg.offeredFeatures qs pciCfg.configSpaceSize = false ∧
+      consolePciConfigValid cfg pciCfg = false ∧
+      consoleSpec.pciConfigValid cfg pciCfg = false ∧
+      consoleMmioConfigValid cfg mmioCfg = false ∧
+      consoleSpec.mmioConfigValid cfg mmioCfg = false ∧
+      ¬ consoleContract.TransportConfigCompat cfg pciCfg.offeredFeatures qs pciCfg.configSpaceSize ∧
+      ¬ consoleContract.TransportConfigCompat cfg mmioCfg.offeredFeatures qs mmioCfg.configSpaceSize
+    bad conMp1 [8, 8, 0, 0] ∧
+    bad conMp1 [8, 8, 8, 0] ∧
+    bad conMp2 [8, 8, 8, 8, 8, 0] ∧
+    bad conMp2 [8, 8, 8, 8, 0, 8] ∧
+    bad conSp [8, 0] := by
+  simp [consoleContract]; decide
+
+/-- **Positive Nonuniform Queue-Size Witness (§5.3.2, §5.3.3, §5.3.5)**:
+    Standalone PCI/MMIO validators, bundled `consoleSpec`, and declarative `consoleContract`
+    accept valid positive nonuniform power-of-two queue-size vectors (single-port, multiport
+    with control queues, and multiport with an extra port), and feature fallback to single-port
+    mode remains intact when `VIRTIO_CONSOLE_F_MULTIPORT` is not negotiated. -/
+@[oasis_helper] theorem pos_console_nonuniform_positive_queue_sizes_valid :
+    let conSp : ConsoleConfig := {}
+    let conMp1 : ConsoleConfig := { multiport := true, maxNrPorts := 1 }
+    let conMp2 : ConsoleConfig := { multiport := true, maxNrPorts := 2 }
+    let ok (cfg : ConsoleConfig) (qs : List Nat) : Prop :=
+      let pciCfg := { mkConsolePciConfig witnessRam 8 cfg.multiport cfg.maxNrPorts 0 false 0 false with queueMaxSizes := qs }
+      let mmioCfg := { mkConsoleMmioConfig witnessRam 8 cfg.multiport cfg.maxNrPorts 0 0 with queueMaxSizes := qs }
+      consoleSpec.transportConfigCompat cfg pciCfg.offeredFeatures qs pciCfg.configSpaceSize = true ∧
+      consolePciConfigValid cfg pciCfg = true ∧
+      consoleSpec.pciConfigValid cfg pciCfg = true ∧
+      consoleMmioConfigValid cfg mmioCfg = true ∧
+      consoleSpec.mmioConfigValid cfg mmioCfg = true ∧
+      consoleContract.TransportConfigCompat cfg pciCfg.offeredFeatures qs pciCfg.configSpaceSize ∧
+      consoleContract.TransportConfigCompat cfg mmioCfg.offeredFeatures qs mmioCfg.configSpaceSize
+    let dfNoMp := featureBit VIRTIO_F_VERSION_1
+    ok conSp [8, 16] ∧
+    ok conMp1 [8, 16, 4, 8] ∧
+    ok conMp2 [8, 16, 4, 8, 16, 32] ∧
+    (configureConsoleFeatures conMp1 dfNoMp (initConsoleState conMp1)).multiport = false ∧
+    (consoleProtocol conMp1).queueAllowedAfterFeatures dfNoMp 0 = true ∧
+    (consoleProtocol conMp1).queueAllowedAfterFeatures dfNoMp 1 = true ∧
+    (consoleProtocol conMp1).queueAllowedAfterFeatures dfNoMp 2 = false ∧
+    (consoleProtocol conMp1).queueAllowedAfterFeatures dfNoMp 3 = false := by
+  simp [consoleContract]; decide
+
 attribute [oasis "console.ports.one_or_more_and_queues" witness] pos_console_queue_index_mapping_single_and_multiport
 attribute [oasis "console.ports.one_or_more_and_queues" witness] pos_console_features_and_factories_valid
 attribute [oasis "console.ports.one_or_more_and_queues" witness] pos_console_single_port_driver_fallback_and_integrated_emerg_wr
 attribute [oasis "console.ports.one_or_more_and_queues" witness] neg_console_unneg_multiport_queue_and_pci_ro_config_rejected
 attribute [oasis "console.ports.one_or_more_and_queues" witness] neg_console_zero_max_ports_and_host_control_rejected
+attribute [oasis "console.ports.one_or_more_and_queues" witness] neg_console_zero_required_queue_sizes_rejected
+attribute [oasis "console.ports.one_or_more_and_queues" witness] pos_console_nonuniform_positive_queue_sizes_valid
 
 attribute [oasis "console.features.bits_and_config_layout" witness] pos_console_features_and_factories_valid
 attribute [oasis "console.features.device_no_undefined_offers" witness] pos_console_features_and_factories_valid

@@ -1039,7 +1039,8 @@ def consoleSpec : DeviceSpec ConsoleConfig ConsoleState where
   configValid           := fun cfg => consoleConfigValid cfg && (cfg.policy == .oasisStrict)
   transportConfigCompat := fun cfg offered qMaxSizes _cfgSz =>
     (cfg.multiport == hasFeatureBit offered VIRTIO_CONSOLE_F_MULTIPORT) &&
-    decide (qMaxSizes.length = consoleNumQueues cfg.multiport cfg.maxNrPorts)
+    decide (qMaxSizes.length = consoleNumQueues cfg.multiport cfg.maxNrPorts) &&
+    qMaxSizes.all (fun sz => decide (0 < sz))
 
 /-- Driver control transitions before accounting for transfer bytes (§5.3.6.2).
     Device-to-driver messages have no control-TX transition. -/
@@ -1207,7 +1208,8 @@ def consoleContract : DeviceContract consoleSpec where
   Serviceable           := fun cfg => ConsoleConfigValid cfg ∧ cfg.policy = .oasisStrict
   TransportConfigCompat := fun cfg offered qMaxSizes _ =>
     cfg.multiport = hasFeatureBit offered VIRTIO_CONSOLE_F_MULTIPORT ∧
-    qMaxSizes.length = consoleNumQueues cfg.multiport cfg.maxNrPorts
+    qMaxSizes.length = consoleNumQueues cfg.multiport cfg.maxNrPorts ∧
+    ∀ sz ∈ qMaxSizes, 0 < sz
   Inv                   := fun _ s => ConsolePortLifecycleInv s
   FeaturesLockedInv     := fun cfg df s =>
     s.multiport = (cfg.multiport && hasFeatureBit df VIRTIO_CONSOLE_F_MULTIPORT) ∧

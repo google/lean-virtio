@@ -92,23 +92,22 @@ def mkConsoleMmioConfig
 /-- Combined Console + PCI transport configuration validity check (§5.3.2, §5.3.3, §5.3.4):
     enforces `1 ≤ conCfg.maxNrPorts < 2^32` (preventing both `maxNrPorts = 0` inconsistency and
     silent `BitVec 32` wrap), `consoleProfile.pciConfigValid pciCfg`, bidirectional agreement between
-    `conCfg.multiport` and offered `VIRTIO_CONSOLE_F_MULTIPORT`, and exact §5.3.2 queue count
-    agreement (`2` without multiport, `2 * maxNrPorts + 2 ≥ 4` with multiport). -/
+    `conCfg.multiport` and offered `VIRTIO_CONSOLE_F_MULTIPORT`, exact §5.3.2 queue count
+    agreement (`2` without multiport, `2 * maxNrPorts + 2 ≥ 4` with multiport), and positive size
+    (`0 < sz`) for every required queue. -/
 def consolePciConfigValid (conCfg : ConsoleConfig) (pciCfg : PciDeviceConfig) : Bool :=
   consoleConfigValid conCfg &&
   consoleProfile.pciConfigValid pciCfg &&
-  (conCfg.multiport == hasFeatureBit pciCfg.offeredFeatures VIRTIO_CONSOLE_F_MULTIPORT) &&
-  decide (pciCfg.queueMaxSizes.length = consoleNumQueues conCfg.multiport conCfg.maxNrPorts)
+  consoleSpec.transportConfigCompat conCfg pciCfg.offeredFeatures pciCfg.queueMaxSizes pciCfg.configSpaceSize
 
 /-- Combined Console + MMIO transport configuration validity check (§5.3.2, §5.3.3, §5.3.4):
     enforces `1 ≤ conCfg.maxNrPorts < 2^32`, `consoleProfile.mmioConfigValid mmioCfg`,
     bidirectional agreement between `conCfg.multiport` and offered `VIRTIO_CONSOLE_F_MULTIPORT`,
-    and exact §5.3.2 queue count agreement. -/
+    exact §5.3.2 queue count agreement, and positive size (`0 < sz`) for every required queue. -/
 def consoleMmioConfigValid (conCfg : ConsoleConfig) (mmioCfg : MmioDeviceConfig) : Bool :=
   consoleConfigValid conCfg &&
   consoleProfile.mmioConfigValid mmioCfg &&
-  (conCfg.multiport == hasFeatureBit mmioCfg.offeredFeatures VIRTIO_CONSOLE_F_MULTIPORT) &&
-  decide (mmioCfg.queueMaxSizes.length = consoleNumQueues conCfg.multiport conCfg.maxNrPorts)
+  consoleSpec.transportConfigCompat conCfg mmioCfg.offeredFeatures mmioCfg.queueMaxSizes mmioCfg.configSpaceSize
 
 /-! ## 2. Concrete PCI & MMIO Console Device Entrypoints -/
 
