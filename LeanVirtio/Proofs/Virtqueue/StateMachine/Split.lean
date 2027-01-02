@@ -196,6 +196,7 @@ open LeanVirtio
     split
     · exact stepSplitDevice_cfg pol ram w.ring w.dev .kick
     · rfl
+  | drvReceiveUsedNotify => rfl
   | drvConsumeUsed =>
     dsimp only [stepSplitCoupled]
     cases splitDrvConsumeUsed w.ring w.drv <;> rfl
@@ -2150,6 +2151,8 @@ private theorem splitComplete_preserves_inv
         slots_pairwise_disj := wit.slots_pairwise_disj
         heads_ok := wit.heads_ok }⟩ }, ?_, ?_, ?_, ?_⟩ <;>
         intros <;> intro hc <;> cases hc
+  | drvReceiveUsedNotify =>
+    refine ⟨hinv, ?_, ?_, ?_, ?_⟩ <;> intros <;> intro hc <;> cases hc
   | drvConsumeUsed =>
     dsimp only [stepSplitCoupled]
     rcases hinv.witness with ⟨wit⟩
@@ -3443,6 +3446,7 @@ theorem stepSplitCoupled_monotonic_avail
       rw [hcfg]
       exact hbase
     · exact hbase
+  | drvReceiveUsedNotify => exact hbase
   | drvConsumeUsed =>
     dsimp only [stepSplitCoupled]
     cases hc : splitDrvConsumeUsed w.ring w.drv with
@@ -3624,6 +3628,7 @@ theorem stepSplitCoupled_avail_not_decremented
       rw [hkeep]
       exact hzero
     · exact hzero
+  | drvReceiveUsedNotify => exact hzero
   | drvConsumeUsed =>
     dsimp only [stepSplitCoupled]
     cases splitDrvConsumeUsed w.ring w.drv <;> exact hzero

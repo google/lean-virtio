@@ -1183,7 +1183,7 @@ def splitDevDrainAvailWithRecheck
 /-- Predicate characterizing pure Driver-side actions in `SplitCoupledAction` (which never touch `w.dev`). -/
 def isSplitDrvOnlyAction : SplitCoupledAction → Bool
   | .drvPublishDirect _ _ | .drvPublishIndirect _ _ _
-  | .drvConsumeUsed | .drvSetUsedNotifyHints _ _ => true
+  | .drvReceiveUsedNotify | .drvConsumeUsed | .drvSetUsedNotifyHints _ _ => true
   | _ => false
 
 @[oasis_helper] theorem runSplitCoupledTrace_drv_preserves_dev
@@ -1215,6 +1215,7 @@ def isSplitDrvOnlyAction : SplitCoupledAction → Bool
         cases splitDrvPublishIndirect pol ram w.ring w.drv _ _ _ with
         | none => exact ⟨rfl, rfl, rfl, Nat.le_refl _⟩
         | some v => rcases v with ⟨_, _, _⟩; exact ⟨rfl, rfl, rfl, Nat.le_succ _⟩
+      · exact ⟨rfl, rfl, rfl, Nat.le_refl _⟩
       · dsimp only [stepSplitCoupled]
         cases splitDrvConsumeUsed w.ring w.drv <;> exact ⟨rfl, rfl, rfl, Nat.le_refl _⟩
       · dsimp only [stepSplitCoupled]
@@ -3074,6 +3075,8 @@ private theorem splitPublishCore_preserves_inOrderInv
     out ≠ .drvKickChecked true (some .haltedNeedsReset) := by
   have ⟨hsz_pos, hsz_max⟩ := splitWF_size_bounds hinv.wf
   cases act with
+  | drvReceiveUsedNotify =>
+    refine ⟨hinv, ?_, ?_, ?_, ?_⟩ <;> intros <;> intro hc <;> cases hc
   | drvConsumeUsed => exact absurd rfl hact
   | drvPublishDirect readable writable =>
     dsimp only [stepSplitCoupled]
@@ -7018,6 +7021,7 @@ def runPackedCompleteHeadSeq (pol : QueuePolicy) (ram : RamLayout)
       cases hkick : (splitDrvCheckAvailNotify w0.ring w0.drv).2 || f
       · rw [ite_eq_right (by simp)]; exact ⟨rfl, hw0⟩
       · rw [ite_eq_left rfl]; exact hsdev w0.ring w0.dev .kick hw0
+    | drvReceiveUsedNotify => exact ⟨rfl, hw0⟩
     | drvConsumeUsed =>
       dsimp only [stepSplitCoupled]
       cases splitDrvConsumeUsed w0.ring w0.drv <;> exact ⟨rfl, hw0⟩

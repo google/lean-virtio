@@ -69,6 +69,8 @@ inductive SplitCoupledAction where
   | drvPublishDirect (readable writable : List GuestRange)
   | drvPublishIndirect (indTableAddr : Addr) (readable writable : List GuestRange)
   | drvCheckAndKick (forceSpuriousKick : Bool)
+  /-- Delivery is independent of the device's suppression decision (§2.7.7.1). -/
+  | drvReceiveUsedNotify
   | drvConsumeUsed
   | drvSetUsedNotifyHints (availFlags usedEvent : BitVec 16)
   | devPopAvail
@@ -84,6 +86,7 @@ inductive SplitCoupledOutcome where
   | drvPublished (headIdx : BitVec 16)
   | drvPublishRejected
   | drvKickChecked (sent : Bool) (devOut : Option SplitStepOutcome)
+  | drvUsedNotify (pending : Bool)
   | drvConsumed (elem : Option UsedElem)
   | drvHintsUpdated (accepted : Bool)
   | devStep (out : SplitStepOutcome)
@@ -91,10 +94,20 @@ inductive SplitCoupledOutcome where
   | resetDone
   deriving DecidableEq, Repr
 
+/-- §2.7.7.1: a spurious notification reports no work and does not consume a buffer or
+    release its descriptors. This does not constrain notification hints or other bookkeeping. -/
+@[oasis "split.notify.drv_handle_spurious" definition]
+def SplitDrvSpuriousNotifyHandled (w : SplitCoupledWorld)
+    (result : SplitCoupledWorld × SplitCoupledOutcome) : Prop :=
+  let (w', out) := result
+  out = .drvUsedNotify false ∧ w'.totalConsumed = w.totalConsumed ∧
+    w'.drv.lastSeenUsed = w.drv.lastSeenUsed ∧
+    w'.drv.activeReqs.Perm w.drv.activeReqs ∧ w'.drv.freeSlots.Perm w.drv.freeSlots
+
 /-- Execute one step of the coupled Split Driver ↔ Device state machine.
     Driver branches read/write only `(w.ring, w.drv)`; Device branches read/write only
     `(w.ring, w.dev)` via `stepSplitDevice` (`stepSplitQueue`). -/
-@[oasis "split.avail.monotonic_idx" decision]
+@[oasis "split.avail.monotonic_idx" decision, oasis "split.notify.drv_handle_spurious" decision]
 def stepSplitCoupled
     (pol : QueuePolicy)
     (ram : RamLayout)
@@ -121,6 +134,9 @@ def stepSplitCoupled
       ({ w with ring := ring', drv := drv', dev := dev' }, .drvKickChecked true (some devOut))
     else
       ({ w with drv := drv' }, .drvKickChecked false none)
+  | .drvReceiveUsedNotify =>
+    -- Receipt checks for work; actual consumption remains a separate driver action.
+    (w, .drvUsedNotify (w.ring.usedIdx != w.drv.lastSeenUsed))
   | .drvConsumeUsed =>
     match splitDrvConsumeUsed w.ring w.drv with
     | none => (w, .drvConsumed none)

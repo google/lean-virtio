@@ -435,13 +435,13 @@ theorem writeIndexedEntries_length {α : Type} (tbl : List α) (pairs : List (Na
 
 /-- **Split Single-Writer Separation (Driver → Device Area, §2.7)**:
     Every Driver action in `stepSplitCoupled` (`drvPublishDirect`, `drvPublishIndirect`,
-    `drvCheckAndKick`, `drvConsumeUsed`, `drvSetUsedNotifyHints`) leaves the Device Area
-    (`usedFlags`, `usedIdx`, `usedRing`, `availEvent`) completely unmodified. -/
+    `drvCheckAndKick`, `drvReceiveUsedNotify`, `drvConsumeUsed`, `drvSetUsedNotifyHints`)
+    leaves the Device Area (`usedFlags`, `usedIdx`, `usedRing`, `availEvent`) unmodified. -/
 @[oasis_helper] theorem stepSplitCoupled_driver_preserves_deviceArea
     (pol : QueuePolicy) (ram : RamLayout) (w : SplitCoupledWorld) (act : SplitCoupledAction)
     (hdrv : match act with
       | .drvPublishDirect _ _ | .drvPublishIndirect _ _ _ | .drvCheckAndKick _
-      | .drvConsumeUsed | .drvSetUsedNotifyHints _ _ => True
+      | .drvReceiveUsedNotify | .drvConsumeUsed | .drvSetUsedNotifyHints _ _ => True
       | _ => False) :
     let r' := (stepSplitCoupled pol ram w act).1.ring
     r'.usedFlags = w.ring.usedFlags ∧
@@ -459,6 +459,7 @@ theorem writeIndexedEntries_length {α : Type} (tbl : List α) (pairs : List (Na
     | some _ => exact splitDrvPublishIndirect_preserves_deviceArea h
   · dsimp only [stepSplitCoupled, stepSplitDevice]
     split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl⟩
   · dsimp only [stepSplitCoupled]
     cases splitDrvConsumeUsed w.ring w.drv <;> exact ⟨rfl, rfl, rfl, rfl⟩
   · dsimp only [stepSplitCoupled]
