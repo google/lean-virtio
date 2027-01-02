@@ -993,6 +993,7 @@ partial def classifyActionSide (runner : TraceRunner) (act : Expr) : String :=
     | `LeanVirtio.SplitCoupledAction.drvPublishDirect
     | `LeanVirtio.SplitCoupledAction.drvPublishIndirect
     | `LeanVirtio.SplitCoupledAction.drvCheckAndKick
+    | `LeanVirtio.SplitCoupledAction.drvReceiveUsedNotify
     | `LeanVirtio.SplitCoupledAction.drvConsumeUsed
     | `LeanVirtio.SplitCoupledAction.drvSetUsedNotifyHints
     | `LeanVirtio.PackedCoupledAction.drvPublishDirect

@@ -1417,6 +1417,16 @@ class TestCheckTraceNegativeRules(unittest.TestCase):
             for s in r["sentences"] if s.get("required")
         }
         self.assertEqual(sent_disp["gap"], len(gap_sids))
+        spurious = reqs["split.notify.drv_handle_spurious"]
+        self.assertEqual(spurious["disposition"], "formalized")
+        self.assertEqual(
+            [decl["name"] for decl in spurious["roles"]["obligation"]],
+            ["LeanVirtio.Strong.stepSplitCoupled_handles_spurious_notify"],
+        )
+        self.assertIn(
+            "LeanVirtio.stepSplitCoupled",
+            [decl["name"] for decl in spurious["roles"]["decision"]],
+        )
         for rid, theorem in (
             ("packed.desc.dev_no_change_after_used", "device_no_change_after_used"),
             ("packed.desc.drv_observe_used_before_reuse", "driver_observes_used_before_reuse"),

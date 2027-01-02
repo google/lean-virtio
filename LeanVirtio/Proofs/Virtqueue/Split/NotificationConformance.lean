@@ -15,7 +15,7 @@ limitations under the License.
 -/
 
 /-
-# Scoped Machine-Level Proofs & Separating Witnesses for Split Notifications (§2.7.7.2, §2.7.10.1)
+# Scoped Machine-Level Proofs & Separating Witnesses for Split Notifications (§2.7.7, §2.7.10.1)
 
 Proves:
 1. Reference strict conformance (`MustConformance ∧ ShouldConformance`) for
@@ -44,6 +44,8 @@ import LeanVirtio.Spec.Virtqueue.StateMachine.Queue
 import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
 import LeanVirtio.Spec.Virtqueue.StateMachine.Device
 import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
+meta import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
+meta import LeanVirtio.Proofs.Witnesses.Virtqueue
 
 public section
 
@@ -103,6 +105,63 @@ def sampleWrDesc : SplitDesc :=
 
 def sampleWrDesc0 : List (Nat × SplitDesc) :=
   [(0, sampleWrDesc)]
+
+/-! ## Split driver receipt of used-buffer notifications (§2.7.7.1) -/
+
+@[model_check "split.notify.drv_handle_spurious", oasis_helper]
+theorem splitDrvSpuriousNotifyHandled_iff (pol : QueuePolicy) (ram : RamLayout)
+    (w : SplitCoupledWorld) :
+    SplitDrvSpuriousNotifyHandled w (stepSplitCoupled pol ram w .drvReceiveUsedNotify) ↔
+      w.ring.usedIdx = w.drv.lastSeenUsed := by
+  simp [SplitDrvSpuriousNotifyHandled, stepSplitCoupled]
+
+/-- §2.7.7.1: a device notification with no new used entry cannot cause a completion. -/
+@[oasis "split.notify.drv_handle_spurious" obligation]
+theorem stepSplitCoupled_handles_spurious_notify (pol : QueuePolicy) (ram : RamLayout)
+    (w : SplitCoupledWorld) (h : w.ring.usedIdx = w.drv.lastSeenUsed) :
+    SplitDrvSpuriousNotifyHandled w (stepSplitCoupled pol ram w .drvReceiveUsedNotify) :=
+  (splitDrvSpuriousNotifyHandled_iff pol ram w).mpr h
+
+/-- Complete a buffer and reuse its descriptor without overwriting the stale used entry. -/
+def splitUsedNotifyReuseTrace : List SplitCoupledAction :=
+  [.drvPublishDirect [] [⟨0x10000, 16⟩], .devPopAvail, .devCompleteHead 16,
+   .devCheckUsedNotify, .drvReceiveUsedNotify, .drvConsumeUsed,
+   .drvPublishDirect [] [⟨0x10000, 16⟩]]
+
+/-- A real notification leads to a consumable entry. After the driver reuses the descriptor,
+    a duplicate notification must not complete the new request with the stale entry. -/
+@[oasis "split.notify.drv_handle_spurious" witness, oasis_helper]
+theorem witness_split_drv_used_notify :
+    let (w, outs) := runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
+      (initSplitCoupledWorld sampleSplitCfgEi1) splitUsedNotifyReuseTrace
+    outs.drop 3 = [.devStep (.notified true), .drvUsedNotify true,
+      .drvConsumed (some { id := 0, len := 16 }), .drvPublished 0] ∧
+    w.ring.usedIdx = w.drv.lastSeenUsed ∧
+    stepSplitCoupled QueuePolicy.oasisStrict sampleGuestRam256MiB w .drvReceiveUsedNotify =
+      (w, .drvUsedNotify false) := by
+  decide
+
+/-- The stale slot has the active request's ID. Dropping that request violates the
+    contract even if the driver correctly reports no pending work. -/
+@[oasis_helper] theorem neg_split_drv_stale_used_notify :
+    let w := (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
+      (initSplitCoupledWorld sampleSplitCfgEi1) splitUsedNotifyReuseTrace).1
+    w.ring.usedIdx = w.drv.lastSeenUsed ∧ w.drv.activeReqs.map (·.headIdx) = [0] ∧
+    w.ring.usedRing[0]? = some { id := 0, len := 16 } ∧
+    SplitDrvSpuriousNotifyHandled w (stepSplitCoupled QueuePolicy.oasisStrict sampleGuestRam256MiB
+      w .drvReceiveUsedNotify) ∧
+    ¬ SplitDrvSpuriousNotifyHandled w
+      ({ w with drv := { w.drv with activeReqs := [] } }, .drvUsedNotify false) := by
+  refine ⟨by decide, by decide, by decide, stepSplitCoupled_handles_spurious_notify _ _ _ (by decide),
+    fun h => ?_⟩
+  exact absurd h.2.2.2.1.length_eq (by decide)
+
+#guard (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
+  (initSplitCoupledWorld sampleSplitCfgNoEi1) [.drvReceiveUsedNotify, .drvReceiveUsedNotify]).2 ==
+    [.drvUsedNotify false, .drvUsedNotify false]
+#guard (runSplitCoupledTrace QueuePolicy.oasisStrict sampleGuestRam256MiB
+  (initSplitCoupledWorld sampleSplitCfgNoEi1) [.drvPublishDirect [] [⟨0x10000, 16⟩],
+    .devPopAvail, .devCompleteHead 16, .drvReceiveUsedNotify]).2.getLast? == some (.drvUsedNotify true)
 
 /-! ## 1. Split Device Used-Buffer Notifications (`SplitUsedNotify`, §2.7.7.2) -/
 
@@ -920,6 +979,7 @@ private theorem splitAvailObsMatches_step (pol : QueuePolicy) (ram : RamLayout)
       exact ⟨hdcfg, hcfgd.trans hdevcfg, hnext, hnext, rfl, huf, hae⟩
     · simp only [Bool.eq_false_iff.mpr hsend, Bool.false_eq_true, ↓reduceIte]
       exact ⟨hdcfg, hdevcfg, hnext, hnext, rfl, huf, hae⟩
+  | drvReceiveUsedNotify => exact ⟨hdcfg, hdevcfg, hnext, hlast, hpub, huf, hae⟩
   | drvConsumeUsed =>
     dsimp only [stepSplitCoupled]
     cases hc : splitDrvConsumeUsed w.ring w.drv with

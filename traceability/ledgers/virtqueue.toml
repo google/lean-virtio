@@ -950,11 +950,19 @@ id = "split.notify.drv_handle_spurious"
 title = "Split Driver Receives and Handles Spurious Used-Buffer Notifications"
 actor = "driver"
 modality = "must"
-disposition = "gap"
+disposition = "formalized"
 sentence_ids = [
   "split-ring.tex:drv-used-buffer-notification-suppression#014ec26c",
 ]
-rationale = "No driver notification-receive step exists in `SplitCoupledAction`, `DriverStep`, or `Transport/Runtime.lean`. Spurious device notifications are not delivered to or handled by a driver transition (`DriverStar.consumeUsed_complete` only shows that draining an empty `completed` list leaves `DriverWorld` unchanged)."
+summary = "On `drvReceiveUsedNotify`, `stepSplitCoupled` checks `used.idx` against the driver's `lastSeenUsed`. With no new entry, the driver reports no work and does not consume a buffer or release descriptors."
+positive_witnesses = ["LeanVirtio.Strong.witness_split_drv_used_notify"]
+negative_witnesses = ["LeanVirtio.Strong.neg_split_drv_stale_used_notify"]
+
+[[requirements.alignments]]
+sentence_id = "split-ring.tex:drv-used-buffer-notification-suppression#014ec26c"
+oasis_span = "spurious notifications from the device"
+lean_target = "LeanVirtio.SplitDrvSpuriousNotifyHandled"
+polarity = "direct"
 
 [[requirements]]
 id = "split.notify.dev_used_no_event_idx"
