@@ -74,7 +74,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      LAKE_CACHE_DIR: ${{ runner.temp }}/lake-cache
       LAKE_ARTIFACT_CACHE: "1"
       LAKE_RESTORE_ARTIFACTS: "1"
     steps:
@@ -114,6 +113,7 @@ jobs:
             rm -f elan-init elan-init.tar.gz
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "LAKE_CACHE_DIR=${RUNNER_TEMP}/lake-cache" >> "$GITHUB_ENV"
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

@@ -75,6 +75,7 @@ python3 -B traceability/oasis_tex.py --write
 python3 -B traceability/oasis_tex.py --check
 python3 -B traceability/check_trace.py
 python3 -B tools/lint/spec_structure.py
+python3 -B tools/lint/build_hygiene.py
 python3 -B run_tests.py --require-oracle --oracle .lake/build/bin/lean_virtio_oracle
 python3 -B tools/viewer/build_site.py
 ```

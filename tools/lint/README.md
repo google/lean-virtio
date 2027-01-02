@@ -14,19 +14,23 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
-# Structural Specification Linter (`tools/lint/`)
+# Structural & Build Hygiene Linters (`tools/lint/`)
 
-`spec_structure.py` audits `LeanVirtio/Spec/` for **structural blind spots** —
-specification fields, flags, or device modules that compile cleanly in Lean 4
-but silently fail to constrain behavior (for example, a config knob that no
-executable check reads, or a boolean state flag that is written but never
-tested).
+`tools/lint/` provides two deterministic, fail-closed linters:
 
-It consumes kernel-exact field-liveness data from `build/export.json`
-(`lake exe trace_export`), `build/sentences.json`, `traceability/ledgers/`,
-and [`allowlist.toml`](allowlist.toml), failing closed on any violation.
+1. **`spec_structure.py` (Rules S1–S5)** — audits `LeanVirtio/Spec/` for
+   structural specification blind spots (config knobs or boolean state flags
+   that compile cleanly in Lean 4 but never constrain executable behavior,
+   missing device artifacts/certificates, or unguarded protocol ordering
+   clauses). Consumes `build/export.json`, `build/sentences.json`,
+   `traceability/ledgers/`, and [`allowlist.toml`](allowlist.toml).
+2. **`build_hygiene.py` (Rules B1–B4)** — protects Lean 4.35 clean and
+   incremental build performance against `import all` regressions, cross-layer
+   import DAG coupling, depth creep, and `.olean.private` artifact bloat, and
+   renders a Markdown build summary for `$GITHUB_STEP_SUMMARY` from
+   `lake --no-ansi build` logs.
 
-## Rules (S1–S5)
+## Structural Rules (S1–S5)
 
 | Rule | Name | What it enforces |
 | :--- | :--- | :--- |
@@ -37,6 +41,15 @@ and [`allowlist.toml`](allowlist.toml), failing closed on any violation.
 | **S4** | Per-Device Symmetry | Every concrete device `<Dev>` under `LeanVirtio/Spec/Device/` must provide mirrored `Spec/`, `Proofs/`, and `Proofs/Witnesses/` modules (`S4a`), non-zero `S*`/`P*`/`M*` mutants in `tools/mutation/device.py` (`S4b`), 100% constructor theorem coverage in `Protocol.lean` (`S4c`), both descriptor-presence flags in `DeviceEvent.chain` and references to each event in the corresponding executors (`S4d`), and a binder-free public `DeviceSpec` paired by its exact spec argument with a closed, binder-free, axiom-clean, `native_decide`-free `theorem ... : DeviceCertified <spec> _` verified kernel-exactly from `export.json` (`S4e`). |
 | **S5** | Temporal Flow Closure | Every temporal/causal ordering sentence (e.g. `"before"`, `"only after"`, `"in response to"`) in a `kind = "protocol"` walkthrough in `traceability/ledgers/*.toml` must be backed by a negative witness, an ambiguity counterexample, or an explicit `order_witness`. |
 
+## Build Hygiene Rules (B1–B4)
+
+| Rule | Name | What it enforces |
+| :--- | :--- | :--- |
+| **B1** | Zero `import all` | Forbids `import all` across `LeanVirtio.lean` and `LeanVirtio/**/*.lean` so `.olean.private` edits do not trigger cascading downstream rebuilds. |
+| **B2** | Import DAG Layer Boundaries | Keeps `Spec.*` isolated from `Proofs`/`Oracle`/`Tools`, keeps `LeanVirtio` isolated from `Oracle`/`Tools`, restricts full `Lean` imports to `Tools.*`, keeps `Proofs.Device.*` and `Proofs.Virtqueue.Consumer.*` decoupled from heavy `Virtqueue.StateMachine.*` and full `Transport.{Pci,Mmio}` modules, and keeps `StateMachine.Queue` decoupled from `Split.NotificationConformance`. |
+| **B3** | Import DAG Depth Budget | Enforces an unweighted internal import DAG depth cap (`<= 22`, warning above `20`). |
+| **B4** | `.olean` Artifact Budget | When `.lake/build/lib/lean` is present, enforces deterministic per-module and total `.olean.private` size caps. |
+
 ## Usage & Testing
 
 ```bash
@@ -44,9 +57,10 @@ and [`allowlist.toml`](allowlist.toml), failing closed on any violation.
 lake exe trace_export --out build/export.json
 python3 -B traceability/oasis_tex.py --write
 
-# Run the structural linter (S1-S5)
+# Run the structural linter (S1-S5) and build hygiene linter (B1-B4)
 python3 -B tools/lint/spec_structure.py
+python3 -B tools/lint/build_hygiene.py
 
-# Run the linter's own unit tests
+# Run the linters' own unit tests
 python3 -B -m unittest discover -s tools/lint/tests -v
 ```
