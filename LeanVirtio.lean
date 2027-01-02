@@ -31,18 +31,10 @@ umbrellas `LeanVirtio.Spec.Virtqueue`, `LeanVirtio.Spec.Transport`, and
 module
 
 public import LeanVirtio.Spec
-import all LeanVirtio.Spec
 public import LeanVirtio.Proofs
-import all LeanVirtio.Proofs
 public import LeanVirtio.Ambiguities
-import all LeanVirtio.Ambiguities
 public import LeanVirtio.RC11.Basic
-import all LeanVirtio.RC11.Basic
 public import LeanVirtio.RC11.Relations
-import all LeanVirtio.RC11.Relations
 public import LeanVirtio.RC11.Consistency
-import all LeanVirtio.RC11.Consistency
 public import LeanVirtio.RC11.Litmus
-import all LeanVirtio.RC11.Litmus
 public import LeanVirtio.RC11.Robustness
-import all LeanVirtio.RC11.Robustness

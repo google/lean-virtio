@@ -22,10 +22,9 @@ Shared helper theorems over `Core.Basic` used by both Split and Packed proofs.
 module
 
 public import LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Basic
 meta import LeanVirtio.Spec.Basic
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
+import Std.Tactic.BVDecide
+meta import LeanVirtio.Trace.Attr
 
 @[expose] public section
 

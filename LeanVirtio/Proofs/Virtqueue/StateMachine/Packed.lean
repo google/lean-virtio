@@ -46,24 +46,10 @@ Drain-Recheck Theorems for the Packed Virtqueue Driver & Device State Machines (
 module
 
 public import LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
-import all LeanVirtio.Proofs.Virtqueue.Packed.Indirect
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Device
-import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-import all LeanVirtio.Spec.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
-import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
-import all LeanVirtio.Spec.Virtqueue.Ordering.Split
-import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
+public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
+import LeanVirtio.Proofs.Virtqueue.Packed.Indirect
+import LeanVirtio.Proofs.Virtqueue.Packed.Layout
+meta import LeanVirtio.Trace.Attr
 
 @[expose] public section
 
@@ -121,64 +107,6 @@ def packedPos (size k : Nat) : PackedIndex :=
   have h15 := PackedIndexAux.testBit_markAvailFlags baseFlags w 15 (by decide)
   simp only [PackedIndexAux.availBit_eq, PackedIndexAux.usedBit_eq, h7, h15]
   cases w <;> simp
-
-/-- Bit-level `availBit`, `usedBit`, and `isWrite` of the used descriptor committed by
-    `stepPackedDevice` (§2.8.1, §2.8.3, §2.8.4). -/
-@[oasis_helper] theorem packedEncodeUsedFlags_bits_and_write (bid written : Nat) (w : Bool)
-    (hbid : bid < U16_MOD) (hwr : written < U32_MOD) :
-    let writeFlag := if written > 0 then VIRTQ_DESC_F_WRITE else 0#16
-    let ud : PackedDesc := {
-      addr  := 0#64
-      len   := BitVec.ofNat 32 written
-      id    := BitVec.ofNat 16 bid
-      flags := packedEncodeUsedFlags writeFlag w
-    }
-    ud.availBit = w ∧
-    ud.usedBit = w ∧
-    packedDescIsUsed ud w = true ∧
-    packedDrvConsumeUsedDesc w ud = some (bid, written) := by
-  intro writeFlag ud
-  have h7 := PackedIndexAux.testBit_markUsedFlags writeFlag w 7 (by decide)
-  have h15 := PackedIndexAux.testBit_markUsedFlags writeFlag w 15 (by decide)
-  have ha : ud.availBit = w := by
-    dsimp only [ud]
-    rw [packedEncodeUsedFlags_eq_markUsedFlags, PackedIndexAux.availBit_eq]
-    dsimp only
-    rw [h7]; simp
-  have hu : ud.usedBit = w := by
-    dsimp only [ud]
-    rw [packedEncodeUsedFlags_eq_markUsedFlags, PackedIndexAux.usedBit_eq]
-    dsimp only
-    rw [h15]; simp
-  have hus : packedDescIsUsed ud w = true := by
-    unfold packedDescIsUsed
-    rw [ha, hu]; simp
-  refine ⟨ha, hu, hus, ?_⟩
-  have ⟨hw_san, _, _, hus_san⟩ := packedDrvIgnoreUsedNextFlag_preserves_status ud w
-  unfold packedDrvConsumeUsedDesc
-  dsimp only at hw_san hus_san ⊢
-  rw [hus_san, hus, ite_eq_left rfl, hw_san]
-  have hisW : ud.isWrite = decide (written > 0) := by
-    dsimp only [ud, writeFlag, PackedDesc.isWrite]
-    rw [packedEncodeUsedFlags_eq_markUsedFlags]
-    have h1 := PackedIndexAux.testBit_markUsedFlags (if written > 0 then VIRTQ_DESC_F_WRITE else 0#16) w 1 (by decide)
-    have hbit : (markUsedFlags (if written > 0 then VIRTQ_DESC_F_WRITE else 0#16) w &&&
-        VIRTQ_DESC_F_WRITE != 0#16) =
-        (markUsedFlags (if written > 0 then VIRTQ_DESC_F_WRITE else 0#16) w).getLsbD 1 :=
-      PackedIndexAux.and_shiftLeft_ne_zero _ 1 (by decide)
-    rw [hbit, h1]
-    by_cases hpos : written > 0
-    · simp [hpos, VIRTQ_DESC_F_WRITE]
-    · simp [hpos]
-  have hid_eq : ud.id.toNat = bid :=
-    Nat.mod_eq_of_lt hbid
-  have hlen_eq : ud.len.toNat = written :=
-    Nat.mod_eq_of_lt hwr
-  rw [hisW, hid_eq, hlen_eq]
-  by_cases hpos : written > 0
-  · simp [hpos]
-  · have hz : written = 0 := by omega
-    subst hz; simp
 
 /-! ## 2. Genuine Driver-to-Device Packed Chain Acceptance Theorems (§2.8.6, §2.8.7, §2.8.19, §2.8.21) -/
 

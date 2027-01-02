@@ -40,7 +40,6 @@ public import LeanVirtio.Spec.Lifecycle.ConfigSpace
 public import LeanVirtio.Spec.Transport.Pci
 public import LeanVirtio.Spec.Transport.Mmio
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 
 @[expose] public section
 

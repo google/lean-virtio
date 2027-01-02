@@ -49,10 +49,10 @@ Provides kernel-checked (`decide` / `rfl` / `simp`) constructive witnesses valid
 
 module
 
-public import LeanVirtio.Proofs.Device.Entropy.Runtime
+public import LeanVirtio.Spec.Device.Entropy.Runtime
+public import LeanVirtio.Proofs.Witnesses.Device.Fixtures
 meta import LeanVirtio.Spec.Device.Entropy.Protocol
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
+meta import LeanVirtio.Trace.Attr
 
 public section
 
@@ -66,17 +66,10 @@ set_option maxRecDepth 4096
 
 /-! ## Shared Witness Fixtures -/
 
-@[expose] def witnessRam : RamLayout :=
-  { ranges := [{ addr := 0x100000000, len := 0x100000 }] }
-
-@[expose] def witnessPol : QueuePolicy := QueuePolicy.oasisStrict
-
 @[expose] def witnessEntCfg (maxChunk : Option Nat := none) : EntropyConfig :=
   { source   := some fun i => #v[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88][i % 8]
     maxChunk := maxChunk
     policy   := EntropyPolicy.oasisStrict }
-
-@[expose] def sentinelMem : ByteMem := fun _ => 0xEE
 
 -- A partial fill advances the oracle by the bytes returned, not the buffer capacity.
 #guard

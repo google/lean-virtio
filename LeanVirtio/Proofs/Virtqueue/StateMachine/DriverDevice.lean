@@ -38,30 +38,12 @@ Strong Theorems for Virtqueue Driver & Device State Machines
 
 module
 
-public import LeanVirtio.Spec.Virtqueue
-import all LeanVirtio.Spec.Virtqueue
-public import LeanVirtio.Proofs.Virtqueue.Split.Layout
-import all LeanVirtio.Proofs.Virtqueue.Split.Layout
-public import LeanVirtio.Proofs.Virtqueue.Packed.Layout
-import all LeanVirtio.Proofs.Virtqueue.Packed.Layout
-public import LeanVirtio.Proofs.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.Queue
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Device
-import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-import all LeanVirtio.Spec.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
-import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
-import all LeanVirtio.Spec.Virtqueue.Ordering.Split
-import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
+public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
+public import LeanVirtio.Proofs.Virtqueue.Packed.Index
+public import LeanVirtio.Proofs.Virtqueue.StateMachine.Helpers
+import LeanVirtio.Proofs.Virtqueue.Split.Notification
+import LeanVirtio.Proofs.Virtqueue.Packed.Notification
+meta import LeanVirtio.Trace.Attr
 
 @[expose] public section
 
@@ -357,14 +339,6 @@ theorem writeIndexedEntries_length {α : Type} (tbl : List α) (pairs : List (Na
   by_cases hlast : (base + k) % size + 1 = size
   · simp [hlast]
   · rw [ite_eq_right hlast, Nat.mod_eq_of_lt (by omega)]
-
-/-- `packedEncodeAvailFlags` and `packedEncodeUsedFlags` coincide with `Strong.markAvailFlags`
-    and `Strong.markUsedFlags`. -/
-@[oasis_helper] theorem packedEncodeAvailFlags_eq_markAvailFlags (f : BitVec 16) (w : Bool) :
-    packedEncodeAvailFlags f w = markAvailFlags f w := rfl
-
-@[oasis_helper] theorem packedEncodeUsedFlags_eq_markUsedFlags (f : BitVec 16) (w : Bool) :
-    packedEncodeUsedFlags f w = markUsedFlags f w := rfl
 
 /-- **Algebraic Out-of-Order Wrap-Counter Folding Identity (§2.8.1, §2.8.12, §2.8.22)**:
     Sequentially advancing a Packed Virtqueue cursor `(index, wrapCounter)` across any list of

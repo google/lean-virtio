@@ -24,11 +24,9 @@ and configuration-change notification signaling.
 
 module
 
+public import LeanVirtio.Spec.Basic
 public import LeanVirtio.Spec.Features
-public import LeanVirtio.Spec.Lifecycle.Status
-public import LeanVirtio.Spec.Lifecycle.StateMachine
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
+meta import LeanVirtio.Trace.Attr
 
 @[expose] public section
 

@@ -41,7 +41,9 @@ reference RC11 table cross-checked with `herd7` 7.58 (`rc11.cat`) and `GenMC` v0
 module
 
 public import LeanVirtio.RC11.Consistency
-import all LeanVirtio.RC11.Consistency
+public meta import LeanVirtio.RC11.Basic
+public meta import LeanVirtio.RC11.Relations
+public meta import LeanVirtio.RC11.Consistency
 
 @[expose] public section
 

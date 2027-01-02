@@ -28,7 +28,6 @@ and the soundness theorem `SCConsistent.toConsistent`.
 module
 
 public import LeanVirtio.RC11.Relations
-import all LeanVirtio.RC11.Relations
 
 @[expose] public section
 

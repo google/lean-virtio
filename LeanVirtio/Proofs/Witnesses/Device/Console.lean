@@ -49,11 +49,14 @@ Provides kernel-checked (`decide`) constructive witnesses validating:
 
 module
 
-public import LeanVirtio.Proofs.Device.Console.Runtime
-public import LeanVirtio.Proofs.Witnesses.Device.Entropy
+public import LeanVirtio.Spec.Device.Console.Runtime
+public import LeanVirtio.Proofs.Witnesses.Device.Fixtures
+import LeanVirtio.Proofs.Device.Console.Protocol
+import LeanVirtio.Proofs.Device.Console.Runtime.Common
+import LeanVirtio.Proofs.Device.Console.Runtime.Pci
+import LeanVirtio.Proofs.Device.Console.Runtime.Mmio
 meta import LeanVirtio.Spec.Device.Console.Protocol
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
+meta import LeanVirtio.Trace.Attr
 
 public section
 

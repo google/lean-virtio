@@ -20,18 +20,14 @@ limitations under the License.
 module
 
 public import LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
-import all LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
 public import LeanVirtio.Proofs.Virtqueue.Split.Chain
-import all LeanVirtio.Proofs.Virtqueue.Split.Chain
 public import LeanVirtio.Proofs.Witnesses.Virtqueue
-import all LeanVirtio.Proofs.Witnesses.Virtqueue
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Packed
+import LeanVirtio.Spec.Basic
+import LeanVirtio.Spec.Features
+import LeanVirtio.Spec.Virtqueue.Common
+import LeanVirtio.Spec.Virtqueue.Split
+import LeanVirtio.Spec.Virtqueue.Packed
 
 @[expose] public section
 
@@ -316,5 +312,105 @@ theorem T2_writeBytes_preserves_readable_stream
   intro ha_in
   exact (T2_pairwise_disjoint_iff_flatRanges_disjoint readable writable).mp h_disj
     a ha (h_addrs a ha_in)
+
+/-- Writing `vals` along duplicate-free addresses `addrs` (`vals.length ≤ addrs.length`) and reading
+    back along `addrs` yields `vals` as its exact `vals.length`-byte prefix. -/
+@[oasis_helper] theorem writeBytes_read_prefix_of_nodup
+    (mem : ByteMem) (addrs : List Nat) (vals : List UInt8)
+    (hnd : addrs.Nodup) (hle : vals.length ≤ addrs.length) :
+    (addrs.map (writeBytes mem addrs vals)).take vals.length = vals := by
+  induction addrs generalizing mem vals with
+  | nil =>
+    cases vals with
+    | nil => rfl
+    | cons _ _ => simp at hle
+  | cons a as ih =>
+    cases vals with
+    | nil => simp
+    | cons v vs =>
+      simp only [List.nodup_cons] at hnd
+      simp only [List.length_cons] at hle
+      simp only [writeBytes, List.map_cons, List.length_cons, List.take_succ_cons]
+      have hhead : writeBytes (writeByte mem a v) as vs a = v := by
+        rw [writeBytes_frame _ _ _ _ hnd.1]
+        simp [writeByte]
+      rw [hhead, ih (writeByte mem a v) vs hnd.2 (by omega)]
+
+/-- Every individual `GuestRange` flattens to a duplicate-free sequence of byte addresses. -/
+@[oasis_helper] theorem GuestRange.flat_nodup (r : GuestRange) : r.flat.Nodup := by
+  unfold GuestRange.flat
+  have hinj : ∀ x ∈ List.range r.len, ∀ y ∈ List.range r.len, r.addr + x = r.addr + y → x = y := by
+    intro x _ y _ heq; omega
+  have haux : ∀ (xs : List Nat), xs.Nodup →
+      (∀ x ∈ xs, ∀ y ∈ xs, r.addr + x = r.addr + y → x = y) →
+      (xs.map (fun i => r.addr + i)).Nodup := by
+    intro xs hnd hi
+    induction xs with
+    | nil => exact List.nodup_nil
+    | cons a tl iht =>
+      simp only [List.nodup_cons, List.map_cons, List.mem_map] at hnd ⊢
+      refine ⟨?_, iht hnd.2 (fun x hx y hy => hi x (List.mem_cons_of_mem _ hx) y (List.mem_cons_of_mem _ hy))⟩
+      rintro ⟨b, hb, hba⟩
+      have hab : a = b := hi a List.mem_cons_self b (List.mem_cons_of_mem _ hb) hba.symm
+      subst hab; exact hnd.1 hb
+  exact haux (List.range r.len) List.nodup_range hinj
+
+/-- Any pairwise `GuestRange.disjoint` scatter-gather range list flattens to a duplicate-free
+    sequence of byte addresses (`(flatRanges rs).Nodup`). -/
+@[oasis_helper] theorem flatRanges_nodup_of_pairwise_disjoint {rs : List GuestRange}
+    (hpw : rs.Pairwise GuestRange.disjoint) : (flatRanges rs).Nodup := by
+  induction rs with
+  | nil => simp [flatRanges_nil]
+  | cons r rest ih =>
+    simp only [List.pairwise_cons] at hpw
+    rw [flatRanges_cons, List.nodup_append]
+    refine ⟨GuestRange.flat_nodup r, ih hpw.2, ?_⟩
+    intro a har b hbrest hab
+    subst hab
+    have hdisj := (T2_pairwise_disjoint_iff_flatRanges_disjoint [r] rest).mp
+      (fun x hx y hy => by simp only [List.mem_singleton] at hx; subst hx; exact hpw.1 y hy)
+    exact hdisj a (by simp [flatRanges_cons, flatRanges_nil, har]) hbrest
+
+/-- Total byte length across `rs` equals `(rs.map GuestRange.len).sum`. -/
+@[oasis_helper] theorem totalRangeBytes_eq_sum_len (rs : List GuestRange) :
+    totalRangeBytes rs = (rs.map GuestRange.len).sum := by
+  induction rs with
+  | nil => rfl
+  | cons r rest ih =>
+    unfold totalRangeBytes at ih ⊢
+    simp [ih]
+
+
+/-- **Scatter-Gather Payload Round-Trip & `FramingEquiv` (`T3`) Representation Independence (§2.7.4.1)**:
+    Writing `payload` (`payload.length ≤ totalRangeBytes rs`) along `flatRanges rs` for any pairwise
+    disjoint scatter-gather list `rs` yields `payload` as the exact `payload.length`-byte prefix of
+    `readByteStream` — both under `rs` and under **any** re-segmented framing `altRs` satisfying
+    `FramingEquiv altRs rs`. -/
+@[oasis_helper] theorem readByteStream_writeBytes_exact_and_framingIndependent
+    (mem : ByteMem) {rs altRs : List GuestRange} (payload : List UInt8)
+    (hpw : rs.Pairwise GuestRange.disjoint)
+    (hlen : payload.length ≤ totalRangeBytes rs)
+    (hframe : FramingEquiv altRs rs) :
+    let mem' := writeBytes mem (flatRanges rs) payload
+    (readByteStream mem' rs).take payload.length = payload ∧
+    (readByteStream mem' altRs).take payload.length = payload ∧
+    readByteStream (writeBytes mem (flatRanges altRs) payload) altRs =
+      readByteStream mem' rs := by
+  have hnd := flatRanges_nodup_of_pairwise_disjoint hpw
+  have hlen_flat : payload.length ≤ (flatRanges rs).length := by
+    rw [flatRanges_length]; exact hlen
+  have hexact : (readByteStream (writeBytes mem (flatRanges rs) payload) rs).take payload.length = payload := by
+    unfold readByteStream
+    exact writeBytes_read_prefix_of_nodup mem (flatRanges rs) payload hnd hlen_flat
+  refine ⟨hexact, ?_, ?_⟩
+  · have hfi := readByteStream_take_framingIndependent payload.length altRs rs
+      (writeBytes mem (flatRanges rs) payload) hframe
+    dsimp only at hfi
+    rw [hfi]
+    exact hexact
+  · unfold FramingEquiv at hframe
+    unfold readByteStream
+    rw [hframe]
+
 
 end LeanVirtio.Strong

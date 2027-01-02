@@ -30,7 +30,6 @@ public import LeanVirtio.Spec.Lifecycle.Status
 public import LeanVirtio.Spec.Lifecycle.StateMachine
 public import LeanVirtio.Spec.Virtqueue.StateMachine.Queue
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 
 @[expose] public section
 

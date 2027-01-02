@@ -23,7 +23,7 @@ and ambiguity counterexamples) to requirement IDs in `traceability/ledgers/*.tom
 
 module
 
-public import Lean
+public import Lean.Attributes
 
 @[expose] public section
 

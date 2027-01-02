@@ -40,51 +40,28 @@ under `oasisStrict`:
 module
 
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 public import LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Basic
 public import LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Features
 public import LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Common
 public import LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Split
 public import LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.Packed
 public import LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
 public import LeanVirtio.Spec.Virtqueue.StateMachine.Device
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Device
 public import LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
-import all LeanVirtio.Spec.Virtqueue.Consumer.ByteStream
 public import LeanVirtio.Spec.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Spec.Virtqueue.Consumer.Contracts
 public import LeanVirtio.Spec.Lifecycle.Status
-import all LeanVirtio.Spec.Lifecycle.Status
 public import LeanVirtio.Spec.Lifecycle.StateMachine
-import all LeanVirtio.Spec.Lifecycle.StateMachine
 public import LeanVirtio.Spec.Lifecycle.ConfigSpace
-import all LeanVirtio.Spec.Lifecycle.ConfigSpace
 public import LeanVirtio.Spec.Transport.QueueSlot
-import all LeanVirtio.Spec.Transport.QueueSlot
 public import LeanVirtio.Spec.Transport.Pci
-import all LeanVirtio.Spec.Transport.Pci
 public import LeanVirtio.Spec.Transport.Mmio
-import all LeanVirtio.Spec.Transport.Mmio
 public import LeanVirtio.Spec.Transport.Runtime
-import all LeanVirtio.Spec.Transport.Runtime
 public import LeanVirtio.Spec.Device.Framework
-import all LeanVirtio.Spec.Device.Framework
 public import LeanVirtio.Spec.Device.Runtime
-import all LeanVirtio.Spec.Device.Runtime
 public import LeanVirtio.Spec.Device.Entropy.Protocol
-import all LeanVirtio.Spec.Device.Entropy.Protocol
 public import LeanVirtio.Spec.Device.Entropy.Runtime
-import all LeanVirtio.Spec.Device.Entropy.Runtime
 public import LeanVirtio.Spec.Device.Console.Protocol
-import all LeanVirtio.Spec.Device.Console.Protocol
 public import LeanVirtio.Spec.Device.Console.Runtime
-import all LeanVirtio.Spec.Device.Console.Runtime
 
 public section
 

@@ -30,10 +30,10 @@ Formalizes the modern OASIS VIRTIO 1.4 MMIO transport (version 2, `VIRTIO_F_VERS
 
 module
 
+public import LeanVirtio.Spec.Lifecycle.StateMachine
 public import LeanVirtio.Spec.Lifecycle.ConfigSpace
 public import LeanVirtio.Spec.Transport.QueueSlot
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
+meta import LeanVirtio.Trace.Attr
 
 @[expose] public section
 

@@ -30,10 +30,10 @@ Formalizes the modern OASIS VIRTIO 1.4 PCI transport (`VIRTIO_F_VERSION_1`):
 
 module
 
+public import LeanVirtio.Spec.Lifecycle.StateMachine
 public import LeanVirtio.Spec.Lifecycle.ConfigSpace
 public import LeanVirtio.Spec.Transport.QueueSlot
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
+meta import LeanVirtio.Trace.Attr
 
 @[expose] public section
 

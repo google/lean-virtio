@@ -31,6 +31,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      LAKE_ARTIFACT_CACHE: "1"
+      LAKE_RESTORE_ARTIFACTS: "1"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,13 +47,14 @@ jobs:
           path: ~/.elan
           key: ${{ runner.os }}-elan-${{ hashFiles('lean-toolchain') }}
 
-      - name: Cache Lake build artifacts
+      - name: Cache Lake artifact cache
+        id: lake-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .lake/build
-          key: ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'LeanVirtio.lean', 'LeanVirtio/**/*.lean') }}
+          path: ${{ runner.temp }}/lake-cache
+          key: ${{ runner.os }}-lake-cache-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}-${{ hashFiles('LeanVirtio.lean', 'LeanVirtio/**/*.lean') }}
           restore-keys: |
-            ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}-
+            ${{ runner.os }}-lake-cache-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}-
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -72,10 +76,23 @@ jobs:
             rm -f elan-init elan-init.tar.gz
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "LAKE_CACHE_DIR=${RUNNER_TEMP}/lake-cache" >> "$GITHUB_ENV"
 
       - name: Build specification, theorems, oracle, and tooling
         run: |
-          lake build
+          set -o pipefail
+          t0=$(python3 -c 'import time; print(time.monotonic())')
+          lake --no-ansi build -o "${RUNNER_TEMP}/lake-outputs.jsonl" 2>&1 | tee "${RUNNER_TEMP}/lake-build.log"
+          wall_s=$(python3 -c 'import sys, time; print(f"{time.monotonic() - float(sys.argv[1]):.3f}")' "$t0")
+          echo "LAKE_BUILD_WALL_S=${wall_s}" >> "$GITHUB_ENV"
+
+      - name: Check build hygiene (B1-B4) and publish build summary
+        run: |
+          python3 -B tools/lint/build_hygiene.py \
+            --require-olean \
+            --lake-log "${RUNNER_TEMP}/lake-build.log" \
+            --wall-seconds "${LAKE_BUILD_WALL_S}" \
+            --summary-out "${GITHUB_STEP_SUMMARY}"
 
       - name: Check generated wire offsets
         run: lake env lean --run LeanVirtio/Tools/WireOffsets.lean --check
@@ -97,3 +114,11 @@ jobs:
       - name: Spec viewer build
         run: |
           python3 -B tools/viewer/build_site.py
+
+      - name: Prune Lake artifact cache before saving
+        if: steps.lake-cache.outputs.cache-hit != 'true'
+        run: |
+          lake cache stage "${RUNNER_TEMP}/lake-outputs.jsonl" "${RUNNER_TEMP}/lake-staged"
+          lake cache clean
+          lake cache unstage "${RUNNER_TEMP}/lake-staged"
+          rm -rf "${RUNNER_TEMP}/lake-staged" "${RUNNER_TEMP}/lake-outputs.jsonl"

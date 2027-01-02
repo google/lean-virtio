@@ -38,25 +38,10 @@ pre-allocation guard drops, and single-clause omissions cannot survive:
 module
 
 public import LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
-import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
-public import LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Device
-import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-import all LeanVirtio.Spec.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
-import all LeanVirtio.Spec.Virtqueue.Ordering.Split
-import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
+public import LeanVirtio.Spec.Virtqueue.StateMachine.Driver
+import LeanVirtio.Proofs.Virtqueue.Consumer.Contracts
+import LeanVirtio.Proofs.Virtqueue.StateMachine.Helpers
+meta import LeanVirtio.Trace.Attr
 
 @[expose] public section
 

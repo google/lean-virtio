@@ -29,11 +29,11 @@ rejection witnesses exercising all Phase 2 defect classes:
 
 module
 
-public import LeanVirtio.Proofs.Transport.Pci
-public import LeanVirtio.Proofs.Transport.Mmio
+public import LeanVirtio.Spec.Transport.Pci
+public import LeanVirtio.Spec.Transport.Mmio
+public import LeanVirtio.Proofs.Lifecycle
 meta import LeanVirtio.Spec.Lifecycle.ConfigSpace
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
+meta import LeanVirtio.Trace.Attr
 
 public section
 

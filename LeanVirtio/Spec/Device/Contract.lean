@@ -39,7 +39,6 @@ module
 
 public import LeanVirtio.Spec.Device.Framework
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 
 set_option autoImplicit false
 

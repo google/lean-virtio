@@ -29,28 +29,10 @@ and provides constructive positive and single-violation negative witnesses.
 module
 
 public import LeanVirtio.Spec.Virtqueue.Consumer.Contracts
-meta import LeanVirtio.Spec.Virtqueue.Consumer.Contracts
-import all LeanVirtio.Spec.Virtqueue.Consumer.Contracts
+public meta import LeanVirtio.Spec.Virtqueue.Consumer.Contracts
 public import LeanVirtio.Proofs.Virtqueue.Consumer
-import all LeanVirtio.Proofs.Virtqueue.Consumer
-public import LeanVirtio.Proofs.Virtqueue.StateMachine.Completeness
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.Completeness
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Device
-import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-import all LeanVirtio.Spec.Virtqueue.Consumer.WorkerTrace
-import all LeanVirtio.Spec.Virtqueue.Ordering.Contract
-import all LeanVirtio.Spec.Virtqueue.Ordering.Split
-import all LeanVirtio.Spec.Virtqueue.Ordering.Packed
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
+import LeanVirtio.Proofs.Virtqueue.StateMachine.Helpers
+meta import LeanVirtio.Trace.Attr
 
 @[expose] public section
 
@@ -221,8 +203,23 @@ private theorem completion_length {pol : QueuePolicy} {ram : RamLayout}
     {dev dev' : SplitDevState} {headIdx : BitVec 16} {n : Nat} {elem : UsedElem} {flag : Bool}
     (h : stepSplitQueue pol ram dev (.completeUsed headIdx n) = (dev', .completed elem flag)) :
     elem.len.toNat = n := by
-  cases (Strong.stepSplitQueue_iff_rel pol ram dev (.completeUsed headIdx n) dev' (.completed elem flag)).mp h with
-  | completeUsed_ok _ _ _ _ hlt => exact Nat.mod_eq_of_lt hlt
+  unfold stepSplitQueue at h
+  split at h
+  · simp at h
+  · cases hfind : dev.inFlight.find? (fun r => r.headIdx == headIdx) with
+    | none => simp [hfind] at h
+    | some req =>
+      simp only [hfind] at h
+      split at h
+      · simp at h
+      · split at h
+        · simp at h
+        · split at h
+          · simp at h
+          · rename_i hlt
+            simp only [Prod.mk.injEq, SplitStepOutcome.completed.injEq] at h
+            rcases h with ⟨_, rfl, _⟩
+            exact Nat.mod_eq_of_lt (Nat.lt_of_not_le hlt)
 
 private theorem run_stores_eq (state : ByteMem × SplitSharedRing) (stores log : List SplitConsumerStore) :
     runSplitConsumerStores state stores log =

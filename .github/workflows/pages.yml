@@ -73,6 +73,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      LAKE_ARTIFACT_CACHE: "1"
+      LAKE_RESTORE_ARTIFACTS: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,13 +89,14 @@ jobs:
           path: ~/.elan
           key: ${{ runner.os }}-elan-${{ hashFiles('lean-toolchain') }}
 
-      - name: Cache Lake build artifacts
+      - name: Cache Lake artifact cache
+        id: lake-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .lake/build
-          key: ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'LeanVirtio.lean', 'LeanVirtio/**/*.lean') }}
+          path: ${{ runner.temp }}/lake-cache
+          key: ${{ runner.os }}-lake-cache-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}-${{ hashFiles('LeanVirtio.lean', 'LeanVirtio/**/*.lean') }}
           restore-keys: |
-            ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}-
+            ${{ runner.os }}-lake-cache-${{ hashFiles('lean-toolchain', 'lakefile.toml') }}-
 
       - name: Install Elan (pinned)
         env:
@@ -109,6 +113,7 @@ jobs:
             rm -f elan-init elan-init.tar.gz
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "LAKE_CACHE_DIR=${RUNNER_TEMP}/lake-cache" >> "$GITHUB_ENV"
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -117,13 +122,21 @@ jobs:
 
       - name: Build Lean specs and export trace
         run: |
-          lake build
+          lake build -o "${RUNNER_TEMP}/lake-outputs.jsonl"
           lake exe trace_export --out build/export.json
           python3 -B traceability/oasis_tex.py --write
 
       - name: Build site
         run: |
           python3 -B tools/viewer/build_site.py --output-dir dist
+
+      - name: Prune Lake artifact cache before saving
+        if: steps.lake-cache.outputs.cache-hit != 'true'
+        run: |
+          lake cache stage "${RUNNER_TEMP}/lake-outputs.jsonl" "${RUNNER_TEMP}/lake-staged"
+          lake cache clean
+          lake cache unstage "${RUNNER_TEMP}/lake-staged"
+          rm -rf "${RUNNER_TEMP}/lake-staged" "${RUNNER_TEMP}/lake-outputs.jsonl"
 
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

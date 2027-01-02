@@ -16,21 +16,13 @@ limitations under the License.
 
 module
 
-public import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipSim
-public import LeanVirtio.Proofs.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Proofs.Virtqueue.StateMachine.Queue
-public import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
+public import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipCoupling
+import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedOwnershipSim
+import LeanVirtio.Proofs.Virtqueue.StateMachine.PackedReplay
+import LeanVirtio.Proofs.Virtqueue.StateMachine.DriverDevice
+import LeanVirtio.Proofs.Virtqueue.StateMachine.Queue
 meta import LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-import all LeanVirtio.Spec.Virtqueue.StateMachine.ClosedLoop
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
-import all LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Queue
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Driver
-import all LeanVirtio.Spec.Virtqueue.StateMachine.Device
+meta import LeanVirtio.Trace.Attr
 
 public section
 

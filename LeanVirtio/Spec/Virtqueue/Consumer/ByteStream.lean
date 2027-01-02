@@ -25,9 +25,7 @@ framing representation independence (`FramingIndependent`).
 module
 
 public import LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Basic
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 
 @[expose] public section
 

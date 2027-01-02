@@ -47,11 +47,12 @@ module
 
 public import LeanVirtio.Spec.Device.Entropy.Runtime
 public import LeanVirtio.Proofs.Device.Entropy.Protocol
-public import LeanVirtio.Proofs.Device.Runtime
-import all LeanVirtio.Proofs.Transport.Pci
+public import LeanVirtio.Proofs.Device.Runtime.Common
+public import LeanVirtio.Proofs.Device.Runtime.Pci
+public import LeanVirtio.Proofs.Device.Runtime.Mmio
+import LeanVirtio.Proofs.Transport.Pci.Inv
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Proofs.Transport.Mmio
+import LeanVirtio.Proofs.Transport.Mmio.Inv
 
 public section
 

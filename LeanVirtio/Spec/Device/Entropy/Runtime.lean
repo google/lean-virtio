@@ -32,7 +32,6 @@ module
 public import LeanVirtio.Spec.Device.Entropy.Protocol
 public import LeanVirtio.Spec.Device.Runtime
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 
 @[expose] public section
 

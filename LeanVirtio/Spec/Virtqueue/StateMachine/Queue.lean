@@ -23,14 +23,11 @@ fault taxonomy (`DEVICE_NEEDS_RESET`), clause checkers, and shared ring models.
 module
 
 public import LeanVirtio.Spec.Virtqueue.Split
-import all LeanVirtio.Spec.Virtqueue.Split
 public import LeanVirtio.Spec.Virtqueue.Packed
-import all LeanVirtio.Spec.Virtqueue.Packed
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
-import all LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Virtqueue.Common
+import LeanVirtio.Spec.Basic
+import LeanVirtio.Spec.Features
+import LeanVirtio.Spec.Virtqueue.Common
 
 @[expose] public section
 

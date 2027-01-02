@@ -23,11 +23,8 @@ notification obligations shared between Split (§2.7) and Packed (§2.8) Virtque
 module
 
 public import LeanVirtio.Spec.Basic
-import all LeanVirtio.Spec.Basic
 public import LeanVirtio.Spec.Features
-import all LeanVirtio.Spec.Features
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 
 @[expose] public section
 

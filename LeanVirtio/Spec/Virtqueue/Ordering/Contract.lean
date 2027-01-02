@@ -27,11 +27,9 @@ module
 
 public import LeanVirtio.Trace.Attr
 public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
 public import LeanVirtio.RC11.Consistency
-import all LeanVirtio.RC11.Consistency
 
-public section
+@[expose] public section
 
 namespace LeanVirtio
 
@@ -42,8 +40,7 @@ open LeanVirtio.Memory.RC11
 /-- `PairsSeparatedByFence pA pB pFence tr` holds iff for every pair of trace indices `i < j`
     where `tr[i]` satisfies `pA` and `tr[j]` satisfies `pB`, there exists an intermediate
     index `k` (`i < k < j`) holding a `.fence m` satisfying `pFence m`. -/
-@[expose,
-  oasis "split.ordering.memory_barriers" definition,
+@[oasis "split.ordering.memory_barriers" definition,
   oasis "packed.ordering.memory_barriers" definition]
 def PairsSeparatedByFence (pA pB : Label → Bool) (pFence : Mode → Bool)
     (tr : List Label) : Prop :=
@@ -52,7 +49,7 @@ def PairsSeparatedByFence (pA pB : Label → Bool) (pFence : Mode → Bool)
     ∃ (k : Nat) (hk : k < tr.length),
       i < k ∧ k < j ∧ ∃ m, tr[k] = .fence m ∧ pFence m = true
 
-private def isFencePred (pFence : Mode → Bool) : Label → Bool
+def isFencePred (pFence : Mode → Bool) : Label → Bool
   | .fence m => pFence m
   | _ => false
 
@@ -122,22 +119,22 @@ instance (pA pB : Label → Bool) (pFence : Mode → Bool) (tr : List Label) :
 /-! ## Label Matchers -/
 
 /-- True iff `l` is a read at location `loc`. -/
-@[expose] def isReadAt (loc : Nat) : Label → Bool
+def isReadAt (loc : Nat) : Label → Bool
   | .read l _ _ => l == loc
   | _ => false
 
 /-- True iff `l` is a write at location `loc`. -/
-@[expose] def isWriteAt (loc : Nat) : Label → Bool
+def isWriteAt (loc : Nat) : Label → Bool
   | .write l _ _ => l == loc
   | _ => false
 
 /-- True iff `l` is a read at a location satisfying `locPred`. -/
-@[expose] def isReadIn (locPred : Nat → Bool) : Label → Bool
+def isReadIn (locPred : Nat → Bool) : Label → Bool
   | .read l _ _ => locPred l
   | _ => false
 
 /-- True iff `l` is a write at a location satisfying `locPred`. -/
-@[expose] def isWriteIn (locPred : Nat → Bool) : Label → Bool
+def isWriteIn (locPred : Nat → Bool) : Label → Bool
   | .write l _ _ => locPred l
   | _ => false
 
@@ -148,7 +145,7 @@ instance (pA pB : Label → Bool) (pFence : Mode → Bool) (tr : List Label) :
 
 /-! ## Atomic Access Discipline for Control & Suppression Locations -/
 
-private def isControlAccessAtomic (locPred : Nat → Bool) : Label → Bool
+def isControlAccessAtomic (locPred : Nat → Bool) : Label → Bool
   | .read loc _ m => !locPred loc || m.isAtomic
   | .write loc _ m => !locPred loc || m.isAtomic
   | .fence _ => true

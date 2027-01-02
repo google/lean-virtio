@@ -29,11 +29,10 @@ Proves:
 
 module
 
-public import LeanVirtio.Spec.Transport
-import LeanVirtio.Proofs.Virtqueue.Split.Layout
-import LeanVirtio.Proofs.Virtqueue.Packed.Layout
-public meta import LeanVirtio.Trace.Attr
-import all LeanVirtio.Trace.Attr
+public import LeanVirtio.Spec.Lifecycle.StateMachine
+public import LeanVirtio.Spec.Lifecycle.ConfigSpace
+public import LeanVirtio.Spec.Transport.QueueSlot
+meta import LeanVirtio.Trace.Attr
 
 public section
 
