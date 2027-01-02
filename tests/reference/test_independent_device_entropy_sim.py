@@ -759,17 +759,18 @@ class SimEntropyDevice:
                 return "OK", (dbid, rd, wr, slots, None)
         return "FAULT", None
 
+    def _queue_matches(self, q: int, packed: bool) -> bool:
+        return (
+            q == ENTROPY_REQ_Q
+            and self.q_enabled
+            and not self.q_resetting
+            and self.aq_live
+            and self.aq_packed == packed
+        )
+
     def _pop_split(self, q: int, av_idx: int, head: int, d_map, i_map) -> Tuple[str, Optional[int]]:
-        if not self._live():
-            return "D_BLOCKED_NOT_LIVE", None
-        if q != ENTROPY_REQ_Q:
-            return "D_INVALID", None
-        if not self.q_enabled or self.q_resetting:
-            return "D_BLOCKED_DISABLED", None
-        if not self.aq_live or self.aq_packed:
-            return "D_INVALID", None
-        if self.aq_needs_reset:
-            return "D_BLOCKED_NOT_LIVE", None
+        if not self._live() or not self._queue_matches(q, packed=False) or self.aq_needs_reset:
+            return "D_REJECTED", None
         pending = (av_idx - self.s_next_avail) & 0xFFFF
         if pending > self.aq_size:
             return f"D_QFAULT:C{int(self._latch_fault())}", None
@@ -792,16 +793,8 @@ class SimEntropyDevice:
         return f"D_POP_S:{head}:{sum(l for _, l in wr)}", head
 
     def _pop_packed(self, q: int, d_map, i_map) -> Tuple[str, Optional[int]]:
-        if not self._live():
-            return "D_BLOCKED_NOT_LIVE", None
-        if q != ENTROPY_REQ_Q:
-            return "D_INVALID", None
-        if not self.q_enabled or self.q_resetting:
-            return "D_BLOCKED_DISABLED", None
-        if not self.aq_live or not self.aq_packed:
-            return "D_INVALID", None
-        if self.aq_needs_reset:
-            return "D_BLOCKED_NOT_LIVE", None
+        if not self._live() or not self._queue_matches(q, packed=True) or self.aq_needs_reset:
+            return "D_REJECTED", None
         st, info = self._walk_packed(d_map, i_map)
         if st == "IDLE":
             return "D_IDLE", None
@@ -822,14 +815,8 @@ class SimEntropyDevice:
         return f"D_POP_P:{bid}:{sum(l for _, l in wr)}", bid
 
     def _complete_proto(self, q: int, packed: bool, req_id: int) -> Tuple[str, Optional[Tuple]]:
-        if not self._can_drain():
-            return "D_BLOCKED_NOT_LIVE", None
-        if q != ENTROPY_REQ_Q:
-            return "D_INVALID", None
-        if not self.q_enabled or self.q_resetting:
-            return "D_BLOCKED_DISABLED", None
-        if not self.aq_live or self.aq_packed != packed:
-            return "D_INVALID", None
+        if not self._can_drain() or not self._queue_matches(q, packed):
+            return "D_REJECTED", None
         req = next((r for r in self.in_flight if r.req_id == req_id), None)
         if req is None:
             return f"D_QFAULT:C{int(self._latch_fault())}", None
@@ -858,14 +845,8 @@ class SimEntropyDevice:
         return f"D_COMP_P:{req_id}:{n}:{ui}.{int(uw)}", (req_id, n, ui, uw)
 
     def _notify_split(self, q: int, av_fl: int, used_ev: int) -> Tuple[str, bool]:
-        if not self._can_drain():
-            return "D_BLOCKED_NOT_LIVE", False
-        if q != ENTROPY_REQ_Q:
-            return "D_INVALID", False
-        if not self.q_enabled or self.q_resetting:
-            return "D_BLOCKED_DISABLED", False
-        if not self.aq_live or self.aq_packed:
-            return "D_INVALID", False
+        if not self._can_drain() or not self._queue_matches(q, packed=False):
+            return "D_REJECTED", False
         if (av_fl & ~1) != 0:
             return f"D_QFAULT:C{int(self._latch_fault())}", False
         if self.completed_since_chk == 0:
@@ -883,14 +864,8 @@ class SimEntropyDevice:
         return f"D_NOTIFY:{int(sent)}:{int(irq)}", irq
 
     def _notify_packed(self, q: int, mode: int, ev_i: int, ev_w: bool) -> Tuple[str, bool]:
-        if not self._can_drain():
-            return "D_BLOCKED_NOT_LIVE", False
-        if q != ENTROPY_REQ_Q:
-            return "D_INVALID", False
-        if not self.q_enabled or self.q_resetting:
-            return "D_BLOCKED_DISABLED", False
-        if not self.aq_live or not self.aq_packed:
-            return "D_INVALID", False
+        if not self._can_drain() or not self._queue_matches(q, packed=True):
+            return "D_REJECTED", False
         if mode == 3 or (mode == 2 and (not self.aq_event_idx or ev_i >= self.aq_size)):
             return f"D_QFAULT:C{int(self._latch_fault())}", False
         if self.completed_since_chk == 0:

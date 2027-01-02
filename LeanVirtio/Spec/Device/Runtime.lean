@@ -148,9 +148,8 @@ inductive DeviceQueueAction where
 
 /-- Observable outcome of a single `DeviceQueueAction` (derives `DecidableEq` for kernel witnesses). -/
 inductive DeviceQueueOutcome where
-  | blockedNotOperational
-  | blockedQueueDisabled
-  | invalidQueueOrMode
+  /-- The queue action was not admitted. The transport retains its own rejection reasons. -/
+  | rejected
   | idle
   | deferred
   | poppedSplit (req : SplitInFlightReq)
@@ -166,39 +165,21 @@ inductive DeviceQueueOutcome where
 
 /-- Classify the outcome of a `step*BridgedQueueOp` pop step into a `DeviceQueueOutcome`. -/
 def classifyPopBridgeOutcome : BridgeStepOutcome → DeviceQueueOutcome
-  | .blockedNotOperational => .blockedNotOperational
-  | .blockedQueueDisabled  => .blockedQueueDisabled
-  | .invalidQueueOrMode    => .invalidQueueOrMode
   | .splitStep (.popped req) _ _ _ => .poppedSplit req -- §2.7: Split pop never delivers IRQ or faults
   | .splitStep (.faultTriggered reason) _ _ cfgIrq => .queueFaulted reason cfgIrq -- §2.1.2: Split fault latched
   | .splitStep .spuriousKick _ _ _ => .idle -- §2.7.10.2: no pending available buffer
-  | .splitStep .haltedNeedsReset _ _ _ => .blockedNotOperational -- §2.1.2: queue halted
-  | .splitStep (.completed _ _) _ _ _ | .splitStep (.notified _) _ _ _ -- §2.7: unreachable for .popAvail
-  | .splitStep .eventIdxUpdated _ _ _ | .splitStep .resetDone _ _ _ => .invalidQueueOrMode -- §2.7: unreachable for .popAvail
   | .packedStep (.popped req) _ _ _ => .poppedPacked req -- §2.8: Packed pop never delivers IRQ or faults
   | .packedStep (.faultTriggered reason) _ _ cfgIrq => .queueFaulted reason cfgIrq -- §2.1.2: Packed fault latched
   | .packedStep .noAvail _ _ _ | .packedStep .spuriousKick _ _ _ => .idle -- §2.8: no available descriptor
-  | .packedStep .haltedNeedsReset _ _ _ => .blockedNotOperational -- §2.1.2: queue halted
-  | .packedStep (.completed _ _ _) _ _ _ | .packedStep (.notified _) _ _ _ -- §2.8: unreachable for .popAvail
-  | .packedStep .resetDone _ _ _ => .invalidQueueOrMode -- §2.8: unreachable for .popAvail
+  | _ => .rejected -- §2.1, §2.7, §2.8: blocked, halted or not a pop outcome
 
 /-- Classify the outcome of a `step*BridgedQueueOp` `checkUsedNotify` step into a `DeviceQueueOutcome`. -/
 def classifyNotifyBridgeOutcome : BridgeStepOutcome → DeviceQueueOutcome
-  | .blockedNotOperational => .blockedNotOperational
-  | .blockedQueueDisabled  => .blockedQueueDisabled
-  | .invalidQueueOrMode    => .invalidQueueOrMode
   | .splitStep (.notified sent) irq _ _ => .notified sent irq -- §2.7.7: used-buffer notification evaluated
   | .splitStep (.faultTriggered reason) _ _ cfgIrq => .queueFaulted reason cfgIrq -- §2.7.7.1: invalid avail flags
-  | .splitStep .haltedNeedsReset _ _ _ => .blockedNotOperational -- §2.1.2: queue halted
-  | .splitStep .spuriousKick _ _ _ | .splitStep (.popped _) _ _ _ -- §2.7: unreachable for .checkUsedNotify
-  | .splitStep (.completed _ _) _ _ _ | .splitStep .eventIdxUpdated _ _ _ -- §2.7: unreachable for .checkUsedNotify
-  | .splitStep .resetDone _ _ _ => .invalidQueueOrMode -- §2.7: unreachable for .checkUsedNotify
   | .packedStep (.notified sent) irq _ _ => .notified sent irq -- §2.8.10: used-buffer notification evaluated
   | .packedStep (.faultTriggered reason) _ _ cfgIrq => .queueFaulted reason cfgIrq -- §2.8.10.1: invalid event params
-  | .packedStep .haltedNeedsReset _ _ _ => .blockedNotOperational -- §2.1.2: queue halted
-  | .packedStep .spuriousKick _ _ _ | .packedStep .noAvail _ _ _ -- §2.8: unreachable for .checkUsedNotify
-  | .packedStep (.popped _) _ _ _ | .packedStep (.completed _ _ _) _ _ _ -- §2.8: unreachable for .checkUsedNotify
-  | .packedStep .resetDone _ _ _ => .invalidQueueOrMode -- §2.8: unreachable for .checkUsedNotify
+  | _ => .rejected -- §2.1, §2.7, §2.8: blocked, halted or not a notification outcome
 
 /-! ## 3. Bridged PCI Device Runtime (`PciDeviceState`) -/
 
@@ -251,42 +232,36 @@ inductive PciDeviceStepResult where
   | queueStep (qOut : DeviceQueueOutcome)
   deriving DecidableEq, Repr
 
-/-- Pop one Split descriptor chain on PCI queue `qIdx` (§2.7, §4.1). -/
+/-- Pop one Split descriptor chain on regular PCI queue `qIdx` (§2.7, §4.1);
+    non-regular (e.g., admin) queues are rejected at the device layer without consuming descriptors. -/
 def stepPciDevicePopSplit {σ : Type}
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
     (qIdx : Nat) (availIdx availHead : BitVec 16)
     (directDescs indDescs : List (Nat × SplitDesc)) :
     PciDeviceState σ × DeviceQueueOutcome :=
-  let (b', out) := stepPciBridgedQueueOp cfg pol ds.bridged qIdx
-    (.split (.popAvail availIdx availHead directDescs indDescs))
-  ({ ds with bridged := b' }, classifyPopBridgeOutcome out)
+  match ds.bridged.transport.queues[qIdx]? with
+  | none => (ds, .rejected)
+  | some _ => -- §2.7, §4.1: regular slot validated and stepped by stepPciBridgedQueueOp
+    let (b', out) := stepPciBridgedQueueOp cfg pol ds.bridged qIdx
+      (.split (.popAvail availIdx availHead directDescs indDescs))
+    ({ ds with bridged := b' }, classifyPopBridgeOutcome out)
 
 /-- Complete an in-flight Split request `headIdx` on PCI queue `qIdx` via `proto` (§2.7, §4.1, §5). -/
 def stepPciDeviceCompleteSplit {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ) (qIdx : Nat) (headIdx : BitVec 16) :
     PciDeviceState σ × DeviceQueueOutcome :=
-  let statusOk :=
-    isDeviceLive ds.bridged.transport.status ||
-    isDeviceSuspendingDrain ds.bridged.transport.status ds.bridged.transport.suspendTransition
   match ds.bridged.transport.queues[qIdx]? with
-  | none =>
-    if !statusOk then
-      (ds, .blockedNotOperational)
-    else
-      (ds, .invalidQueueOrMode)
+  | none => (ds, .rejected)
   | some q =>
     if !canStepBridgedQueue ds.bridged.transport.status q (.split (.completeUsed headIdx 0))
         ds.bridged.transport.suspendTransition then
-      if !statusOk then
-        (ds, .blockedNotOperational)
-      else
-        (ds, .blockedQueueDisabled)
+      (ds, .rejected)
     else
       match lookupActiveQueue ds.bridged.activeQueues qIdx with
       | some (.split st) =>
         if st.needsReset then
-          (ds, .blockedNotOperational)
+          (ds, .rejected)
         else
           match lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with
           | none =>
@@ -295,7 +270,7 @@ def stepPciDeviceCompleteSplit {σ : Type}
             match out with
             | .splitStep (.faultTriggered reason) _ _ cfgIrq => -- §2.1.2: fault ignores used-IRQ and needsReset flags
               ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
-            | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.7: fallback for unexpected non-fault outcome
+            | _ => ({ ds with bridged := b' }, .rejected) -- §2.7: fallback for unexpected non-fault outcome
           | some req =>
             -- §2.7.9, §6.2: enforce VIRTIO_F_IN_ORDER prior to mutating guest ByteMem
             if st.cfg.features.inOrder && (st.inFlight.head?.map SplitInFlightReq.headIdx != some headIdx) then
@@ -303,7 +278,7 @@ def stepPciDeviceCompleteSplit {σ : Type}
               match out with
               | .splitStep (.faultTriggered reason) _ _ cfgIrq => -- §2.7.9: in-order fault ignores used-IRQ flag
                 ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
-              | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.7.9: fallback for unexpected non-fault outcome
+              | _ => ({ ds with bridged := b' }, .rejected) -- §2.7.9: fallback for unexpected non-fault outcome
             else
               match execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
               | .deferred _ _ =>
@@ -319,9 +294,9 @@ def stepPciDeviceCompleteSplit {σ : Type}
                 | .splitStep (.faultTriggered reason) _ _ cfgIrq => -- §2.1.2: completion fault discards guest ByteMem mutation
                   ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
                 | _ => -- §2.7: fallback leaves guest ByteMem untouched
-                  ({ ds with bridged := b' }, .invalidQueueOrMode)
+                  ({ ds with bridged := b' }, .rejected)
       | some (.packed _) | none => -- §2.7: mode mismatch or inactive queue
-        (ds, .invalidQueueOrMode)
+        (ds, .rejected)
 
 /-- Evaluate Split used-buffer notification suppression on PCI queue `qIdx` (§2.7.7, §4.1). -/
 def stepPciDeviceCheckSplitNotify {σ : Type}
@@ -332,41 +307,35 @@ def stepPciDeviceCheckSplitNotify {σ : Type}
     (.split (.checkUsedNotify availFlags usedEvent))
   ({ ds with bridged := b' }, classifyNotifyBridgeOutcome out)
 
-/-- Pop one Packed descriptor chain on PCI queue `qIdx` (§2.8, §4.1). -/
+/-- Pop one Packed descriptor chain on regular PCI queue `qIdx` (§2.8, §4.1);
+    non-regular (e.g., admin) queues are rejected at the device layer without consuming descriptors. -/
 def stepPciDevicePopPacked {σ : Type}
     (cfg : PciDeviceConfig) (pol : QueuePolicy) (ds : PciDeviceState σ)
     (qIdx : Nat) (directDescs indDescs : List (Nat × PackedDesc)) :
     PciDeviceState σ × DeviceQueueOutcome :=
-  let (b', out) := stepPciBridgedQueueOp cfg pol ds.bridged qIdx
-    (.packed (.popAvail directDescs indDescs))
-  ({ ds with bridged := b' }, classifyPopBridgeOutcome out)
+  match ds.bridged.transport.queues[qIdx]? with
+  | none => (ds, .rejected)
+  | some _ => -- §2.8, §4.1: regular slot validated and stepped by stepPciBridgedQueueOp
+    let (b', out) := stepPciBridgedQueueOp cfg pol ds.bridged qIdx
+      (.packed (.popAvail directDescs indDescs))
+    ({ ds with bridged := b' }, classifyPopBridgeOutcome out)
 
 /-- Complete an in-flight Packed request `bufferId` on PCI queue `qIdx` via `proto` (§2.8, §4.1, §5). -/
 def stepPciDeviceCompletePacked {σ : Type}
     (proto : DeviceProtocol σ) (cfg : PciDeviceConfig) (pol : QueuePolicy)
     (ds : PciDeviceState σ) (qIdx : Nat) (bufferId : Nat) :
     PciDeviceState σ × DeviceQueueOutcome :=
-  let statusOk :=
-    isDeviceLive ds.bridged.transport.status ||
-    isDeviceSuspendingDrain ds.bridged.transport.status ds.bridged.transport.suspendTransition
   match ds.bridged.transport.queues[qIdx]? with
-  | none =>
-    if !statusOk then
-      (ds, .blockedNotOperational)
-    else
-      (ds, .invalidQueueOrMode)
+  | none => (ds, .rejected)
   | some q =>
     if !canStepBridgedQueue ds.bridged.transport.status q (.packed (.completeUsed bufferId 0))
         ds.bridged.transport.suspendTransition then
-      if !statusOk then
-        (ds, .blockedNotOperational)
-      else
-        (ds, .blockedQueueDisabled)
+      (ds, .rejected)
     else
       match lookupActiveQueue ds.bridged.activeQueues qIdx with
       | some (.packed st) =>
         if st.needsReset then
-          (ds, .blockedNotOperational)
+          (ds, .rejected)
         else
           match lookupPackedInFlight ds.bridged.activeQueues qIdx bufferId with
           | none =>
@@ -375,7 +344,7 @@ def stepPciDeviceCompletePacked {σ : Type}
             match out with
             | .packedStep (.faultTriggered reason) _ _ cfgIrq => -- §2.1.2: fault ignores used-IRQ and needsReset flags
               ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
-            | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.8: fallback for unexpected non-fault outcome
+            | _ => ({ ds with bridged := b' }, .rejected) -- §2.8: fallback for unexpected non-fault outcome
           | some req =>
             -- §2.8.8, §6.2: enforce VIRTIO_F_IN_ORDER prior to mutating guest ByteMem
             if st.cfg.features.inOrder && (st.inFlight.head?.map PackedInFlightReq.bufferId != some bufferId) then
@@ -383,7 +352,7 @@ def stepPciDeviceCompletePacked {σ : Type}
               match out with
               | .packedStep (.faultTriggered reason) _ _ cfgIrq => -- §2.8.8: in-order fault ignores used-IRQ flag
                 ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
-              | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.8.8: fallback for unexpected non-fault outcome
+              | _ => ({ ds with bridged := b' }, .rejected) -- §2.8.8: fallback for unexpected non-fault outcome
             else
               match execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
               | .deferred _ _ =>
@@ -399,9 +368,9 @@ def stepPciDeviceCompletePacked {σ : Type}
                 | .packedStep (.faultTriggered reason) _ _ cfgIrq => -- §2.1.2: completion fault discards guest ByteMem mutation
                   ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
                 | _ => -- §2.8: fallback leaves guest ByteMem untouched
-                  ({ ds with bridged := b' }, .invalidQueueOrMode)
+                  ({ ds with bridged := b' }, .rejected)
       | some (.split _) | none => -- §2.8: mode mismatch or inactive queue
-        (ds, .invalidQueueOrMode)
+        (ds, .rejected)
 
 /-- Evaluate Packed used-buffer notification suppression on PCI queue `qIdx` (§2.8.10, §4.1). -/
 def stepPciDeviceCheckPackedNotify {σ : Type}
@@ -670,27 +639,17 @@ def stepMmioDeviceCompleteSplit {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ) (qIdx : Nat) (headIdx : BitVec 16) :
     MmioDeviceState σ × DeviceQueueOutcome :=
-  let statusOk :=
-    isDeviceLive ds.bridged.transport.status ||
-    isDeviceSuspendingDrain ds.bridged.transport.status ds.bridged.transport.suspendTransition
   match ds.bridged.transport.queues[qIdx]? with
-  | none =>
-    if !statusOk then
-      (ds, .blockedNotOperational)
-    else
-      (ds, .invalidQueueOrMode)
+  | none => (ds, .rejected)
   | some q =>
     if !canStepBridgedQueue ds.bridged.transport.status q (.split (.completeUsed headIdx 0))
         ds.bridged.transport.suspendTransition then
-      if !statusOk then
-        (ds, .blockedNotOperational)
-      else
-        (ds, .blockedQueueDisabled)
+      (ds, .rejected)
     else
       match lookupActiveQueue ds.bridged.activeQueues qIdx with
       | some (.split st) =>
         if st.needsReset then
-          (ds, .blockedNotOperational)
+          (ds, .rejected)
         else
           match lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with
           | none =>
@@ -699,7 +658,7 @@ def stepMmioDeviceCompleteSplit {σ : Type}
             match out with
             | .splitStep (.faultTriggered reason) _ _ cfgIrq => -- §2.1.2: fault ignores used-IRQ and needsReset flags
               ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
-            | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.7: fallback for unexpected non-fault outcome
+            | _ => ({ ds with bridged := b' }, .rejected) -- §2.7: fallback for unexpected non-fault outcome
           | some req =>
             -- §2.7.9, §6.2: enforce VIRTIO_F_IN_ORDER prior to mutating guest ByteMem
             if st.cfg.features.inOrder && (st.inFlight.head?.map SplitInFlightReq.headIdx != some headIdx) then
@@ -707,7 +666,7 @@ def stepMmioDeviceCompleteSplit {σ : Type}
               match out with
               | .splitStep (.faultTriggered reason) _ _ cfgIrq => -- §2.7.9: in-order fault ignores used-IRQ flag
                 ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
-              | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.7.9: fallback for unexpected non-fault outcome
+              | _ => ({ ds with bridged := b' }, .rejected) -- §2.7.9: fallback for unexpected non-fault outcome
             else
               match execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
               | .deferred _ _ =>
@@ -723,9 +682,9 @@ def stepMmioDeviceCompleteSplit {σ : Type}
                 | .splitStep (.faultTriggered reason) _ _ cfgIrq => -- §2.1.2: completion fault discards guest ByteMem mutation
                   ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
                 | _ => -- §2.7: fallback leaves guest ByteMem untouched
-                  ({ ds with bridged := b' }, .invalidQueueOrMode)
+                  ({ ds with bridged := b' }, .rejected)
       | some (.packed _) | none => -- §2.7: mode mismatch or inactive queue
-        (ds, .invalidQueueOrMode)
+        (ds, .rejected)
 
 /-- Evaluate Split used-buffer notification suppression on MMIO queue `qIdx` (§2.7.7, §4.2). -/
 def stepMmioDeviceCheckSplitNotify {σ : Type}
@@ -750,27 +709,17 @@ def stepMmioDeviceCompletePacked {σ : Type}
     (proto : DeviceProtocol σ) (cfg : MmioDeviceConfig) (pol : QueuePolicy)
     (ds : MmioDeviceState σ) (qIdx : Nat) (bufferId : Nat) :
     MmioDeviceState σ × DeviceQueueOutcome :=
-  let statusOk :=
-    isDeviceLive ds.bridged.transport.status ||
-    isDeviceSuspendingDrain ds.bridged.transport.status ds.bridged.transport.suspendTransition
   match ds.bridged.transport.queues[qIdx]? with
-  | none =>
-    if !statusOk then
-      (ds, .blockedNotOperational)
-    else
-      (ds, .invalidQueueOrMode)
+  | none => (ds, .rejected)
   | some q =>
     if !canStepBridgedQueue ds.bridged.transport.status q (.packed (.completeUsed bufferId 0))
         ds.bridged.transport.suspendTransition then
-      if !statusOk then
-        (ds, .blockedNotOperational)
-      else
-        (ds, .blockedQueueDisabled)
+      (ds, .rejected)
     else
       match lookupActiveQueue ds.bridged.activeQueues qIdx with
       | some (.packed st) =>
         if st.needsReset then
-          (ds, .blockedNotOperational)
+          (ds, .rejected)
         else
           match lookupPackedInFlight ds.bridged.activeQueues qIdx bufferId with
           | none =>
@@ -779,7 +728,7 @@ def stepMmioDeviceCompletePacked {σ : Type}
             match out with
             | .packedStep (.faultTriggered reason) _ _ cfgIrq => -- §2.1.2: fault ignores used-IRQ and needsReset flags
               ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
-            | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.8: fallback for unexpected non-fault outcome
+            | _ => ({ ds with bridged := b' }, .rejected) -- §2.8: fallback for unexpected non-fault outcome
           | some req =>
             -- §2.8.8, §6.2: enforce VIRTIO_F_IN_ORDER prior to mutating guest ByteMem
             if st.cfg.features.inOrder && (st.inFlight.head?.map PackedInFlightReq.bufferId != some bufferId) then
@@ -787,7 +736,7 @@ def stepMmioDeviceCompletePacked {σ : Type}
               match out with
               | .packedStep (.faultTriggered reason) _ _ cfgIrq => -- §2.8.8: in-order fault ignores used-IRQ flag
                 ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
-              | _ => ({ ds with bridged := b' }, .invalidQueueOrMode) -- §2.8.8: fallback for unexpected non-fault outcome
+              | _ => ({ ds with bridged := b' }, .rejected) -- §2.8.8: fallback for unexpected non-fault outcome
             else
               match execDeviceProtocolChain proto ds.devState ds.mem qIdx req.readable req.writable with
               | .deferred _ _ =>
@@ -803,9 +752,9 @@ def stepMmioDeviceCompletePacked {σ : Type}
                 | .packedStep (.faultTriggered reason) _ _ cfgIrq => -- §2.1.2: completion fault discards guest ByteMem mutation
                   ({ ds with bridged := b' }, .queueFaulted reason cfgIrq)
                 | _ => -- §2.8: fallback leaves guest ByteMem untouched
-                  ({ ds with bridged := b' }, .invalidQueueOrMode)
+                  ({ ds with bridged := b' }, .rejected)
       | some (.split _) | none => -- §2.8: mode mismatch or inactive queue
-        (ds, .invalidQueueOrMode)
+        (ds, .rejected)
 
 /-- Evaluate Packed used-buffer notification suppression on MMIO queue `qIdx` (§2.8.10, §4.2). -/
 def stepMmioDeviceCheckPackedNotify {σ : Type}

@@ -473,10 +473,10 @@ private theorem stepPciWriteCommon_configSpace (cfg : PciDeviceConfig) (st : Pci
       intro s qIdx headIdx
       unfold stepPciDeviceCompleteSplit
       cases s.bridged.transport.queues[qIdx]? with
-      | none => dsimp only; split <;> rfl
+      | none => rfl
       | some q =>
         dsimp only; split
-        · split <;> rfl
+        · rfl
         · cases lookupActiveQueue s.bridged.activeQueues qIdx with
           | none => rfl
           | some aq =>
@@ -502,10 +502,10 @@ private theorem stepPciWriteCommon_configSpace (cfg : PciDeviceConfig) (st : Pci
       intro s qIdx bufId
       unfold stepPciDeviceCompletePacked
       cases s.bridged.transport.queues[qIdx]? with
-      | none => dsimp only; split <;> rfl
+      | none => rfl
       | some q =>
         dsimp only; split
-        · split <;> rfl
+        · rfl
         · cases lookupActiveQueue s.bridged.activeQueues qIdx with
           | none => rfl
           | some aq =>
@@ -527,14 +527,21 @@ private theorem stepPciWriteCommon_configSpace (cfg : PciDeviceConfig) (st : Pci
                       dsimp only; split <;> exact stepPciBridgedQueueOp_configSpace pciCfg pol s.bridged qIdx _
     cases qAct with
     | popSplit qIdx _ _ _ _ =>
-      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-      exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
+      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+        stepPciDevicePopSplit]
+      cases ds.bridged.transport.queues[qIdx]? with
+      | none => rfl
+      | some _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | completeSplit qIdx headIdx => exact hCompSplit ds qIdx headIdx
     | checkSplitNotify qIdx _ _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | serveSplit qIdx aIdx aHead dDescs iDescs aFlags uEv =>
       simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       have h1 : (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dDescs iDescs).1.bridged.transport.configSpace =
-          ds.bridged.transport.configSpace := stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
+          ds.bridged.transport.configSpace := by
+        unfold stepPciDevicePopSplit
+        cases ds.bridged.transport.queues[qIdx]? with
+        | none => rfl
+        | some _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
       exact serveSplit_step_prop (P := fun s => s.bridged.transport.configSpace = ds.bridged.transport.configSpace)
         (stepPciDevicePopSplit pciCfg pol ds qIdx aIdx aHead dDescs iDescs)
         (fun req => stepPciDeviceCompleteSplit (entropyProtocol entCfg) pciCfg pol
@@ -545,14 +552,21 @@ private theorem stepPciWriteCommon_configSpace (cfg : PciDeviceConfig) (st : Pci
         (fun req _ _ _ _ =>
           (stepPciBridgedQueueOp_configSpace pciCfg pol _ qIdx _).trans ((hCompSplit _ qIdx req.headIdx).trans h1))
     | popPacked qIdx _ _ =>
-      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-      exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
+      simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+        stepPciDevicePopPacked]
+      cases ds.bridged.transport.queues[qIdx]? with
+      | none => rfl
+      | some _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | completePacked qIdx bufId => exact hCompPacked ds qIdx bufId
     | checkPackedNotify qIdx _ _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
     | servePacked qIdx dDescs iDescs mode evOff =>
       simp only [stepPciDeviceQueue, entropyProtocol, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       have h1 : (stepPciDevicePopPacked pciCfg pol ds qIdx dDescs iDescs).1.bridged.transport.configSpace =
-          ds.bridged.transport.configSpace := stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
+          ds.bridged.transport.configSpace := by
+        unfold stepPciDevicePopPacked
+        cases ds.bridged.transport.queues[qIdx]? with
+        | none => rfl
+        | some _ => exact stepPciBridgedQueueOp_configSpace pciCfg pol ds.bridged qIdx _
       exact servePacked_step_prop (P := fun s => s.bridged.transport.configSpace = ds.bridged.transport.configSpace)
         (stepPciDevicePopPacked pciCfg pol ds qIdx dDescs iDescs)
         (fun req => stepPciDeviceCompletePacked (entropyProtocol entCfg) pciCfg pol
@@ -830,10 +844,10 @@ private theorem stepMmioWrite_configSpace
       intro s qIdx headIdx
       unfold stepMmioDeviceCompleteSplit
       cases s.bridged.transport.queues[qIdx]? with
-      | none => dsimp only; split <;> rfl
+      | none => rfl
       | some q =>
         dsimp only; split
-        · split <;> rfl
+        · rfl
         · cases lookupActiveQueue s.bridged.activeQueues qIdx with
           | none => rfl
           | some aq =>
@@ -859,10 +873,10 @@ private theorem stepMmioWrite_configSpace
       intro s qIdx bufId
       unfold stepMmioDeviceCompletePacked
       cases s.bridged.transport.queues[qIdx]? with
-      | none => dsimp only; split <;> rfl
+      | none => rfl
       | some q =>
         dsimp only; split
-        · split <;> rfl
+        · rfl
         · cases lookupActiveQueue s.bridged.activeQueues qIdx with
           | none => rfl
           | some aq =>
@@ -1265,11 +1279,11 @@ private theorem stepPackedQueue_completeUsed_written_eq
       (∀ a, a ∉ (flatRanges req.writable).take usedLen → ds'.mem a = ds.mem a) := by
   unfold stepEntropyPci stepPciDevice stepPciDeviceQueue stepPciDeviceCompleteSplit at hStep
   cases hq : ds.bridged.transport.queues[qIdx]? with
-  | none => simp only [hq] at hStep; split at hStep <;> cases hStep
+  | none => simp only [hq] at hStep; cases hStep
   | some q =>
     simp only [hq] at hStep
     cases hCan0 : canStepBridgedQueue ds.bridged.transport.status q (.split (.completeUsed headIdx 0)) ds.bridged.transport.suspendTransition with
-    | false => simp only [hCan0, Bool.not_false, ↓reduceIte] at hStep; split at hStep <;> cases hStep
+    | false => simp only [hCan0, Bool.not_false, ↓reduceIte] at hStep; cases hStep
     | true =>
       simp only [hCan0, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hStep
       cases hLook : lookupActiveQueue ds.bridged.activeQueues qIdx with
@@ -1350,11 +1364,11 @@ private theorem stepPackedQueue_completeUsed_written_eq
       (∀ a, a ∉ (flatRanges req.writable).take usedLen → ds'.mem a = ds.mem a) := by
   unfold stepEntropyPci stepPciDevice stepPciDeviceQueue stepPciDeviceCompletePacked at hStep
   cases hq : ds.bridged.transport.queues[qIdx]? with
-  | none => simp only [hq] at hStep; split at hStep <;> cases hStep
+  | none => simp only [hq] at hStep; cases hStep
   | some q =>
     simp only [hq] at hStep
     cases hCan0 : canStepBridgedQueue ds.bridged.transport.status q (.packed (.completeUsed bufferId 0)) ds.bridged.transport.suspendTransition with
-    | false => simp only [hCan0, Bool.not_false, ↓reduceIte] at hStep; split at hStep <;> cases hStep
+    | false => simp only [hCan0, Bool.not_false, ↓reduceIte] at hStep; cases hStep
     | true =>
       simp only [hCan0, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hStep
       cases hLook : lookupActiveQueue ds.bridged.activeQueues qIdx with
@@ -1438,11 +1452,11 @@ private theorem stepPackedQueue_completeUsed_written_eq
       (∀ a, a ∉ (flatRanges req.writable).take usedLen → ds'.mem a = ds.mem a) := by
   unfold stepEntropyMmio stepMmioDevice stepMmioDeviceQueue stepMmioDeviceCompleteSplit at hStep
   cases hq : ds.bridged.transport.queues[qIdx]? with
-  | none => simp only [hq] at hStep; split at hStep <;> cases hStep
+  | none => simp only [hq] at hStep; cases hStep
   | some q =>
     simp only [hq] at hStep
     cases hCan0 : canStepBridgedQueue ds.bridged.transport.status q (.split (.completeUsed headIdx 0)) ds.bridged.transport.suspendTransition with
-    | false => simp only [hCan0, Bool.not_false, ↓reduceIte] at hStep; split at hStep <;> cases hStep
+    | false => simp only [hCan0, Bool.not_false, ↓reduceIte] at hStep; cases hStep
     | true =>
       simp only [hCan0, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hStep
       cases hLook : lookupActiveQueue ds.bridged.activeQueues qIdx with
@@ -1523,11 +1537,11 @@ private theorem stepPackedQueue_completeUsed_written_eq
       (∀ a, a ∉ (flatRanges req.writable).take usedLen → ds'.mem a = ds.mem a) := by
   unfold stepEntropyMmio stepMmioDevice stepMmioDeviceQueue stepMmioDeviceCompletePacked at hStep
   cases hq : ds.bridged.transport.queues[qIdx]? with
-  | none => simp only [hq] at hStep; split at hStep <;> cases hStep
+  | none => simp only [hq] at hStep; cases hStep
   | some q =>
     simp only [hq] at hStep
     cases hCan0 : canStepBridgedQueue ds.bridged.transport.status q (.packed (.completeUsed bufferId 0)) ds.bridged.transport.suspendTransition with
-    | false => simp only [hCan0, Bool.not_false, ↓reduceIte] at hStep; split at hStep <;> cases hStep
+    | false => simp only [hCan0, Bool.not_false, ↓reduceIte] at hStep; cases hStep
     | true =>
       simp only [hCan0, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hStep
       cases hLook : lookupActiveQueue ds.bridged.activeQueues qIdx with
@@ -1623,12 +1637,12 @@ private theorem canStepBridgedQueue_default_to_any
     (hInFlight : lookupSplitInFlight ds.bridged.activeQueues ENTROPY_REQUESTQ headIdx = some req)
     (hOrderOk : (st.cfg.features.inOrder && (st.inFlight.head?.map SplitInFlightReq.headIdx != some headIdx)) = false)
     (hHasRead : req.readable.isEmpty = false) :
-    let res := stepEntropyPci entCfg pciCfg pol ds (.queue (.completeSplit ENTROPY_REQUESTQ headIdx))
-    res.1.mem = ds.mem ∧
-    statusHasBit res.1.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
-    res.2 = .queueStep (.deviceFaulted (.forbiddenReadableBuffers (readByteStream ds.mem req.readable).length)
+    let (ds', outcome) := stepEntropyPci entCfg pciCfg pol ds (.queue (.completeSplit ENTROPY_REQUESTQ headIdx))
+    ds'.mem = ds.mem ∧
+    statusHasBit ds'.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
+    outcome = .queueStep (.deviceFaulted (.forbiddenReadableBuffers (readByteStream ds.mem req.readable).length)
       (pciConfigIrqWillDeliver pciCfg ds.bridged.transport)) ∧
-    (stepEntropyPci entCfg pciCfg pol res.1 (.queue nextAct)).2 = .queueStep .blockedNotOperational := by
+    (stepEntropyPci entCfg pciCfg pol ds' (.queue nextAct)).2 = .queueStep .rejected := by
   have hExec : execDeviceProtocolChain (entropyProtocol entCfg) ds.devState ds.mem
       ENTROPY_REQUESTQ req.readable req.writable =
       .faulted ds.devState ds.mem (.forbiddenReadableBuffers (readByteStream ds.mem req.readable).length) := by
@@ -1665,11 +1679,11 @@ private theorem canStepBridgedQueue_default_to_any
     (hInFlight : lookupSplitInFlight ds.bridged.activeQueues ENTROPY_REQUESTQ headIdx = some req)
     (hOrderOk : (st.cfg.features.inOrder && (st.inFlight.head?.map SplitInFlightReq.headIdx != some headIdx)) = false)
     (hHasRead : req.readable.isEmpty = false) :
-    let res := stepEntropyMmio entCfg mmioCfg pol ds (.queue (.completeSplit ENTROPY_REQUESTQ headIdx))
-    res.1.mem = ds.mem ∧
-    statusHasBit res.1.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
-    res.2 = .queueStep (.deviceFaulted (.forbiddenReadableBuffers (readByteStream ds.mem req.readable).length) true) ∧
-    (stepEntropyMmio entCfg mmioCfg pol res.1 (.queue nextAct)).2 = .queueStep .blockedNotOperational := by
+    let (ds', outcome) := stepEntropyMmio entCfg mmioCfg pol ds (.queue (.completeSplit ENTROPY_REQUESTQ headIdx))
+    ds'.mem = ds.mem ∧
+    statusHasBit ds'.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
+    outcome = .queueStep (.deviceFaulted (.forbiddenReadableBuffers (readByteStream ds.mem req.readable).length) true) ∧
+    (stepEntropyMmio entCfg mmioCfg pol ds' (.queue nextAct)).2 = .queueStep .rejected := by
   have hExec : execDeviceProtocolChain (entropyProtocol entCfg) ds.devState ds.mem
       ENTROPY_REQUESTQ req.readable req.writable =
       .faulted ds.devState ds.mem (.forbiddenReadableBuffers (readByteStream ds.mem req.readable).length) := by
@@ -1987,12 +2001,12 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     (hLook : lookupActiveQueue ds.bridged.activeQueues ENTROPY_REQUESTQ = some (.split st))
     (hNotHalted : st.needsReset = false)
     (hOverflow : reqId ≥ U16_MOD) :
-    let res := stepEntropyPciExplicitFill pciCfg pol entPol ds reqId payload reportedUsedLen
-    res.1.mem = ds.mem ∧
-    res.1.devState = ds.devState ∧
-    activeQueueInFlightCount res.1.bridged.activeQueues ENTROPY_REQUESTQ = st.inFlight.length ∧
-    statusHasBit res.1.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
-    res.2 = .queueFaulted (.invalidCompletionId reqId) (pciConfigIrqWillDeliver pciCfg ds.bridged.transport) := by
+    let (ds', outcome) := stepEntropyPciExplicitFill pciCfg pol entPol ds reqId payload reportedUsedLen
+    ds'.mem = ds.mem ∧
+    ds'.devState = ds.devState ∧
+    activeQueueInFlightCount ds'.bridged.activeQueues ENTROPY_REQUESTQ = st.inFlight.length ∧
+    statusHasBit ds'.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
+    outcome = .queueFaulted (.invalidCompletionId reqId) (pciConfigIrqWillDeliver pciCfg ds.bridged.transport) := by
   have hFault := T_pciDevice_fault_propagates_needs_reset_and_halts
     entropyProfile (entropyProtocol { source := none }) pciCfg pol ds ENTROPY_REQUESTQ
     (.popSplit 0 0 0 [] []) hLive
@@ -2025,12 +2039,12 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     (hLook : lookupActiveQueue ds.bridged.activeQueues ENTROPY_REQUESTQ = some (.split st))
     (hNotHalted : st.needsReset = false)
     (hOverflow : reqId ≥ U16_MOD) :
-    let res := stepEntropyMmioExplicitFill mmioCfg pol entPol ds reqId payload reportedUsedLen
-    res.1.mem = ds.mem ∧
-    res.1.devState = ds.devState ∧
-    activeQueueInFlightCount res.1.bridged.activeQueues ENTROPY_REQUESTQ = st.inFlight.length ∧
-    statusHasBit res.1.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
-    res.2 = .queueFaulted (.invalidCompletionId reqId) true := by
+    let (ds', outcome) := stepEntropyMmioExplicitFill mmioCfg pol entPol ds reqId payload reportedUsedLen
+    ds'.mem = ds.mem ∧
+    ds'.devState = ds.devState ∧
+    activeQueueInFlightCount ds'.bridged.activeQueues ENTROPY_REQUESTQ = st.inFlight.length ∧
+    statusHasBit ds'.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
+    outcome = .queueFaulted (.invalidCompletionId reqId) true := by
   have hFault := T_mmioDevice_fault_propagates_needs_reset_and_halts
     entropyProfile (entropyProtocol { source := none }) mmioCfg pol ds ENTROPY_REQUESTQ
     (.popSplit 0 0 0 [] []) hLive
@@ -2106,11 +2120,11 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     (hInOrd : st.cfg.features.inOrder = true)
     (hHead : st.inFlight.head?.map SplitInFlightReq.headIdx = some expected)
     (hNe : expected ≠ req.headIdx) :
-    let res := stepEntropyPciExplicitFill pciCfg pol entPol ds reqId payload reportedUsedLen
-    res.1.mem = ds.mem ∧
-    res.1.devState = ds.devState ∧
+    let (ds', outcome) := stepEntropyPciExplicitFill pciCfg pol entPol ds reqId payload reportedUsedLen
+    ds'.mem = ds.mem ∧
+    ds'.devState = ds.devState ∧
     ∃ cfgIrq : Bool,
-      res.2 = .queueFaulted (.inOrderCompletionViolation expected.toNat req.headIdx.toNat) cfgIrq := by
+      outcome = .queueFaulted (.inOrderCompletionViolation expected.toNat req.headIdx.toNat) cfgIrq := by
   have hNotGe : ¬ reqId ≥ U16_MOD := Nat.not_le.mpr hInRange
   have hFind : st.inFlight.find? (fun r => r.headIdx == BitVec.ofNat 16 reqId) = some req := by
     simpa [lookupSplitInFlight, hLook] using hReq
@@ -2158,11 +2172,11 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     (hInOrd : st.cfg.features.inOrder = true)
     (hHead : st.inFlight.head?.map PackedInFlightReq.bufferId = some expected)
     (hNe : expected ≠ req.bufferId) :
-    let res := stepEntropyPciExplicitFill pciCfg pol entPol ds reqId payload reportedUsedLen
-    res.1.mem = ds.mem ∧
-    res.1.devState = ds.devState ∧
+    let (ds', outcome) := stepEntropyPciExplicitFill pciCfg pol entPol ds reqId payload reportedUsedLen
+    ds'.mem = ds.mem ∧
+    ds'.devState = ds.devState ∧
     ∃ cfgIrq : Bool,
-      res.2 = .queueFaulted (.inOrderCompletionViolation expected req.bufferId) cfgIrq := by
+      outcome = .queueFaulted (.inOrderCompletionViolation expected req.bufferId) cfgIrq := by
   have hFind : st.inFlight.find? (fun r => r.bufferId == reqId) = some req := by
     simpa [lookupPackedInFlight, hLook] using hReq
   have hBeq := List.find?_some hFind
@@ -2210,11 +2224,11 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     (hInOrd : st.cfg.features.inOrder = true)
     (hHead : st.inFlight.head?.map SplitInFlightReq.headIdx = some expected)
     (hNe : expected ≠ req.headIdx) :
-    let res := stepEntropyMmioExplicitFill mmioCfg pol entPol ds reqId payload reportedUsedLen
-    res.1.mem = ds.mem ∧
-    res.1.devState = ds.devState ∧
+    let (ds', outcome) := stepEntropyMmioExplicitFill mmioCfg pol entPol ds reqId payload reportedUsedLen
+    ds'.mem = ds.mem ∧
+    ds'.devState = ds.devState ∧
     ∃ cfgIrq : Bool,
-      res.2 = .queueFaulted (.inOrderCompletionViolation expected.toNat req.headIdx.toNat) cfgIrq := by
+      outcome = .queueFaulted (.inOrderCompletionViolation expected.toNat req.headIdx.toNat) cfgIrq := by
   have hNotGe : ¬ reqId ≥ U16_MOD := Nat.not_le.mpr hInRange
   have hFind : st.inFlight.find? (fun r => r.headIdx == BitVec.ofNat 16 reqId) = some req := by
     simpa [lookupSplitInFlight, hLook] using hReq
@@ -2262,11 +2276,11 @@ theorem stepEntropyMmioExplicitFill_preserves_inv
     (hInOrd : st.cfg.features.inOrder = true)
     (hHead : st.inFlight.head?.map PackedInFlightReq.bufferId = some expected)
     (hNe : expected ≠ req.bufferId) :
-    let res := stepEntropyMmioExplicitFill mmioCfg pol entPol ds reqId payload reportedUsedLen
-    res.1.mem = ds.mem ∧
-    res.1.devState = ds.devState ∧
+    let (ds', outcome) := stepEntropyMmioExplicitFill mmioCfg pol entPol ds reqId payload reportedUsedLen
+    ds'.mem = ds.mem ∧
+    ds'.devState = ds.devState ∧
     ∃ cfgIrq : Bool,
-      res.2 = .queueFaulted (.inOrderCompletionViolation expected req.bufferId) cfgIrq := by
+      outcome = .queueFaulted (.inOrderCompletionViolation expected req.bufferId) cfgIrq := by
   have hFind : st.inFlight.find? (fun r => r.bufferId == reqId) = some req := by
     simpa [lookupPackedInFlight, hLook] using hReq
   have hBeq := List.find?_some hFind

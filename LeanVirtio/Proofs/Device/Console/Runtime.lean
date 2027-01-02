@@ -1959,11 +1959,18 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
   have hPopS : ∀ s qIdx aIdx aHead dD iD, ConsolePciInv conCfg pciCfg s →
       ConsolePciInv conCfg pciCfg (stepPciDevicePopSplit pciCfg pol s qIdx aIdx aHead dD iD).1 := by
     intro s qIdx aIdx aHead dD iD hS
-    have hCP := stepPciBridgedQueueOp_preserves_cfgLen_and_pending pciCfg pol s.bridged qIdx
-      (.split (.popAvail aIdx aHead dD iD)) hS.2.2.1 hS.2.2.2.1
-    have hF := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.split (.popAvail aIdx aHead dD iD))
-    exact ⟨stepPciDevicePopSplit_preserves_inv consoleProfile pciCfg pol hS.1 qIdx aIdx aHead dD iD,
-      hS.2.1, hCP.1, hCP.2, by simpa [stepPciDevicePopSplit, hF.1, hF.2] using hS.2.2.2.2⟩
+    unfold stepPciDevicePopSplit
+    cases hQs : s.bridged.transport.queues[qIdx]? with
+    | none => exact hS
+    | some _ =>
+      have hCP := stepPciBridgedQueueOp_preserves_cfgLen_and_pending pciCfg pol s.bridged qIdx
+        (.split (.popAvail aIdx aHead dD iD)) hS.2.2.1 hS.2.2.2.1
+      have hF := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.split (.popAvail aIdx aHead dD iD))
+      have hDI := stepPciDevicePopSplit_preserves_inv consoleProfile pciCfg pol hS.1 qIdx aIdx aHead dD iD
+      have hDI' : PciDeviceInv consoleProfile pciCfg
+          { s with bridged := (stepPciBridgedQueueOp pciCfg pol s.bridged qIdx (.split (.popAvail aIdx aHead dD iD))).1 } := by
+        simpa [stepPciDevicePopSplit, hQs] using hDI
+      exact ⟨hDI', hS.2.1, hCP.1, hCP.2, by simpa [hF.1, hF.2] using hS.2.2.2.2⟩
   have hChkS : ∀ s qIdx aF uE, ConsolePciInv conCfg pciCfg s →
       ConsolePciInv conCfg pciCfg (stepPciDeviceCheckSplitNotify pciCfg pol s qIdx aF uE).1 := by
     intro s qIdx aF uE hS
@@ -1975,11 +1982,18 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
   have hPopP : ∀ s qIdx dD iD, ConsolePciInv conCfg pciCfg s →
       ConsolePciInv conCfg pciCfg (stepPciDevicePopPacked pciCfg pol s qIdx dD iD).1 := by
     intro s qIdx dD iD hS
-    have hCP := stepPciBridgedQueueOp_preserves_cfgLen_and_pending pciCfg pol s.bridged qIdx
-      (.packed (.popAvail dD iD)) hS.2.2.1 hS.2.2.2.1
-    have hF := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.packed (.popAvail dD iD))
-    exact ⟨stepPciDevicePopPacked_preserves_inv consoleProfile pciCfg pol hS.1 qIdx dD iD,
-      hS.2.1, hCP.1, hCP.2, by simpa [stepPciDevicePopPacked, hF.1, hF.2] using hS.2.2.2.2⟩
+    unfold stepPciDevicePopPacked
+    cases hQs : s.bridged.transport.queues[qIdx]? with
+    | none => exact hS
+    | some _ =>
+      have hCP := stepPciBridgedQueueOp_preserves_cfgLen_and_pending pciCfg pol s.bridged qIdx
+        (.packed (.popAvail dD iD)) hS.2.2.1 hS.2.2.2.1
+      have hF := stepPciBridgedQueueOp_features_unchanged pciCfg pol s.bridged qIdx (.packed (.popAvail dD iD))
+      have hDI := stepPciDevicePopPacked_preserves_inv consoleProfile pciCfg pol hS.1 qIdx dD iD
+      have hDI' : PciDeviceInv consoleProfile pciCfg
+          { s with bridged := (stepPciBridgedQueueOp pciCfg pol s.bridged qIdx (.packed (.popAvail dD iD))).1 } := by
+        simpa [stepPciDevicePopPacked, hQs] using hDI
+      exact ⟨hDI', hS.2.1, hCP.1, hCP.2, by simpa [hF.1, hF.2] using hS.2.2.2.2⟩
   have hChkP : ∀ s qIdx mode evOff, ConsolePciInv conCfg pciCfg s →
       ConsolePciInv conCfg pciCfg (stepPciDeviceCheckPackedNotify pciCfg pol s qIdx mode evOff).1 := by
     intro s qIdx mode evOff hS
@@ -1995,10 +2009,10 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
     refine ⟨hD, ?_⟩
     unfold stepPciDeviceCompleteSplit
     cases s.bridged.transport.queues[qIdx]? with
-    | none => dsimp only; split <;> exact hS.2
+    | none => exact hS.2
     | some q =>
       dsimp only; split
-      · split <;> exact hS.2
+      · exact hS.2
       · cases lookupActiveQueue s.bridged.activeQueues qIdx with
         | none => exact hS.2
         | some aq =>
@@ -2042,10 +2056,10 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
     refine ⟨hD, ?_⟩
     unfold stepPciDeviceCompletePacked
     cases s.bridged.transport.queues[qIdx]? with
-    | none => dsimp only; split <;> exact hS.2
+    | none => exact hS.2
     | some q =>
       dsimp only; split
-      · split <;> exact hS.2
+      · exact hS.2
       · cases lookupActiveQueue s.bridged.activeQueues qIdx with
         | none => exact hS.2
         | some aq =>
@@ -2161,10 +2175,10 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
     refine ⟨hD, ?_⟩
     unfold stepMmioDeviceCompleteSplit
     cases s.bridged.transport.queues[qIdx]? with
-    | none => dsimp only; split <;> exact hS.2
+    | none => exact hS.2
     | some q =>
       dsimp only; split
-      · split <;> exact hS.2
+      · exact hS.2
       · cases lookupActiveQueue s.bridged.activeQueues qIdx with
         | none => exact hS.2
         | some aq =>
@@ -2208,10 +2222,10 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
     refine ⟨hD, ?_⟩
     unfold stepMmioDeviceCompletePacked
     cases s.bridged.transport.queues[qIdx]? with
-    | none => dsimp only; split <;> exact hS.2
+    | none => exact hS.2
     | some q =>
       dsimp only; split
-      · split <;> exact hS.2
+      · exact hS.2
       · cases lookupActiveQueue s.bridged.activeQueues qIdx with
         | none => exact hS.2
         | some aq =>

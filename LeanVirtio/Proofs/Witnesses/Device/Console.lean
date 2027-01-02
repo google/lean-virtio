@@ -495,7 +495,7 @@ set_option maxRecDepth 2000 in
     1. A single-port driver (omitting `VIRTIO_CONSOLE_F_MULTIPORT`) on a multiport-capable PCI
        AND MMIO Console device falls back to `multiport = false`, marks queue `2` (`control_rx`)
        unavailable (`maxSize = 0`) at the transport layer (so `queue_size`/`QueueNumMax` reads `0`
-       and `serveSplit 2` returns `.blockedQueueDisabled`), and preserves port 0 operation.
+       and `serveSplit 2` returns `.rejected`), and preserves port 0 operation.
     2. Writing read-only `cols` (`offset = 0`) via `stepConsolePci` is rejected with
        `.readOnlyRegister 0` without mutating `configSpace`. -/
 @[oasis_helper] theorem neg_console_unneg_multiport_queue_and_pci_ro_config_rejected :
@@ -526,12 +526,12 @@ set_option maxRecDepth 2000 in
       (.queue (.serveSplit CONSOLE_CONTROL_RXQ 1 0 [(0, dCtrlRx)] [] 0 0))
     dsLive.devState.multiport = false ∧
     rQ2Sz = .transportStep (.readOk 0 dsSel2.bridged.transport) none ∧
-    rQ2 = .queueStep .blockedQueueDisabled ∧
+    rQ2 = .queueStep .rejected ∧
     rRoPci = .transportStep (.rejected (.readOnlyRegister (consoleConfigLayout.offsetOf .cols (by decide))) dsLive.bridged.transport) none ∧
     dsRoPci.bridged.transport.configSpace = dsLive.bridged.transport.configSpace ∧
     mLive.devState.multiport = false ∧
     rMmioQ2Max = .transportStep (.readOk 0 mSel2.bridged.transport) none ∧
-    rMmioQ2 = .queueStep .blockedQueueDisabled := by
+    rMmioQ2 = .queueStep .rejected := by
   repeat' first | apply And.intro | rfl
 
 /-- **Negative Witness 13 (§4.2.2.2, §5.3.4, §5.3.5.1)**:

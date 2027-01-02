@@ -588,12 +588,12 @@ set_option maxRecDepth 4096
     rPFault = .queueStep (.deviceFaulted (.forbiddenReadableBuffers 4) true) ∧
     statusHasBit pFault.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
     pFault.mem 0x100021000 = 0xEE ∧
-    rPHalt = .queueStep .blockedNotOperational ∧
+    rPHalt = .queueStep .rejected ∧
     rMFault = .queueStep (.deviceFaulted (.forbiddenReadableBuffers 4) true) ∧
     statusHasBit mFault.bridged.transport.status VIRTIO_STATUS_DEVICE_NEEDS_RESET = true ∧
     (mFault.bridged.transport.interruptStatus &&& MMIO_INT_CONFIG_CHANGE) = MMIO_INT_CONFIG_CHANGE ∧
     mFault.mem 0x100021000 = 0xEE ∧
-    rMHalt = .queueStep .blockedNotOperational ∧
+    rMHalt = .queueStep .rejected ∧
     (match strictZeroRead with | .faulted _ _ (.forbiddenReadableBuffers 0) => true | _ => false) = true ∧
     entropyDriverRequestCheck EntropyPolicy.oasisStrict [GuestRange.mk 0x100020000 0] [GuestRange.mk 0x100021000 4] = false := by
   decide
@@ -649,12 +649,12 @@ set_option maxRecDepth 4096
     let (mAfterComp, rMCompHalt) := stepEntropyMmio entCfg mmioCfg witnessPol mLocalHalt (.queue (.completeSplit 0 0))
     let (mAfterFill, rMFillHalt) := stepEntropyMmioExplicitFill mmioCfg witnessPol EntropyPolicy.oasisStrict
       mLocalHalt 0 [0xAA, 0xBB] 2
-    rPre = .queueStep .blockedNotOperational ∧
-    rCompHalt = .queueStep .blockedNotOperational ∧
+    rPre = .queueStep .rejected ∧
+    rCompHalt = .queueStep .rejected ∧
     pAfterComp.mem 0x100020000 = 0xEE ∧
     rFillHalt = .blockedNotOperational ∧
     pAfterFill.mem 0x100020000 = 0xEE ∧
-    rMCompHalt = .queueStep .blockedNotOperational ∧
+    rMCompHalt = .queueStep .rejected ∧
     mAfterComp.mem 0x100020000 = 0xEE ∧
     rMFillHalt = .blockedNotOperational ∧
     mAfterFill.mem 0x100020000 = 0xEE := by

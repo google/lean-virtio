@@ -174,8 +174,8 @@
     {
       "id": "trace_pci_split_queue1_and_pre_driver_ok_blocked",
       "command": "DEVICE_ENTROPY_TRACE|pci|0x100000000|16|0,0x1000000|RC:0x12:2;WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:1;WC:0x14:1:11;WC:0x16:2:1;RC:0x18:2;WC:0x16:2:0;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;EPOP_S:0:1:0:0x20000:16:2;WC:0x14:1:15;EPOP_S:1:1:0:0x20000:16:2",
-      "expected": "RES|15|0x100000000|1|1|0|0|0|0|R:1,OK,OK,OK,OK,OK,OK,R:0,OK,OK,OK,OK,OK,OK,D_BLOCKED_NOT_LIVE,OK,D_INVALID",
-      "note": "PCI num_queues=1, queue_select=1 reports size=0, pre-DRIVER_OK pop is blocked, and non-existent queue 1 returns D_INVALID"
+      "expected": "RES|15|0x100000000|1|1|0|0|0|0|R:1,OK,OK,OK,OK,OK,OK,R:0,OK,OK,OK,OK,OK,OK,D_REJECTED,OK,D_REJECTED",
+      "note": "PCI num_queues=1, queue_select=1 reports size=0. A pop before DRIVER_OK and a pop from nonexistent queue 1 both return D_REJECTED."
     },
     {
       "id": "trace_pci_packed_non_pow2_ring_reset_wipes_inflight",
@@ -186,7 +186,7 @@
     {
       "id": "trace_pci_split_inorder_fifo_vs_ooo_fault",
       "command": "DEVICE_ENTROPY_TRACE|pci|0x900000000|16|0,0x1000000|WC:0x14:1:1;WC:0x14:1:3;WC:0x08:4:1;WC:0x0C:4:9;WC:0x14:1:11;WC:0x18:2:8;WC:0x20:4:0x1000;WC:0x28:4:0x2000;WC:0x30:4:0x3000;WC:0x1C:2:1;WC:0x14:1:15;EPOP_S:0:1:0:0x20000:8:2;EPOP_S:0:2:1:0x21000:8:2;EFILL:1:deadbeef:4;EPOP_S:0:3:2:0x22000:8:2",
-      "expected": "RES|79|0x900000000|1|1|2|0|2|0|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_S:0:8,D_POP_S:1:8,EF_QFAULT:C1,D_BLOCKED_NOT_LIVE",
+      "expected": "RES|79|0x900000000|1|1|2|0|2|0|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_S:0:8,D_POP_S:1:8,EF_QFAULT:C1,D_REJECTED",
       "note": "Under VIRTIO_F_IN_ORDER, out-of-order EFILL faults with DEVICE_NEEDS_RESET + config IRQ (isr=2) and halts subsequent pops"
     },
     {
@@ -203,14 +203,14 @@
     },
     {
       "id": "trace_mmio_split_queue_ready_pause_resume_and_efill",
-      "command": "DEVICE_ENTROPY_TRACE|mmio|0x10100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:0x101;W:0x70:4:11;W:0x38:4:8;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x3000;W:0x44:4:1;W:0x70:4:15;EPOP_S:0:1:0:0x20000:16:2;W:0x44:4:0;EFILL:0:deadbeef:4;W:0x44:4:1;EFILL:0:deadbeef:4;ENOTIFY_S:0:0:0;R:0x60:4;W:0x64:4:1",
-      "expected": "RES|15|0x10100000000|1|1|0|0|0|4|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_S:0:16,OK,EF_BLOCKED_DISABLED,OK,EF_COMP_S:0:4,D_NOTIFY:1:1,R:1,OK",
-      "note": "MMIO QueueReady=0 blocks EFILL with EF_BLOCKED_DISABLED while preserving in-flight request across QueueReady=1 resume (under VIRTIO_F_RING_RESET)"
+      "command": "DEVICE_ENTROPY_TRACE|mmio|0x10100000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:0x101;W:0x70:4:11;W:0x38:4:8;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x3000;W:0x44:4:1;W:0x70:4:15;EPOP_S:0:1:0:0x20000:16:2;W:0x44:4:0;ECOMP_S:0:0;ENOTIFY_S:0:0:0;EFILL:0:deadbeef:4;W:0x44:4:1;EFILL:0:deadbeef:4;ENOTIFY_S:0:0:0;R:0x60:4;W:0x64:4:1",
+      "expected": "RES|15|0x10100000000|1|1|0|0|0|4|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_S:0:16,OK,D_REJECTED,D_REJECTED,EF_BLOCKED_DISABLED,OK,EF_COMP_S:0:4,D_NOTIFY:1:1,R:1,OK",
+      "note": "With QueueReady=0, completion and notification return D_REJECTED but EFILL returns EF_BLOCKED_DISABLED. After QueueReady=1, EFILL completes the same in-flight request."
     },
     {
       "id": "trace_mmio_packed_efill_bad_used_len_faults_and_halts",
       "command": "DEVICE_ENTROPY_TRACE|mmio|0x500000000|16|0,0x1000000|W:0x70:4:1;W:0x70:4:3;W:0x24:4:1;W:0x20:4:5;W:0x70:4:11;W:0x38:4:6;W:0x80:4:0x1000;W:0x90:4:0x2000;W:0xA0:4:0x2010;W:0x44:4:1;W:0x70:4:15;EPOP_PM:0:0,0x20000,8,7,0x83+1,0x21000,8,7,0x82:-;EFILL:7:deadbeef:17;EPOP_P:0:2:0x22000:8:8:0x82",
-      "expected": "RES|79|0x500000000|1|1|2|0|1|0|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_P:7:16,EF_FAULT:USED_LEN_GT_CAP:C1,D_BLOCKED_NOT_LIVE",
+      "expected": "RES|79|0x500000000|1|1|2|0|1|0|OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,D_POP_P:7:16,EF_FAULT:USED_LEN_GT_CAP:C1,D_REJECTED",
       "note": "MMIO Packed 2-descriptor writable chain faults on EFILL used.len > writableCap (17 > 16), setting DEVICE_NEEDS_RESET + config IRQ"
     },
     {
