@@ -396,9 +396,7 @@ private def fmtKickOutcome? (baseTag : String) : Option BridgeStepOutcome → St
   | some _                                            => baseTag
 
 private def fmtDeviceQueueOutcome : DeviceQueueOutcome → String
-  | .blockedNotOperational            => "D_BLOCKED_NOT_LIVE"
-  | .blockedQueueDisabled             => "D_BLOCKED_DISABLED"
-  | .invalidQueueOrMode               => "D_INVALID"
+  | .rejected                         => "D_REJECTED"
   | .idle                             => "D_IDLE"
   | .deferred                         => "D_DEFERRED"
   | .poppedSplit req                  => s!"D_POP_S:{req.headIdx.toNat}:{totalRangeBytes req.writable}"

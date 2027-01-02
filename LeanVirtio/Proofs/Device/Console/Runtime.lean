@@ -1961,7 +1961,7 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
     intro s qIdx aIdx aHead dD iD hS
     unfold stepPciDevicePopSplit
     cases hQs : s.bridged.transport.queues[qIdx]? with
-    | none => dsimp only; split <;> exact hS
+    | none => exact hS
     | some _ =>
       have hCP := stepPciBridgedQueueOp_preserves_cfgLen_and_pending pciCfg pol s.bridged qIdx
         (.split (.popAvail aIdx aHead dD iD)) hS.2.2.1 hS.2.2.2.1
@@ -1984,7 +1984,7 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
     intro s qIdx dD iD hS
     unfold stepPciDevicePopPacked
     cases hQs : s.bridged.transport.queues[qIdx]? with
-    | none => dsimp only; split <;> exact hS
+    | none => exact hS
     | some _ =>
       have hCP := stepPciBridgedQueueOp_preserves_cfgLen_and_pending pciCfg pol s.bridged qIdx
         (.packed (.popAvail dD iD)) hS.2.2.1 hS.2.2.2.1
@@ -2009,10 +2009,10 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
     refine ⟨hD, ?_⟩
     unfold stepPciDeviceCompleteSplit
     cases s.bridged.transport.queues[qIdx]? with
-    | none => dsimp only; split <;> exact hS.2
+    | none => exact hS.2
     | some q =>
       dsimp only; split
-      · split <;> exact hS.2
+      · exact hS.2
       · cases lookupActiveQueue s.bridged.activeQueues qIdx with
         | none => exact hS.2
         | some aq =>
@@ -2056,10 +2056,10 @@ private theorem stepPciDeviceQueue_preserves_consoleInv
     refine ⟨hD, ?_⟩
     unfold stepPciDeviceCompletePacked
     cases s.bridged.transport.queues[qIdx]? with
-    | none => dsimp only; split <;> exact hS.2
+    | none => exact hS.2
     | some q =>
       dsimp only; split
-      · split <;> exact hS.2
+      · exact hS.2
       · cases lookupActiveQueue s.bridged.activeQueues qIdx with
         | none => exact hS.2
         | some aq =>
@@ -2175,10 +2175,10 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
     refine ⟨hD, ?_⟩
     unfold stepMmioDeviceCompleteSplit
     cases s.bridged.transport.queues[qIdx]? with
-    | none => dsimp only; split <;> exact hS.2
+    | none => exact hS.2
     | some q =>
       dsimp only; split
-      · split <;> exact hS.2
+      · exact hS.2
       · cases lookupActiveQueue s.bridged.activeQueues qIdx with
         | none => exact hS.2
         | some aq =>
@@ -2222,10 +2222,10 @@ private theorem stepMmioDeviceQueue_preserves_consoleInv
     refine ⟨hD, ?_⟩
     unfold stepMmioDeviceCompletePacked
     cases s.bridged.transport.queues[qIdx]? with
-    | none => dsimp only; split <;> exact hS.2
+    | none => exact hS.2
     | some q =>
       dsimp only; split
-      · split <;> exact hS.2
+      · exact hS.2
       · cases lookupActiveQueue s.bridged.activeQueues qIdx with
         | none => exact hS.2
         | some aq =>

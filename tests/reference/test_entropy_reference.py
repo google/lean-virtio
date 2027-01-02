@@ -859,19 +859,14 @@ def eval_entropy_trace(args: List[str], mutant: Optional[str]) -> str:
                 in_order=has_bit(drv_feats, F_IN_ORDER),
             )
 
+    def queue_enabled(q_idx: int) -> bool:
+        return q_idx == ENTROPY_REQUESTQ and slot.enabled and not slot.resetting
+
     def do_pop_split(q_idx: int, av_idx: int, head: int, d_map, i_map) -> Tuple[str, Optional[int]]:
-        if not is_live():
-            return "D_BLOCKED_NOT_LIVE", None
-        if q_idx != ENTROPY_REQUESTQ:
-            if mutant == "M25_TRACE_ALLOW_QUEUE_1" and q_idx == 1:
-                return f"D_POP_S:{head}:16", head
-            return "D_INVALID", None
-        if not slot.enabled or slot.resetting:
-            return "D_BLOCKED_DISABLED", None
-        if aq is None or aq.is_packed:
-            return "D_INVALID", None
-        if aq.needs_reset:
-            return "D_BLOCKED_NOT_LIVE", None
+        if mutant == "M25_TRACE_ALLOW_QUEUE_1" and is_live() and q_idx == 1:
+            return f"D_POP_S:{head}:16", head
+        if not is_live() or not queue_enabled(q_idx) or aq is None or aq.is_packed or aq.needs_reset:
+            return "D_REJECTED", None
         if av_idx == aq.next_avail:
             return "D_IDLE", None
         res, fault = walk_split_chain(aq, ram, head, d_map, i_map)
@@ -883,16 +878,8 @@ def eval_entropy_trace(args: List[str], mutant: Optional[str]) -> str:
         return f"D_POP_S:{head}:{sum(l for _, l in writable)}", head
 
     def do_pop_packed(q_idx: int, d_map, i_map) -> Tuple[str, Optional[int]]:
-        if not is_live():
-            return "D_BLOCKED_NOT_LIVE", None
-        if q_idx != ENTROPY_REQUESTQ:
-            return "D_INVALID", None
-        if not slot.enabled or slot.resetting:
-            return "D_BLOCKED_DISABLED", None
-        if aq is None or not aq.is_packed:
-            return "D_INVALID", None
-        if aq.needs_reset:
-            return "D_BLOCKED_NOT_LIVE", None
+        if not is_live() or not queue_enabled(q_idx) or aq is None or not aq.is_packed or aq.needs_reset:
+            return "D_REJECTED", None
         st_kind, res = walk_packed_chain(aq, ram, d_map, i_map)
         if st_kind == "IDLE":
             return "D_IDLE", None
@@ -905,14 +892,8 @@ def eval_entropy_trace(args: List[str], mutant: Optional[str]) -> str:
 
     def do_complete_entropy(q_idx: int, is_packed_op: bool, req_id: int) -> Tuple[str, Optional[Tuple]]:
         nonlocal total_bytes
-        if not can_drain():
-            return "D_BLOCKED_NOT_LIVE", None
-        if q_idx != ENTROPY_REQUESTQ:
-            return "D_INVALID", None
-        if not slot.enabled or slot.resetting:
-            return "D_BLOCKED_DISABLED", None
-        if aq is None or aq.is_packed != is_packed_op:
-            return "D_INVALID", None
+        if not can_drain() or not queue_enabled(q_idx) or aq is None or aq.is_packed != is_packed_op:
+            return "D_REJECTED", None
         req = next((r for r in aq.in_flight if r.req_id == req_id), None)
         if req is None:
             return f"D_QFAULT:C{b2s(latch_fault())}", None
@@ -940,14 +921,8 @@ def eval_entropy_trace(args: List[str], mutant: Optional[str]) -> str:
         return f"D_COMP_P:{req_id}:{n}:{u_i}.{b2s(u_w)}", (req_id, n, u_i, u_w)
 
     def do_notify_split(q_idx: int, av_fl: int, used_ev: int) -> Tuple[str, bool]:
-        if not can_drain():
-            return "D_BLOCKED_NOT_LIVE", False
-        if q_idx != ENTROPY_REQUESTQ:
-            return "D_INVALID", False
-        if not slot.enabled or slot.resetting:
-            return "D_BLOCKED_DISABLED", False
-        if aq is None or aq.is_packed:
-            return "D_INVALID", False
+        if not can_drain() or not queue_enabled(q_idx) or aq is None or aq.is_packed:
+            return "D_REJECTED", False
         if aq.completed_since_check == 0:
             sent = False
         elif aq.event_idx:
@@ -960,14 +935,8 @@ def eval_entropy_trace(args: List[str], mutant: Optional[str]) -> str:
         return f"D_NOTIFY:{b2s(sent)}:{b2s(irq)}", irq
 
     def do_notify_packed(q_idx: int, mode: int, ev_i: int, ev_w: bool) -> Tuple[str, bool]:
-        if not can_drain():
-            return "D_BLOCKED_NOT_LIVE", False
-        if q_idx != ENTROPY_REQUESTQ:
-            return "D_INVALID", False
-        if not slot.enabled or slot.resetting:
-            return "D_BLOCKED_DISABLED", False
-        if aq is None or not aq.is_packed:
-            return "D_INVALID", False
+        if not can_drain() or not queue_enabled(q_idx) or aq is None or not aq.is_packed:
+            return "D_REJECTED", False
         if aq.completed_since_check == 0:
             sent = False
         elif mode == 0:

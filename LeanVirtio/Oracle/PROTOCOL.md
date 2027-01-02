@@ -186,6 +186,18 @@ Worked request and response pairs for most families are in `tests/oracle/vectors
 is unstable. It may change or disappear in any release. Clients must not
 depend on it.
 
+### Device queue responses (unreleased)
+
+The oracle built from this source uses v1 framing. Its device queue rejection
+tag is not compatible with the v0.1.x contract (§4).
+
+`DEVICE_CONSOLE_TRACE` and `DEVICE_ENTROPY_TRACE` report `D_REJECTED` when
+an `EPOP_*`, `ECOMP_*`, `ENOTIFY_*` or `ESERVE_*` step cannot run because of
+device status, queue state, queue index or ring format. The result does not
+identify which check failed. `D_IDLE` means the queue had no available request.
+Transport operations, kicks and explicit entropy fills (`EFILL`) have their
+own result tags.
+
 ### Console control responses
 
 `DEVICE_CONSOLE_CONTROL` reports `RES|ready|activePorts|unansweredPorts|queued|results`.

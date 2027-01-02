@@ -763,7 +763,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
                 "LeanVirtio/Spec/Device/Runtime.lean",
                 "      | some (.split st) =>\n"
                 "        if st.needsReset then\n"
-                "          (ds, .blockedNotOperational)\n"
+                "          (ds, .rejected)\n"
                 "        else\n"
                 "          match lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with\n"
                 "          | none =>\n"
@@ -771,7 +771,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
                 "            let (b', out) := stepPciBridgedQueueOp",
                 "      | some (.split st) =>\n"
                 "        if false then\n"
-                "          (ds, .blockedNotOperational)\n"
+                "          (ds, .rejected)\n"
                 "        else\n"
                 "          match lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with\n"
                 "          | none =>\n"
@@ -889,7 +889,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
                 "LeanVirtio/Spec/Device/Runtime.lean",
                 "      | some (.split st) =>\n"
                 "        if st.needsReset then\n"
-                "          (ds, .blockedNotOperational)\n"
+                "          (ds, .rejected)\n"
                 "        else\n"
                 "          match lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with\n"
                 "          | none =>\n"
@@ -897,7 +897,7 @@ CONJUNCT_DROP_MUTANTS: Tuple[DeviceMutant, ...] = (
                 "            let (b', out) := stepMmioBridgedQueueOp",
                 "      | some (.split st) =>\n"
                 "        if false then\n"
-                "          (ds, .blockedNotOperational)\n"
+                "          (ds, .rejected)\n"
                 "        else\n"
                 "          match lookupSplitInFlight ds.bridged.activeQueues qIdx headIdx with\n"
                 "          | none =>\n"
@@ -3814,7 +3814,7 @@ def check_device_polarity_coverage(lean_root: Path) -> Tuple[List[str], Dict[str
             re.search(r"\b(?:VIRTIO_F_RING_PACKED|popPacked|completePacked|servePacked)\b", neg_corpus)
             or (
                 re.search(r"\b(?:stepPciDeviceCompletePacked|stepMmioDeviceCompletePacked|completePacked)\b", proof_corpus)
-                and re.search(r"\b(?:queueFaulted|deviceFaulted|blockedNotOperational)\b", proof_corpus)
+                and re.search(r"\b(?:queueFaulted|deviceFaulted|queueStep\s+\.rejected)\b", proof_corpus)
             )
         ),
         "Packed ring/feature rejection is not exercised across `Device/Proofs/`",
